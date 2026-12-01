@@ -41,10 +41,33 @@ function registerBriefing(app,{employees,profiles,authenticate=require('./pbbAut
  require('./departureChecklists').registerDepartureChecklists(app,{db,audit,now,wrap});
  const chargeForm=require('./chargeForm').createChargeForm({db,now,...(chargeLog?{getLog:chargeLog}:{})});
  permissions.register(app,'/briefing-api/page-permissions',req=>req.briefingUser);
- app.get('/briefing-api/charge-form',wrap(req=>({...chargeForm.read(),canEdit:req.briefingAccess.canEditDepartureDefaults,exchange:chargeForm.readExchange()})));
+ const chargeScope=req=>{
+  if(req.query.date===undefined&&req.query.flight===undefined)return null;
+  if(!req.query.flight)fail('Choose a departure flight.');
+  return identity({...req.query,direction:'departure'});
+ };
+ const chargeBooking=async key=>{
+  // The manual booking is already persisted by Departure autosave. Read it
+  // after the SY fallback resolves so a concurrent manual update takes priority.
+  const source=await booking.read(key.date,key.flight);
+  const manual=record(key).fields.bookingJ;
+  return manual!==''&&manual!=null?manual:source?.fields?.bookingJ;
+ };
+ app.get('/briefing-api/charge-form',wrap(async req=>{
+  const key=chargeScope(req),canEdit=req.briefingAccess.canEditDepartureDefaults;
+  const pax=key?await chargeBooking(key):null;
+  const saved=chargeForm.read(),exchange=chargeForm.readExchange();
+  return {...(key?chargeForm.quote(saved,pax,canEdit):{...saved,canEdit}),exchange};
+ }));
  app.get('/briefing-api/charge-form/exchange',wrap(()=>chargeForm.exchange()));
  app.post('/briefing-api/charge-form/exchange',wrap(req=>chargeForm.saveExchange(req.body||{},req.briefingAccess)));
- app.post('/briefing-api/charge-form',wrap(req=>{if(!req.briefingAccess.canEditDepartureDefaults)fail('Only Lead and above can manage Charge Form prices.',403);return chargeForm.save(req.body||{},req.briefingAccess);}));
+ app.post('/briefing-api/charge-form',wrap(async req=>{
+  const access=req.briefingAccess;
+  if(!access.canEditDepartureDefaults)fail('Only Lead and above can manage Charge Form prices.',403);
+  const key=chargeScope(req),pax=key?await chargeBooking(key):null;
+  const saved=chargeForm.save(req.body||{},access);
+  return key?chargeForm.quote(saved,pax,true):saved;
+ }));
  app.get('/briefing-api/departure-defaults',wrap(req=>{if(!req.briefingAccess.canEditDepartureDefaults)fail('Only Lead and above can manage departure defaults.',403);return departureDefaults.read(req.query.section);}));
  app.post('/briefing-api/departure-defaults',wrap(req=>{if(!req.briefingAccess.canEditDepartureDefaults)fail('Only Lead and above can manage departure defaults.',403);return departureDefaults.save(req.body||{},req.briefingAccess);}));
  app.get('/briefing-api/arrival-defaults',wrap(req=>{if(!req.briefingAccess.canEditDepartureDefaults)fail('Only Lead and above can manage arrival defaults.',403);return arrivalDefaults.read(req.query.section);}));
