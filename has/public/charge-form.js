@@ -4,14 +4,14 @@
  const host=button.closest('.flight-forms')?.querySelector('[data-charge-form-host]');
  const dialog=document.createElement(host?'section':'dialog');dialog.className=host?'charge-embedded':'charge-dialog';dialog.setAttribute('aria-labelledby','charge-dialog-title');
  const isOpen=()=>host?Boolean(state):dialog.open;
- dialog.innerHTML='<header class="charge-controls"><h2 id="charge-dialog-title">Charge Form</h2><label>Paper <select id="charge-paper-size"><option value="A4">A4</option><option value="Letter">Letter</option></select></label><button type="button" data-layout-toggle aria-expanded="false">Edit layout</button><button type="button" data-price-toggle hidden>Edit prices</button><button type="button" data-charge-print disabled>Print</button><button type="button" data-charge-close aria-label="Close Charge Form">×</button></header><p class="charge-feedback" role="status" aria-live="polite"></p><form class="charge-price-editor" hidden><h3>Shared prices</h3><p>CNY items are converted using the form’s exchange rate. Upgrade prices are fixed USD.</p><div></div><button type="submit">Save prices</button><button type="button" data-price-cancel>Cancel</button></form><div class="charge-layout-editor" hidden></div><div class="charge-preview"></div>';
+ dialog.innerHTML='<header class="charge-controls"><h2 id="charge-dialog-title">Charge Form</h2><label>Paper <select id="charge-paper-size"><option value="A4">A4</option><option value="Letter">Letter</option></select></label><button type="button" data-layout-toggle aria-expanded="false">Edit layout</button><button type="button" data-price-toggle hidden>Edit prices</button><button type="button" data-charge-print disabled>Print</button><button type="button" data-charge-close aria-label="Close Charge Form">×</button></header><p class="charge-feedback" data-charge-pricing role="status"></p><p class="charge-feedback" role="status" aria-live="polite"></p><form class="charge-price-editor" hidden><h3>Shared prices</h3><p>CNY items are converted using the form’s exchange rate. Upgrade prices are fixed USD.</p><div></div><button type="submit">Save prices</button><button type="button" data-price-cancel>Cancel</button></form><div class="charge-layout-editor" hidden></div><div class="charge-preview"></div>';
  const closeButton=dialog.querySelector('[data-charge-close]');
  if(host){
   closeButton.hidden=true;
   dialog.querySelector('#charge-dialog-title').hidden=true;
  }
- (host||document.body).append(dialog);const preview=dialog.querySelector('.charge-preview'),status=dialog.querySelector('.charge-feedback'),editor=dialog.querySelector('.charge-price-editor'),print=dialog.querySelector('[data-charge-print]'),toggle=dialog.querySelector('[data-price-toggle]');
- let state=null,loading=false,saving=false,generation=0,ready=false,cachedState=null,defaultsPending=null,ratePending=null,rateDirty=false,rateSaving=false,editorRevision=0,priceOverrides={};
+ (host||document.body).append(dialog);const preview=dialog.querySelector('.charge-preview'),status=dialog.querySelector('.charge-feedback:not([data-charge-pricing])'),editor=dialog.querySelector('.charge-price-editor'),print=dialog.querySelector('[data-charge-print]'),toggle=dialog.querySelector('[data-price-toggle]');
+ let state=null,loading=false,saving=false,generation=0,ready=false,cachedState=null,defaultsPending=null,ratePending=null,rateDirty=false,rateSaving=false,editorRevision=0;
  const today=()=>{const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(type=>parts.find(p=>p.type===type).value).join('-');};
  const check=(label,key)=>'<input type="checkbox" aria-label="'+esc(label)+'" data-charge-check="'+esc(key)+'">';
  const input=(label,attrs='')=>'<input aria-label="'+esc(label)+'" '+attrs+'>';
@@ -113,39 +113,105 @@
   const paper=preview.querySelector('.charge-paper'),walker=document.createTreeWalker(paper,NodeFilter.SHOW_TEXT),texts=[];let node;
   while((node=walker.nextNode()))if(node.textContent.trim()&&!node.parentElement.closest('[data-charge-usd],[data-charge-base],input,textarea,select,[contenteditable]'))texts.push(node);
   for(const text of texts){const span=document.createElement('span');span.className='charge-editable-text';span.contentEditable='true';span.setAttribute('aria-label','Edit form text: '+text.textContent.trim().slice(0,80));span.textContent=text.textContent;text.replaceWith(span);}
-  for(const node of paper.querySelectorAll('[data-charge-usd],[data-charge-base]')){node.contentEditable=String(Boolean(state.canEdit));if(state.canEdit)node.setAttribute('aria-label','Edit '+(node.dataset.chargeUsd||node.dataset.chargeBase)+' price for this form');}
  }
  preview.addEventListener('paste',event=>{if(!event.target.closest('[contenteditable=true]'))return;event.preventDefault();document.execCommand('insertText',false,event.clipboardData.getData('text/plain'));});
- preview.addEventListener('focusin',event=>{const node=event.target.closest('[data-charge-usd],[data-charge-base]');if(node)node.dataset.beforeEdit=node.textContent;});
- preview.addEventListener('focusout',event=>{if(event.target.matches('[data-charge-rate]')){if(rateDirty)void saveDailyRate();return;}const node=event.target.closest('[data-charge-usd],[data-charge-base]');if(!node||!state?.canEdit||node.textContent===node.dataset.beforeEdit)return;const id=node.dataset.chargeUsd||node.dataset.chargeBase,item=model.items.find(item=>item.id===id),amount=Number(node.textContent.replace(/[$,\s]/g,'')),rate=Number(preview.querySelector('[data-charge-rate]').value),base=node.hasAttribute('data-charge-usd')&&item.currency==='CNY'?amount/rate:amount;
-  if(!Number.isFinite(base)||base<0||base>1000000||!node.textContent.trim()){status.textContent='Enter a valid price. The previous value has been restored.';calculate();return;}state.prices[id]=Math.round(base*100)/100;priceOverrides[id]=state.prices[id];calculate();status.textContent='Price changed for this form. Use Edit prices → Save prices to share it.';
- });
- function calculate(){if(!state)return;const rate=preview.querySelector('[data-charge-rate]').value;for(const item of model.items){for(const node of preview.querySelectorAll('[data-charge-usd="'+item.id+'"]'))if(!node.contains(document.activeElement))node.textContent=model.dollars(model.usd(item,state.prices,rate));const base=preview.querySelector('[data-charge-base="'+item.id+'"]');if(base&&!base.contains(document.activeElement))base.textContent=state.prices[item.id].toLocaleString('en-US');}print.disabled=loading||saving||rateSaving||!Number.isFinite(Number(rate))||Number(rate)<=0;}
+ preview.addEventListener('focusout',event=>{if(event.target.matches('[data-charge-rate]')&&rateDirty)void saveDailyRate();});
+ function calculate(){if(!state)return;const rate=preview.querySelector('[data-charge-rate]').value;for(const item of model.items){for(const node of preview.querySelectorAll('[data-charge-usd="'+item.id+'"]'))if(!node.contains(document.activeElement))node.textContent=model.dollars(model.usd(item,state.prices,rate));const base=preview.querySelector('[data-charge-base="'+item.id+'"]');if(base&&!base.contains(document.activeElement))base.textContent=state.prices[item.id]?.toLocaleString('en-US')??'';}print.disabled=loading||saving||rateSaving||!state.pricing?.tier||!Number.isFinite(Number(rate))||Number(rate)<=0;}
  preview.addEventListener('input',event=>{if(event.target.matches('[data-charge-rate]'))rateDirty=true;if(!event.target.closest('[contenteditable=true]'))calculate();});
  function close(){if(saving)return;generation++;if(!host)dialog.close();state=null;preview.replaceChildren();editor.hidden=true;toggle.disabled=false;}
  if(!host){closeButton.onclick=close;dialog.addEventListener('cancel',event=>{event.preventDefault();close();});}
  async function exchangeApi(body){return peopleApi('/briefing-api/charge-form/exchange',body);}
- async function fetchDefaults(){if(!defaultsPending)defaultsPending=peopleApi('/briefing-api/charge-form').then(async result=>{if(window.mufcDesktop)result.exchange=await exchangeApi();if(cachedState?.exchange.date===result.exchange.date&&cachedState.exchange.revision>result.exchange.revision)result.exchange=cachedState.exchange;cachedState={...result,prices:{...result.prices}};return result;}).finally(()=>{defaultsPending=null;});return defaultsPending;}
- function applyResult(result,run){if(!isOpen()||run!==generation||!state)return;const exchange=result.exchange.date===state.exchange.date&&result.exchange.revision<state.exchange.revision?state.exchange:result.exchange;state={...result,prices:{...result.prices,...priceOverrides},exchange:{...exchange}};if(cachedState)cachedState.exchange=exchange;if(!rateDirty)preview.querySelector('[data-charge-rate]').value=exchange.rate;toggle.hidden=!result.canEdit;toggle.disabled=saving;editableText();calculate();}
+ function pricePath(){
+  const {flight,date}=window.briefingToolContext;
+  const legacy=/^(\d{2})([A-Z]{3})(\d{2})$/.exec(date);
+  const iso=legacy?('20'+legacy[3]+'-'+String(['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'].indexOf(legacy[2])+1).padStart(2,'0')+'-'+legacy[1]):date;
+  return '/briefing-api/charge-form?'+new URLSearchParams({date:iso,flight});
+ }
+ async function fetchDefaults(path=pricePath()){
+  if(defaultsPending?.path!==path){
+   const promise=peopleApi(path).then(async result=>{
+    if(!result.pricing)throw Error('Server pricing is unavailable. Reopen Charge Form to retry.');
+    if(window.mufcDesktop)result.exchange=await exchangeApi();
+    if(cachedState?.exchange.date===result.exchange.date&&cachedState.exchange.revision>result.exchange.revision)result.exchange=cachedState.exchange;
+    return result;
+   }).finally(()=>{if(defaultsPending?.promise===promise)defaultsPending=null;});
+   defaultsPending={path,promise};
+  }
+  return defaultsPending.promise;
+ }
+ function applyResult(result,run){
+  if(!isOpen()||run!==generation||!state)return;
+  const exchange=result.exchange||state.exchange;
+  const currentExchange=exchange.date===state.exchange.date&&exchange.revision<state.exchange.revision?state.exchange:exchange;
+  state={...result,exchange:currentExchange};cachedState=state;
+  if(!rateDirty)preview.querySelector('[data-charge-rate]').value=currentExchange.rate;
+  const {pax,tier}=state.pricing;
+  dialog.querySelector('[data-charge-pricing]').textContent=tier
+   ? 'J cabin PAX: '+pax+' · '+(tier==='above45'?'45 and above':'44 and below')+' pricing'
+   : 'J cabin PAX is unavailable. Save the booking in Departure or sync SY before printing.';
+  toggle.hidden=!result.canEdit;toggle.disabled=saving;calculate();
+ }
  async function lookupRate(run){const day=today();if(!ratePending||ratePending.date!==day){const promise=exchangeApi().finally(()=>{if(ratePending?.promise===promise)ratePending=null;});ratePending={date:day,promise};}const result=await ratePending.promise;if(state?.exchange.date===result.date&&state.exchange.revision>result.revision)return state.exchange;if(cachedState&&result.date===today())cachedState.exchange=result;if(isOpen()&&run===generation&&state){state.exchange={...result};if(!rateDirty)preview.querySelector('[data-charge-rate]').value=result.rate;calculate();status.textContent=result.status==='available'?'Today’s exchange rate is saved. Form text remains editable.':'XS FSC rate is unavailable. Enter it once to save today’s rate.';}return result;}
  async function saveDailyRate(){if(!state||rateSaving||!rateDirty)return;const rate=preview.querySelector('[data-charge-rate]').value;if(!rate||!Number.isFinite(Number(rate))||Number(rate)<=0)return;const run=generation;rateSaving=true;calculate();try{
    let result;try{result=await exchangeApi({date:today(),revision:state.exchange.revision||0,rate});}catch(error){const latest=await fetchDefaults();if(latest.exchange.source!=='XS FSC')throw error;result=await exchangeApi({date:today(),revision:latest.exchange.revision,rate});}
    if(cachedState)cachedState.exchange=result;if(run===generation&&state){state.exchange=result;rateDirty=false;status.textContent='Today’s exchange rate saved. It will appear automatically when reopened.';}
   }catch(error){if(run===generation)status.textContent=error.message;}finally{rateSaving=false;if(run===generation&&state)calculate();}}
- button.onclick=async()=>{if(!ready||isOpen())return;const run=++generation;priceOverrides={};rateDirty=false;rateSaving=false;editor.hidden=true;toggle.disabled=false;
-  const cached=cachedState?.exchange.date===today()?cachedState:null;state={...(cached||{revision:0,prices:model.defaults,canEdit:false,exchange:{status:'unavailable',date:today(),revision:0,rate:'',source:'XS FSC'}}),prices:{...(cached?.prices||model.defaults)},exchange:{...(cached?.exchange||{status:'unavailable',date:today(),revision:0,rate:'',source:'XS FSC'})}};
-  preview.innerHTML=sheet();blocks=[...preview.querySelectorAll('[data-charge-block]')];applyLayout();addResizeHandles();renderLayoutEditor();editableText();toggle.hidden=!state.canEdit;loading=!cached;if(!host)dialog.showModal();calculate();status.textContent=state.exchange.rate?'Today’s saved exchange rate. Form text remains editable.':'Enter today’s exchange rate, or wait for the first XS FSC log lookup.';
-  try{const result=await fetchDefaults();if(run!==generation||!isOpen())return;loading=false;applyResult(result,run);if(result.exchange.status!=='available')void lookupRate(run).catch(error=>{if(run===generation)status.textContent=error.message;});}
+ button.onclick=async()=>{if(!ready||isOpen())return;const run=++generation;rateDirty=false;rateSaving=false;editor.hidden=true;toggle.disabled=false;
+  state={prices:{},exchange:cachedState?.exchange.date===today()?cachedState.exchange:{status:'unavailable',date:today(),revision:0,rate:''}};
+  preview.innerHTML=sheet();blocks=[...preview.querySelectorAll('[data-charge-block]')];applyLayout();addResizeHandles();renderLayoutEditor();editableText();
+  preview.querySelector('[data-charge-rate]').value=state.exchange.rate;
+  toggle.hidden=true;loading=true;if(!host)dialog.showModal();calculate();
+  status.textContent='Loading shared prices…';dialog.querySelector('[data-charge-pricing]').textContent='';
+  try{const result=await fetchDefaults();if(run!==generation||!isOpen())return;loading=false;applyResult(result,run);status.textContent='';if(result.exchange.status!=='available')void lookupRate(run).catch(error=>{if(run===generation)status.textContent=error.message;});}
   catch(error){if(run===generation)status.textContent=error.message;}finally{if(run===generation){loading=false;calculate();}}
  };
 
- toggle.onclick=()=>{if(!state?.canEdit||saving)return;if(!editor.hidden){editor.hidden=true;return;}editorRevision=state.revision;const titles={china:'US-CHINA',international:'US-CHINA-INTERNATIONAL',seat:'FIRST ROW',business:'Economy to Business',first:'Business to First',special:'Special Baggage'};editor.querySelector('div').innerHTML=Object.entries(model.groups).map(([key,items])=>'<fieldset><legend>'+titles[key]+'</legend>'+items.map(item=>'<label>'+esc(item.label)+' · '+item.currency+'<input data-price-id="'+item.id+'" aria-label="'+esc(item.id+' '+item.currency+' price')+'" type="number" min="0" max="1000000" step="0.01" required value="'+state.prices[item.id]+'"></label>').join('')+'</fieldset>').join('');editor.hidden=false;toggle.disabled=false;};
- editor.querySelector('[data-price-cancel]').onclick=()=>{editor.hidden=true;toggle.disabled=false;};
- editor.onsubmit=async event=>{event.preventDefault();if(saving||!state?.canEdit)return;saving=true;print.disabled=true;for(const node of editor.querySelectorAll('button,input'))node.disabled=true;const prices=Object.fromEntries([...editor.querySelectorAll('[data-price-id]')].map(node=>[node.dataset.priceId,Number(node.value)]));try{const result=await peopleApi('/briefing-api/charge-form',{revision:editorRevision,prices});state={...state,...result};priceOverrides={};cachedState={...state,prices:{...result.prices},exchange:{...state.exchange}};editor.hidden=true;toggle.disabled=false;status.textContent='Shared prices saved.';calculate();}catch(error){status.textContent=error.message;}finally{saving=false;for(const node of editor.querySelectorAll('button,input'))node.disabled=false;if(resetAfterSave){resetAfterSave=false;close();}else calculate();}};
- print.onclick=async()=>{calculate();if(print.disabled)return;const copy=preview.querySelector('.charge-paper').cloneNode(true);for(const handle of copy.querySelectorAll('.charge-resize-handle'))handle.remove();for(const text of copy.querySelectorAll('[contenteditable]')){text.removeAttribute('contenteditable');text.removeAttribute('aria-label');}for(const node of copy.querySelectorAll('input')){const span=document.createElement('span');span.className=node.type==='checkbox'?'charge-print-check':'charge-print-value';span.textContent=node.type==='checkbox'?(node.checked?'☑':'☐'):node.type==='date'&&node.value?[node.value.slice(5,7),node.value.slice(8,10),node.value.slice(0,4)].join('/'):node.value;node.replaceWith(span);}const frame=document.createElement('iframe');frame.className='charge-print-frame';frame.title='Charge Form print';document.body.append(frame);const paper=dialog.querySelector('#charge-paper-size').value==='Letter'?'Letter':'A4';const doc=frame.contentDocument;doc.open();doc.write('<!doctype html><html><head><meta charset="utf-8"><title>China Eastern Charge Form</title><link rel="stylesheet" href="/has/charge-form.css?v=print-spacing"><style>@page{size:'+paper+' portrait;margin:8mm}</style></head><body class="charge-print-document charge-print-'+paper.toLowerCase()+'">'+copy.outerHTML+'</body></html>');doc.close();try{await Promise.all([...doc.images].map(img=>img.decode()));await doc.fonts.ready;await new Promise(resolve=>{if(doc.styleSheets.length>=2)resolve();else frame.onload=resolve;});frame.contentWindow.addEventListener('afterprint',()=>setTimeout(()=>frame.remove(),30000),{once:true});frame.contentWindow.focus();frame.contentWindow.print();}catch{frame.remove();status.textContent='Print preview could not load. Please retry.';}};
+ toggle.onclick=()=>{
+  if(!state?.priceSettings||saving)return;
+  if(!editor.hidden){editor.hidden=true;return;}
+  editorRevision=state.revision;
+  const titles={china:'US-CHINA',international:'US-CHINA-INTERNATIONAL',seat:'FIRST ROW',business:'Economy to Business',first:'Business to First',special:'Special Baggage'};
+  const fieldset=(key,tier,label)=>'<fieldset><legend>'+titles[key]+label+'</legend>'+model.groups[key].map(item=>
+   '<label>'+esc(item.label)+' · '+item.currency+'<input data-price-id="'+item.id+'" data-price-tier="'+tier+'" aria-label="'+esc(item.id+' '+item.currency+' price'+label)+'" type="number" min="0" max="1000000" step="0.01" required value="'+state.priceSettings[tier][item.id]+'"></label>').join('')+'</fieldset>';
+  editor.querySelector('div').innerHTML=Object.keys(model.groups).map(key=>key==='business'
+   ?fieldset(key,'prices',' · 44 and below')+fieldset(key,'above45',' · 45 and above'):fieldset(key,'prices','')).join('');
+  editor.hidden=false;
+ };
+ editor.querySelector('[data-price-cancel]').onclick=()=>{editor.hidden=true;};
+ editor.onsubmit=async event=>{
+  event.preventDefault();if(saving||!state?.priceSettings)return;
+  const changes={prices:{},above45:{}},run=generation;
+  for(const node of editor.querySelectorAll('[data-price-id]'))changes[node.dataset.priceTier][node.dataset.priceId]=Number(node.value);
+  saving=true;calculate();for(const node of editor.querySelectorAll('button,input'))node.disabled=true;
+  try{
+   const result=await peopleApi(pricePath(),{revision:editorRevision,...changes});
+   if(!resetAfterSave)applyResult(result,run);
+   editor.hidden=true;status.textContent='Shared prices saved.';
+  }catch(error){status.textContent=error.message;}
+  finally{
+   saving=false;for(const node of editor.querySelectorAll('button,input'))node.disabled=false;
+   toggle.disabled=false;
+   if(resetAfterSave){resetAfterSave=false;close();}else calculate();
+  }
+ };
+ print.onclick=async()=>{
+  calculate();if(print.disabled)return;
+  const run=generation,original=state,priorRate=preview.querySelector('[data-charge-rate]').value;
+  loading=true;calculate();
+  try{
+   const latest=await fetchDefaults();
+   if(run!==generation||!isOpen())return;
+   applyResult(latest,run);
+   if(original.revision!==latest.revision||original.pricing.tier!==latest.pricing.tier||priorRate!==preview.querySelector('[data-charge-rate]').value){
+    status.textContent='Pricing or exchange rate changed. Review the updated form before printing.';return;
+   }
+  }catch(error){if(run===generation)status.textContent=error.message;return;}
+  finally{if(run===generation){loading=false;calculate();}}
+  if(print.disabled)return;
+  const copy=preview.querySelector('.charge-paper').cloneNode(true);for(const handle of copy.querySelectorAll('.charge-resize-handle'))handle.remove();for(const text of copy.querySelectorAll('[contenteditable]')){text.removeAttribute('contenteditable');text.removeAttribute('aria-label');}for(const node of copy.querySelectorAll('input')){const span=document.createElement('span');span.className=node.type==='checkbox'?'charge-print-check':'charge-print-value';span.textContent=node.type==='checkbox'?(node.checked?'☑':'☐'):node.type==='date'&&node.value?[node.value.slice(5,7),node.value.slice(8,10),node.value.slice(0,4)].join('/'):node.value;node.replaceWith(span);}const frame=document.createElement('iframe');frame.className='charge-print-frame';frame.title='Charge Form print';document.body.append(frame);const paper=dialog.querySelector('#charge-paper-size').value==='Letter'?'Letter':'A4';const doc=frame.contentDocument;doc.open();doc.write('<!doctype html><html><head><meta charset="utf-8"><title>China Eastern Charge Form</title><link rel="stylesheet" href="/has/charge-form.css?v=print-spacing"><style>@page{size:'+paper+' portrait;margin:8mm}</style></head><body class="charge-print-document charge-print-'+paper.toLowerCase()+'">'+copy.outerHTML+'</body></html>');doc.close();try{await Promise.all([...doc.images].map(img=>img.decode()));await doc.fonts.ready;await new Promise(resolve=>{if(doc.styleSheets.length>=2)resolve();else frame.onload=resolve;});frame.contentWindow.addEventListener('afterprint',()=>setTimeout(()=>frame.remove(),30000),{once:true});frame.contentWindow.focus();frame.contentWindow.print();}catch{frame.remove();status.textContent='Print preview could not load. Please retry.';}};
  let flightScope,resetAfterSave=false;
  const updateDirection=event=>{ready=event.detail.ready&&event.detail.direction==='departure'&&!new URLSearchParams(location.search).has('quick')&&!new URLSearchParams(location.search).has('embed');button.hidden=!ready;const scope=ready?event.detail.flight+'|'+event.detail.date:'';
- if(isOpen()&&(!ready||(host&&flightScope!==scope))){if(saving)resetAfterSave=true;else close();}
+ if(isOpen()&&(!ready||flightScope!==scope)){if(saving)resetAfterSave=true;else close();}
  flightScope=scope;if(!event.detail.ready)cachedState=null;};
  window.addEventListener('briefing-direction',updateDirection);
  updateDirection({detail:window.briefingToolContext});
