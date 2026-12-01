@@ -11,7 +11,7 @@
   dialog.querySelector('#charge-dialog-title').hidden=true;
  }
  (host||document.body).append(dialog);const preview=dialog.querySelector('.charge-preview'),status=dialog.querySelector('.charge-feedback:not([data-charge-pricing])'),editor=dialog.querySelector('.charge-price-editor'),print=dialog.querySelector('[data-charge-print]'),toggle=dialog.querySelector('[data-price-toggle]');
- let state=null,loading=false,saving=false,generation=0,ready=false,cachedState=null,defaultsPending=null,ratePending=null,rateDirty=false,rateSaving=false,editorRevision=0;
+ let state=null,loading=false,saving=false,generation=0,ready=false,cachedState=null,defaultsPending=null,ratePending=null,rateDirty=false,rateSaving=false,editorRevision=0,editorDirty=false,refreshing=false;
  const today=()=>{const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(type=>parts.find(p=>p.type===type).value).join('-');};
  const check=(label,key)=>'<input type="checkbox" aria-label="'+esc(label)+'" data-charge-check="'+esc(key)+'">';
  const input=(label,attrs='')=>'<input aria-label="'+esc(label)+'" '+attrs+'>';
@@ -141,6 +141,7 @@
  }
  function applyResult(result,run){
   if(!isOpen()||run!==generation||!state)return;
+  if(result.revision<state.revision)return;
   const exchange=result.exchange||state.exchange;
   const currentExchange=exchange.date===state.exchange.date&&exchange.revision<state.exchange.revision?state.exchange:exchange;
   state={...result,exchange:currentExchange};cachedState=state;
@@ -150,7 +151,23 @@
    ? 'J cabin PAX: '+pax+' · '+(tier==='above45'?'45 and above':'44 and below')+' pricing'
    : 'J cabin PAX is unavailable. Save the booking in Departure or sync SY before printing.';
   toggle.hidden=!result.canEdit;toggle.disabled=saving;calculate();
+  if(!editor.hidden&&!editorDirty&&result.priceSettings){
+   for(const node of editor.querySelectorAll('[data-price-id]'))node.value=result.priceSettings[node.dataset.priceTier][node.dataset.priceId];
+   editorRevision=result.revision;
+  }else if(!editor.hidden&&editorDirty&&editorRevision!==result.revision){
+   status.textContent='Shared prices changed on another client. Cancel and reopen Edit prices to load them before saving.';
+  }
  }
+ async function refreshSharedPrices(){
+  if(refreshing||!isOpen()||loading||saving||document.hidden||(host&&(host.hidden||!host.closest('dialog')?.open)))return;
+  const run=generation;refreshing=true;
+  try{const result=await fetchDefaults();if(run===generation&&!loading&&!saving)applyResult(result,run);}
+  catch(error){if(run===generation&&isOpen())status.textContent='Shared prices could not refresh. '+error.message;}
+  finally{refreshing=false;}
+ }
+ setInterval(()=>void refreshSharedPrices(),3000);
+ window.addEventListener('focus',()=>void refreshSharedPrices());
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshSharedPrices();});
  async function lookupRate(run){const day=today();if(!ratePending||ratePending.date!==day){const promise=exchangeApi().finally(()=>{if(ratePending?.promise===promise)ratePending=null;});ratePending={date:day,promise};}const result=await ratePending.promise;if(state?.exchange.date===result.date&&state.exchange.revision>result.revision)return state.exchange;if(cachedState&&result.date===today())cachedState.exchange=result;if(isOpen()&&run===generation&&state){state.exchange={...result};if(!rateDirty)preview.querySelector('[data-charge-rate]').value=result.rate;calculate();status.textContent=result.status==='available'?'Today’s exchange rate is saved. Form text remains editable.':'XS FSC rate is unavailable. Enter it once to save today’s rate.';}return result;}
  async function saveDailyRate(){if(!state||rateSaving||!rateDirty)return;const rate=preview.querySelector('[data-charge-rate]').value;if(!rate||!Number.isFinite(Number(rate))||Number(rate)<=0)return;const run=generation;rateSaving=true;calculate();try{
    let result;try{result=await exchangeApi({date:today(),revision:state.exchange.revision||0,rate});}catch(error){const latest=await fetchDefaults();if(latest.exchange.source!=='XS FSC')throw error;result=await exchangeApi({date:today(),revision:latest.exchange.revision,rate});}
@@ -170,6 +187,7 @@
   if(!state?.priceSettings||saving)return;
   if(!editor.hidden){editor.hidden=true;return;}
   editorRevision=state.revision;
+  editorDirty=false;
   const titles={china:'US-CHINA',international:'US-CHINA-INTERNATIONAL',seat:'FIRST ROW',business:'Economy to Business',first:'Business to First',special:'Special Baggage'};
   const fieldset=(key,tier,label)=>'<fieldset><legend>'+titles[key]+label+'</legend>'+model.groups[key].map(item=>
    '<label>'+esc(item.label)+' · '+item.currency+'<input data-price-id="'+item.id+'" data-price-tier="'+tier+'" aria-label="'+esc(item.id+' '+item.currency+' price'+label)+'" type="number" min="0" max="1000000" step="0.01" required value="'+state.priceSettings[tier][item.id]+'"></label>').join('')+'</fieldset>';
@@ -177,7 +195,8 @@
    ?fieldset(key,'prices',' · 44 and below')+fieldset(key,'above45',' · 45 and above'):fieldset(key,'prices','')).join('');
   editor.hidden=false;
  };
- editor.querySelector('[data-price-cancel]').onclick=()=>{editor.hidden=true;};
+ editor.addEventListener('input',()=>{editorDirty=true;});
+ editor.querySelector('[data-price-cancel]').onclick=()=>{editor.hidden=true;editorDirty=false;};
  editor.onsubmit=async event=>{
   event.preventDefault();if(saving||!state?.priceSettings)return;
   const changes={prices:{},above45:{}},run=generation;
@@ -185,6 +204,7 @@
   saving=true;calculate();for(const node of editor.querySelectorAll('button,input'))node.disabled=true;
   try{
    const result=await peopleApi(pricePath(),{revision:editorRevision,...changes});
+   editorDirty=false;
    if(!resetAfterSave)applyResult(result,run);
    editor.hidden=true;status.textContent='Shared prices saved.';
   }catch(error){status.textContent=error.message;}
