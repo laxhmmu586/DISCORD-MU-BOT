@@ -20,6 +20,19 @@ test('linked eligible employees can read ETAB and shared briefing, contacts are 
  for(const date of ['2026-02-30','bad','2026-00-01'])assert.equal((await request('agent','?date='+date)).status,400);
  assert.equal((await request('agent','?date='+DATE+'&flight=<script>')).status,400);
 });
+test('MU586 opens as Departure even when a legacy record was saved as Arrival',async t=>{
+ const {request,db}=await fixture(t);
+ db.prepare('INSERT INTO briefing_records VALUES(?,?,?,?,?)').run(DATE,'MU586',JSON.stringify({__direction:'arrival',notes:'Keep this note'}),null,null);
+ const query='?date='+DATE+'&flight=MU586';
+ const departure=await request('sup',query+'&direction=departure&deferFlightSources=1');
+ assert.equal(departure.status,200);
+ assert.equal(departure.data.direction,'departure');
+ assert.equal(departure.data.fields.notes,'Keep this note');
+ assert.equal((await request('sup',query+'&direction=arrival')).status,409);
+ const arrival=await request('agent','?date='+DATE+'&flight=MU583&direction=arrival');
+ assert.equal(arrival.status,200);
+ assert.equal(arrival.data.direction,'arrival');
+});
 test('time records and manual fields persist per flight/date with audit and stale-field protection',async t=>{
  const {request,db}=await fixture(t),body={date:DATE,flight:'MU583',field:'blockTime',value:'12:42',previous:''};
  assert.equal((await request('agent','',body)).status,200);assert.equal((await request('peer','?date='+DATE)).data.fields.blockTime,'12:42');assert.equal((await request('peer','',body)).status,409);
