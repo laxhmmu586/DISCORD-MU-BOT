@@ -3,7 +3,8 @@ const {allowed,canEdit,colors}=require('./staffSchedule');
 const {localDate}=require('../../etabAdvisory');
 const CONTACTS=[['ATM','310 417 0710'],['LAWA CARROUSEL','310 646 9283*'],['TBIT CUSTOMS CONTROL','310 665 4550*'],['TBIT OPS','310 646 9378'],['DOOR ALRAM','424 646 8565'],['VANDELANDE','310 215 1218'],['CBP SECONDARY','310 568 7530'],['MU OFFICE','310 646 1525\n310 646 1849'],['LAWA ARRC','424 646 5292'],['TBITEC ESCALATORS','310 646 9076'],['LAWA MAINTERNANCE','424 646 9076'],['AIRPORT POLICE','424 646 7911'],['FIRST AID','310 215 6000'],['PARAMADIC','213 485 6180'],['PROSEGURE','310 930 4746'],['MU RESERVATION(LA)','626 583 1500'],['BUSINESS MANAGER','626 889 1216 (LAKE)']].map(([name,phone])=>({name,phone}));
 const departureFields=require('../public/briefing-fields');
-const directionFor=flight=>['MU586','MU578'].includes(flight)?'departure':'arrival';
+const scheduledDirections=new Map([['MU583','arrival'],['MU577','arrival'],['MU586','departure'],['MU578','departure']]);
+const directionFor=flight=>scheduledDirections.get(flight)||'arrival';
 const AUTO=new Set(['registration','eta','gate','pax','crew','std','etd']);
 const DEFAULTS={...departureFields.defaults,registration:null,eta:null,gate:null,pax:null,crew:null,aircraftType:'777-300',sta:'0905',rushBags:'',wchrBusiness:'',wchrEconomy:'',wchcBusiness:'',wchcEconomy:'',vip:'',um:'',avih:'',details:'',arrivalLead:'',announcement:'',carousel:'',phoneCall:'',jetBridge:'',finishEverything:'',gShift:'',blockTime:'',firstPax:'',lastPax:'',firstBag:'',lastBag:'',notes:'',instructions:''};
 const TIMES=new Set(['blockTime','firstPax','lastPax','firstBag','lastBag']);
@@ -23,7 +24,15 @@ function registerBriefing(app,{employees,profiles,authenticate=require('./pbbAut
  const departureDefaults=require('./briefingDefaults').createDepartureDefaults({db,now,audit:(...args)=>audit(...args)});
  const arrivalDefaults=require('./briefingDefaults').createArrivalDefaults({db,now,audit:(...args)=>audit(...args)});
  const activeAssignments=fields=>{const all=employees.getAll?.().employees||[],ids=new Set(all.filter(row=>row.accountDisabled).map(row=>row.id)),disabled=new Set(all.filter(row=>ids.has(row.id)||ids.has(row.mergedInto)).map(row=>row.name));if(!disabled.size)return fields;for(const field of DUTIES)fields[field]=departureFields.assignmentNames(fields[field]).filter(name=>!disabled.has(name)).join('\n');return fields;};
- const record=({date,flight,direction})=>{const row=db.prepare('SELECT * FROM briefing_records WHERE date=? AND flight=?').get(date,flight),stored=JSON.parse(row?.data||'{}');direction=direction||stored.__direction||directionFor(flight);if(stored.__direction&&stored.__direction!==direction)fail('This flight already has a '+stored.__direction+' briefing for this date.',409);delete stored.__direction;return {date,flight,direction,fields:activeAssignments({...DEFAULTS,...(direction==='departure'?{sta:'',...departureDefaults.values()}:arrivalDefaults.values()),...stored,boardingTime:''}),updatedAt:row?.updated_at||null,revision:db.prepare("SELECT COALESCE(MAX(id),0) AS revision FROM briefing_audit WHERE (date=? AND flight=?) OR field IN ('contacts','departure-defaults','arrival-defaults')").get(date,flight).revision};};
+ const record=({date,flight,direction})=>{
+  const row=db.prepare('SELECT * FROM briefing_records WHERE date=? AND flight=?').get(date,flight);
+  const {__direction:storedDirection,...stored}=JSON.parse(row?.data||'{}');
+  // For scheduled flights, use the schedule to recover records saved with the wrong direction.
+  const recordDirection=scheduledDirections.get(flight)||storedDirection;
+  direction=direction||recordDirection||directionFor(flight);
+  if(recordDirection&&recordDirection!==direction)fail(`This flight's briefing direction is ${recordDirection}.`,409);
+  return {date,flight,direction,fields:activeAssignments({...DEFAULTS,...(direction==='departure'?{sta:'',...departureDefaults.values()}:arrivalDefaults.values()),...stored,boardingTime:''}),updatedAt:row?.updated_at||null,revision:db.prepare("SELECT COALESCE(MAX(id),0) AS revision FROM briefing_audit WHERE (date=? AND flight=?) OR field IN ('contacts','departure-defaults','arrival-defaults')").get(date,flight).revision};
+ };
  const gateFields=new Set([...departureFields.gateControlTimes.map(([field])=>field),...['F','J','Y','Inf'].map(c=>'gateFinal'+c),...Array.from({length:5},(_,i)=>['gateDelayTime'+(i+1),'gateDelayText'+(i+1)]).flat()]);
  const canEditGateControl=(key,access)=>{if(key.direction!=='departure')return false;if(access.canEditBriefing)return true;if(key.date!==localDate(now()))return false;const employee=employees.get().employees.find(person=>person.id===access.employeeId);if(!employee)return false;const fields=record(key).fields;return ['gateLead','gateAssist'].some(field=>departureFields.assignmentNames(fields[field]).includes(employee.name));};
  const serialize=item=>JSON.stringify({...item.fields,__direction:item.direction});
