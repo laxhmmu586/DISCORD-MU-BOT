@@ -38,16 +38,6 @@
         "type": 301
       },
       {
-        "source": "/has-report.html",
-        "destination": "/has-report",
-        "type": 301
-      },
-      {
-        "source": "/has-report/",
-        "destination": "/has-report",
-        "type": 301
-      },
-      {
         "source": "/read-sign.html",
         "destination": "/read-sign",
         "type": 301
@@ -113,9 +103,29 @@
         "type": 302
       },
       {
+        "source": "/has-report",
+        "destination": "https://has-station.com/has-report",
+        "type": 302
+      },
+      {
+        "source": "/has-report/",
+        "destination": "https://has-station.com/has-report",
+        "type": 302
+      },
+      {
+        "source": "/has-report.html",
+        "destination": "https://has-station.com/has-report",
+        "type": 302
+      },
+      {
+        "source": "/account-settings",
+        "destination": "/admin",
+        "type": 302
+      },
+      {
         "source": "/account-settings.html",
-        "destination": "/account-settings",
-        "type": 301
+        "destination": "/admin",
+        "type": 302
       }
     ],
     "headers": [
@@ -147,7 +157,7 @@
         ]
       },
       {
-        "source": "/{home,profile,has-form,has-report,read-sign,briefing,schedule,admin,home.html,home.css,home.js,workspace-glass.css,workspace-shell.js,workspace-routes.js,workspace-header.js,flight-account.js,request-inbox.js,employee-sidebar-art.js}",
+        "source": "/{home,profile,has-form,read-sign,briefing,schedule,admin,home.html,home.css,home.js,workspace-glass.css,workspace-shell.js,workspace-routes.js,workspace-header.js,flight-account.js,request-inbox.js,employee-sidebar-art.js}",
         "headers": [
           {
             "key": "Cache-Control",
@@ -174,7 +184,7 @@
         ]
       },
       {
-        "source": "/{QA,qa.html,has-report-dashboard.html,has-network.js,service-common.js,has-pbb-config.js,dashboard-charge.js,has-report-dashboard.js,has-report-dashboard.css}",
+        "source": "/{QA,qa.html,has-network.js,service-common.js,has-pbb-config.js,dashboard-charge.js}",
         "headers": [
           {
             "key": "Cache-Control",
@@ -201,7 +211,7 @@
         ]
       },
       {
-        "source": "/{has-form.html,has-report.html,has-report.js,has-report.css,has-report-access.js,has-report-math.js,has-report-live.js,has-report-grid.js,attendance-request.html,request.html,request.css,request-light.css,request.js}",
+        "source": "/{has-form.html,has-report.css,has-report-access.js,attendance-request.html,request.html,request.css,request-light.css,request.js}",
         "headers": [
           {
             "key": "Cache-Control",
@@ -298,15 +308,6 @@
             "value": "no-cache, no-store, must-revalidate"
           }
         ]
-      },
-      {
-        "source": "/{account-settings,account-settings.html}",
-        "headers": [
-          {
-            "key": "Cache-Control",
-            "value": "no-cache, no-store, must-revalidate"
-          }
-        ]
       }
     ],
     "ignore": [
@@ -324,14 +325,6 @@
       "**/info-access.js"
     ],
     "rewrites": [
-      {
-        "source": "/mufc-report.html",
-        "destination": "/has/mufc-report.html"
-      },
-      {
-        "source": "/mufc-report",
-        "destination": "/has/mufc-report.html"
-      },
       {
         "source": "/has-pbb",
         "destination": "/has/has-pbb.html"
@@ -517,10 +510,6 @@
         "destination": "/removed.html"
       },
       {
-        "source": "/has-report-alignment.js",
-        "destination": "/has/has-report-alignment.js"
-      },
-      {
         "source": "/assets/charge-form/china-eastern-logo.png",
         "destination": "/has/assets/charge-form/china-eastern-logo.png"
       },
@@ -545,14 +534,6 @@
         "destination": "/has/assets/hero-globe-north-america-mobile-v1.webp"
       },
       {
-        "source": "/profile-report-card.css",
-        "destination": "/has/profile-report-card.css"
-      },
-      {
-        "source": "/profile-report-card.js",
-        "destination": "/has/profile-report-card.js"
-      },
-      {
         "source": "/home",
         "destination": "/has/home.html"
       },
@@ -563,10 +544,6 @@
       {
         "source": "/has-form",
         "destination": "/has/has-form.html"
-      },
-      {
-        "source": "/has-report",
-        "destination": "/has/has-report.html"
       },
       {
         "source": "/read-sign",
@@ -593,32 +570,12 @@
         "destination": "/has/has-checklist.html"
       },
       {
-        "source": "/account-settings",
-        "destination": "/has/account-settings.html"
-      },
-      {
-        "source": "/account-settings.html",
-        "destination": "/has/account-settings.html"
-      },
-      {
         "source": "/admin.html",
         "destination": "/has/admin.html"
       },
       {
         "source": "/approval-glass.css",
         "destination": "/has/approval-glass.css"
-      },
-      {
-        "source": "/approval-workflow.css",
-        "destination": "/has/approval-workflow.css"
-      },
-      {
-        "source": "/approval-workflow.html",
-        "destination": "/has/approval-workflow.html"
-      },
-      {
-        "source": "/approval-workflow.js",
-        "destination": "/has/approval-workflow.js"
       },
       {
         "source": "/assets/airport-counter-hd.png",
@@ -1125,10 +1082,6 @@
         "destination": "/has/briefing-defaults.css"
       },
       {
-        "source": "/has-report-grid.js",
-        "destination": "/has/has-report-grid.js"
-      },
-      {
         "source": "/briefing-prices.js",
         "destination": "/has/briefing-prices.js"
       },
@@ -1261,10 +1214,6 @@
         "destination": "/has/has-expense-editor.css"
       },
       {
-        "source": "/has-expense-editor.js",
-        "destination": "/has/has-expense-editor.js"
-      },
-      {
         "source": "/has-form.html",
         "destination": "/has/has-form.html"
       },
@@ -1301,14 +1250,6 @@
         "destination": "/has/has-pbb.css"
       },
       {
-        "source": "/has-recharge-grid.js",
-        "destination": "/has/has-recharge-grid.js"
-      },
-      {
-        "source": "/has-recharge.js",
-        "destination": "/has/has-recharge.js"
-      },
-      {
         "source": "/has-report-access.js",
         "destination": "/has/has-report-access.js"
       },
@@ -1317,44 +1258,12 @@
         "destination": "/has/dashboard-charge.js"
       },
       {
-        "source": "/has-report-dashboard.css",
-        "destination": "/has/has-report-dashboard.css"
-      },
-      {
-        "source": "/has-report-dashboard.html",
-        "destination": "/has/has-report-dashboard.html"
-      },
-      {
-        "source": "/has-report-dashboard.js",
-        "destination": "/has/has-report-dashboard.js"
-      },
-      {
-        "source": "/has-report-live.js",
-        "destination": "/has/has-report-live.js"
-      },
-      {
-        "source": "/has-report-math.js",
-        "destination": "/has/has-report-math.js"
-      },
-      {
         "source": "/has-report.css",
         "destination": "/has/has-report.css"
       },
       {
-        "source": "/has-report.html",
-        "destination": "/has/has-report.html"
-      },
-      {
-        "source": "/has-report.js",
-        "destination": "/has/has-report.js"
-      },
-      {
         "source": "/has-word-reports.css",
         "destination": "/has/has-word-reports.css"
-      },
-      {
-        "source": "/has-word-reports.js",
-        "destination": "/has/has-word-reports.js"
       },
       {
         "source": "/home-emergency.js",

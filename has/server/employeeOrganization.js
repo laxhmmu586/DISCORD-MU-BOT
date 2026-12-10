@@ -137,17 +137,6 @@ function registerOrganization(app,{store,accessFor,scopedView,onChange,firebaseD
     return {...view(accessFor(req.employeeAdmin)),selectedId:target.id};
   });
   app.post('/employee-admin-api/organization/merge',(req,res)=>{try{const data=mergeEmployee(req);res.json(data);onChange();}catch(error){res.status(error.status||400).json({error:error.message});}});
-  const insert=db.transaction(req=>{
-    const current=store.get(),access=accessFor(req.employeeAdmin);if(!access)fail('Employee administrator access required.',403);
-    if(req.body.revision!==current.revision)fail('Organization changed. Reload before inserting a level.',409);
-    const plan=model.insertionPlan(req.body.targetId,req.body.position,req.body.name,access,rows()),id=require('node:crypto').randomUUID();
-    const {reportsTo,...employee}=plan.employee;
-    store.save({revision:current.revision,employees:[...current.employees,{...employee,id,attach:false,detach:false,spotter:false}]},req.employeeAdmin);
-    const write=db.prepare('INSERT OR REPLACE INTO employee_reporting VALUES(?,?)');write.run(id,reportsTo);for(const target of plan.targets)write.run(target,id);
-    db.prepare('INSERT INTO employee_organization_nodes VALUES(?,1,1,0)').run(id);
-    return view(accessFor(req.employeeAdmin));
-  });
-  app.post('/employee-admin-api/organization/insert',(req,res)=>{try{res.json(insert(req));onChange();}catch(error){res.status(error.status||400).json({error:error.message});}});
 
   const savePermissions=db.transaction(req=>{
     const current=store.get(),access=accessFor(req.employeeAdmin),all=rows(),body=req.body;
@@ -165,7 +154,7 @@ function registerOrganization(app,{store,accessFor,scopedView,onChange,firebaseD
     return view(accessFor(req.employeeAdmin));
   });
   app.post('/employee-admin-api/organization/permissions',(req,res)=>{try{res.json(savePermissions(req));onChange();}catch(error){res.status(error.status||400).json({error:error.message});}});
-  for(const action of ['assign','remove']){
+  for(const action of ['assign']){
     const change=db.transaction(req=>{
       const current=store.get(),access=accessFor(req.employeeAdmin),all=rows();if(!access)fail('Employee administrator access required.',403);
       if(req.body.revision!==current.revision)fail('Organization changed. Reload before changing this position.',409);

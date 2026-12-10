@@ -50,3 +50,7 @@
 .hr-page #org-canvas,.hr-person-dialog.hr-permission-manager .hr-permission-person-list,.hr-person-dialog.hr-permission-manager #person-form{scrollbar-width:none;-ms-overflow-style:none}.hr-page #org-canvas::-webkit-scrollbar,.hr-person-dialog.hr-permission-manager .hr-permission-person-list::-webkit-scrollbar,.hr-person-dialog.hr-permission-manager #person-form::-webkit-scrollbar{display:none;width:0;height:0}
 
 .hr-disable-account{border-top:2px solid #edb1b1!important;margin-top:20px;padding-top:18px!important}.hr-disable-account :is(strong,small,b){color:#bd1e2d!important}.hr-disable-account .hr-account-disable-switch{accent-color:#c51f34;width:36px;height:20px;cursor:pointer}
+/* Flat people list (replaces the reporting-line chart). */
+.hr-tree:has(.org-people-list){display:block;min-width:0}
+.org-people-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(182px,1fr));gap:16px;justify-items:center}
+.org-people-list .org-card{width:100%;max-width:220px}

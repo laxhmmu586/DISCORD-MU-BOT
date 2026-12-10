@@ -2,9 +2,9 @@ const express=require('express');
 const {pagePermissions}=require('./pagePermissions');
 
 const pages={
- 'account-settings':[], 'admin':[], 'approval-workflow':[], 'attendance-request':[],
+ 'admin':[], 'attendance-request':[],
  attendance:[], 'has-checklist':[], 'has-form':['/new-access-api'],
- 'has-report-dashboard':[],
+ // The Report page moved to has-station.com; its saved page restriction still guards these APIs.
  'has-report':['/has-report-api','/incident-api','/expense-api','/terrific-api'],
  home:[], hr:['/employee-admin-api'], info:[], 'my-approvals':[], profile:[],
  'read-sign':['/read-sign-api'], schedule:['/staff-schedule-api'], uniform:['/uniform-api']
