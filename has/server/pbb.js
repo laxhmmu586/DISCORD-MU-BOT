@@ -177,6 +177,6 @@ function registerPbb(app,{client,authenticate=require('./pbbAuth').authenticate,
  }));
  // Retry interrupted work after restart; completed delivery targets are skipped.
  for(const r of store.list())if(r.completedAt&&(r.delivery.drive.status!=='sent'||r.delivery.discord.status!=='sent'))void deliver(r.id);
- return {store,employees,profiles,briefing,deliver,startWheelchairMail:()=>hasReportService.startWheelchairMail(),close(){notificationCenter.close();pushService.close();staffScheduleService.close();hasReportService.close();hasPbbService.close();readSignService.close();for(const sub of lobbyStreams)sub.res.end();for(const clients of streams.values())for(const res of clients)res.end();}};
+ return {store,employees,profiles,briefing,deliver,close(){notificationCenter.close();pushService.close();staffScheduleService.close();hasReportService.close();hasPbbService.close();readSignService.close();for(const sub of lobbyStreams)sub.res.end();for(const clients of streams.values())for(const res of clients)res.end();}};
 }
 module.exports={createStore,registerPbb,validateInfo,discordMessage};

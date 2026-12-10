@@ -71,15 +71,6 @@
     const briefing = document.querySelector('.home-sidebar [data-briefing-nav]');
     if (briefing) briefing.querySelector('svg')?.classList.add('briefing-icon');
   });
-  const reportPanel = document.querySelector('.home-report-panel');
-  const reportEmpty = document.getElementById('home-report-empty');
-  const updateReportEmpty = () => {
-    const available = [...reportPanel.querySelectorAll('.home-report-links a')].some(link => !link.hidden);
-    if (reportEmpty.hidden !== available) reportEmpty.hidden = available;
-    reportEmpty.textContent = window.workspaceProfile?.user ? 'Report access is unavailable for your account.' : 'Sign in to view available reports.';
-  };
-  new MutationObserver(updateReportEmpty).observe(reportPanel, {subtree: true, attributes: true, attributeFilter: ['hidden']});
-  updateReportEmpty();
   if (new URLSearchParams(location.search).get('preview') === '1') {
     document.querySelectorAll('a[href="/home"],a[href="/admin"],a[href="/has-checklist"],a[href="/info"]').forEach(link => link.href += '?preview=1');
   }

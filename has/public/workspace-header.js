@@ -27,7 +27,7 @@
   top.classList.add('workspace-main-navigation');
   top.querySelectorAll('[data-mobile-operation],.top-nav-placeholder,[data-department="finance"],[data-department="qa"]').forEach(node=>node.remove());
   const anchor=top.querySelector('[data-department="hr"]');
-  for(const [selector,label] of [['[data-briefing-nav]','BRIEFING'],['[data-schedule-nav]','SCHEDULE'],['[data-report-access]','REPORT'],['[data-checklist-access]','CHECKLIST'],['a[href="/read-sign"],a[href="/read-sign.html"]','READ & SIGN']]){
+  for(const [selector,label] of [['[data-briefing-nav]','BRIEFING'],['[data-schedule-nav]','SCHEDULE'],['[data-checklist-access]','CHECKLIST'],['a[href="/read-sign"],a[href="/read-sign.html"]','READ & SIGN']]){
    const source=[...document.querySelectorAll('.profile-sidebar a,.home-sidebar a')].find(node=>node.matches(selector));
    let link=[...top.querySelectorAll('[data-workspace-operation]')].find(node=>node.dataset.workspaceOperation===label);
    if(!source){link?.remove();continue;}

@@ -1,6 +1,6 @@
 const path = require('node:path');
 
-const WORKSPACE_PAGES = Object.freeze(['home', 'profile', 'has-form', 'has-report', 'read-sign', 'briefing', 'schedule', 'admin']);
+const WORKSPACE_PAGES = Object.freeze(['home', 'profile', 'has-form', 'read-sign', 'briefing', 'schedule', 'admin']);
 
 function registerWorkspaceRoutes(app, {directory = path.join(__dirname, '..', 'public')} = {}) {
   for (const name of WORKSPACE_PAGES) {
