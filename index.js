@@ -3735,6 +3735,7 @@ function startCbsUnresolvedBackgroundMaintenance(rows) {
     .finally(() => { cbsUnresolvedMaintenancePending = null; });
 }
 
+require('./cbsAvatars').registerCbsAvatars(app, { employees: pbbService.employees });
 app.get('/cbs-unresolved-baggage', async (req, res) => {
   try {
     res.setHeader('Cache-Control', 'no-store');

@@ -1,0 +1,36 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { DatabaseSync } = require('node:sqlite');
+const { lookupAvatars } = require('../cbsAvatars');
+
+const photo = (n) => `data:image/jpeg;base64,${Buffer.from('photo-' + n).toString('base64')}`;
+function fixture() {
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE employee_avatars(employee_id TEXT PRIMARY KEY,data TEXT NOT NULL)');
+  const insert = db.prepare('INSERT INTO employee_avatars VALUES(?,?)');
+  insert.run('e1', photo(1));
+  insert.run('e2', photo(2));
+  insert.run('e3', photo(3));
+  insert.run('e4', 'javascript:alert(1)');
+  const rows = [
+    { id: 'e1', name: 'Nicholas Harto', loginId: 'nicholas.harto7800@example.com' },
+    { id: 'e2', name: 'Lake Admin', nickname: 'Lake' },
+    { id: 'e3', name: 'Gone Person', loginId: 'gone@example.com', accountDisabled: true },
+    { id: 'e4', name: 'Bad Photo' },
+  ];
+  return { db, get: () => ({ employees: rows }) };
+}
+
+test('CBS avatars match emails, display names and nicknames', () => {
+  const avatars = lookupAvatars(fixture(), ['nicholas.harto7800@example.com', 'Nicholas Harto7800', 'Lake', 'nobody@example.com']);
+  assert.equal(avatars['nicholas.harto7800@example.com'], photo(1));
+  assert.equal(avatars['Nicholas Harto7800'], photo(1));
+  assert.equal(avatars.Lake, photo(2));
+  assert.equal(avatars['nobody@example.com'], undefined);
+});
+
+test('CBS avatars skip disabled accounts and non-image data', () => {
+  const avatars = lookupAvatars(fixture(), ['gone@example.com', 'Bad Photo']);
+  assert.deepEqual(avatars, {});
+});
