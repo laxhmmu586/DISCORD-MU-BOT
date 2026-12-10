@@ -4168,6 +4168,46 @@ app.post('/cbs-cases', async (req, res) => {
   }
 });
 
+// Rebuild a sent CBS email for Case Activity's Preview button. Email bodies are not
+// stored, so this renders the same template and email layout from the case as it is now.
+// Read-only: nothing is sent. Under /cbs-*, so only approved MUFC computers can call it.
+function cbsEmailPreviewMessage(title, record, { availableDate = '', estimatedArrivalTime = '' } = {}) {
+  switch (title) {
+    case 'Pick-up Bags - available': case 'Contact PAX to Pick-up Bags': return baggagePickupAtLaxEmail(record);
+    case 'Pick-up Bags - future available': return baggageFuturePickupAtLaxEmail(record, availableDate);
+    case 'Baggage transfer status update - ETA': return rushToLaxInformationEmail(record, record.worldTracerFileNumber || '', estimatedArrivalTime);
+    case 'Address Confirm Request Email': return addressConfirmRequestEmail(record);
+    case 'Baggage Pick-Up / Delivery Method Confirmation': return baggagePickupDeliveryMethodConfirmationEmail(record);
+    case 'Sent authorization form to passenger': case 'Require Open Bag Authorization at PVG': return openBagAuthorizationPvgEmail(record);
+    case 'Explanation - Baggage Open by Custom': return baggageInspectionExplanationEmail(record);
+    case 'Reason: Baggage Picked Up by Another Passenger': return baggagePickedUpByAnotherPassengerEmail(record);
+    case 'Pick up Wrong bags': return incorrectBaggagePickupEmail(record);
+    case 'Sent Open Bag Authorization to PVG': return signedOpenBagAuthorizationToPvgEmail(record);
+    default: return null;
+  }
+}
+
+app.get('/cbs-email-preview', async (req, res) => {
+  try {
+    const kind = req.query.kind === 'onhand' ? 'onhand' : 'passenger';
+    const rowNumber = sanitizeCbsText(req.query.row, 20);
+    const title = sanitizeCbsText(req.query.title, 160);
+    const detail = sanitizeCbsText(req.query.text, 500);
+    const pick = (name) => (detail.match(new RegExp(name + ':\\s*(\\d{4}-\\d{2}-\\d{2})', 'i')) || [])[1] || '';
+    const rows = kind === 'onhand' ? await getCbsUnresolvedBaggageCases({ includeResolved: true }) : await getCbsCases();
+    const record = rows.find((row) => String(row.rowNumber) === rowNumber);
+    if (!record) return res.status(404).json({ error: 'Case not found' });
+    const message = cbsEmailPreviewMessage(title, record, { availableDate: pick('Available Date'), estimatedArrivalTime: pick('Estimated (?:Arrival Time|arrival date)') });
+    if (!message) return res.status(404).json({ error: 'No preview for this email' });
+    const html = require('./cbsReport').emailShell({ subject: message.subject, html: message.html, text: message.text, record: message.emailContext });
+    res.set('Cache-Control', 'no-store');
+    return res.json({ subject: message.subject, html });
+  } catch (err) {
+    console.error('CBS email preview error:', err);
+    return res.status(500).json({ error: 'Email preview failed' });
+  }
+});
+
 app.post('/cbs-cases/:rowNumber/update', async (req, res) => {
   try {
     const updateFields = buildCbsUpdateFields(req.body || {});
