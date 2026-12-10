@@ -450,8 +450,26 @@ test('On-hand and Bag Room rows only show Rush Tag when at least one row has one
   assert.match(server, /'Rush Bag automation'/);
   assert.match(drive, /rushTagNumber:cbsUnresolvedRushTag\(updateEvents\)/);
   assert.match(drive, /filter\(\(item\) => item\?\.key !== 'on-hand-rush'\)/);
-  assert.doesNotMatch(server, /resolveCbsUnresolvedBaggageCase\(row\.rowNumber, 'on-hand-rush'/);
+  // Regular On-hand cases keep their Rush link open; only Bag Room Unload bags close.
+  assert.match(server, /if \(!row \|\| row\.resolvedAt \|\| !isBagRoomUnloadRow\(row\)\) return null;/);
   assert.match(server, /result\.matchedBagRoomUnloadCases = await matchBagRoomUnloadCasesForRush\(result\.record\)/);
+});
+
+test('Bag Room Unload bags close automatically when their status becomes Rush', () => {
+  assert.match(server, /resolveCbsUnresolvedBaggageCase\(row\.rowNumber, 'on-hand-rush', `AUTO CLOSE \| Status changed to Rush/);
+  assert.match(server, /const closed = await closeBagRoomUnloadRushCase\(result\.record, rushTagNumber, updatedBy\)/);
+  assert.match(server, /const closed = await closeBagRoomUnloadRushCase\(linked\.record \|\| row, rushBag\.rushTagNumber, 'Rush Bag automation'\)/);
+  assert.match(server, /const rushedCount = await closeRushedBagRoomUnloadCases\(rows\)/);
+  assert.match(server, /await closeBagRoomUnloadRushCase\(row, rushBag\.rushTagNumber, 'Rush Bag reconciliation'\)/);
+});
+
+test('On-hand Close for Shipping moves the bag to a new AHL case without the old WorldTracer number', () => {
+  assert.match(server, /if \(action === 'close-for-shipping'\) \{/);
+  assert.match(server, /ahlBagDescription:'Created from On-hand Close for Shipping'/);
+  assert.match(server, /worldTracerFileNumber:'', submittedAt:now/);
+  assert.match(server, /await appendCbsCase\(ahl\);\s+const result = await resolveCbsUnresolvedBaggageCase\(req\.params\.rowNumber, 'close-for-shipping'/);
+  assert.match(server, /return res\.json\(\{ \.\.\.result, linkedAhl:true, ahl \}\)/);
+  assert.match(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'cbsModules.js'), 'utf8'), /'close-for-shipping'/);
 });
 
 test('Bag Room cases show a four-day status timer and automatically close when expired', () => {
