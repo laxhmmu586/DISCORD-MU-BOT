@@ -2455,9 +2455,36 @@ async function matchBagRoomUnloadCasesForRush(rushBag = {}) {
       rushTagNumber:rushBag.rushTagNumber
     }, 'Rush Bag automation', row);
     cbsUnresolvedRushTagCache.set(String(row.rowNumber), rushBag.rushTagNumber);
-    matched.push({ ...(linked.record || row), worldTracerFileNumber:rushBag.worldTracerFileNumber || row.worldTracerFileNumber });
+    const closed = await closeBagRoomUnloadRushCase(linked.record || row, rushBag.rushTagNumber, 'Rush Bag automation');
+    matched.push({ ...(closed?.record || linked.record || row), worldTracerFileNumber:rushBag.worldTracerFileNumber || row.worldTracerFileNumber });
   }
   return matched;
+}
+
+function isBagRoomUnloadRow(row = {}) {
+  return [row.status, row.bagType].some((value) => String(value || '').trim().toLowerCase() === 'not load bags');
+}
+
+// A Bag Room Unload bag whose status became Rush has left the bag room, so its
+// case closes automatically instead of staying in Open Case with a "Rush" status.
+async function closeBagRoomUnloadRushCase(row, rushTagNumber, updatedBy = '') {
+  if (!row || row.resolvedAt || !isBagRoomUnloadRow(row)) return null;
+  const tag = sanitizeCbsText(rushTagNumber || row.rushTagNumber, 120).toUpperCase();
+  if (!tag) return null;
+  const by = sanitizeCbsText(updatedBy, 160) || 'System';
+  return resolveCbsUnresolvedBaggageCase(row.rowNumber, 'on-hand-rush', `AUTO CLOSE | Status changed to Rush | Rush Tag: ${tag} | Updated by: ${by}`, by);
+}
+
+async function closeRushedBagRoomUnloadCases(rows = []) {
+  let closed = 0;
+  for (const row of rows) {
+    const rushTagNumber = row.rushTagNumber || cbsUnresolvedRushTagCache.get(String(row.rowNumber));
+    if (!row.resolvedAt && isBagRoomUnloadRow(row) && String(rushTagNumber || '').trim()) {
+      await closeBagRoomUnloadRushCase(row, rushTagNumber, 'System');
+      closed++;
+    }
+  }
+  return closed;
 }
 
 async function closeExpiredBagRoomUnloadCases(rows = [], today = todayIsoUtc()) {
@@ -2480,7 +2507,8 @@ async function closeExpiredBagRoomUnloadCases(rows = [], today = todayIsoUtc()) 
 
 async function runBagRoomUnloadExpiration() {
   const rows = await getCbsUnresolvedBaggageCases({ includeResolved:true });
-  return closeExpiredBagRoomUnloadCases(rows);
+  const rushed = await closeRushedBagRoomUnloadCases(rows);
+  return (await closeExpiredBagRoomUnloadCases(rushed ? await getCbsUnresolvedBaggageCases({ includeResolved:true }) : rows)) + rushed;
 }
 
 const bagRoomUnloadAlertInFlight = new Map();
@@ -3672,7 +3700,8 @@ const cbsUnresolvedRushTagCache = new Map();
 let cbsUnresolvedMaintenancePending = null;
 
 async function runCbsUnresolvedBackgroundMaintenance(rows = []) {
-  const expiredCount = await closeExpiredBagRoomUnloadCases(rows);
+  const rushedCount = await closeRushedBagRoomUnloadCases(rows);
+  const expiredCount = await closeExpiredBagRoomUnloadCases(rows) + rushedCount;
   if (expiredCount) rows = await getCbsUnresolvedBaggageCases({ includeResolved:true });
   const [rushBags, cases] = await Promise.all([getCbsWorldTracerCases(), getCbsCases()]);
   for (const row of rows.filter((item) => !item.resolvedAt)) {
@@ -3693,6 +3722,7 @@ async function runCbsUnresolvedBackgroundMaintenance(rows = []) {
           rushTagNumber:rushBag.rushTagNumber
         }, 'Rush Bag reconciliation', row);
       }
+      await closeBagRoomUnloadRushCase(row, rushBag.rushTagNumber, 'Rush Bag reconciliation');
     }
   }
   await startCbsPnrRecordSync(cases, rows, 'System');
@@ -3756,6 +3786,7 @@ async function syncOnHandStatusToBaggage(record, action, body = {}) {
     'on-hand-rush': 'Create Rush',
     'passenger-collected': 'Passenger Collected / Case Closed',
     'case-close': 'Case Closed',
+    'close-for-shipping': 'Closed for Shipping',
     shipped: 'Shipped',
     other: 'Other',
     exchange: 'Exchange'
@@ -3779,7 +3810,7 @@ async function syncOnHandStatusToBaggage(record, action, body = {}) {
 app.post('/cbs-unresolved-baggage/:rowNumber/update', async (req, res) => {
   try {
     const action = sanitizeCbsText(req.body?.action, 40).toLowerCase();
-    if (!['worldtracer', 'pvg', 'record-pnr', 'record-tkt', 'comment', 'change-type', 'reopen', 'email', 'exchange', 'on-hand-rush', 'passenger-collected', 'case-close', 'shipped', 'other'].includes(action)) return res.status(400).json({ error: 'A valid resolution is required' });
+    if (!['worldtracer', 'pvg', 'record-pnr', 'record-tkt', 'comment', 'change-type', 'reopen', 'email', 'exchange', 'on-hand-rush', 'passenger-collected', 'case-close', 'shipped', 'other', 'close-for-shipping'].includes(action)) return res.status(400).json({ error: 'A valid resolution is required' });
     const note = sanitizeCbsText(req.body?.note, 500);
     if (action === 'email') {
       const emailAction = sanitizeCbsText(req.body?.emailAction, 80);
@@ -3852,6 +3883,34 @@ app.post('/cbs-unresolved-baggage/:rowNumber/update', async (req, res) => {
       await syncOnHandStatusToBaggage(result.record, action, req.body);
       return res.json(result);
     }
+    if (action === 'close-for-shipping') {
+      const rows = await getCbsUnresolvedBaggageCases({ includeResolved:true });
+      const current = rows.find((row) => String(row.rowNumber) === String(req.params.rowNumber));
+      if (!current) return res.status(404).json({ error:'On-hand case not found' });
+      if (current.resolvedAt && !['other', 'email'].includes(String(current.resolution || '').toLowerCase())) return res.status(409).json({ error:'This On-hand case is already closed' });
+      const updatedBy = sanitizeCbsText(req.body?.updatedBy, 160);
+      const comment = sanitizeCbsText(req.body?.comment, 500);
+      const previousWorldTracer = sanitizeCbsText(current.worldTracerFileNumber, 120).toUpperCase();
+      const bagTag = sanitizeCbsText(current.bagTag, 80).toUpperCase();
+      const now = new Date().toISOString();
+      const flightRoute = [current.flightNumber, current.flightDate].map((value) => sanitizeCbsText(value, 40)).filter(Boolean).join(' ');
+      // The On-hand WorldTracer file (OHD) is not carried over: the AHL case starts
+      // without a WorldTracer # so staff must create a new WorldTracer file for it.
+      const ahl = {
+        caseType:'AHL', status:'Open', passengerName:sanitizeCbsText(current.passengerName, 160) || 'UNKNOWN',
+        email:'', phone:'', ticketNumber:'', classOfTravel:'', departureOrigin:'', language:'en', flightRoute, bagTag,
+        destinationOnBags:'', permanentAddress:'', temporaryAddress:'', temporaryAddressValidUntil:'', addressAvailable:'',
+        ahlBagDescription:'Created from On-hand Close for Shipping', ahlBagBrandTag:'', ahlBagType:sanitizeCbsText(current.bagType, 160),
+        ahlFeatures:'', ahlOtherFeatures:'', ahlContents:'', dprDamageLevel:'', dprBagInfo:'', dprBagType:'', dprInnerDamage:'',
+        contentsRows:[], contentsDetails:'', issueDate:todayIsoUtc(), passengerSignature:'', passengerSignatureDataUrl:'', damageSketch:'',
+        worldTracerFileNumber:'', submittedAt:now, updatedAt:now,
+        updateNote:`Created from On-hand Close for Shipping | Bag tag: ${bagTag} | Flight: ${flightRoute || '-'} | Previous WorldTracer: ${previousWorldTracer || '-'} | New WorldTracer file required${comment ? ` | Comment: ${comment}` : ''}${updatedBy ? ` | Updated by: ${updatedBy}` : ''}`
+      };
+      await appendCbsCase(ahl);
+      const result = await resolveCbsUnresolvedBaggageCase(req.params.rowNumber, 'close-for-shipping', `CLOSE FOR SHIPPING | Moved to AHL | WorldTracer cleared: ${previousWorldTracer || '-'}${comment ? ` | Comment: ${comment}` : ''}${updatedBy ? ` | Updated by: ${updatedBy}` : ''}`, updatedBy);
+      await syncOnHandStatusToBaggage(result.record, action, req.body);
+      return res.json({ ...result, linkedAhl:true, ahl });
+    }
     if (action === 'change-type') {
       const bagType = sanitizeCbsText(req.body?.bagType, 80);
       const rows = await getCbsUnresolvedBaggageCases({ includeResolved:true });
@@ -3887,6 +3946,8 @@ app.post('/cbs-unresolved-baggage/:rowNumber/update', async (req, res) => {
       if (worldTracerFileNumber) await updateCbsUnresolvedBaggageWorldTracer(req.params.rowNumber, worldTracerFileNumber, updatedBy);
       const result = await updateCbsUnresolvedBaggageRush(req.params.rowNumber, { originalTagNumber, rushTagNumber }, updatedBy);
       if (result.notFound) return res.status(404).json({ error: 'Unresolved baggage case not found' });
+      const closed = await closeBagRoomUnloadRushCase(result.record, rushTagNumber, updatedBy);
+      if (closed?.record) Object.assign(result, { record:closed.record, closed:true });
       await syncOnHandStatusToBaggage(result.record, action, req.body);
       return res.json(result);
     }

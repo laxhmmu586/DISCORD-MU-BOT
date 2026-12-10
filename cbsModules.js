@@ -1,5 +1,5 @@
 'use strict';
-const archived=new Set(['on-hand-rush','shipped','passenger-collected','case-close','linked-passenger-file','change-type','expired']);
+const archived=new Set(['on-hand-rush','shipped','passenger-collected','case-close','linked-passenger-file','change-type','expired','close-for-shipping']);
 const closed=row=>/close|forward\s+to\s+mu/i.test(String(row.status||''));
 const closedOnHand=row=>Boolean(row.resolvedAt)&&archived.has(String(row.resolution||'').toLowerCase());
 const notLoad=row=>[row.status,row.bagType].some(v=>String(v||'').trim().toLowerCase()==='not load bags');
