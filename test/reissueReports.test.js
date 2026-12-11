@@ -24,3 +24,16 @@ test('Reissue rows can be submitted, read, remarked, synced and are validated',a
  assert.equal((await call('/reissue-report/sync',{rows:[{...row,oldTicket:'7813333333333',newTicket:'7814444444444'}]},true)).status,200);
  assert.equal((await call('/reissue-report',null,true)).data.rows.length,2);
 });
+test('Reissue accepts child/infant name suffixes with brackets and dots',async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'mufc-reissue-names-'));process.env.REPORT_SQLITE_PATH=path.join(dir,'reports.db');
+ for(const k of Object.keys(require.cache))if(/reportSqlite|reissue(Reports|RecordEditing)/.test(k))delete require.cache[k];
+ const express=require('express'),app=express();app.use(express.json());require('../reissueReports').mount(app);
+ const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
+ t.after(()=>{server.close();try{require('../reportSqlite').local().db.close();}catch{}fs.rmSync(dir,{recursive:true,force:true});});
+ const submit=async row=>(await fetch('http://127.0.0.1:'+server.address().port+'/reissue-submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({rows:[row]})})).status;
+ const base={date:'2026-12-11',oldTicket:'7819488620107',newTicket:'7812415146160'};
+ assert.equal(await submit({...base,passenger:'JIN/ALLISON CHD (CHILD)'}),200);
+ assert.equal(await submit({...base,oldTicket:'7819488620108',passenger:'LI/MING MR.'}),200);
+ assert.equal(await submit({...base,oldTicket:'7819488620109',passenger:'NO SLASH NAME'}),400);
+ assert.equal(await submit({...base,oldTicket:'7819488620110',passenger:'JIN/<SCRIPT>'}),400);
+});
