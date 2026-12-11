@@ -27,7 +27,7 @@ function createEnrollmentHandler({devicesFile,authenticate,now=Date.now,used=new
     console.info('MUFC desktop approved by administrator',JSON.stringify({id,computer,uid:user.uid,email:user.email}));
    }
    return res.json({approved:true,id});
-  }catch{return res.status(400).json({error:'Unable to approve this computer. Restart MUFC and try again, or contact the administrator.',code:'INVALID_DEVICE_ENROLLMENT'});}
+  }catch(error){console.warn('MUFC desktop enrollment rejected',JSON.stringify({reason:String(error?.message||error).slice(0,40),skewMs:Number(req.get('X-MUFC-Time'))-now()||null,email:user.email}));return res.status(400).json({error:'Unable to approve this computer. Restart MUFC and try again, or contact the administrator.',code:'INVALID_DEVICE_ENROLLMENT'});}
  };
 }
 module.exports={createEnrollmentHandler};
