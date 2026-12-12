@@ -8,7 +8,7 @@ const ADMIN_EMAILS=new Set([...LOGIN_ID_ADMIN_EMAILS,'tamsun10@gmail.com']);
 const normalizeLoginId=value=>String(value??'').trim().toLowerCase();
 const hasPbbLicense=(row,date=new Date().toISOString().slice(0,10))=>Boolean(row?.pbbId&&row?.pbbExpiry&&row.pbbExpiry>=date);
 function loginIdForbidden(){throw Object.assign(new Error('Only authorized Lake administrators can change Original Login IDs.'),{status:403});}
-function createEmployeeStore(db,{seed,importCatalog=seed===undefined}={}){
+function createEmployeeStore(db,{seed,importCatalog=seed===undefined,pruneToLaxMu=seed===undefined}={}){
  seed=seed??require('./employeeSeed')();
  db.exec('CREATE TABLE IF NOT EXISTS pbb_employees (singleton INTEGER PRIMARY KEY CHECK(singleton=1), data TEXT NOT NULL)');
  db.prepare('INSERT OR IGNORE INTO pbb_employees(singleton,data) VALUES (1,?)').run(JSON.stringify({revision:1,employees:seed.map(({eid,...row})=>({...row,station:row.station??'LAX',account:row.account??'MU'}))}));
@@ -27,6 +27,23 @@ function createEmployeeStore(db,{seed,importCatalog=seed===undefined}={}){
   const insert=db.prepare('INSERT OR IGNORE INTO employee_account_groups VALUES(?,?)');let added=0;
   for(const row of employeeAccounts.catalog)added+=insert.run(row.station,row.account).changes;
   if(added){const current=JSON.parse(db.prepare('SELECT data FROM pbb_employees WHERE singleton=1').get().data);current.revision++;db.prepare('UPDATE pbb_employees SET data=? WHERE singleton=1').run(JSON.stringify(current));}
+  db.prepare('INSERT INTO employee_catalog_migrations VALUES(?)').run(id);
+ })();
+ // One-time cleanup (2026-12): keep only LAX/MU in the workspace list. Accounts that still have
+ // Main/2nd/3rd members are kept so no employee points at a missing account; move them, then delete in HR.
+ if(pruneToLaxMu)db.transaction(()=>{
+  db.exec('CREATE TABLE IF NOT EXISTS employee_catalog_migrations(id TEXT PRIMARY KEY)');
+  const id='lax-mu-only-2026-dec-v1';if(db.prepare('SELECT 1 FROM employee_catalog_migrations WHERE id=?').get(id))return;
+  const current=JSON.parse(db.prepare('SELECT data FROM pbb_employees WHERE singleton=1').get().data);
+  const used=new Set(current.employees.filter(row=>!row.mergedInto).flatMap(row=>employeeAccounts.memberships(row).map(employeeAccounts.key)));
+  const remove=db.prepare('DELETE FROM employee_account_groups WHERE station=? AND account=?');let removed=0;const kept=[];
+  for(const row of db.prepare('SELECT station,account FROM employee_account_groups').all()){
+   if(row.station==='LAX'&&row.account==='MU')continue;
+   if(used.has(employeeAccounts.key(row))){kept.push(row.station+'/'+row.account);continue;}
+   removed+=remove.run(row.station,row.account).changes;
+  }
+  if(removed){current.revision++;db.prepare('UPDATE pbb_employees SET data=? WHERE singleton=1').run(JSON.stringify(current));}
+  if(kept.length)console.warn('[accounts] LAX/MU-only cleanup kept accounts with members:',kept.join(', '));
   db.prepare('INSERT INTO employee_catalog_migrations VALUES(?)').run(id);
  })();
  // Retire EID from persisted employee records and retained merge snapshots.

@@ -10,3 +10,13 @@ test('one-time import adds only empty accounts and does not recreate accounts de
  db.prepare('DELETE FROM employee_account_groups WHERE station=? AND account=?').run('JFK','AF');const again=createEmployeeStore(db,{seed,importCatalog:true}).getAll();assert.deepEqual(again.employees,before.employees);assert.equal(again.accounts.length,199);assert.equal(again.revision,before.revision);
  }finally{db.close();}
 });
+test('LAX/MU-only cleanup removes empty accounts once and keeps accounts with members',()=>{
+ const db=new Database(':memory:');try{
+ const seed=[{id:'a',name:'A',position:'Agent',station:'LAX',account:'MU'},{id:'b',name:'B',position:'Agent',station:'SFO',account:'MU'}];
+ createEmployeeStore(db,{seed,importCatalog:true});
+ const after=createEmployeeStore(db,{seed,importCatalog:true,pruneToLaxMu:true}).getAll();
+ assert.deepEqual(after.accounts.map(groups.key).sort(),[groups.key({station:'LAX',account:'MU'}),groups.key({station:'SFO',account:'MU'})].sort());
+ db.prepare('INSERT INTO employee_account_groups VALUES(?,?)').run('JFK','AF');
+ assert.equal(createEmployeeStore(db,{seed,importCatalog:true,pruneToLaxMu:true}).getAll().accounts.length,3);
+ }finally{db.close();}
+});
