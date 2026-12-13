@@ -63,7 +63,6 @@
     const login = document.createElement('a'); login.href = '/login.html'; login.className = 'home-sign-in'; login.textContent = 'Sign in'; document.getElementById('flight-account').append(login);
   }
   window.addEventListener('workspace-profile', ({detail: {profile, user}}) => {
-    renderHomeTasks(window.RequestInbox?.data);
     const eligible = Boolean(user && profile && (profile.canViewOperations ?? (profile.station === 'LAX' && profile.account === 'MU')));
     const excluded = ![profile?.loginId, profile?.email, profile?.companyEmail, user?.email].some(v => String(v || '').toLowerCase() === 'test@hm.com') && [profile?.name, profile?.nickname].some(v => ['DEMOHAS', 'HASOPSRAMP'].includes(String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '')));
     document.querySelectorAll('[data-home-operations]').forEach(link => { link.hidden = !eligible || excluded; });
@@ -74,52 +73,4 @@
   if (new URLSearchParams(location.search).get('preview') === '1') {
     document.querySelectorAll('a[href="/home"],a[href="/admin"],a[href="/has-checklist"],a[href="/info"]').forEach(link => link.href += '?preview=1');
   }
-  const taskTabs = [...document.querySelectorAll('.home-task-tabs [role="tab"]')];
-  function selectTaskTab(index, focus = false) {
-    taskTabs.forEach((tab, i) => { tab.setAttribute('aria-selected', String(i === index)); tab.tabIndex = i === index ? 0 : -1; document.getElementById(tab.getAttribute('aria-controls')).hidden = i !== index; });
-    if (focus) taskTabs[index].focus();
-  }
-  taskTabs.forEach((tab, index) => {
-    tab.addEventListener('click', () => selectTaskTab(index));
-    tab.addEventListener('keydown', event => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) { event.preventDefault(); selectTaskTab(event.key === 'Home' ? 0 : event.key === 'End' ? 1 : 1 - index, true); } });
-  });
-  function setTaskCount(id, value) {
-    const badge = document.getElementById(id), count = Number(value) || 0;
-    badge.hidden = count <= 0;
-    badge.textContent = count > 0 ? String(count) : '';
-  }
-  function renderHomeTasks(data) {
-    const approvePanel = document.getElementById('home-approve-panel'), signPanel = document.getElementById('home-sign-panel');
-    approvePanel.replaceChildren(); signPanel.replaceChildren();
-    const note = (host, text) => { const p = document.createElement('p'); p.className = 'home-task-empty'; p.textContent = text; p.setAttribute('role', 'status'); host.append(p); };
-    if (!data) {
-      const signedIn = Boolean(window.workspaceProfile?.user);
-      setTaskCount('home-approve-count', 0); setTaskCount('home-sign-count', 0);
-      note(approvePanel, signedIn ? 'Loading pending approvals…' : 'Sign in to view pending approvals.');
-      note(signPanel, signedIn ? 'Loading your documents…' : 'Sign in to view documents awaiting your signature.'); return;
-    }
-    if (!Array.isArray(data.readSignMemos)) {
-      setTaskCount('home-approve-count', 0); setTaskCount('home-sign-count', 0);
-      note(approvePanel, 'Loading pending approvals…'); note(signPanel, 'Loading your documents…'); return;
-    }
-    const approvals = (data.rows || []).filter(({r}) => r.canReview).map(({kind, r}) => ({label: window.RequestInbox?.title(kind, r) || r.title || 'Request awaiting approval', detail: 'Awaiting your approval', href: '/has-form?request=' + encodeURIComponent(r.id)}));
-    for (const item of data.scheduleItems || []) if (item.canReview) approvals.push({label: item.label, detail: 'Schedule request', href: item.href});
-    const memos = (data.readSignMemos || []).filter(m => ['pending', 'overdue'].includes(m.myStatus)).map(m => ({label: m.subject || m.memoNumber || 'Document awaiting signature', detail: m.myStatus === 'overdue' ? 'Overdue · Awaiting your signature' : 'Awaiting your signature', href: '/read-sign?memo=' + encodeURIComponent(m.id), overdue: m.myStatus === 'overdue'}));
-    const approvalError = data.scheduleError || data.groups?.some(group => group.error);
-    setTaskCount('home-approve-count', approvals.length); setTaskCount('home-sign-count', data.signCount);
-    function rows(host, items, empty, incomplete, href) {
-      for (const item of items.slice(0, 4)) {
-        const link = document.createElement('a'); link.className = 'home-task-row'; link.href = item.href;
-        const icon = document.createElement('span'); icon.className = 'art-icon ' + (host === signPanel ? 'icon-sign' : 'icon-pending-approval'); icon.setAttribute('aria-hidden', 'true');
-        const copy = document.createElement('span'), title = document.createElement('strong'), detail = document.createElement('small'); title.textContent = item.label; detail.textContent = item.detail; detail.classList.toggle('is-overdue', Boolean(item.overdue)); copy.append(title, detail); link.append(icon, copy); host.append(link);
-      }
-      if (!items.length) note(host, incomplete ? 'Some items could not be loaded. Open the list to retry.' : empty);
-      else if (incomplete) note(host, 'Some items could not be loaded.');
-      const all = document.createElement('a'); all.className = 'home-task-all'; all.href = href; all.textContent = 'View All →'; host.append(all);
-    }
-    rows(approvePanel, approvals, 'No pending approvals. You’re all caught up.', approvalError, '/has-form');
-    rows(signPanel, memos, 'No documents awaiting your signature.', data.readSignError, '/read-sign');
-  }
-  window.addEventListener('request-inbox-updated', ({detail}) => renderHomeTasks(detail));
-  renderHomeTasks(window.RequestInbox?.data);
 })();

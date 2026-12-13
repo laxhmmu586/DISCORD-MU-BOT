@@ -234,3 +234,5 @@ body.home-page .home-sidebar>.workspace-features{margin-bottom:7px}
 
 /* Date-free workspaces use the same right-aligned account group as dated headers. */
 @media(min-width:761px){body.home-page .home-topbar:not(:has(>.topbar-date))>#flight-account{margin-left:auto}}
+/* To-do panel removed: the emergency panel stands alone. */
+@media(min-width:761px){.home-panels{grid-template-columns:minmax(0,620px)}}
