@@ -243,4 +243,3 @@ body.home-page .home-sidebar>.workspace-features{margin-bottom:7px}
 .home-page .home-overview:before{background:url('/has/assets/hero-lax-night-v1.webp') right center/auto 100% no-repeat,#edf1fa}
 .home-page .home-overview .hero-caption{color:#fff}
 @media(max-width:760px){.home-page .home-overview:before{background:linear-gradient(90deg,#edf1faf2,#edf1fac7 55%,#edf1fa30),url('/has/assets/hero-lax-night-mobile-v1.webp') 70% center/cover no-repeat,#0f1d3d}}
-.home-page .hero-copy h1 .hero-powered{display:inline-block;font-size:.6em;font-weight:500;line-height:1.2;opacity:.85}
