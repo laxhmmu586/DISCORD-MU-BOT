@@ -57,3 +57,20 @@ test('groups: seeded, add, rename moves contacts, delete only when empty',{skip:
  assert.throws(()=>d.insertContact({group:'Gone',fields:{}},'a@x'),{status:409});
  assert.equal(ramp.revision,1);
 });
+
+test('move: reorder inside a group and drop into another group',{skip:!Database&&'better-sqlite3 not installed'},()=>{
+ const d=createContactDirectory({db:new Database(':memory:')});
+ d.importData({contacts:[{group:'Staff',name:'A',phone:'',email:'',hasEmail:''},{group:'Staff',name:'B',phone:'',email:'',hasEmail:''},{group:'Staff',name:'C',phone:'',email:'',hasEmail:''},{group:'CBS',name:'D',phone:'',email:'',hasEmail:''}],codes:[]});
+ const names=(list,g)=>list.contacts.filter(c=>c.group===g).map(c=>c.name).join('');
+ let list=d.list();const by=n=>list.contacts.find(c=>c.name===n);
+ list=d.move(by('C').id,{group:'Staff',beforeId:by('A').id,revision:by('C').revision},'a@x');
+ assert.equal(names(list,'Staff'),'CAB');
+ list=d.move(by('C').id,{group:'Staff',beforeId:null,revision:by('C').revision},'a@x');
+ assert.equal(names(list,'Staff'),'ABC');
+ list=d.move(by('A').id,{group:'CBS',beforeId:by('D').id,revision:by('A').revision},'a@x');
+ assert.equal(names(list,'Staff'),'BC');assert.equal(names(list,'CBS'),'AD');
+ assert.throws(()=>d.move(by('A').id,{group:'Staff',beforeId:null,revision:1},'a@x'),{status:409});
+ list=d.move(by('B').id,{group:'Operation',beforeId:null,revision:by('B').revision},'a@x');
+ assert.equal(names(list,'Operation'),'B');
+ assert.throws(()=>d.move(by('B').id,{group:'Nope',beforeId:null,revision:by('B').revision},'a@x'),{status:409});
+});

@@ -33,11 +33,11 @@
       const group=g.name,all=data.contacts.filter(c=>c.group===group);
       const list=all.filter(c=>matches(q,c.name,c.phone,c.email,c.hasEmail,c.group));
       if(q&&!list.length)continue;
-      body+=`<tr class="contact-group-row"><th colspan="5"><strong class="contact-group-title"${g.id?` data-group-id="${g.id}" title="Double-click to rename"`:''}>${escape(group)}</strong> <span class="contact-group-count">${all.length}</span><div class="contact-group-actions"><button type="button" class="contact-add contact-add-inline" data-group="${escape(group)}">+ Add row</button>${g.id?`<button type="button" class="contact-group-delete" data-group-id="${g.id}" aria-label="Delete group ${escape(group)}" title="Delete group">×</button>`:''}</div></th></tr>`;
-      body+=list.map(c=>`<tr>${cell('contact',c,'name','Name',escape(c.name))}${cell('contact',c,'phone','Phone',c.phone?`<a href="${escape(telHref(c.phone))}">${escape(c.phone)}</a>`:'')}${cell('contact',c,'email','Email',mail(c.email))}${cell('contact',c,'hasEmail','HAS Email',mail(c.hasEmail))}${del('contact',c,c.name||'contact')}</tr>`).join('');
+      body+=`<tr class="contact-group-row" data-group="${escape(group)}"><th colspan="6"><strong class="contact-group-title"${g.id?` data-group-id="${g.id}" title="Double-click to rename"`:''}>${escape(group)}</strong> <span class="contact-group-count">${all.length}</span><div class="contact-group-actions"><button type="button" class="contact-add contact-add-inline" data-group="${escape(group)}">+ Add row</button>${g.id?`<button type="button" class="contact-group-delete" data-group-id="${g.id}" aria-label="Delete group ${escape(group)}" title="Delete group">×</button>`:''}</div></th></tr>`;
+      body+=list.map(c=>`<tr data-contact-id="${c.id}" data-group="${escape(group)}"><td class="contact-drag-cell"><button type="button" class="contact-drag" data-id="${c.id}" aria-label="Move ${escape(c.name||'contact')} (drag, or use the arrow keys)" title="Drag to move">⋮⋮</button></td>${cell('contact',c,'name','Name',escape(c.name))}${cell('contact',c,'phone','Phone',c.phone?`<a href="${escape(telHref(c.phone))}">${escape(c.phone)}</a>`:'')}${cell('contact',c,'email','Email',mail(c.email))}${cell('contact',c,'hasEmail','HAS Email',mail(c.hasEmail))}${del('contact',c,c.name||'contact')}</tr>`).join('');
     }
-    if(!body)body='<tr><td colspan="5" class="contact-muted">No contacts match your search.</td></tr>';
-    $('contact-groups').innerHTML=`<table class="contact-table"><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>HAS Email</th><th class="contact-actions-col"><span class="sr-only">Actions</span></th></tr></thead><tbody>${body}</tbody></table><div class="contact-add-group"><button type="button" id="add-group" class="contact-add">+ Add group</button></div>`;
+    if(!body)body='<tr><td colspan="6" class="contact-muted">No contacts match your search.</td></tr>';
+    $('contact-groups').innerHTML=`<table class="contact-table"><thead><tr><th class="contact-drag-col"><span class="sr-only">Move</span></th><th>Name</th><th>Phone</th><th>Email</th><th>HAS Email</th><th class="contact-actions-col"><span class="sr-only">Actions</span></th></tr></thead><tbody>${body}</tbody></table><div class="contact-add-group"><button type="button" id="add-group" class="contact-add">+ Add group</button></div>`;
   }
   function renderCodes(q){
     const rows=data.codes.filter(e=>matches(q,e.name,e.code,e.level,e.workGroup,e.department));
@@ -103,6 +103,63 @@
     try{data=await request('POST',`/${kind}/${id}/delete`,{revision:row.revision});status('');render();}
     catch(error){if(!error.handled)status(error.message,true);}
   }
+  // ---- drag and drop (pointer events: works with mouse and touch) ----
+  async function moveTo(id,group,beforeId){
+    const row=record('contact',id);if(!row)return;
+    const same=data.contacts.filter(c=>c.group===group&&c.id!==id),index=beforeId==null?same.length:same.findIndex(c=>c.id===beforeId);
+    const now=data.contacts.filter(c=>c.group===group);
+    if(row.group===group&&now.indexOf(row)===index)return; // dropped where it already was
+    // optimistic: show the new order at once, roll back if the save fails
+    const previous=data;
+    data={...data,contacts:data.contacts.filter(c=>c.id!==id)};
+    const moved={...row,group},at=beforeId==null?-1:data.contacts.findIndex(c=>c.id===beforeId);
+    if(at<0){const last=data.contacts.map(c=>c.group).lastIndexOf(group);data.contacts.splice(last<0?data.contacts.length:last+1,0,moved);}else data.contacts.splice(at,0,moved);
+    render();status('Saving…');
+    try{data=await request('POST',`/contact/${id}/move`,{group,beforeId,revision:row.revision});status('');render();flash('contact',id,'name');}
+    catch(error){if(!error.handled){data=previous;render();status(error.message,true);}}
+  }
+  let drag=null;
+  function dropTarget(x,y){
+    const el=document.elementFromPoint(x,y),tr=el?.closest('#contact-groups tbody tr[data-group]');if(!tr)return null;
+    if(tr.classList.contains('contact-group-row')){const first=data.contacts.find(c=>c.group===tr.dataset.group&&c.id!==drag.id);return {tr,where:'after',group:tr.dataset.group,beforeId:first?first.id:null};}
+    const id=Number(tr.dataset.contactId),rect=tr.getBoundingClientRect(),upper=y<rect.top+rect.height/2;
+    if(upper)return {tr,where:'before',group:tr.dataset.group,beforeId:id===drag.id?drag.nextId:id};
+    const rows=data.contacts.filter(c=>c.group===tr.dataset.group&&c.id!==drag.id),i=rows.findIndex(c=>c.id===id);
+    return {tr,where:'after',group:tr.dataset.group,beforeId:id===drag.id?drag.nextId:(rows[i+1]?.id??null)};
+  }
+  function clearMarks(){document.querySelectorAll('#contact-groups .drop-before,#contact-groups .drop-after').forEach(el=>el.classList.remove('drop-before','drop-after'));}
+  $('contact-groups').addEventListener('pointerdown',event=>{
+    const handle=event.target.closest('.contact-drag');if(!handle||!data||event.button>0)return;
+    event.preventDefault();handle.setPointerCapture(event.pointerId);
+    const id=Number(handle.dataset.id),row=record('contact',id),rows=data.contacts.filter(c=>c.group===row.group),i=rows.findIndex(c=>c.id===id);
+    drag={id,handle,tr:handle.closest('tr'),nextId:rows[i+1]?.id??null,target:null};drag.tr.classList.add('is-dragging');document.body.classList.add('contact-dragging');
+  });
+  $('contact-groups').addEventListener('pointermove',event=>{
+    if(!drag)return;
+    clearMarks();drag.target=dropTarget(event.clientX,event.clientY);
+    if(drag.target)drag.target.tr.classList.add(drag.target.where==='before'?'drop-before':'drop-after');
+    if(event.clientY<60)scrollBy(0,-12);else if(event.clientY>innerHeight-60)scrollBy(0,12);
+  });
+  const endDrag=commit=>{
+    if(!drag)return;const {id,target,tr}=drag;drag=null;clearMarks();tr.classList.remove('is-dragging');document.body.classList.remove('contact-dragging');
+    if(commit&&target)moveTo(id,target.group,target.beforeId);
+  };
+  $('contact-groups').addEventListener('pointerup',()=>endDrag(true));
+  $('contact-groups').addEventListener('pointercancel',()=>endDrag(false));
+  $('contact-groups').addEventListener('keydown',event=>{
+    const handle=event.target.closest('.contact-drag');if(!handle||!data||!['ArrowUp','ArrowDown'].includes(event.key))return;
+    event.preventDefault();
+    const id=Number(handle.dataset.id),row=record('contact',id),groups=(data.groupList||[]).map(g=>g.name),gi=groups.indexOf(row.group);
+    const rows=data.contacts.filter(c=>c.group===row.group),i=rows.findIndex(c=>c.id===id);
+    const moveContact=(...args)=>moveTo(...args).then(()=>document.querySelector(`.contact-drag[data-id="${id}"]`)?.focus());
+    if(event.key==='ArrowUp'){
+      if(i>0)moveContact(id,row.group,rows[i-1].id);
+      else if(gi>0)moveContact(id,groups[gi-1],null);
+    }else{
+      if(i<rows.length-1)moveContact(id,row.group,rows[i+2]?.id??null);
+      else if(gi>=0&&gi<groups.length-1){const first=data.contacts.find(c=>c.group===groups[gi+1]);moveContact(id,groups[gi+1],first?first.id:null);}
+    }
+  });
   // ---- groups ----
   const groupById=id=>(data.groupList||[]).find(g=>g.id===id);
   function inlineInput(host,value,label,onSave){
