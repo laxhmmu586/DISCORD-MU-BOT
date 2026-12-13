@@ -22,15 +22,17 @@
   const matches=(q,...values)=>!q||values.some(value=>String(value??'').toLowerCase().includes(q)||(/\d/.test(q)&&String(value??'').replace(/\D/g,'').includes(q.replace(/\D/g,''))&&q.replace(/\D/g,'').length>=3));
 
   function renderContacts(q){
-    const host=$('contact-groups');host.replaceChildren();
+    const host=$('contact-groups');
     const rows=data.contacts.filter(c=>matches(q,c.name,c.phone,c.personalEmail,c.workEmail,c.group,...c.employees.map(e=>e.employeeId)));
     const groups=new Map();for(const c of rows){if(!groups.has(c.group))groups.set(c.group,[]);groups.get(c.group).push(c);}
+    const mail=v=>v?`<a href="mailto:${escape(v)}">${escape(v)}</a>`:'<span class="contact-muted">—</span>';
+    let body='';
     for(const [group,list] of groups){
-      const section=document.createElement('section');section.className='contact-group';
-      section.innerHTML=`<h3>${escape(group)} <span>${list.length}</span></h3><div class="contact-grid">${list.map(c=>`<article class="contact-card"><div class="contact-avatar" aria-hidden="true">${escape((c.name.match(/[A-Za-z]/)||['·'])[0].toUpperCase())}</div><div class="contact-body"><strong>${escape(c.name)}</strong>${c.employees.length?`<span class="contact-ids">${c.employees.map(e=>`<em title="Level ${escape(e.level)} · ${escape(e.workGroup)}">Code ${escape(e.employeeId)}</em>`).join('')}</span>`:''}${c.phone?`<a href="${escape(telHref(c.phone))}">☎ ${escape(c.phone)}</a>`:''}${c.workEmail?`<a href="mailto:${escape(c.workEmail)}">✉ ${escape(c.workEmail)}</a>`:''}${c.personalEmail?`<a href="mailto:${escape(c.personalEmail)}">✉ ${escape(c.personalEmail)}</a>`:''}${!c.phone&&!c.workEmail&&!c.personalEmail?'<small>No contact details yet</small>':''}</div></article>`).join('')}</div>`;
-      host.append(section);
+      body+=`<tr class="contact-group-row"><th colspan="5">${escape(group)} <span>${list.length}</span></th></tr>`;
+      body+=list.map(c=>`<tr><td data-label="Name">${c.name?escape(c.name):'<span class="contact-muted">—</span>'}</td><td data-label="Phone">${c.phone?`<a href="${escape(telHref(c.phone))}">${escape(c.phone)}</a>`:'<span class="contact-muted">—</span>'}</td><td data-label="Email">${mail(c.personalEmail)}</td><td data-label="HAS Email">${mail(c.workEmail)}</td><td data-label="Code">${c.employees.length?c.employees.map(e=>`<strong>${escape(e.employeeId)}</strong>`).join(', '):'<span class="contact-muted">—</span>'}</td></tr>`).join('');
     }
-    if(!rows.length)host.innerHTML='<p class="hr-state">No contacts match your search.</p>';
+    if(!rows.length)body='<tr><td colspan="5" class="contact-muted">No contacts match your search.</td></tr>';
+    host.innerHTML=`<table class="contact-table"><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>HAS Email</th><th>Code</th></tr></thead><tbody>${body}</tbody></table>`;
   }
   function renderIds(q){
     const rows=data.employees.filter(e=>matches(q,e.name,e.employeeId,e.level,e.workGroup,e.department));
