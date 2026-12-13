@@ -129,3 +129,5 @@ body.workspace-glass.profile-page{display:flow-root;min-width:320px;min-height:1
 }
 
 @media(max-width:760px){.home-topbar .top-nav::-webkit-scrollbar,.workspace-glass.profile-page .profile-topbar>.top-nav::-webkit-scrollbar{display:none;width:0;height:0}}
+.home-brand img.brand-logo{width:auto;height:50px;max-width:140px;object-fit:contain}
+@media(max-width:760px){.home-brand img.brand-logo{height:38px;max-width:100px}}
