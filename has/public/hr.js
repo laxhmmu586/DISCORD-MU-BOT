@@ -97,6 +97,34 @@
   function otherEdits(row){const form=$('#person-form');return ['nickname','companyEmail','position','reportsTo','pbbId','pbbExpiry','pbbMscId','pbbMscExpiry'].some(field=>form.elements[field].value.trim()!==String(field==='position'?employeePositions.normalize(row.position):row[field]||'').trim())||form.elements.scope.value!==key(row)||['secondScope','thirdScope'].some((name,i)=>form.elements[name].value!==(row.additionalAccounts?.[i]?key(row.additionalAccounts[i]):''));}
   async function mergePerson(){if(saving||!mergeId)return;const row=data.employees.find(person=>person.id===selected),target=data.employees.find(person=>person.id===mergeId);if(!canMerge(row)||!target)return;saving=true;$('#merge-person').disabled=true;$('#person-status').textContent='Merging…';try{data=await api({method:'POST',body:JSON.stringify({id:row.id,employeeId:target.id,revision:data.revision})},'/merge');showPerson(data.selectedId);$('#person-status').textContent='Merged into '+target.name+'.';}catch(error){$('#person-status').textContent=error.message;}finally{saving=false;$('#merge-person').disabled=false;}}
   $('#merge-person').onclick=()=>void mergePerson();
+  // Sign-in account: create a Firebase login, or delete the employee together with their Firebase login.
+  let personAccount=null,accountRequest=0;
+  const accountToast=message=>{const toast=$('#hr-toast');toast.textContent=message;toast.hidden=false;setTimeout(()=>toast.hidden=true,4000);};
+  async function loadPersonAccount(row,refresh=false){
+    const box=$('#person-account'),request=++accountRequest;personAccount=null;box.hidden=true;$('#create-person-account').hidden=true;$('#delete-person').hidden=true;
+    if(preview||!row||!user)return;
+    try{const result=await api({method:'GET'},'/account?id='+encodeURIComponent(row.id)+(refresh?'&refresh=1':''));if(request!==accountRequest||selected!==row.id)return;personAccount=result;box.hidden=false;
+      $('#person-account-text').textContent=result.accounts.length?'Signs in with '+result.accounts.map(account=>account.email||'a Google login').join(', ')+'.':'No sign-in account yet.';
+      $('#create-person-account').hidden=result.accounts.length>0;$('#delete-person').hidden=false;
+    }catch{if(request===accountRequest)box.hidden=true;}
+  }
+  function newPassword(){const chars='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789',bytes=crypto.getRandomValues(new Uint32Array(12));return Array.from(bytes,value=>chars[value%chars.length]).join('');}
+  $('#create-person-account').onclick=()=>{const row=data.employees.find(person=>person.id===selected);if(!row||!personAccount)return;const form=$('#hr-create-login-form');form.reset();form.elements.email.value=personAccount.suggestedEmail||'';form.elements.password.value=newPassword();$('#hr-create-login-description').textContent='Create a Firebase sign-in for '+(row.name||'this employee')+'. Share the temporary password with them privately.';$('#hr-create-login-fields').hidden=false;$('#hr-create-login-result').hidden=true;$('#save-hr-create-login').hidden=false;$('#cancel-hr-create-login').textContent='Cancel';$('#hr-create-login-status').textContent='';$('#hr-create-login-dialog').showModal();};
+  $('#generate-login-password').onclick=()=>{$('#hr-create-login-form').elements.password.value=newPassword();};
+  const closeCreateLogin=()=>{if(!saving)$('#hr-create-login-dialog').close();};$('#cancel-hr-create-login').onclick=closeCreateLogin;$('#close-hr-create-login').onclick=closeCreateLogin;$('#hr-create-login-dialog').addEventListener('cancel',event=>{if(saving)event.preventDefault();});
+  $('#hr-create-login-form').onsubmit=async event=>{event.preventDefault();if(saving)return;const form=event.currentTarget,row=data.employees.find(person=>person.id===selected);if(!row)return;const email=form.elements.email.value.trim(),password=form.elements.password.value;saving=true;$('#save-hr-create-login').disabled=true;$('#hr-create-login-status').textContent='Creating account…';
+    try{const result=await api({method:'POST',body:JSON.stringify({id:row.id,email,password})},'/create-account');$('#hr-create-login-status').textContent='';$('#hr-create-login-fields').hidden=true;$('#save-hr-create-login').hidden=true;$('#cancel-hr-create-login').textContent='Done';
+      const box=$('#hr-create-login-result');box.hidden=false;box.innerHTML='<strong>Account created.</strong><p>Email: <code></code></p><p>Temporary password: <code></code></p><button type="button">Copy sign-in details</button>';const codes=box.querySelectorAll('code');codes[0].textContent=result.email;codes[1].textContent=password;const copy=box.querySelector('button');copy.onclick=async()=>{try{await navigator.clipboard.writeText('Email: '+result.email+'\nTemporary password: '+password);copy.textContent='Copied';}catch{}};
+      void loadPersonAccount(row,true);
+    }catch(error){$('#hr-create-login-status').textContent=error.message;}finally{saving=false;$('#save-hr-create-login').disabled=false;}};
+  $('#delete-person').onclick=()=>{const row=data.employees.find(person=>person.id===selected);if(!row||!personAccount)return;const form=$('#hr-delete-person-form');form.reset();$('#confirm-hr-delete-person').disabled=true;$('#hr-delete-person-status').textContent='';
+    $('#hr-delete-person-description').textContent='Delete '+(row.name||'this employee')+' from People'+(personAccount.accounts.length?' and delete their Firebase sign-in:':'. They have no Firebase sign-in.');
+    $('#hr-delete-person-accounts').innerHTML=personAccount.accounts.map(account=>'<li>'+escape(account.email||account.uid)+'</li>').join('');$('#hr-delete-person-label').textContent='Type “'+(row.name||'')+'” to confirm';$('#hr-delete-person-dialog').showModal();};
+  $('#hr-delete-person-form').elements.confirmName.addEventListener('input',event=>{const row=data.employees.find(person=>person.id===selected);$('#confirm-hr-delete-person').disabled=!row||event.target.value.trim().toLowerCase()!==String(row.name||'').trim().toLowerCase();});
+  $('#cancel-hr-delete-person').onclick=()=>{if(!saving)$('#hr-delete-person-dialog').close();};$('#hr-delete-person-dialog').addEventListener('cancel',event=>{if(saving)event.preventDefault();});
+  $('#hr-delete-person-form').onsubmit=async event=>{event.preventDefault();if(saving)return;const row=data.employees.find(person=>person.id===selected);if(!row)return;const confirmName=event.currentTarget.elements.confirmName.value;saving=true;$('#confirm-hr-delete-person').disabled=true;$('#hr-delete-person-status').textContent='Deleting…';
+    try{const result=await api({method:'POST',body:JSON.stringify({id:row.id,revision:data.revision,confirmName})},'/delete');saving=false;$('#hr-delete-person-dialog').close();data={...data,...result};personDirty=false;profileDirty=false;closePerson();accountToast((row.name||'Employee')+' deleted'+(result.deletedAccounts?' with their Firebase sign-in.':'.'));}
+    catch(error){saving=false;$('#hr-delete-person-status').textContent=error.message;$('#confirm-hr-delete-person').disabled=false;}};
   window.addEventListener('message',event=>{if(event.origin!==location.origin||event.source!==parent||event.data?.type!=='schedule-open-person'||!loaded)return;showPerson(String(event.data.id));});
   function openRequestedPerson(){const id=new URLSearchParams(location.search).get('person');if(id&&data.employees.some(row=>row.id===id))showPerson(id);}
   function showPerson(id,requestedScope){
@@ -130,6 +158,7 @@
     const direct=context.rows.filter(r=>model.reportingManagers(r,context.rows).some(manager=>manager.id===id));
     $('#person-reports').innerHTML=direct.length?`<h3>Direct reports · ${direct.length}</h3>`+direct.map(child=>`<button type="button" data-person="${escape(child.id)}">${escape(child.name)} <span>→</span></button>`).join(''):'';
     $('#person-status').textContent='';$('#save-person').hidden=!editable;$('#save-person').disabled=false;
+    void loadPersonAccount(row);
     if(!$('#person-dialog').open)$('#person-dialog').showModal();render();
   }
   const stationPane=document.createElement('section');stationPane.className='hr-permission-scope hr-permission-stations';stationPane.setAttribute('aria-label','Stations');stationPane.innerHTML='<h2 id="permission-manager-title">Permission</h2><p>1 · Station</p><div class="hr-permission-scope-list"></div>';
