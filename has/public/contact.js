@@ -27,17 +27,16 @@
   const mail=v=>v?`<a href="mailto:${escape(v)}">${escape(v)}</a>`:'';
 
   function renderContacts(q){
-    const codesFor=id=>data.codes.filter(c=>c.contactId===id);
     let body='';
     for(const group of data.groups){
       const all=data.contacts.filter(c=>c.group===group);
-      const list=all.filter(c=>matches(q,c.name,c.phone,c.email,c.hasEmail,c.group,...codesFor(c.id).map(x=>x.code)));
+      const list=all.filter(c=>matches(q,c.name,c.phone,c.email,c.hasEmail,c.group));
       if(q&&!list.length)continue;
-      body+=`<tr class="contact-group-row"><th colspan="6">${escape(group)} <span class="contact-group-count">${all.length}</span><button type="button" class="contact-add contact-add-inline" data-group="${escape(group)}">+ Add row</button></th></tr>`;
-      body+=list.map(c=>`<tr>${cell('contact',c,'name','Name',escape(c.name))}${cell('contact',c,'phone','Phone',c.phone?`<a href="${escape(telHref(c.phone))}">${escape(c.phone)}</a>`:'')}${cell('contact',c,'email','Email',mail(c.email))}${cell('contact',c,'hasEmail','HAS Email',mail(c.hasEmail))}<td data-label="Code">${codesFor(c.id).map(x=>`<strong>${escape(x.code)}</strong>`).join(', ')||muted}</td>${del('contact',c,c.name||'contact')}</tr>`).join('');
+      body+=`<tr class="contact-group-row"><th colspan="5">${escape(group)} <span class="contact-group-count">${all.length}</span><button type="button" class="contact-add contact-add-inline" data-group="${escape(group)}">+ Add row</button></th></tr>`;
+      body+=list.map(c=>`<tr>${cell('contact',c,'name','Name',escape(c.name))}${cell('contact',c,'phone','Phone',c.phone?`<a href="${escape(telHref(c.phone))}">${escape(c.phone)}</a>`:'')}${cell('contact',c,'email','Email',mail(c.email))}${cell('contact',c,'hasEmail','HAS Email',mail(c.hasEmail))}${del('contact',c,c.name||'contact')}</tr>`).join('');
     }
-    if(!body)body='<tr><td colspan="6" class="contact-muted">No contacts match your search.</td></tr>';
-    $('contact-groups').innerHTML=`<table class="contact-table"><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>HAS Email</th><th>Code</th><th class="contact-actions-col"><span class="sr-only">Actions</span></th></tr></thead><tbody>${body}</tbody></table>`;
+    if(!body)body='<tr><td colspan="5" class="contact-muted">No contacts match your search.</td></tr>';
+    $('contact-groups').innerHTML=`<table class="contact-table"><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>HAS Email</th><th class="contact-actions-col"><span class="sr-only">Actions</span></th></tr></thead><tbody>${body}</tbody></table>`;
   }
   function renderCodes(q){
     const rows=data.codes.filter(e=>matches(q,e.name,e.code,e.level,e.workGroup,e.department));
