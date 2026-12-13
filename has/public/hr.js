@@ -76,7 +76,7 @@
     }
   }
   function populateScopes(){
-    const values=['all',...(preview?['HQ|HQ','station:LAX']:[]),...(data.accounts||[]).map(key)];
+    const values=['LAX|MU'];
     const unique=[...new Set(values)];if(!unique.includes(scope))scope=unique[0]||'all';
     $('#org-scope').innerHTML=unique.map(value=>`<option value="${escape(value)}">${escape(label(value))}</option>`).join('');$('#org-scope').value=scope;
   }
