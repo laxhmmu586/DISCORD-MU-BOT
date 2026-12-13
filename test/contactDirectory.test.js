@@ -29,3 +29,31 @@ test('database directory: import once, edit with revision check, add and delete'
  list=d.remove('contact',alex.id,current.revision);
  assert.equal(list.stats.contacts,3);assert.equal(list.codes[0].contactId,null);
 });
+
+test('groups: seeded, add, rename moves contacts, delete only when empty',{skip:!Database&&'better-sqlite3 not installed'},()=>{
+ const d=createContactDirectory({db:new Database(':memory:')});
+ d.importData({contacts:parseContacts(contactRows),codes:[]});
+ let list=d.list();
+ assert.deepEqual(list.groups,['Staff','Bagroom','CBS','Operation']);
+ list=d.addGroup({name:'  Ramp  Team '},'a@x');
+ assert.equal(list.groups.at(-1),'Ramp Team');
+ assert.throws(()=>d.addGroup({name:'ramp team'},'a@x'),{status:400});
+ assert.throws(()=>d.addGroup({name:''},'a@x'),{status:400});
+ const bag=list.groupList.find(g=>g.name==='Bagroom');
+ list=d.renameGroup(bag.id,{name:'Baggage',revision:bag.revision},'a@x');
+ assert.ok(list.groups.includes('Baggage')&&!list.groups.includes('Bagroom'));
+ assert.equal(list.contacts.find(c=>c.name==='Chris').group,'Baggage');
+ assert.throws(()=>d.renameGroup(bag.id,{name:'X',revision:bag.revision},'a@x'),{status:409});
+ const baggage=list.groupList.find(g=>g.name==='Baggage');
+ assert.throws(()=>d.removeGroup(baggage.id,baggage.revision),{status:400});
+ const ramp=list.groupList.find(g=>g.name==='Ramp Team');
+ const chris=list.contacts.find(c=>c.name==='Chris');
+ list=d.update('contact',chris.id,{field:'group',value:'ramp team',revision:chris.revision},'a@x');
+ assert.equal(list.contacts.find(c=>c.id===chris.id).group,'Ramp Team');
+ assert.throws(()=>d.update('contact',chris.id,{field:'group',value:'Nope',revision:chris.revision+1},'a@x'),{status:409});
+ list=d.removeGroup(baggage.id,baggage.revision);
+ assert.ok(!list.groups.includes('Baggage'));
+ d.insertContact({group:'Ramp Team',fields:{name:'Z'}},'a@x');
+ assert.throws(()=>d.insertContact({group:'Gone',fields:{}},'a@x'),{status:409});
+ assert.equal(ramp.revision,1);
+});

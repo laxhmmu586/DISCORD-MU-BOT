@@ -75,7 +75,17 @@ function migrate(db){
   name TEXT NOT NULL DEFAULT '',code TEXT NOT NULL DEFAULT '',password TEXT NOT NULL DEFAULT '',level TEXT NOT NULL DEFAULT '',
   work_group TEXT NOT NULL DEFAULT '',department TEXT NOT NULL DEFAULT '',
   revision INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,updated_by TEXT NOT NULL DEFAULT '');
- CREATE TABLE IF NOT EXISTS contact_directory_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);`);
+ CREATE TABLE IF NOT EXISTS contact_directory_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS contact_directory_groups(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL UNIQUE COLLATE NOCASE,sort_order INTEGER NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,updated_by TEXT NOT NULL DEFAULT '');`);
+}
+// Groups used to be a fixed list; seed the table once with that list plus any group a contact already uses.
+function seedGroups(db,stamp){
+ if(db.prepare('SELECT 1 FROM contact_directory_groups LIMIT 1').get())return;
+ const names=[...new Set([...GROUPS,...db.prepare('SELECT DISTINCT group_name AS g FROM contact_directory_contacts').all().map(r=>r.g)])];
+ const t=stamp(),insert=db.prepare('INSERT OR IGNORE INTO contact_directory_groups(name,sort_order,created_at,updated_at,updated_by) VALUES (?,?,?,?,?)');
+ db.transaction(()=>names.forEach((name,i)=>insert.run(name,i+1,t,t,'migration')))();
 }
 const fail=(message,status=400)=>{throw Object.assign(Error(message),{status});};
 const conflict=()=>fail('This row was changed by someone else. The page has been refreshed.',409);
@@ -89,8 +99,8 @@ function cleanValue(field,value){
 }
 
 function createContactDirectory({db,now=()=>new Date()}){
- migrate(db);
  const stamp=()=>now().toISOString();
+ migrate(db);seedGroups(db,stamp);
  const TABLE={contact:'contact_directory_contacts',code:'contact_directory_codes'};
  const contactRow=r=>({id:r.id,group:r.group_name,sort:r.sort_order,name:r.name,phone:r.phone,email:r.email,hasEmail:r.has_email,revision:r.revision,updatedAt:r.updated_at});
  const codeRow=r=>({id:r.id,contactId:r.contact_id,sort:r.sort_order,name:r.name,code:r.code,password:r.password,level:r.level,workGroup:r.work_group,department:r.department,revision:r.revision,updatedAt:r.updated_at});
@@ -98,14 +108,17 @@ function createContactDirectory({db,now=()=>new Date()}){
   const contacts=db.prepare('SELECT * FROM contact_directory_contacts ORDER BY sort_order,id').all().map(contactRow);
   const codes=db.prepare('SELECT * FROM contact_directory_codes ORDER BY sort_order,id').all().map(codeRow);
   const updatedAt=[...contacts,...codes].reduce((max,r)=>r.updatedAt>max?r.updatedAt:max,'');
-  const groups=[...new Set([...GROUPS,...contacts.map(c=>c.group)])];
-  return {groups,contacts,codes,updatedAt,stats:{contacts:contacts.length,codes:codes.length,matched:new Set(codes.filter(c=>c.contactId).map(c=>c.contactId)).size}};
+  const groupRows=db.prepare('SELECT * FROM contact_directory_groups ORDER BY sort_order,id').all();
+  const known=new Set(groupRows.map(g=>g.name.toLowerCase()));
+  const groupList=[...groupRows.map(g=>({id:g.id,name:g.name,revision:g.revision})),...[...new Set(contacts.map(c=>c.group))].filter(n=>!known.has(n.toLowerCase())).map(name=>({id:null,name,revision:0}))];
+  return {groups:groupList.map(g=>g.name),groupList,contacts,codes,updatedAt,stats:{contacts:contacts.length,codes:codes.length,matched:new Set(codes.filter(c=>c.contactId).map(c=>c.contactId)).size}};
  }
  const nextSort=(table,where='',...args)=>db.prepare(`SELECT COALESCE(MAX(sort_order),0)+1 AS n FROM ${table} ${where}`).get(...args).n;
  function update(kind,id,body,user){
   const fields=kind==='contact'?CONTACT_FIELDS:CODE_FIELDS,table=TABLE[kind];
   const field=String(body?.field||'');if(!Object.hasOwn(fields,field))fail('This field cannot be edited.');
-  const value=cleanValue(field,body?.value);
+  let value=cleanValue(field,body?.value);
+  if(kind==='contact'&&field==='group')value=groupName(value);
   const current=db.prepare(`SELECT * FROM ${table} WHERE id=?`).get(Number(id));
   if(!current||current.revision!==Number(body?.revision))conflict();
   const sort=kind==='contact'&&field==='group'?nextSort(table,'WHERE group_name=?',value):current.sort_order;
@@ -113,7 +126,7 @@ function createContactDirectory({db,now=()=>new Date()}){
   return list();
  }
  const insertContact=db.transaction((body,user)=>{
-  const group=cleanValue('group',body?.group||'Staff'),t=stamp(),values={};
+  const group=groupName(cleanValue('group',body?.group||'Staff')),t=stamp(),values={};
   for(const field of ['name','phone','email','hasEmail'])values[field]=cleanValue(field,body?.fields?.[field]);
   return db.prepare('INSERT INTO contact_directory_contacts(group_name,sort_order,name,phone,email,has_email,created_at,updated_at,updated_by) VALUES (?,?,?,?,?,?,?,?,?)')
    .run(group,nextSort(TABLE.contact,'WHERE group_name=?',group),values.name,values.phone,values.email,values.hasEmail,t,t,user).lastInsertRowid;
@@ -131,6 +144,31 @@ function createContactDirectory({db,now=()=>new Date()}){
   db.transaction(()=>{if(kind==='contact')db.prepare('UPDATE contact_directory_codes SET contact_id=NULL WHERE contact_id=?').run(current.id);db.prepare(`DELETE FROM ${table} WHERE id=?`).run(current.id);})();
   return list();
  }
+ // ---- groups ----
+ function groupName(name){const row=db.prepare('SELECT name FROM contact_directory_groups WHERE name=? COLLATE NOCASE').get(name);if(!row)fail('That group no longer exists. The page has been refreshed.',409);return row.name;}
+ function cleanGroup(value){const name=String(value??'').replace(/\s+/g,' ').trim();if(!name)fail('Enter a group name.');if(name.length>40)fail('Group name is too long (40 characters max).');return name;}
+ const taken=(name,id=0)=>db.prepare('SELECT 1 FROM contact_directory_groups WHERE name=? COLLATE NOCASE AND id<>?').get(name,id);
+ function addGroup(body,user){
+  const name=cleanGroup(body?.name);if(taken(name))fail('A group with that name already exists.');
+  const t=stamp();db.prepare('INSERT INTO contact_directory_groups(name,sort_order,created_at,updated_at,updated_by) VALUES (?,?,?,?,?)').run(name,nextSort('contact_directory_groups'),t,t,user);
+  return list();
+ }
+ const renameGroup=db.transaction((id,body,user)=>{
+  const current=db.prepare('SELECT * FROM contact_directory_groups WHERE id=?').get(Number(id));
+  if(!current||current.revision!==Number(body?.revision))conflict();
+  const name=cleanGroup(body?.name);if(taken(name,current.id))fail('A group with that name already exists.');
+  const t=stamp();
+  db.prepare('UPDATE contact_directory_groups SET name=?,revision=revision+1,updated_at=?,updated_by=? WHERE id=?').run(name,t,user,current.id);
+  db.prepare('UPDATE contact_directory_contacts SET group_name=?,revision=revision+1,updated_at=?,updated_by=? WHERE group_name=? COLLATE NOCASE').run(name,t,user,current.name);
+ });
+ function removeGroup(id,revision){
+  const current=db.prepare('SELECT * FROM contact_directory_groups WHERE id=?').get(Number(id));
+  if(!current||current.revision!==Number(revision))conflict();
+  const count=db.prepare('SELECT COUNT(*) AS n FROM contact_directory_contacts WHERE group_name=? COLLATE NOCASE').get(current.name).n;
+  if(count)fail(`This group still has ${count} contact${count===1?'':'s'}. Delete or move them first.`);
+  db.prepare('DELETE FROM contact_directory_groups WHERE id=?').run(current.id);
+  return list();
+ }
  // One-time import (scripts/import-contact-directory.cjs). Idempotent: does nothing once data exists.
  const importData=db.transaction(({contacts,codes},user='import')=>{
   if(db.prepare("SELECT 1 FROM contact_directory_meta WHERE key='imported_at'").get()||db.prepare('SELECT 1 FROM contact_directory_contacts LIMIT 1').get()||db.prepare('SELECT 1 FROM contact_directory_codes LIMIT 1').get())return {skipped:true};
@@ -141,7 +179,7 @@ function createContactDirectory({db,now=()=>new Date()}){
   db.prepare("INSERT INTO contact_directory_meta(key,value) VALUES('imported_at',?)").run(t);
   return {skipped:false,contacts:contacts.length,codes:codes.length,linked:owners.filter(i=>i>=0).length};
  });
- return {list,update,insertContact,insertCode,remove,importData};
+ return {list,update,insertContact,insertCode,remove,importData,addGroup,renameGroup:(id,body,user)=>{renameGroup(id,body,user);return list();},removeGroup};
 }
 
 function registerContactDirectory(app,{db,directory=createContactDirectory({db})}){
@@ -152,6 +190,9 @@ function registerContactDirectory(app,{db,directory=createContactDirectory({db})
  const json=express.json({limit:'8kb'});
  app.get('/employee-admin-api/contacts',handle(()=>directory.list()));
  app.patch('/employee-admin-api/contacts/:kind(contact|code)/:id(\\d+)',json,handle(req=>directory.update(req.params.kind,req.params.id,req.body,who(req))));
+ app.post('/employee-admin-api/contacts/group',json,handle(req=>directory.addGroup(req.body,who(req))));
+ app.post('/employee-admin-api/contacts/group/:id(\\d+)',json,handle(req=>directory.renameGroup(req.params.id,req.body,who(req))));
+ app.post('/employee-admin-api/contacts/group/:id(\\d+)/delete',json,handle(req=>directory.removeGroup(req.params.id,req.body?.revision)));
  app.post('/employee-admin-api/contacts/contact',json,handle(req=>{directory.insertContact(req.body,who(req));return directory.list();}));
  app.post('/employee-admin-api/contacts/code',json,handle(req=>{directory.insertCode(req.body,who(req));return directory.list();}));
  app.delete('/employee-admin-api/contacts/:kind(contact|code)/:id(\\d+)',handle(req=>directory.remove(req.params.kind,req.params.id,req.query.revision)));

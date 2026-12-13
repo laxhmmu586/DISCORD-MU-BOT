@@ -28,15 +28,16 @@
 
   function renderContacts(q){
     let body='';
-    for(const group of data.groups){
-      const all=data.contacts.filter(c=>c.group===group);
+    const groups=data.groupList||data.groups.map(name=>({id:null,name,revision:0}));
+    for(const g of groups){
+      const group=g.name,all=data.contacts.filter(c=>c.group===group);
       const list=all.filter(c=>matches(q,c.name,c.phone,c.email,c.hasEmail,c.group));
       if(q&&!list.length)continue;
-      body+=`<tr class="contact-group-row"><th colspan="5">${escape(group)} <span class="contact-group-count">${all.length}</span><button type="button" class="contact-add contact-add-inline" data-group="${escape(group)}">+ Add row</button></th></tr>`;
+      body+=`<tr class="contact-group-row"><th colspan="5"><strong class="contact-group-title"${g.id?` data-group-id="${g.id}" title="Double-click to rename"`:''}>${escape(group)}</strong> <span class="contact-group-count">${all.length}</span><div class="contact-group-actions"><button type="button" class="contact-add contact-add-inline" data-group="${escape(group)}">+ Add row</button>${g.id?`<button type="button" class="contact-group-delete" data-group-id="${g.id}" aria-label="Delete group ${escape(group)}" title="Delete group">×</button>`:''}</div></th></tr>`;
       body+=list.map(c=>`<tr>${cell('contact',c,'name','Name',escape(c.name))}${cell('contact',c,'phone','Phone',c.phone?`<a href="${escape(telHref(c.phone))}">${escape(c.phone)}</a>`:'')}${cell('contact',c,'email','Email',mail(c.email))}${cell('contact',c,'hasEmail','HAS Email',mail(c.hasEmail))}${del('contact',c,c.name||'contact')}</tr>`).join('');
     }
     if(!body)body='<tr><td colspan="5" class="contact-muted">No contacts match your search.</td></tr>';
-    $('contact-groups').innerHTML=`<table class="contact-table"><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>HAS Email</th><th class="contact-actions-col"><span class="sr-only">Actions</span></th></tr></thead><tbody>${body}</tbody></table>`;
+    $('contact-groups').innerHTML=`<table class="contact-table"><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>HAS Email</th><th class="contact-actions-col"><span class="sr-only">Actions</span></th></tr></thead><tbody>${body}</tbody></table><div class="contact-add-group"><button type="button" id="add-group" class="contact-add">+ Add group</button></div>`;
   }
   function renderCodes(q){
     const rows=data.codes.filter(e=>matches(q,e.name,e.code,e.level,e.workGroup,e.department));
@@ -102,6 +103,40 @@
     try{data=await request('POST',`/${kind}/${id}/delete`,{revision:row.revision});status('');render();}
     catch(error){if(!error.handled)status(error.message,true);}
   }
+  // ---- groups ----
+  const groupById=id=>(data.groupList||[]).find(g=>g.id===id);
+  function inlineInput(host,value,label,onSave){
+    const input=document.createElement('input');input.className='contact-edit-input contact-group-input';input.value=value;input.maxLength=40;input.setAttribute('aria-label',label);
+    host.replaceChildren(input);input.focus();input.select();
+    let done=false;const finish=save=>{if(done)return;done=true;const v=input.value.trim();if(!save||!v||v===value){render();return;}input.disabled=true;onSave(v);};
+    input.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();finish(true);}if(event.key==='Escape'){event.preventDefault();event.stopPropagation();finish(false);}});
+    input.addEventListener('blur',()=>finish(true));
+  }
+  async function groupAction(path,body,saving){
+    status(saving);
+    try{data=await request('POST','/group'+path,body);status('');render();}
+    catch(error){if(!error.handled){status(error.message,true);render();}}
+  }
+  function renameGroup(title){
+    const g=groupById(Number(title.dataset.groupId));if(!g)return;
+    inlineInput(title,g.name,'Rename group',name=>groupAction('/'+g.id,{name,revision:g.revision},'Saving…'));
+  }
+  function deleteGroup(id){
+    const g=groupById(id);if(!g)return;
+    const count=data.contacts.filter(c=>c.group===g.name).length;
+    if(count){status(`${g.name} still has ${count} contact${count===1?'':'s'}. Delete or move them before deleting the group. / 组内还有 ${count} 人，请先删除或移走。`,true);return;}
+    if(!confirm(`Delete the group ${g.name}?`))return;
+    groupAction('/'+g.id+'/delete',{revision:g.revision},'Deleting…');
+  }
+  function addGroup(button){
+    inlineInput(button.parentElement,'','New group name',name=>groupAction('',{name},'Adding group…'));
+    button.parentElement.querySelector('input').placeholder='New group name';
+  }
+  $('contact-groups').addEventListener('dblclick',event=>{const title=event.target.closest('.contact-group-title[data-group-id]');if(title&&user&&data){event.preventDefault();window.getSelection()?.removeAllRanges();renameGroup(title);}});
+  $('contact-groups').addEventListener('click',event=>{
+    const del=event.target.closest('.contact-group-delete');if(del){deleteGroup(Number(del.dataset.groupId));return;}
+    const add=event.target.closest('#add-group');if(add&&user&&data)addGroup(add);
+  });
   for(const host of [$('contact-groups'),$('ids-body')]){
     // Single click keeps links working (call / email); double click edits.
     host.addEventListener('dblclick',event=>{const td=event.target.closest('td.contact-editable');if(td&&user&&data){event.preventDefault();window.getSelection()?.removeAllRanges();edit(td);}});
