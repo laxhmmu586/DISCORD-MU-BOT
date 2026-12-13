@@ -51,7 +51,7 @@
   $('contact-search').oninput=render;
 
   async function request(method,path='',body){
-    const response=await fetch(base()+path,{method,cache:'no-store',headers:{...(window.workspaceHeaders?.()||{}),Authorization:'Bearer '+await user.getIdToken(),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+    let response;try{response=await fetch(base()+path,{method,cache:'no-store',headers:{...(window.workspaceHeaders?.()||{}),Authorization:'Bearer '+await user.getIdToken(),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});}catch{throw Error('Network or server error — please try again. / 网络或服务器错误，请重试。');}
     const result=await response.json().catch(()=>({}));
     if(response.ok)return result;
     if(response.status===409){await load(true);status('This row was changed by someone else — showing the latest data.',true);throw Object.assign(Error('conflict'),{handled:true});}
@@ -76,7 +76,7 @@
       const value=input.value.trim();
       if(!save||value===original){render();return;}
       td.classList.add('is-saving');input.disabled=true;status('Saving…');
-      try{data=await request('PATCH',`/${kind}/${id}`,{field,value,revision:row.revision});status('');render();flash(kind,id,field);}
+      try{data=await request('POST',`/${kind}/${id}`,{field,value,revision:row.revision});status('');render();flash(kind,id,field);}
       catch(error){if(!error.handled){status(error.message,true);render();}}
     };
     input.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();finish(true);}if(event.key==='Escape'){event.preventDefault();event.stopPropagation();finish(false);}});
@@ -99,7 +99,7 @@
     const label=kind==='contact'?(row.name||'this empty contact'):([row.code,row.name].filter(Boolean).join(' · ')||'this empty code');
     if(!confirm(`Delete ${label}? This cannot be undone.`))return;
     status('Deleting…');
-    try{data=await request('DELETE',`/${kind}/${id}?revision=${row.revision}`);status('');render();}
+    try{data=await request('POST',`/${kind}/${id}/delete`,{revision:row.revision});status('');render();}
     catch(error){if(!error.handled)status(error.message,true);}
   }
   for(const host of [$('contact-groups'),$('ids-body')]){
@@ -120,7 +120,7 @@
       if(response.status===403)throw Error('You do not have permission to view contacts.');
       if(!response.ok)throw Error(result.error||'Contacts are unavailable.');
       data=result;if(!refresh)status('');render();
-    }catch(error){status(error.message,true);}
+    }catch(error){status(error instanceof TypeError?'Network or server error — please try again. / 网络或服务器错误，请重试。':error.message,true);}
     finally{busy=false;$('contact-refresh').disabled=false;}
   }
   $('contact-refresh').onclick=()=>{status('');load(true);};
