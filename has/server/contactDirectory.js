@@ -155,6 +155,10 @@ function registerContactDirectory(app,{db,directory=createContactDirectory({db})
  app.post('/employee-admin-api/contacts/contact',json,handle(req=>{directory.insertContact(req.body,who(req));return directory.list();}));
  app.post('/employee-admin-api/contacts/code',json,handle(req=>{directory.insertCode(req.body,who(req));return directory.list();}));
  app.delete('/employee-admin-api/contacts/:kind(contact|code)/:id(\\d+)',handle(req=>directory.remove(req.params.kind,req.params.id,req.query.revision)));
+ // POST forms of edit and delete: the api.mufcapp.net proxy only allows GET/POST/OPTIONS in CORS preflights,
+ // so the www page uses these.
+ app.post('/employee-admin-api/contacts/:kind(contact|code)/:id(\\d+)',json,handle(req=>directory.update(req.params.kind,req.params.id,req.body,who(req))));
+ app.post('/employee-admin-api/contacts/:kind(contact|code)/:id(\\d+)/delete',json,handle(req=>directory.remove(req.params.kind,req.params.id,req.body?.revision)));
  return directory;
 }
 
