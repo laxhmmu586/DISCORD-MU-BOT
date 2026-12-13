@@ -91,3 +91,11 @@ body.contact-dragging,body.contact-dragging *{cursor:grabbing!important;user-sel
 .contact-picker-list strong{display:block;font-size:12px;font-weight:600}
 .contact-picker-list small{display:block;font-size:10px;color:#7d94b2}
 .contact-picker-unlink{border:0;background:transparent;color:#b54a5a;font:600 11px 'Segoe UI',sans-serif;padding:6px;cursor:pointer;text-align:left}
+/* Admin page = Contact layout + People tab; Account tab (saved site sign-ins) */
+.admin-merged .hr-view-tabs [hidden],.admin-merged [hidden]{display:none!important}
+.admin-people-toolbar{border-top:0;background:transparent}
+.admin-merged #people-panel>.hr-chart-toolbar{padding-top:12px}
+.vault-pw{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.vault-btn{border:1px solid #ffffffd9;background:#ffffffa8;color:#2d6fd6;border-radius:7px;padding:2px 8px;font:600 11px inherit;cursor:pointer;box-shadow:0 1px 3px #4776bb14}
+.vault-btn:hover{background:#fff}
+.vault-table td[data-field=url] a{word-break:break-all}

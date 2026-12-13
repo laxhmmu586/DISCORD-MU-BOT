@@ -6,6 +6,8 @@ const express=require('express');
 const GROUPS=['Staff','Bagroom','CBS','Operation'];
 const MAX_VALUE=200;
 const CONTACT_FIELDS={name:'name',phone:'phone',email:'email',hasEmail:'has_email',group:'group_name',employeeId:'employee_id'};
+// Account tab: site sign-ins (owner only, see accountAccess). Never returned to anyone else, never logged.
+const ACCOUNT_FIELDS={site:'site',url:'url',username:'username',password:'password',note:'note'};
 const CODE_FIELDS={name:'name',code:'code',password:'password',level:'level',workGroup:'work_group',department:'department',group:'group_name',employeeId:'employee_id'};
 
 // ---- pure helpers (also used by the one-time import script) ----
@@ -78,6 +80,10 @@ function migrate(db){
  CREATE TABLE IF NOT EXISTS contact_directory_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS contact_directory_groups(
   id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL UNIQUE COLLATE NOCASE,sort_order INTEGER NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,updated_by TEXT NOT NULL DEFAULT '');
+ CREATE TABLE IF NOT EXISTS contact_directory_accounts(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,sort_order INTEGER NOT NULL,
+  site TEXT NOT NULL DEFAULT '',url TEXT NOT NULL DEFAULT '',username TEXT NOT NULL DEFAULT '',password TEXT NOT NULL DEFAULT '',note TEXT NOT NULL DEFAULT '',
   revision INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,updated_by TEXT NOT NULL DEFAULT '');`);
 }
 function addColumn(db,table,column,type){
@@ -164,7 +170,7 @@ function createContactDirectory({db,now=()=>new Date()}){
   db.prepare("INSERT INTO contact_directory_meta(key,value) VALUES('code_links_at',?)").run(stamp());
  });
  placeCodes();
- const TABLE={contact:'contact_directory_contacts',code:'contact_directory_codes'};
+ const TABLE={contact:'contact_directory_contacts',code:'contact_directory_codes',account:'contact_directory_accounts'};
  const contactRow=r=>({id:r.id,employeeId:r.employee_id||'',group:r.group_name,sort:r.sort_order,name:r.name,phone:r.phone,email:r.email,hasEmail:r.has_email,revision:r.revision,updatedAt:r.updated_at});
  const codeRow=r=>({id:r.id,contactId:r.contact_id,employeeId:r.employee_id||'',group:r.group_name,sort:r.sort_order,name:r.name,code:r.code,password:r.password,level:r.level,workGroup:r.work_group,department:r.department,revision:r.revision,updatedAt:r.updated_at});
  function list(){
@@ -182,7 +188,7 @@ function createContactDirectory({db,now=()=>new Date()}){
  }
  const nextSort=(table,where='',...args)=>db.prepare(`SELECT COALESCE(MAX(sort_order),0)+1 AS n FROM ${table} ${where}`).get(...args).n;
  function update(kind,id,body,user){
-  const fields=kind==='contact'?CONTACT_FIELDS:CODE_FIELDS,table=TABLE[kind];
+  const fields=kind==='contact'?CONTACT_FIELDS:kind==='account'?ACCOUNT_FIELDS:CODE_FIELDS,table=TABLE[kind];
   const field=String(body?.field||'');if(!Object.hasOwn(fields,field))fail('This field cannot be edited.');
   let value=cleanValue(field,body?.value);
   if(field==='group')value=groupName(value);
@@ -205,6 +211,14 @@ function createContactDirectory({db,now=()=>new Date()}){
   return db.prepare('INSERT INTO contact_directory_codes(contact_id,group_name,sort_order,name,code,password,level,work_group,department,created_at,updated_at,updated_by) VALUES (NULL,?,?,?,?,?,?,?,?,?,?,?)')
    .run(group,nextSort(TABLE.code,'WHERE group_name=?',group),values.name,values.code,values.password,values.level,values.workGroup,values.department,t,t,user).lastInsertRowid;
  });
+ const accountRow=r=>({id:r.id,sort:r.sort_order,site:r.site,url:r.url,username:r.username,password:r.password,note:r.note,revision:r.revision,updatedAt:r.updated_at});
+ const listAccounts=()=>db.prepare('SELECT * FROM contact_directory_accounts ORDER BY sort_order,id').all().map(accountRow);
+ function insertAccount(body,user){
+  const t=stamp(),values={};
+  for(const field of Object.keys(ACCOUNT_FIELDS))values[field]=cleanValue(field,body?.fields?.[field]);
+  return db.prepare('INSERT INTO contact_directory_accounts(sort_order,site,url,username,password,note,created_at,updated_at,updated_by) VALUES (?,?,?,?,?,?,?,?,?)')
+   .run(nextSort(TABLE.account),values.site,values.url,values.username,values.password,values.note,t,t,user).lastInsertRowid;
+ }
  function remove(kind,id,revision){
   const table=TABLE[kind];
   const current=db.prepare(`SELECT id,revision FROM ${table} WHERE id=?`).get(Number(id));
@@ -242,7 +256,7 @@ function createContactDirectory({db,now=()=>new Date()}){
   const name=cleanGroup(body?.name);if(taken(name,current.id))fail('A group with that name already exists.');
   const t=stamp();
   db.prepare('UPDATE contact_directory_groups SET name=?,revision=revision+1,updated_at=?,updated_by=? WHERE id=?').run(name,t,user,current.id);
-  for(const table of Object.values(TABLE))db.prepare(`UPDATE ${table} SET group_name=?,revision=revision+1,updated_at=?,updated_by=? WHERE group_name=? COLLATE NOCASE`).run(name,t,user,current.name);
+  for(const table of [TABLE.contact,TABLE.code])db.prepare(`UPDATE ${table} SET group_name=?,revision=revision+1,updated_at=?,updated_by=? WHERE group_name=? COLLATE NOCASE`).run(name,t,user,current.name);
  });
  // Drag and drop of whole groups: put the group just before `beforeId` (or last) and renumber all groups.
  const moveGroup=db.transaction((id,body,user)=>{
@@ -276,7 +290,7 @@ function createContactDirectory({db,now=()=>new Date()}){
   placeCodes();
   return {skipped:false,contacts:contacts.length,codes:codes.length,linked:owners.filter(i=>i>=0).length};
  });
- return {list,update,insertContact,insertCode,remove,importData,move:(id,body,user,kind='contact')=>{moveRow(kind,id,body,user);return list();},addGroup,moveGroup:(id,body,user)=>{moveGroup(id,body,user);return list();},renameGroup:(id,body,user)=>{renameGroup(id,body,user);return list();},removeGroup};
+ return {list,listAccounts,insertAccount,update,insertContact,insertCode,remove,importData,move:(id,body,user,kind='contact')=>{moveRow(kind,id,body,user);return list();},addGroup,moveGroup:(id,body,user)=>{moveGroup(id,body,user);return list();},renameGroup:(id,body,user)=>{renameGroup(id,body,user);return list();},removeGroup};
 }
 
 // Contact is narrower than Admin: only the server owner (Lake) and Supervisors.
@@ -290,30 +304,42 @@ function contactAccess(db,user,access){
  const normalize=require('../public/employee-positions').normalize;
  return normalize(me.position)==='Supervisor';
 }
+// Account (saved site passwords) is narrower still: only the server owner (Lake).
+function accountAccess(db,user,access){
+ const owners=require('./serverOwners');
+ if(!access)return false;
+ if(access.isServerOwner||owners.isOwner(user))return true;
+ const me=readEmployees(db).find(e=>e.id===access.employeeId);
+ return Boolean(me&&!me.accountDisabled&&owners.isOwner(String(me.loginId||'')));
+}
 function registerContactDirectory(app,{db,directory=createContactDirectory({db})}){
  // Mounted under /employee-admin-api so it inherits that API's sign-in, disabled-account,
  // admin/business-manager access check and the "hr" (Admin) page permission.
  const who=req=>String(req.employeeAdmin?.email||req.employeeAdmin?.uid||'');
- const handle=fn=>(req,res)=>{res.set('Cache-Control','private, no-store');try{res.json(fn(req));}catch(error){if(error?.status)return res.status(error.status).json({error:error.message});console.error('Contact directory error:',String(error?.message||'').slice(0,160));res.status(500).json({error:'Contact directory is unavailable right now.'});}};
+ // Directory responses carry the Account rows only for the owner.
+ const withAccounts=(req,result)=>{if(!result||typeof result!=='object'||!Array.isArray(result.contacts))return result;const ok=accountAccess(db,req.employeeAdmin,req.employeeAccess);return {...result,canManageAccounts:ok,accounts:ok?directory.listAccounts():[]};};
+ const handle=fn=>(req,res)=>{res.set('Cache-Control','private, no-store');try{res.json(withAccounts(req,fn(req)));}catch(error){if(error?.status)return res.status(error.status).json({error:error.message});console.error('Contact directory error:',String(error?.message||'').slice(0,160));res.status(500).json({error:'Contact directory is unavailable right now.'});}};
  const json=express.json({limit:'8kb'});
  // Runs after the /employee-admin-api sign-in and Admin access check.
  app.get('/employee-admin-api/contacts/access',(req,res)=>{res.set('Cache-Control','private, no-store');res.json({canAccess:contactAccess(db,req.employeeAdmin,req.employeeAccess)});});
  app.use('/employee-admin-api/contacts',(req,res,next)=>{if(contactAccess(db,req.employeeAdmin,req.employeeAccess))return next();res.set('Cache-Control','private, no-store');res.status(403).json({error:'Only Lake and Supervisors can open Contact.'});});
+ app.use('/employee-admin-api/contacts/account',(req,res,next)=>{if(accountAccess(db,req.employeeAdmin,req.employeeAccess))return next();res.set('Cache-Control','private, no-store');res.status(403).json({error:'Only Lake can open Account.'});});
+ app.post('/employee-admin-api/contacts/account',json,handle(req=>{directory.insertAccount(req.body,who(req));return directory.list();}));
  app.get('/employee-admin-api/contacts',handle(()=>directory.list()));
- app.patch('/employee-admin-api/contacts/:kind(contact|code)/:id(\\d+)',json,handle(req=>directory.update(req.params.kind,req.params.id,req.body,who(req))));
- app.post('/employee-admin-api/contacts/:kind(contact|code)/:id(\\d+)/move',json,handle(req=>directory.move(req.params.id,req.body,who(req),req.params.kind)));
+ app.patch('/employee-admin-api/contacts/:kind(contact|code|account)/:id(\\d+)',json,handle(req=>directory.update(req.params.kind,req.params.id,req.body,who(req))));
+ app.post('/employee-admin-api/contacts/:kind(contact|code|account)/:id(\\d+)/move',json,handle(req=>directory.move(req.params.id,req.body,who(req),req.params.kind)));
  app.post('/employee-admin-api/contacts/group',json,handle(req=>directory.addGroup(req.body,who(req))));
  app.post('/employee-admin-api/contacts/group/:id(\\d+)',json,handle(req=>directory.renameGroup(req.params.id,req.body,who(req))));
  app.post('/employee-admin-api/contacts/group/:id(\\d+)/move',json,handle(req=>directory.moveGroup(req.params.id,req.body,who(req))));
  app.post('/employee-admin-api/contacts/group/:id(\\d+)/delete',json,handle(req=>directory.removeGroup(req.params.id,req.body?.revision)));
  app.post('/employee-admin-api/contacts/contact',json,handle(req=>{directory.insertContact(req.body,who(req));return directory.list();}));
  app.post('/employee-admin-api/contacts/code',json,handle(req=>{directory.insertCode(req.body,who(req));return directory.list();}));
- app.delete('/employee-admin-api/contacts/:kind(contact|code)/:id(\\d+)',handle(req=>directory.remove(req.params.kind,req.params.id,req.query.revision)));
+ app.delete('/employee-admin-api/contacts/:kind(contact|code|account)/:id(\\d+)',handle(req=>directory.remove(req.params.kind,req.params.id,req.query.revision)));
  // POST forms of edit and delete: the api.mufcapp.net proxy only allows GET/POST/OPTIONS in CORS preflights,
  // so the www page uses these.
- app.post('/employee-admin-api/contacts/:kind(contact|code)/:id(\\d+)',json,handle(req=>directory.update(req.params.kind,req.params.id,req.body,who(req))));
- app.post('/employee-admin-api/contacts/:kind(contact|code)/:id(\\d+)/delete',json,handle(req=>directory.remove(req.params.kind,req.params.id,req.body?.revision)));
+ app.post('/employee-admin-api/contacts/:kind(contact|code|account)/:id(\\d+)',json,handle(req=>directory.update(req.params.kind,req.params.id,req.body,who(req))));
+ app.post('/employee-admin-api/contacts/:kind(contact|code|account)/:id(\\d+)/delete',json,handle(req=>directory.remove(req.params.kind,req.params.id,req.body?.revision)));
  return directory;
 }
 
-module.exports={contactAccess,autoLink,employeeByName,createContactDirectory,registerContactDirectory,parseCode,parseContacts,matchCodes,formatPhone,GROUPS};
+module.exports={contactAccess,accountAccess,autoLink,employeeByName,createContactDirectory,registerContactDirectory,parseCode,parseContacts,matchCodes,formatPhone,GROUPS};
