@@ -1,17 +1,17 @@
-:root{color-scheme:light;--bg:#f6f9fd;--surface:#fff;--muted:#7185a0;--line:#dce7f4;color:#203b60;background:#f6f9fd}
-body{background:#f6f9fd;color:#203b60}
-.brand,.brand small,.location,.back,label,.notice strong,.time-slider strong,dd{color:#365775}
-.panel{background:#fff;border-color:#dce7f4;box-shadow:0 8px 32px #24476912}
-input,select,textarea{background:#fff;color:#274668;border-color:#cbdcec;color-scheme:light}
-.notice,.time-slider,.summary,.delay{background:#f4f8fe;color:#5f7898;border-color:#dfE9f5}
-.notice p,.summary dt,.range-labels,.step-header>span,.notification-status{color:#7185a0}
-.summary dl>div,.summary h3,.note-label{border-color:#dfe8f3}
-.secondary{background:#f4f8ff;color:#31597f;border-color:#d3e2f2}
+:root{color-scheme:light;--bg:#f8f9fb;--surface:#fff;--muted:#516284;--line:#e1e6ef;color:#1c2b47;background:#f8f9fb}
+body{background:#f8f9fb;color:#1c2b47}
+.brand,.brand small,.location,.back,label,.notice strong,.time-slider strong,dd{color:#2b3b5a}
+.panel{background:#fff;border-color:#e1e6ef;box-shadow:0 8px 32px #202f4e12}
+input,select,textarea{background:#fff;color:#21304e;border-color:#d2d8e5;color-scheme:light}
+.notice,.time-slider,.summary,.delay{background:#f6f8fc;color:#47587a;border-color:#e4e8f0}
+.notice p,.summary dt,.range-labels,.step-header>span,.notification-status{color:#516284}
+.summary dl>div,.summary h3,.note-label{border-color:#e3e7ef}
+.secondary{background:#f6f8fd;color:#2a3c60;border-color:#dae0eb}
 .type-card.sick{background:#fff0f4;border-color:#e899aa;color:#8c324b;box-shadow:none}
 .type-card.late{background:#fff8dd;border-color:#e9ca71;color:#816018;box-shadow:none}
-.type-card>span:last-child{color:#687e98}.type-card strong{color:inherit}
-.card-arrow{background:#ffffffaa}.progress i{background:#e0e9f4}
-.sending{background:#ffffffef}.sending p{color:#637c9a}
-.error{color:#b62c48}.text-button{color:#0875d0}
+.type-card>span:last-child{color:#4c5c7c}.type-card strong{color:inherit}
+.card-arrow{background:#ffffffaa}.progress i{background:#e5e8f0}
+.sending{background:#ffffffef}.sending p{color:#4a5a7c}
+.error{color:#b62c48}.text-button{color:#1b418d}
 
-.employee-picker #employee-name{display:block;min-height:76px;box-sizing:border-box;padding:33px 18px 13px 67px;font-size:17px;font-weight:700;line-height:1.5;color:#f3f6fc;overflow-wrap:anywhere}
+.employee-picker #employee-name{display:block;min-height:76px;box-sizing:border-box;padding:33px 18px 13px 67px;font-size:17px;font-weight:700;line-height:1.5;color:#f5f7fa;overflow-wrap:anywhere}

@@ -5,6 +5,6 @@
 .request-report-editor > button { margin: 8px 8px 8px 0; }
 .request-report-editor .expense-table th { white-space:nowrap; }
 .request-terrific-sheet { max-height:none; }
-.request-terrific-sheet th { padding:12px 8px; border:1px solid #bcc9d8; text-align:left; background:#f2f6fb; }
+.request-terrific-sheet th { padding:12px 8px; border:1px solid #9cabc8; text-align:left; background:#f4f6f9; }
 .request-terrific-sheet textarea { min-height:64px; }
-.request-report-editor :is(input,textarea):disabled { opacity:1; color:#243b55; }
+.request-report-editor :is(input,textarea):disabled { opacity:1; color:#1e2941; }

@@ -1,51 +1,51 @@
 .employee-sheet-view #arrival-content>.briefing-workspace{display:none!important}
 #briefing-employee-sheet[hidden]{display:none}
 .employee-sheet-view.briefing-shell{padding-right:48px}
-.employee-departure-sheet{box-sizing:border-box;background:white;color:#183e65;padding:32px;max-width:1200px;margin:0 auto;font:14px Arial,sans-serif;border:1px solid #d7e3ee;border-radius:4px}
-.employee-departure-sheet>header{display:flex;justify-content:space-between;align-items:center;gap:24px;padding:0 0 22px;border-bottom:1px solid #d7e3ee;margin-bottom:20px}
-.employee-sheet-brand{font-size:28px;font-weight:800;color:#0878bb}.employee-sheet-brand small{display:block;font-size:11px;font-weight:400;color:#607d99;margin-top:4px}
-.employee-departure-sheet h1{font-size:24px;margin:0 0 5px}.employee-departure-sheet h2{font-size:16px;text-transform:uppercase;letter-spacing:.3px;color:#0878bb;background:#edf5fc;padding:10px 12px;margin:20px 0 12px}.employee-departure-sheet h3{background:#edf5fc;padding:9px 12px;margin:0 0 10px;font-size:16px}
-.employee-departure-sheet dl{margin:0}.employee-flight-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.employee-flight-grid>div{padding:12px;background:#fffdf0;border:1px solid #d7e3ee;min-width:0}.employee-departure-sheet dt{font-size:12px;color:#607d99}.employee-departure-sheet dd{margin:6px 0 0;font-size:18px;font-weight:700;white-space:pre-wrap;overflow-wrap:anywhere}
+.employee-departure-sheet{box-sizing:border-box;background:white;color:#182949;padding:32px;max-width:1200px;margin:0 auto;font:14px Arial,sans-serif;border:1px solid #dce0e9;border-radius:4px}
+.employee-departure-sheet>header{display:flex;justify-content:space-between;align-items:center;gap:24px;padding:0 0 22px;border-bottom:1px solid #dce0e9;margin-bottom:20px}
+.employee-sheet-brand{font-size:28px;font-weight:800;color:#183b80}.employee-sheet-brand small{display:block;font-size:11px;font-weight:400;color:#48597b;margin-top:4px}
+.employee-departure-sheet h1{font-size:24px;margin:0 0 5px}.employee-departure-sheet h2{font-size:16px;text-transform:uppercase;letter-spacing:.3px;color:#183b80;background:#f0f3f9;padding:10px 12px;margin:20px 0 12px}.employee-departure-sheet h3{background:#f0f3f9;padding:9px 12px;margin:0 0 10px;font-size:16px}
+.employee-departure-sheet dl{margin:0}.employee-flight-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.employee-flight-grid>div{padding:12px;background:#fffdf0;border:1px solid #dce0e9;min-width:0}.employee-departure-sheet dt{font-size:12px;color:#48597b}.employee-departure-sheet dd{margin:6px 0 0;font-size:18px;font-weight:700;white-space:pre-wrap;overflow-wrap:anywhere}
 .employee-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;align-items:start;margin:22px 0 4px}.employee-summary svg{display:block;width:100%;height:auto}.employee-summary svg text{stroke:none}.employee-sheet-details{white-space:pre-wrap;overflow-wrap:anywhere;padding:0 12px;line-height:1.6}
-.employee-team-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:0}.employee-team-grid dl>div{display:grid;grid-template-columns:48% 52%;margin:0 0 8px;min-height:48px}.employee-team-grid dt,.employee-team-grid dd{border:1px solid #d7e3ee;padding:12px;display:flex;align-items:center;margin:0}.employee-team-grid dt{background:#edf5fc}.employee-team-grid dd{background:#fffdf0;font-size:15px}
-.employee-membership-note{font-size:12px;color:#607d99;line-height:1.5}
+.employee-team-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:0}.employee-team-grid dl>div{display:grid;grid-template-columns:48% 52%;margin:0 0 8px;min-height:48px}.employee-team-grid dt,.employee-team-grid dd{border:1px solid #dce0e9;padding:12px;display:flex;align-items:center;margin:0}.employee-team-grid dt{background:#f0f3f9}.employee-team-grid dd{background:#fffdf0;font-size:15px}
+.employee-membership-note{font-size:12px;color:#48597b;line-height:1.5}
 @media(max-width:700px){.employee-sheet-view.briefing-shell{padding-right:38px!important}.employee-departure-sheet{padding:16px}.employee-departure-sheet>header{align-items:flex-start;gap:12px}.employee-sheet-brand{font-size:19px}.employee-sheet-brand small{font-size:8px}.employee-departure-sheet h1{font-size:16px}.employee-departure-sheet header strong{font-size:12px}.employee-flight-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.employee-departure-sheet dd{font-size:15px}.employee-team-grid dt{font-size:12px}.employee-team-grid dd{font-size:14px}.employee-departure-sheet h2{font-size:13px}.employee-summary{grid-template-columns:minmax(0,1fr);gap:20px}}
 
 .employee-departure-sheet [hidden]{display:none!important}
-.employee-team-tabs{display:flex;gap:5px;background:#edf5fc;border:1px solid #d7e3ee;border-radius:10px;padding:4px;margin-bottom:14px}
-.employee-team-tabs button{flex:1;border:0;border-radius:7px;background:transparent;color:#607d99;padding:11px;font:inherit;font-weight:700}
-.employee-team-tabs button[aria-selected=true]{background:#0878bb;color:white}.employee-team-tabs button:focus-visible{outline:2px solid #0878bb;outline-offset:2px}
+.employee-team-tabs{display:flex;gap:5px;background:#f0f3f9;border:1px solid #dce0e9;border-radius:10px;padding:4px;margin-bottom:14px}
+.employee-team-tabs button{flex:1;border:0;border-radius:7px;background:transparent;color:#48597b;padding:11px;font:inherit;font-weight:700}
+.employee-team-tabs button[aria-selected=true]{background:#183b80;color:white}.employee-team-tabs button:focus-visible{outline:2px solid #183b80;outline-offset:2px}
 .employee-team-grid>section>h3{display:none}
 .employee-booking-grid{display:grid;grid-template-columns:34px repeat(3,minmax(0,1fr));gap:8px;align-items:center;margin:12px 0}
-.employee-booking-grid>span{font-size:12px;color:#607d99}.employee-booking-grid .employee-booking-value{padding:10px 8px;border:1px solid #d7e3ee;background:#fffdf0;color:#183e65;font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere}
+.employee-booking-grid>span{font-size:12px;color:#48597b}.employee-booking-grid .employee-booking-value{padding:10px 8px;border:1px solid #dce0e9;background:#fffdf0;color:#182949;font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere}
 .employee-booking-totals>div{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0}.employee-booking-totals dd{margin:0}
 .employee-special-grid,.employee-time-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.employee-special-grid>div,.employee-time-grid>div{box-sizing:border-box;min-width:0;padding:12px;border:1px solid #d7e3ee;background:#fffdf0;border-radius:4px}
+.employee-special-grid>div,.employee-time-grid>div{box-sizing:border-box;min-width:0;padding:12px;border:1px solid #dce0e9;background:#fffdf0;border-radius:4px}
 .employee-special-grid dt,.employee-time-grid dt{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.4}.employee-special-grid dd,.employee-time-grid dd{line-height:1.5}
 .employee-time-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.employee-time-grid dd{font-size:12px}
 .employee-summary>div>h2:first-child{margin-top:0}
-.employee-arrival-team>div{display:grid;grid-template-columns:48% 52%;margin-bottom:8px;min-height:48px}.employee-arrival-team dt,.employee-arrival-team dd{padding:12px;margin:0;border:1px solid #d7e3ee;overflow-wrap:anywhere}.employee-arrival-team dt{background:#edf5fc}.employee-arrival-team dd{background:#fffdf0;font-size:15px}
-.employee-sheet-view #briefing-employee-sheet>#panel-time{display:block!important;padding:16px;background:white;border:1px solid #d7e3ee;border-top:0;border-radius:0 0 4px 4px}
+.employee-arrival-team>div{display:grid;grid-template-columns:48% 52%;margin-bottom:8px;min-height:48px}.employee-arrival-team dt,.employee-arrival-team dd{padding:12px;margin:0;border:1px solid #dce0e9;overflow-wrap:anywhere}.employee-arrival-team dt{background:#f0f3f9}.employee-arrival-team dd{background:#fffdf0;font-size:15px}
+.employee-sheet-view #briefing-employee-sheet>#panel-time{display:block!important;padding:16px;background:white;border:1px solid #dce0e9;border-top:0;border-radius:0 0 4px 4px}
 .employee-sheet-view #briefing-employee-sheet>#panel-time[hidden]{display:none!important}
 #briefing-employee-sheet>#panel-time .briefing-card{padding:0;border:0;box-shadow:none;margin:0 0 20px;background:transparent}
-#briefing-employee-sheet>#panel-time h2{font-size:13px;text-transform:uppercase;color:#0878bb;background:#edf5fc;padding:10px 12px;margin:0 0 12px}
-#briefing-employee-sheet>#panel-time input,#briefing-employee-sheet>#panel-time textarea{background:#fffdf0;border:1px solid #d7e3ee}
+#briefing-employee-sheet>#panel-time h2{font-size:13px;text-transform:uppercase;color:#183b80;background:#f0f3f9;padding:10px 12px;margin:0 0 12px}
+#briefing-employee-sheet>#panel-time input,#briefing-employee-sheet>#panel-time textarea{background:#fffdf0;border:1px solid #dce0e9}
 @media(max-width:700px){.employee-special-grid{gap:8px}.employee-special-grid dd{font-size:15px}.employee-time-grid{grid-template-columns:minmax(0,1fr)}.employee-time-grid>div{display:flex;align-items:center;justify-content:space-between;gap:12px}.employee-time-grid dd{margin:0;flex:none}}
 
 .employee-membership-tier-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:16px 0 20px}
-.employee-membership-tier-tabs button{box-sizing:border-box;min-width:0;min-height:42px;padding:9px 4px;border:1px solid #d3dcff;border-radius:22px;background:#fff;color:#6677ad;font:inherit;font-size:13px;line-height:1.2;overflow-wrap:anywhere}
-.employee-membership-tier-tabs button[aria-selected=true]{background:#5a5bff;border-color:#5a5bff;color:#fff;font-weight:700;box-shadow:0 4px 10px #565bff29}
-.employee-membership-tier-tabs button:focus-visible,.employee-membership-cabins button:focus-visible{outline:2px solid #5a5bff;outline-offset:2px}
-.employee-departure-sheet .employee-membership-card{border:1px solid #dde2ff;border-radius:18px;background:linear-gradient(135deg,#fff,#f1f3ff);padding:18px;color:#46528e}
-.employee-departure-sheet .employee-membership-card h3{margin:0 0 16px;padding:6px;border:1px solid #ebe4b9;border-radius:4px;background:#fffedb;color:#46528e;font-size:18px;overflow-wrap:anywhere}
-.employee-membership-sky{display:inline-block;max-width:100%;box-sizing:border-box;border:1px solid #ebe4b9;border-radius:4px;padding:6px;background:#fffedb;color:#6677ad;overflow-wrap:anywhere;margin:0 0 14px}
+.employee-membership-tier-tabs button{box-sizing:border-box;min-width:0;min-height:42px;padding:9px 4px;border:1px solid #dde5f5;border-radius:22px;background:#fff;color:#4a608c;font:inherit;font-size:13px;line-height:1.2;overflow-wrap:anywhere}
+.employee-membership-tier-tabs button[aria-selected=true]{background:#5784df;border-color:#5784df;color:#fff;font-weight:700;box-shadow:0 4px 10px #5482de29}
+.employee-membership-tier-tabs button:focus-visible,.employee-membership-cabins button:focus-visible{outline:2px solid #5784df;outline-offset:2px}
+.employee-departure-sheet .employee-membership-card{border:1px solid #e5ebf7;border-radius:18px;background:linear-gradient(135deg,#fff,#f4f7fc);padding:18px;color:#374a6e}
+.employee-departure-sheet .employee-membership-card h3{margin:0 0 16px;padding:6px;border:1px solid #ebe4b9;border-radius:4px;background:#fffedb;color:#374a6e;font-size:18px;overflow-wrap:anywhere}
+.employee-membership-sky{display:inline-block;max-width:100%;box-sizing:border-box;border:1px solid #ebe4b9;border-radius:4px;padding:6px;background:#fffedb;color:#4a608c;overflow-wrap:anywhere;margin:0 0 14px}
 .employee-membership-card dl>div{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px;margin:12px 0;align-items:stretch}
-.employee-membership-card dt,.employee-departure-sheet .employee-membership-card dd{min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;padding:6px;background:#fffedb;border:1px solid #ebe4b9;border-radius:4px;margin:0;font-size:14px;color:#6677ad}
-.employee-departure-sheet .employee-membership-card dd{color:#46528e;font-weight:700}
-.employee-membership-cabins{display:flex;gap:5px;border-radius:9px;background:#e9edff;padding:4px;margin-bottom:16px}.employee-membership-cabins button{flex:1;border:0;border-radius:6px;padding:9px 6px;background:transparent;color:#6677ad;font:inherit;font-size:13px}.employee-membership-cabins button[aria-pressed=true]{background:#fff;color:#46528e;font-weight:700;box-shadow:0 2px 5px #5a5bff14}
+.employee-membership-card dt,.employee-departure-sheet .employee-membership-card dd{min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;padding:6px;background:#fffedb;border:1px solid #ebe4b9;border-radius:4px;margin:0;font-size:14px;color:#4a608c}
+.employee-departure-sheet .employee-membership-card dd{color:#374a6e;font-weight:700}
+.employee-membership-cabins{display:flex;gap:5px;border-radius:9px;background:#eef2fa;padding:4px;margin-bottom:16px}.employee-membership-cabins button{flex:1;border:0;border-radius:6px;padding:9px 6px;background:transparent;color:#4a608c;font:inherit;font-size:13px}.employee-membership-cabins button[aria-pressed=true]{background:#fff;color:#374a6e;font-weight:700;box-shadow:0 2px 5px #5784df14}
 @media(max-width:700px){.employee-membership-tier-tabs{gap:4px}.employee-membership-tier-tabs button{font-size:10px;padding:8px 2px}.employee-departure-sheet .employee-membership-card{padding:12px}.employee-membership-card dl>div{gap:8px}.employee-membership-card dt,.employee-departure-sheet .employee-membership-card dd{font-size:12px}.employee-departure-sheet .employee-membership-card h3{font-size:16px}}
 
 @media(max-width:350px){.employee-membership-tier-tabs{gap:3px}.employee-membership-tier-tabs button{font-size:9px;padding:8px 0;white-space:nowrap}}
 
 .employee-sheet-view{--briefing-membership-ui:membership-elite-short-v1}
-.employee-membership-scroll{overflow-x:auto}.employee-membership-scroll table{width:100%;min-width:760px;border-collapse:collapse;text-align:left;font-size:12px}.employee-membership-scroll th,.employee-membership-scroll td{padding:10px;border:1px solid #d7e3ee;background:#fffdf0;white-space:pre-wrap;overflow-wrap:anywhere}.employee-membership-scroll th{background:#edf5fc}
+.employee-membership-scroll{overflow-x:auto}.employee-membership-scroll table{width:100%;min-width:760px;border-collapse:collapse;text-align:left;font-size:12px}.employee-membership-scroll th,.employee-membership-scroll td{padding:10px;border:1px solid #dce0e9;background:#fffdf0;white-space:pre-wrap;overflow-wrap:anywhere}.employee-membership-scroll th{background:#f0f3f9}
