@@ -1,18 +1,14 @@
 // Contact directory for the Admin > Contact page.
-// Reads (and edits single cells of) the MU STAFF Google Sheet (CODE + CONTACT tabs) with the
-// server's service account.
-// SECURITY: the CODE tab also stores computer/email passwords below the employee list. Only the
-// whitelisted columns of the employee rows (header row → first fully blank row) are ever read or
-// written; cell values are never logged.
+// Data lives in the employee SQLite database (contact_directory_contacts / contact_directory_codes).
+// It was imported once from the MU STAFF Google Sheet with scripts/import-contact-directory.cjs;
+// this module never calls Google. Cell values are never logged.
 const express=require('express');
-const SHEET_ID=process.env.CONTACT_DIRECTORY_SHEET_ID||'1ZEgDgtGL0r9BzXITikpHOYEGhx1TsxZNVODKtD0f_cw';
-const CODE_GID=Number(process.env.CONTACT_DIRECTORY_CODE_GID||1964783098);
-const CONTACT_GID=Number(process.env.CONTACT_DIRECTORY_CONTACT_GID||1323624717);
-const CACHE_MS=5*60*1000,MIN_REFRESH_MS=30*1000,MAX_VALUE=200;
-const CODE_COLUMNS={'部门':'department','姓名':'name','工号':'employeeId','密码':'password','级别':'level','工作组':'workGroup','PBB LOG':'pbbLog'};
-const CONTACT_FIELDS=['name','phone','personalEmail','workEmail'];
-const CONTACT_FIRST_COLUMN=2; // values are read from C:F
+const GROUPS=['Staff','Bagroom','CBS','Operation'];
+const MAX_VALUE=200;
+const CONTACT_FIELDS={name:'name',phone:'phone',email:'email',hasEmail:'has_email',group:'group_name'};
+const CODE_FIELDS={name:'name',code:'code',password:'password',level:'level',workGroup:'work_group',department:'department'};
 
+// ---- pure helpers (also used by the one-time import script) ----
 const clean=value=>String(value??'').replace(/\s+/g,' ').trim().replace(/\s*-\s*$/,'').trim();
 function formatPhone(value){
  const text=clean(value);if(!text)return '';
@@ -22,9 +18,8 @@ function formatPhone(value){
 const isEmail=value=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 const isWorkEmail=value=>/@hallmark-aviation\.com$/i.test(value);
 const tokens=name=>String(name||'').toLowerCase().replace(/[^a-z\s]/g,' ').split(/\s+/).filter(Boolean);
-const letter=index=>{let s='';index++;while(index>0){const m=(index-1)%26;s=String.fromCharCode(65+m)+s;index=Math.floor((index-1)/26);}return s;};
-const fail=(message,status=400,code)=>{throw Object.assign(Error(message),{status,code});};
-
+const CODE_COLUMNS={'部门':'department','姓名':'name','工号':'code','密码':'password','级别':'level','工作组':'workGroup'};
+// CODE tab: only the employee rows between the header row and the first fully blank row.
 function parseCode(rows){
  const headerIndex=rows.findIndex(row=>(row||[]).some(cell=>clean(cell)==='工号'));
  if(headerIndex<0)throw Error('CODE tab header not found');
@@ -33,130 +28,134 @@ function parseCode(rows){
  const out=[];
  for(let i=headerIndex+1;i<rows.length;i++){
   const row=rows[i];
-  if(!row||!row.some(cell=>clean(cell)))break; // first fully blank row ends the employee list
-  const record={row:i+1,department:'',name:'',employeeId:'',password:'',level:'',workGroup:'',pbbLog:false};
-  for(const [key,index] of Object.entries(columns)){const value=clean(row[index]);record[key]=key==='pbbLog'?/^true$/i.test(value):value;}
+  if(!row||!row.some(cell=>clean(cell)))break;
+  const record={department:'',name:'',code:'',password:'',level:'',workGroup:''};
+  for(const [key,index] of Object.entries(columns))record[key]=clean(row[index]);
   out.push(record);
  }
- return {employees:out,columns};
+ return out;
 }
-
+// CONTACT tab: columns C:F → [name, phone, email, email]
 function parseContacts(rows){
- // rows come from columns C:F → [name, phone, email, email]
- const contacts=[];let title='',cluster=0,blank=true;
- rows.forEach((raw,index)=>{
+ const contacts=[];let title='',blank=true;
+ for(const raw of rows){
   const cells=[0,1,2,3].map(i=>clean(raw?.[i]));
-  if(!cells.some(Boolean)){if(!blank){cluster++;title='';}blank=true;return;}
+  if(!cells.some(Boolean)){if(!blank)title='';blank=true;continue;}
   blank=false;
   const [name,phone,...emails]=cells;
-  if(name&&!phone&&!emails.some(Boolean)&&name===name.toUpperCase()&&/[A-Z]{3}/.test(name)){title=name;return;}
-  let group=title?title.charAt(0)+title.slice(1).toLowerCase():'Staff',display=name,prefix='';
+  if(name&&!phone&&!emails.some(Boolean)&&name===name.toUpperCase()&&/[A-Z]{3}/.test(name)){title=name;continue;}
+  let group=title?title.charAt(0)+title.slice(1).toLowerCase():'Staff',display=name;
   const match=name.match(/^(bagroom|cbs)\s+(.+)$/i);
-  if(match){group=match[1].toLowerCase()==='cbs'?'CBS':'Bagroom';display=match[2];prefix=name.slice(0,name.length-match[2].length);}
-  const personal=emails.findIndex(e=>isEmail(e)&&!isWorkEmail(e)),work=emails.findIndex(e=>isEmail(e)&&isWorkEmail(e));
-  contacts.push({row:index+1,name:display,group,cluster,phone:formatPhone(phone),personalEmail:personal<0?'':emails[personal],workEmail:work<0?'':emails[work],employees:[],
-   _prefix:prefix,_emails:emails,_emailIndex:{personalEmail:personal,workEmail:work}});
- });
+  if(match){group=match[1].toLowerCase()==='cbs'?'CBS':'Bagroom';display=match[2];}
+  const valid=emails.filter(isEmail);
+  contacts.push({group,name:display,phone:formatPhone(phone),email:valid.find(e=>!isWorkEmail(e))||'',hasEmail:valid.find(isWorkEmail)||''});
+ }
  return contacts;
 }
-const publicContact=({_prefix,_emails,_emailIndex,...rest})=>rest;
-
-function matchEmployees(contacts,employees){
- const people=employees.map(row=>({row,set:new Set(tokens(row.name))})).filter(item=>item.set.size);
- let matched=0;
- for(const contact of contacts){
-  if(contact.group!=='Staff'&&contact.group!=='Operation')continue;
-  const mine=new Set(tokens(contact.name));if(!mine.size)continue;
-  const hits=people.filter(({set})=>{const [small,big]=set.size<=mine.size?[set,mine]:[mine,set];return [...small].every(t=>big.has(t));});
-  contact.employees=hits.map(({row})=>({employeeId:row.employeeId,level:row.level,workGroup:row.workGroup}));
-  if(hits.length)matched++;
- }
- return matched;
+// For each code, the index of the contact it belongs to (or -1), by loose name match.
+function matchCodes(contacts,codes){
+ return codes.map(code=>{
+  const set=new Set(tokens(code.name));if(!set.size)return -1;
+  return contacts.findIndex(contact=>{
+   if(contact.group!=='Staff'&&contact.group!=='Operation')return false;
+   const mine=new Set(tokens(contact.name));if(!mine.size)return false;
+   const [small,big]=set.size<=mine.size?[set,mine]:[mine,set];return [...small].every(t=>big.has(t));
+  });
+ });
 }
 
-function createContactDirectory({sheets:providedSheets,now=()=>Date.now()}={}){
- let client=providedSheets||null,cache=null,pending=null,lastForced=0,writes=Promise.resolve();
- const sheets=()=>{if(client)return client;const {google}=require('googleapis');const auth=new google.auth.GoogleAuth({credentials:{client_email:process.env.GOOGLE_CLIENT_EMAIL,private_key:process.env.GOOGLE_PRIVATE_KEY?.replace(/\\n/g,'\n')},scopes:['https://www.googleapis.com/auth/spreadsheets']});client=google.sheets({version:'v4',auth});return client;};
- async function titles(){
-  const meta=await sheets().spreadsheets.get({spreadsheetId:SHEET_ID,fields:'sheets.properties(sheetId,title)'});
-  const titleFor=gid=>{const sheet=meta.data.sheets.find(s=>s.properties.sheetId===gid);if(!sheet)throw Error('Sheet tab '+gid+' not found');return "'"+sheet.properties.title.replace(/'/g,"''")+"'";};
-  return {code:titleFor(CODE_GID),contact:titleFor(CONTACT_GID)};
- }
- const readCode=async title=>parseCode((await sheets().spreadsheets.values.get({spreadsheetId:SHEET_ID,range:title+'!A:Z'})).data.values||[]);
- const readContacts=async title=>parseContacts((await sheets().spreadsheets.values.get({spreadsheetId:SHEET_ID,range:title+'!C:F'})).data.values||[]);
- async function fetchDirectory(){
-  const tabs=await titles();
-  const [code,contacts]=await Promise.all([readCode(tabs.code),readContacts(tabs.contact)]);
-  const matched=matchEmployees(contacts,code.employees);
-  return {syncedAt:new Date(now()).toISOString(),contacts:contacts.map(publicContact),employees:code.employees,stats:{contacts:contacts.length,employees:code.employees.length,matched}};
- }
- async function get({refresh=false}={}){
-  const fresh=cache&&now()-cache.at<CACHE_MS;
-  const force=refresh&&now()-lastForced>=MIN_REFRESH_MS;
-  if(fresh&&!force)return cache.data;
-  if(force)lastForced=now();
-  if(!pending)pending=fetchDirectory().then(data=>{cache={at:now(),data};return data;}).finally(()=>{pending=null;});
-  try{return await pending;}
-  catch(error){if(cache)return {...cache.data,stale:true};throw error;}
- }
- const changed=()=>{cache=null;fail('This row was changed in the Google Sheet. The page has been refreshed.',409,'conflict');};
- async function updateCell(body){
-  const sheet=body?.sheet,row=Number(body?.row),field=String(body?.field||'');
-  if(!['contact','code'].includes(sheet)||!Number.isInteger(row)||row<1)fail('Invalid cell.');
-  const isPbb=sheet==='code'&&field==='pbbLog';
-  let value=isPbb?Boolean(body.value):String(body?.value??'').trim();
-  if(!isPbb){if(value.length>MAX_VALUE)fail('Value is too long.');if(/^[=+]/.test(value))fail('Formulas are not allowed.');}
-  const tabs=await titles();
-  let column,write;
-  if(sheet==='code'){
-   if(!(field in CODE_COLUMNS_BY_KEY))fail('This field cannot be edited.');
-   const {employees,columns}=await readCode(tabs.code);
-   const record=employees.find(r=>r.row===row);if(!record)changed();
-   if(isPbb?record.pbbLog!==Boolean(body.expected):record[field]!==clean(body.expected))changed();
-   if(!(field in columns))fail('Column not found in the sheet.');
-   column=letter(columns[field]);write=isPbb?(value?'TRUE':'FALSE'):value;
-  }else{
-   if(!CONTACT_FIELDS.includes(field))fail('This field cannot be edited.');
-   const contact=(await readContacts(tabs.contact)).find(c=>c.row===row);if(!contact)changed();
-   const current=field==='phone'?contact.phone:contact[field];
-   const expected=field==='phone'?formatPhone(body.expected):clean(body.expected);
-   if(current!==expected)changed();
-   if(field==='name'){if(!value)fail('Name cannot be empty.');column='C';write=contact._prefix+value;}
-   else if(field==='phone'){column='D';write=value;}
-   else{
-    if(value&&!isEmail(value))fail('Enter a valid email address.');
-    let index=contact._emailIndex[field];
-    if(index<0){const other=contact._emailIndex[field==='personalEmail'?'workEmail':'personalEmail'];const preferred=field==='personalEmail'?0:1;index=[preferred,1-preferred].find(i=>i!==other&&!contact._emails[i]);if(index===undefined)fail('No free email column on this row.');}
-    column=String.fromCharCode(65+CONTACT_FIRST_COLUMN+2+index);write=value;
-   }
-  }
-  try{await sheets().spreadsheets.values.update({spreadsheetId:SHEET_ID,range:`${sheet==='code'?tabs.code:tabs.contact}!${column}${row}`,valueInputOption:'USER_ENTERED',requestBody:{values:[[write]]}});}
-  catch(error){if(Number(error?.code||error?.status)===403)fail('The server has no permission to edit the Google Sheet. Make the service account an Editor of the sheet.',403,'sheet_read_only');throw error;}
-  cache=null;
-  return {ok:true};
- }
- return {get,updateCell:body=>{const run=writes.then(()=>updateCell(body));writes=run.catch(()=>{});return run;}};
+// ---- database ----
+function migrate(db){
+ db.exec(`CREATE TABLE IF NOT EXISTS contact_directory_contacts(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,group_name TEXT NOT NULL,sort_order INTEGER NOT NULL,
+  name TEXT NOT NULL DEFAULT '',phone TEXT NOT NULL DEFAULT '',email TEXT NOT NULL DEFAULT '',has_email TEXT NOT NULL DEFAULT '',
+  revision INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,updated_by TEXT NOT NULL DEFAULT '');
+ CREATE TABLE IF NOT EXISTS contact_directory_codes(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,contact_id INTEGER REFERENCES contact_directory_contacts(id) ON DELETE SET NULL,sort_order INTEGER NOT NULL,
+  name TEXT NOT NULL DEFAULT '',code TEXT NOT NULL DEFAULT '',password TEXT NOT NULL DEFAULT '',level TEXT NOT NULL DEFAULT '',
+  work_group TEXT NOT NULL DEFAULT '',department TEXT NOT NULL DEFAULT '',
+  revision INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,updated_by TEXT NOT NULL DEFAULT '');
+ CREATE TABLE IF NOT EXISTS contact_directory_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);`);
 }
-const CODE_COLUMNS_BY_KEY=Object.fromEntries(Object.values(CODE_COLUMNS).map(key=>[key,true]));
+const fail=(message,status=400)=>{throw Object.assign(Error(message),{status});};
+const conflict=()=>fail('This row was changed by someone else. The page has been refreshed.',409);
+function cleanValue(field,value){
+ const text=String(value??'').trim();
+ if(text.length>MAX_VALUE)fail('Value is too long.');
+ if((field==='email'||field==='hasEmail')&&text&&!isEmail(text))fail('Enter a valid email address.');
+ if(field==='phone')return formatPhone(text);
+ if(field==='group'&&!text)fail('Group cannot be empty.');
+ return text;
+}
 
-function registerContactDirectory(app,{directory=createContactDirectory()}={}){
+function createContactDirectory({db,now=()=>new Date()}){
+ migrate(db);
+ const stamp=()=>now().toISOString();
+ const TABLE={contact:'contact_directory_contacts',code:'contact_directory_codes'};
+ const contactRow=r=>({id:r.id,group:r.group_name,sort:r.sort_order,name:r.name,phone:r.phone,email:r.email,hasEmail:r.has_email,revision:r.revision,updatedAt:r.updated_at});
+ const codeRow=r=>({id:r.id,contactId:r.contact_id,sort:r.sort_order,name:r.name,code:r.code,password:r.password,level:r.level,workGroup:r.work_group,department:r.department,revision:r.revision,updatedAt:r.updated_at});
+ function list(){
+  const contacts=db.prepare('SELECT * FROM contact_directory_contacts ORDER BY sort_order,id').all().map(contactRow);
+  const codes=db.prepare('SELECT * FROM contact_directory_codes ORDER BY sort_order,id').all().map(codeRow);
+  const updatedAt=[...contacts,...codes].reduce((max,r)=>r.updatedAt>max?r.updatedAt:max,'');
+  const groups=[...new Set([...GROUPS,...contacts.map(c=>c.group)])];
+  return {groups,contacts,codes,updatedAt,stats:{contacts:contacts.length,codes:codes.length,matched:new Set(codes.filter(c=>c.contactId).map(c=>c.contactId)).size}};
+ }
+ const nextSort=(table,where='',...args)=>db.prepare(`SELECT COALESCE(MAX(sort_order),0)+1 AS n FROM ${table} ${where}`).get(...args).n;
+ function update(kind,id,body,user){
+  const fields=kind==='contact'?CONTACT_FIELDS:CODE_FIELDS,table=TABLE[kind];
+  const field=String(body?.field||'');if(!Object.hasOwn(fields,field))fail('This field cannot be edited.');
+  const value=cleanValue(field,body?.value);
+  const current=db.prepare(`SELECT * FROM ${table} WHERE id=?`).get(Number(id));
+  if(!current||current.revision!==Number(body?.revision))conflict();
+  const sort=kind==='contact'&&field==='group'?nextSort(table,'WHERE group_name=?',value):current.sort_order;
+  db.prepare(`UPDATE ${table} SET ${fields[field]}=?,sort_order=?,revision=revision+1,updated_at=?,updated_by=? WHERE id=? AND revision=?`).run(value,sort,stamp(),user,current.id,current.revision);
+  return list();
+ }
+ const insertContact=db.transaction((body,user)=>{
+  const group=cleanValue('group',body?.group||'Staff'),t=stamp(),values={};
+  for(const field of ['name','phone','email','hasEmail'])values[field]=cleanValue(field,body?.fields?.[field]);
+  return db.prepare('INSERT INTO contact_directory_contacts(group_name,sort_order,name,phone,email,has_email,created_at,updated_at,updated_by) VALUES (?,?,?,?,?,?,?,?,?)')
+   .run(group,nextSort(TABLE.contact,'WHERE group_name=?',group),values.name,values.phone,values.email,values.hasEmail,t,t,user).lastInsertRowid;
+ });
+ const insertCode=db.transaction((body,user)=>{
+  const t=stamp(),values={};
+  for(const field of Object.keys(CODE_FIELDS))values[field]=cleanValue(field,body?.fields?.[field]);
+  return db.prepare('INSERT INTO contact_directory_codes(contact_id,sort_order,name,code,password,level,work_group,department,created_at,updated_at,updated_by) VALUES (NULL,?,?,?,?,?,?,?,?,?,?)')
+   .run(nextSort(TABLE.code),values.name,values.code,values.password,values.level,values.workGroup,values.department,t,t,user).lastInsertRowid;
+ });
+ function remove(kind,id,revision){
+  const table=TABLE[kind];
+  const current=db.prepare(`SELECT id,revision FROM ${table} WHERE id=?`).get(Number(id));
+  if(!current||current.revision!==Number(revision))conflict();
+  db.transaction(()=>{if(kind==='contact')db.prepare('UPDATE contact_directory_codes SET contact_id=NULL WHERE contact_id=?').run(current.id);db.prepare(`DELETE FROM ${table} WHERE id=?`).run(current.id);})();
+  return list();
+ }
+ // One-time import (scripts/import-contact-directory.cjs). Idempotent: does nothing once data exists.
+ const importData=db.transaction(({contacts,codes},user='import')=>{
+  if(db.prepare("SELECT 1 FROM contact_directory_meta WHERE key='imported_at'").get()||db.prepare('SELECT 1 FROM contact_directory_contacts LIMIT 1').get()||db.prepare('SELECT 1 FROM contact_directory_codes LIMIT 1').get())return {skipped:true};
+  const t=stamp(),ids=[],order={};
+  for(const c of contacts){order[c.group]=(order[c.group]||0)+1;ids.push(db.prepare('INSERT INTO contact_directory_contacts(group_name,sort_order,name,phone,email,has_email,created_at,updated_at,updated_by) VALUES (?,?,?,?,?,?,?,?,?)').run(c.group,order[c.group],c.name,c.phone,c.email,c.hasEmail,t,t,user).lastInsertRowid);}
+  const owners=matchCodes(contacts,codes);
+  codes.forEach((c,i)=>db.prepare('INSERT INTO contact_directory_codes(contact_id,sort_order,name,code,password,level,work_group,department,created_at,updated_at,updated_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(owners[i]>=0?ids[owners[i]]:null,i+1,c.name,c.code,c.password,c.level,c.workGroup,c.department,t,t,user));
+  db.prepare("INSERT INTO contact_directory_meta(key,value) VALUES('imported_at',?)").run(t);
+  return {skipped:false,contacts:contacts.length,codes:codes.length,linked:owners.filter(i=>i>=0).length};
+ });
+ return {list,update,insertContact,insertCode,remove,importData};
+}
+
+function registerContactDirectory(app,{db,directory=createContactDirectory({db})}){
  // Mounted under /employee-admin-api so it inherits that API's sign-in, disabled-account,
  // admin/business-manager access check and the "hr" (Admin) page permission.
- app.get('/employee-admin-api/contacts',async(req,res)=>{
-  res.set('Cache-Control','private, no-store');
-  try{res.json(await directory.get({refresh:req.query.refresh==='1'}));}
-  catch(error){console.error('Contact directory unavailable:',error?.code||'',String(error?.message||'').slice(0,160));res.status(502).json({error:'Contact directory is unavailable right now.'});}
- });
- app.patch('/employee-admin-api/contacts/cell',express.json({limit:'8kb'}),async(req,res)=>{
-  res.set('Cache-Control','private, no-store');
-  try{res.json(await directory.updateCell(req.body));}
-  catch(error){
-   if(error?.status){res.status(error.status).json({error:error.message,code:error.code});return;}
-   console.error('Contact directory update failed:',error?.code||'',String(error?.message||'').slice(0,160));
-   res.status(502).json({error:'The Google Sheet could not be updated right now.'});
-  }
- });
+ const who=req=>String(req.employeeAdmin?.email||req.employeeAdmin?.uid||'');
+ const handle=fn=>(req,res)=>{res.set('Cache-Control','private, no-store');try{res.json(fn(req));}catch(error){if(error?.status)return res.status(error.status).json({error:error.message});console.error('Contact directory error:',String(error?.message||'').slice(0,160));res.status(500).json({error:'Contact directory is unavailable right now.'});}};
+ const json=express.json({limit:'8kb'});
+ app.get('/employee-admin-api/contacts',handle(()=>directory.list()));
+ app.patch('/employee-admin-api/contacts/:kind(contact|code)/:id(\\d+)',json,handle(req=>directory.update(req.params.kind,req.params.id,req.body,who(req))));
+ app.post('/employee-admin-api/contacts/contact',json,handle(req=>{directory.insertContact(req.body,who(req));return directory.list();}));
+ app.post('/employee-admin-api/contacts/code',json,handle(req=>{directory.insertCode(req.body,who(req));return directory.list();}));
+ app.delete('/employee-admin-api/contacts/:kind(contact|code)/:id(\\d+)',handle(req=>directory.remove(req.params.kind,req.params.id,req.query.revision)));
  return directory;
 }
 
-module.exports={createContactDirectory,registerContactDirectory,parseCode,parseContacts,matchEmployees,formatPhone};
+module.exports={createContactDirectory,registerContactDirectory,parseCode,parseContacts,matchCodes,formatPhone,GROUPS};

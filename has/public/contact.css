@@ -19,9 +19,6 @@
 .contact-table th{text-align:left;font-size:9px;letter-spacing:1.2px;text-transform:uppercase;color:#8299b7;font-weight:650;padding:10px 12px;border-bottom:1px solid #c9d9ef80}
 .contact-table td{padding:11px 12px;border-bottom:1px solid #c9d9ef4d;background:#ffffff38}
 .contact-table tbody tr:hover td{background:#ffffffa6}
-.contact-pbb{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;font-size:11px;font-weight:700}
-.contact-pbb.is-yes{color:#13804b;background:#dff5e8}
-.contact-pbb.is-no{color:#b54a5a;background:#fbe5e8}
 @media (max-width:760px){
  .contact-page .hr-heading{flex-direction:column;align-items:flex-start}
  .contact-page .hr-chart-toolbar{flex-direction:column;align-items:stretch}
@@ -35,10 +32,6 @@
  .contact-table td:before{content:attr(data-label);font-size:9px;letter-spacing:1px;text-transform:uppercase;color:#8299b7}
  .contact-table td[colspan]:before{content:none}
 }
-.contact-pw{display:inline-flex;align-items:center;gap:6px}
-.contact-pw-toggle,.contact-pw-copy{font:600 10px 'Segoe UI',sans-serif;border:1px solid #ffffffd9;border-radius:7px;background:#ffffffa8;color:#2f74c9;padding:4px 8px;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
-.contact-pw-toggle[aria-pressed=true]{color:#2c527f;font-family:Consolas,monospace}
-.contact-pw-copy{color:#7a92b1}
 .contact-pw-text{font:600 11px Consolas,'Courier New',monospace;color:#2c527f;background:#ffffff80;border:1px solid #ffffffd9;border-radius:6px;padding:3px 7px;user-select:all}
 .contact-table a{color:#2f74c9;text-decoration:none}
 .contact-table a:hover{text-decoration:underline}
@@ -47,10 +40,18 @@
 @media (max-width:760px){.contact-table .contact-group-row{display:block;background:transparent;border:0;padding:0;margin:14px 0 6px}.contact-table .contact-group-row th{display:block;border-radius:10px}}
 .contact-editable{cursor:text;position:relative}
 .contact-editable:hover{background:#ffffffc4!important}
-.contact-edit-hint{opacity:0;margin-left:6px;font-size:10px;color:#7a92b1;transition:opacity .15s}
-.contact-editable:hover .contact-edit-hint{opacity:1}
 .contact-edit-input{font:12px 'Segoe UI',sans-serif;width:100%;min-width:90px;box-sizing:border-box;border:1px solid #8eb8ed;border-radius:7px;padding:5px 8px;background:#fff;color:#2c527f;outline:none;box-shadow:0 0 0 3px #347ef01f}
 .contact-editable.is-saving{opacity:.6}
 .contact-table td.is-saved{background:#dff5e8!important;transition:background .4s}
-.contact-pbb-toggle input{width:16px;height:16px;accent-color:#347ef0;cursor:pointer}
-@media (max-width:760px){.contact-edit-hint{opacity:.5}}
+.contact-group-row th{position:relative}
+.contact-add{font:600 11px 'Segoe UI',sans-serif;color:#2f74c9;background:#ffffffb3;border:1px dashed #9cc2ef;border-radius:8px;padding:5px 12px;cursor:pointer}
+.contact-add:hover{background:#fff;border-style:solid}
+.contact-add-inline{float:right;letter-spacing:0;text-transform:none}
+#add-code{margin:10px 0 4px}
+.contact-actions-col,.contact-actions{width:34px;text-align:center}
+.contact-delete{width:24px;height:24px;border:0;border-radius:50%;background:transparent;color:#a3b3c8;font-size:16px;line-height:1;cursor:pointer;opacity:0;transition:opacity .15s}
+.contact-table tr:hover .contact-delete,.contact-delete:focus-visible{opacity:1}
+.contact-delete:hover{background:#fbe5e8;color:#b54a5a}
+.contact-editable{user-select:text}
+@media (hover:none){.contact-delete{opacity:1}}
+@media (max-width:760px){.contact-actions{text-align:right}.contact-add-inline{float:none;margin-left:8px}}
