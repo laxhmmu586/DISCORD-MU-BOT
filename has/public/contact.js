@@ -26,6 +26,47 @@
   const del=(kind,row,label)=>`<td class="contact-actions"><button type="button" class="contact-delete" data-kind="${kind}" data-id="${row.id}" aria-label="Delete ${escape(label)}" title="Delete row">×</button></td>`;
   const mail=v=>v?`<a href="mailto:${escape(v)}">${escape(v)}</a>`:'';
 
+  // ---- avatars and links to employee profiles ----
+  const initials=name=>String(name||'?').replace(/\(.*?\)/g,' ').split(/[\s,]+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase()||'?';
+  const employeeById=id=>(data.employees||[]).find(e=>e.id===id);
+  function avatarButton(c){
+    const e=c.employeeId&&employeeById(c.employeeId),name=c.name||e?.name||'';
+    const tone=[...String(c.employeeId||c.name||'')].reduce((n,ch)=>n+ch.charCodeAt(0),0)%4;
+    const label=e?`Open ${e.name||name}'s profile (double-click to change the link)`:'Link to an employee profile';
+    return `<button type="button" class="contact-avatar tone-${tone}${e?' is-linked':''}" data-contact="${c.id}" title="${escape(label)}" aria-label="${escape(label)}">${escape(initials(name))}${e?.avatar?`<img src="${escape(e.avatar)}" alt="" loading="lazy">`:''}</button>`;
+  }
+  document.addEventListener('error',event=>{if(event.target.matches?.('.contact-avatar img'))event.target.remove();},true);
+  let picker=null;
+  function closePicker(){picker?.remove();picker=null;}
+  function openPicker(button){
+    closePicker();
+    const id=Number(button.dataset.contact),c=record('contact',id);if(!c)return;
+    picker=document.createElement('div');picker.className='contact-picker';picker.setAttribute('role','dialog');picker.setAttribute('aria-label','Link to an employee profile');
+    picker.innerHTML=`<input type="search" placeholder="Find an employee…" aria-label="Find an employee"><div class="contact-picker-list" role="listbox"></div>${c.employeeId?'<button type="button" class="contact-picker-unlink">Remove link</button>':''}`;
+    document.body.append(picker);
+    const rect=button.getBoundingClientRect();picker.style.top=(scrollY+rect.bottom+6)+'px';picker.style.left=Math.max(8,Math.min(scrollX+rect.left,scrollX+innerWidth-picker.offsetWidth-8))+'px';
+    const input=picker.querySelector('input'),listHost=picker.querySelector('.contact-picker-list');
+    const draw=()=>{const q=input.value.trim().toLowerCase();const rows=(data.employees||[]).filter(e=>!q||(e.name+' '+e.nickname+' '+e.position).toLowerCase().includes(q)).slice(0,40);
+      listHost.innerHTML=rows.map(e=>`<button type="button" role="option" data-employee="${escape(e.id)}" aria-selected="${e.id===c.employeeId}"><span class="contact-avatar tone-${[...e.id].reduce((n,ch)=>n+ch.charCodeAt(0),0)%4}">${escape(initials(e.name))}${e.avatar?`<img src="${escape(e.avatar)}" alt="">`:''}</span><span><strong>${escape(e.name||e.nickname)}</strong><small>${escape(e.position)}</small></span></button>`).join('')||'<p class="contact-muted">No employees match.</p>';};
+    draw();input.oninput=draw;input.focus();
+    if(!c.name&&!input.value)input.value='';
+    picker.addEventListener('click',async event=>{
+      const pick=event.target.closest('[data-employee]'),unlink=event.target.closest('.contact-picker-unlink');if(!pick&&!unlink)return;
+      const value=pick?pick.dataset.employee:'';closePicker();if(value===c.employeeId)return;
+      status('Saving…');
+      try{data=await request('POST',`/contact/${id}`,{field:'employeeId',value,revision:c.revision});status('');render();flash('contact',id,'name');}
+      catch(error){if(!error.handled){status(error.message,true);render();}}
+    });
+    picker.addEventListener('keydown',event=>{if(event.key==='Escape'){event.stopPropagation();closePicker();button.focus();}});
+  }
+  document.addEventListener('pointerdown',event=>{if(picker&&!picker.contains(event.target)&&!event.target.closest('.contact-avatar'))closePicker();});
+  let avatarClick=null;
+  function avatarClicked(button,double){
+    const c=record('contact',Number(button.dataset.contact));if(!c)return;
+    if(double||!c.employeeId||!employeeById(c.employeeId)){clearTimeout(avatarClick);openPicker(button);return;}
+    // wait a moment so a double-click can open the picker instead
+    clearTimeout(avatarClick);avatarClick=setTimeout(()=>{location.href='/admin?person='+encodeURIComponent(c.employeeId);},260);
+  }
   function renderContacts(q){
     let body='';
     const groups=data.groupList||data.groups.map(name=>({id:null,name,revision:0}));
@@ -34,7 +75,7 @@
       const list=all.filter(c=>matches(q,c.name,c.phone,c.email,c.hasEmail,c.group));
       if(q&&!list.length)continue;
       body+=`<tr class="contact-group-row" data-group="${escape(group)}"><th colspan="6">${g.id?`<button type="button" class="contact-group-drag" data-group-id="${g.id}" aria-label="Move group ${escape(group)} (drag, or use the arrow keys)" title="Drag to reorder groups">⋮⋮</button>`:''}<strong class="contact-group-title"${g.id?` data-group-id="${g.id}" title="Double-click to rename"`:''}>${escape(group)}</strong> <span class="contact-group-count">${all.length}</span><div class="contact-group-actions"><button type="button" class="contact-add contact-add-inline" data-group="${escape(group)}">+ Add row</button>${g.id?`<button type="button" class="contact-group-delete" data-group-id="${g.id}" aria-label="Delete group ${escape(group)}" title="Delete group">×</button>`:''}</div></th></tr>`;
-      body+=list.map(c=>`<tr data-contact-id="${c.id}" data-group="${escape(group)}"><td class="contact-drag-cell"><button type="button" class="contact-drag" data-id="${c.id}" aria-label="Move ${escape(c.name||'contact')} (drag, or use the arrow keys)" title="Drag to move">⋮⋮</button></td>${cell('contact',c,'name','Name',escape(c.name))}${cell('contact',c,'phone','Phone',c.phone?`<a href="${escape(telHref(c.phone))}">${escape(c.phone)}</a>`:'')}${cell('contact',c,'email','Email',mail(c.email))}${cell('contact',c,'hasEmail','HAS Email',mail(c.hasEmail))}${del('contact',c,c.name||'contact')}</tr>`).join('');
+      body+=list.map(c=>`<tr data-contact-id="${c.id}" data-group="${escape(group)}"><td class="contact-drag-cell"><button type="button" class="contact-drag" data-id="${c.id}" aria-label="Move ${escape(c.name||'contact')} (drag, or use the arrow keys)" title="Drag to move">⋮⋮</button></td>${cell('contact',c,'name','Name',`<span class="contact-person">${avatarButton(c)}<span class="contact-person-name">${escape(c.name)||'<span class="contact-muted">—</span>'}</span></span>`)}${cell('contact',c,'phone','Phone',c.phone?`<a href="${escape(telHref(c.phone))}">${escape(c.phone)}</a>`:'')}${cell('contact',c,'email','Email',mail(c.email))}${cell('contact',c,'hasEmail','HAS Email',mail(c.hasEmail))}${del('contact',c,c.name||'contact')}</tr>`).join('');
     }
     if(!body)body='<tr><td colspan="6" class="contact-muted">No contacts match your search.</td></tr>';
     $('contact-groups').innerHTML=`<table class="contact-table"><thead><tr><th class="contact-drag-col"><span class="sr-only">Move</span></th><th>Name</th><th>Phone</th><th>Email</th><th>HAS Email</th><th class="contact-actions-col"><span class="sr-only">Actions</span></th></tr></thead><tbody>${body}</tbody></table><div class="contact-add-group"><button type="button" id="add-group" class="contact-add">+ Add group</button></div>`;
@@ -244,8 +285,9 @@
   });
   for(const host of [$('contact-groups'),$('ids-body')]){
     // Single click keeps links working (call / email); double click edits.
-    host.addEventListener('dblclick',event=>{const td=event.target.closest('td.contact-editable');if(td&&user&&data){event.preventDefault();window.getSelection()?.removeAllRanges();edit(td);}});
+    host.addEventListener('dblclick',event=>{const avatar=event.target.closest('.contact-avatar[data-contact]');if(avatar&&user&&data){event.preventDefault();avatarClicked(avatar,true);return;}const td=event.target.closest('td.contact-editable');if(td&&user&&data){event.preventDefault();window.getSelection()?.removeAllRanges();edit(td);}});
     host.addEventListener('click',event=>{
+      const avatar=event.target.closest('.contact-avatar[data-contact]');if(avatar&&user&&data){if(event.detail<2)avatarClicked(avatar,false);return;}
       const removeButton=event.target.closest('.contact-delete');if(removeButton){remove(removeButton.dataset.kind,Number(removeButton.dataset.id));return;}
       const addButton=event.target.closest('.contact-add-inline');if(addButton)add('contact',addButton.dataset.group);
     });

@@ -5,7 +5,7 @@
 const express=require('express');
 const GROUPS=['Staff','Bagroom','CBS','Operation'];
 const MAX_VALUE=200;
-const CONTACT_FIELDS={name:'name',phone:'phone',email:'email',hasEmail:'has_email',group:'group_name'};
+const CONTACT_FIELDS={name:'name',phone:'phone',email:'email',hasEmail:'has_email',group:'group_name',employeeId:'employee_id'};
 const CODE_FIELDS={name:'name',code:'code',password:'password',level:'level',workGroup:'work_group',department:'department'};
 
 // ---- pure helpers (also used by the one-time import script) ----
@@ -80,6 +80,29 @@ function migrate(db){
   id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL UNIQUE COLLATE NOCASE,sort_order INTEGER NOT NULL,
   revision INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,updated_by TEXT NOT NULL DEFAULT '');`);
 }
+function addEmployeeColumn(db){
+ if(!db.prepare('PRAGMA table_info(contact_directory_contacts)').all().some(c=>c.name==='employee_id'))db.exec('ALTER TABLE contact_directory_contacts ADD COLUMN employee_id TEXT');
+}
+// Employee profiles live in the employee store (pbb_employees, same database); avatars in employee_avatars.
+function readEmployees(db){
+ if(!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pbb_employees'").get())return [];
+ const row=db.prepare('SELECT data FROM pbb_employees WHERE singleton=1').get();
+ try{return (JSON.parse(row?.data||'{}').employees||[]).filter(e=>e&&e.id);}catch{return [];}
+}
+const digits=value=>String(value||'').replace(/\D/g,'').slice(-10);
+const lower=value=>String(value||'').trim().toLowerCase();
+// For each contact without a link: unique match on email (personal or company), else on a 10-digit phone.
+function autoLink(contacts,employees){
+ const links=new Map(),taken=new Set(contacts.filter(c=>c.employee_id).map(c=>c.employee_id));
+ for(const contact of contacts){
+  if(contact.employee_id)continue;
+  const emails=[contact.email,contact.has_email].map(lower).filter(Boolean),phone=digits(contact.phone);
+  let hits=employees.filter(e=>emails.some(m=>m===lower(e.email)||m===lower(e.companyEmail)));
+  if(!hits.length&&phone.length===10)hits=employees.filter(e=>digits(e.phone)===phone);
+  if(hits.length===1&&!taken.has(hits[0].id)){links.set(contact.id,hits[0].id);taken.add(hits[0].id);}
+ }
+ return links;
+}
 // Groups used to be a fixed list; seed the table once with that list plus any group a contact already uses.
 function seedGroups(db,stamp){
  if(db.prepare('SELECT 1 FROM contact_directory_groups LIMIT 1').get())return;
@@ -100,18 +123,27 @@ function cleanValue(field,value){
 
 function createContactDirectory({db,now=()=>new Date()}){
  const stamp=()=>now().toISOString();
- migrate(db);seedGroups(db,stamp);
+ migrate(db);seedGroups(db,stamp);addEmployeeColumn(db);
+ // Link contacts to employee profiles once (after that, links are set by hand on the page).
+ if(!db.prepare("SELECT 1 FROM contact_directory_meta WHERE key='employee_links_at'").get()&&db.prepare('SELECT 1 FROM contact_directory_contacts LIMIT 1').get()){
+  const links=autoLink(db.prepare('SELECT * FROM contact_directory_contacts').all(),readEmployees(db)),set=db.prepare('UPDATE contact_directory_contacts SET employee_id=? WHERE id=?');
+  db.transaction(()=>{for(const [id,employeeId] of links)set.run(employeeId,id);db.prepare("INSERT INTO contact_directory_meta(key,value) VALUES('employee_links_at',?)").run(stamp());})();
+ }
  const TABLE={contact:'contact_directory_contacts',code:'contact_directory_codes'};
- const contactRow=r=>({id:r.id,group:r.group_name,sort:r.sort_order,name:r.name,phone:r.phone,email:r.email,hasEmail:r.has_email,revision:r.revision,updatedAt:r.updated_at});
+ const contactRow=r=>({id:r.id,employeeId:r.employee_id||'',group:r.group_name,sort:r.sort_order,name:r.name,phone:r.phone,email:r.email,hasEmail:r.has_email,revision:r.revision,updatedAt:r.updated_at});
  const codeRow=r=>({id:r.id,contactId:r.contact_id,sort:r.sort_order,name:r.name,code:r.code,password:r.password,level:r.level,workGroup:r.work_group,department:r.department,revision:r.revision,updatedAt:r.updated_at});
  function list(){
   const contacts=db.prepare('SELECT * FROM contact_directory_contacts ORDER BY sort_order,id').all().map(contactRow);
   const codes=db.prepare('SELECT * FROM contact_directory_codes ORDER BY sort_order,id').all().map(codeRow);
   const updatedAt=[...contacts,...codes].reduce((max,r)=>r.updatedAt>max?r.updatedAt:max,'');
+  // Employee list for the link picker; avatars only for linked employees (they are inline images).
+  const linked=new Set(contacts.map(c=>c.employeeId).filter(Boolean)),hasAvatars=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='employee_avatars'").get();
+  const avatar=id=>hasAvatars&&linked.has(id)?db.prepare('SELECT data FROM employee_avatars WHERE employee_id=?').get(id)?.data||'':'';
+  const employees=readEmployees(db).filter(e=>!e.accountDisabled).map(e=>({id:e.id,name:e.name||'',nickname:e.nickname||'',position:e.position||'',avatar:avatar(e.id)}));
   const groupRows=db.prepare('SELECT * FROM contact_directory_groups ORDER BY sort_order,id').all();
   const known=new Set(groupRows.map(g=>g.name.toLowerCase()));
   const groupList=[...groupRows.map(g=>({id:g.id,name:g.name,revision:g.revision})),...[...new Set(contacts.map(c=>c.group))].filter(n=>!known.has(n.toLowerCase())).map(name=>({id:null,name,revision:0}))];
-  return {groups:groupList.map(g=>g.name),groupList,contacts,codes,updatedAt,stats:{contacts:contacts.length,codes:codes.length,matched:new Set(codes.filter(c=>c.contactId).map(c=>c.contactId)).size}};
+  return {groups:groupList.map(g=>g.name),groupList,employees,contacts,codes,updatedAt,stats:{contacts:contacts.length,codes:codes.length,matched:new Set(codes.filter(c=>c.contactId).map(c=>c.contactId)).size}};
  }
  const nextSort=(table,where='',...args)=>db.prepare(`SELECT COALESCE(MAX(sort_order),0)+1 AS n FROM ${table} ${where}`).get(...args).n;
  function update(kind,id,body,user){
@@ -119,6 +151,7 @@ function createContactDirectory({db,now=()=>new Date()}){
   const field=String(body?.field||'');if(!Object.hasOwn(fields,field))fail('This field cannot be edited.');
   let value=cleanValue(field,body?.value);
   if(kind==='contact'&&field==='group')value=groupName(value);
+  if(kind==='contact'&&field==='employeeId'&&value&&!readEmployees(db).some(e=>e.id===value))fail('That employee no longer exists. The page has been refreshed.',409);
   const current=db.prepare(`SELECT * FROM ${table} WHERE id=?`).get(Number(id));
   if(!current||current.revision!==Number(body?.revision))conflict();
   const sort=kind==='contact'&&field==='group'?nextSort(table,'WHERE group_name=?',value):current.sort_order;
@@ -231,4 +264,4 @@ function registerContactDirectory(app,{db,directory=createContactDirectory({db})
  return directory;
 }
 
-module.exports={createContactDirectory,registerContactDirectory,parseCode,parseContacts,matchCodes,formatPhone,GROUPS};
+module.exports={autoLink,createContactDirectory,registerContactDirectory,parseCode,parseContacts,matchCodes,formatPhone,GROUPS};
