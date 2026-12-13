@@ -64,3 +64,11 @@
 .contact-add-group{margin:12px 0 4px}
 .contact-add-group .contact-group-input{max-width:260px}
 @media (max-width:760px){.contact-group-actions{float:none;margin-top:6px}}
+.contact-drag-col,.contact-drag-cell{width:26px;padding-left:4px!important;padding-right:0!important}
+.contact-drag{border:0;background:transparent;color:#a9bad0;font-size:13px;letter-spacing:-3px;line-height:1;padding:4px 6px;border-radius:6px;cursor:grab;touch-action:none;user-select:none}
+.contact-drag:hover,.contact-drag:focus-visible{color:#347edb;background:#ffffffc4}
+body.contact-dragging,body.contact-dragging *{cursor:grabbing!important;user-select:none}
+.contact-table tr.is-dragging td{opacity:.45}
+.contact-table tr.drop-before>*{box-shadow:inset 0 3px 0 #347ef0}
+.contact-table tr.drop-after>*{box-shadow:inset 0 -3px 0 #347ef0}
+@media (max-width:760px){.contact-drag-cell{position:absolute;right:44px;top:6px;width:auto}.contact-table tr{position:relative}.contact-drag-cell:before{content:none!important}}
