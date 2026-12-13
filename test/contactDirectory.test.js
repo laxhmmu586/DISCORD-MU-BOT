@@ -85,3 +85,27 @@ test('moveGroup: reorder groups',{skip:!Database&&'better-sqlite3 not installed'
  assert.throws(()=>d.moveGroup(g('Staff').id,{beforeId:null,revision:99},'a@x'),{status:409});
  assert.throws(()=>d.moveGroup(g('Staff').id,{beforeId:12345,revision:g('Staff').revision},'a@x'),{status:409});
 });
+
+test('employee links: auto-link by email or phone once, then set by hand; avatars only for linked people',{skip:!Database&&'better-sqlite3 not installed'},()=>{
+ const db=new Database(':memory:');
+ db.exec("CREATE TABLE pbb_employees(singleton INTEGER PRIMARY KEY, data TEXT NOT NULL); CREATE TABLE employee_avatars(employee_id TEXT PRIMARY KEY,data TEXT NOT NULL)");
+ db.prepare('INSERT INTO pbb_employees VALUES(1,?)').run(JSON.stringify({employees:[
+  {id:'e1',name:'ALEX TEST',email:'',companyEmail:'alex@hallmark-aviation.com',phone:''},
+  {id:'e2',name:'Bo',email:'',companyEmail:'',phone:'(626) 000-0002'},
+  {id:'e3',name:'Twin A',email:'',companyEmail:'',phone:'6260000009'},{id:'e4',name:'Twin B',email:'',companyEmail:'',phone:'6260000009'}]}));
+ db.prepare("INSERT INTO employee_avatars VALUES('e1','data:image/png;base64,AA'),('e3','data:image/png;base64,BB')").run();
+ const first=createContactDirectory({db});
+ first.importData({contacts:[{group:'Staff',name:'Alex',phone:'',email:'',hasEmail:'ALEX@hallmark-aviation.com'},{group:'Staff',name:'Bo',phone:'626-000-0002',email:'',hasEmail:''},{group:'Staff',name:'Twin',phone:'626-000-0009',email:'',hasEmail:''}],codes:[]});
+ const d=createContactDirectory({db}); // next start links once
+ let list=d.list();const by=n=>list.contacts.find(c=>c.name===n);
+ assert.deepEqual([by('Alex').employeeId,by('Bo').employeeId,by('Twin').employeeId],['e1','e2','']);
+ assert.equal(list.employees.find(e=>e.id==='e1').avatar,'data:image/png;base64,AA');
+ assert.equal(list.employees.find(e=>e.id==='e3').avatar,'');
+ list=d.update('contact',by('Twin').id,{field:'employeeId',value:'e3',revision:by('Twin').revision},'a@x');
+ assert.equal(by('Twin').employeeId,'e3');assert.equal(list.employees.find(e=>e.id==='e3').avatar,'data:image/png;base64,BB');
+ assert.throws(()=>d.update('contact',by('Bo').id,{field:'employeeId',value:'nope',revision:by('Bo').revision},'a@x'),{status:409});
+ list=d.update('contact',by('Alex').id,{field:'employeeId',value:'',revision:by('Alex').revision},'a@x');
+ assert.equal(by('Alex').employeeId,'');
+ createContactDirectory({db}); // does not re-link
+ assert.equal(createContactDirectory({db}).list().contacts.find(c=>c.name==='Alex').employeeId,'');
+});
