@@ -299,7 +299,7 @@
     try{
       const response=await fetch(base(),{cache:'no-store',headers:{...(window.workspaceHeaders?.()||{}),Authorization:'Bearer '+await user.getIdToken()}});
       const result=await response.json().catch(()=>({}));
-      if(response.status===403)throw Error('You do not have permission to view contacts.');
+      if(response.status===403){data=null;$('contact-groups').replaceChildren();$('ids-body').replaceChildren();document.querySelector('.hr-organization')?.classList.add('contact-no-access');throw Error('You do not have permission to view Contact. Only Lake and Supervisors can open this page. / 只有 Lake 和 Supervisor 可以查看此页面。');}
       if(!response.ok)throw Error(result.error||'Contacts are unavailable.');
       data=result;if(!refresh)status('');render();
     }catch(error){status(error instanceof TypeError?'Network or server error — please try again. / 网络或服务器错误，请重试。':error.message,true);}
