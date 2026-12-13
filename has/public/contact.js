@@ -285,7 +285,7 @@
   function deleteGroup(id){
     const g=groupById(id);if(!g)return;
     const count=data.contacts.filter(c=>c.group===g.name).length,codes=data.codes.filter(c=>c.group===g.name).length;
-    if(count||codes){status(`${g.name} still has ${[count&&`${count} contact${count===1?'':'s'}`,codes&&`${codes} code${codes===1?'':'s'}`].filter(Boolean).join(' and ')} (Contacts and Code tabs). Delete or move them before deleting the group. / 该分组在 Contacts 或 Code 里还有成员，请先删除或移走。`,true);return;}
+    if(count||codes){const parts=[count&&`${count} contact${count===1?'':'s'} in the Contacts tab`,codes&&`${codes} code${codes===1?'':'s'} in the Code tab`].filter(Boolean),zh=[count&&`Contacts 里有 ${count} 条`,codes&&`Code 里有 ${codes} 条`].filter(Boolean),msg=`${g.name} still has ${parts.join(' and ')}. Groups are shared by both tabs — delete or move them before deleting the group. / 分组 ${g.name} 两个标签页共用：${zh.join('，')}，请先删除或移走。`;status(msg,true);alert(msg);return;}
     if(!confirm(`Delete the group ${g.name}?`))return;
     groupAction('/'+g.id+'/delete',{revision:g.revision},'Deleting…');
   }
