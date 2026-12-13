@@ -128,3 +128,35 @@ test('contact access: only the server owner and Supervisors',{skip:!Database&&'b
  assert.equal(contactAccess(db,{email:'other-admin@example.com'},{mode:'admin',employeeId:'bm'}),false);
  assert.equal(contactAccess(db,{email:'x'},null),false);
 });
+
+test('codes: share the contact groups, move between them, link to profiles once',{skip:!Database&&'better-sqlite3 not installed'},()=>{
+ const db=new Database(':memory:');
+ db.exec("CREATE TABLE pbb_employees(singleton INTEGER PRIMARY KEY, data TEXT NOT NULL); CREATE TABLE employee_avatars(employee_id TEXT PRIMARY KEY,data TEXT NOT NULL)");
+ db.prepare('INSERT INTO pbb_employees VALUES(1,?)').run(JSON.stringify({employees:[
+  {id:'e1',name:'ALEX TEST',companyEmail:'alex@hallmark-aviation.com'},{id:'e2',name:'Nobody Here'},{id:'e5',name:'Sam Lee'},{id:'e6',name:'Sam Lee'}]}));
+ db.prepare("INSERT INTO employee_avatars VALUES('e2','data:image/png;base64,CC')").run();
+ const d=createContactDirectory({db});
+ d.importData({contacts:[{group:'Operation',name:'Alex Test',phone:'',email:'',hasEmail:'alex@hallmark-aviation.com'}],
+  codes:[{name:'Alex Test',code:'1',password:'',level:'',workGroup:'',department:''},{name:'Nobody',code:'2',password:'',level:'',workGroup:'',department:''},{name:'Sam Lee',code:'3',password:'',level:'',workGroup:'',department:''}]});
+ let list=createContactDirectory({db}).list();const code=n=>list.codes.find(c=>c.code===n);
+ // Alex's code follows his contact into Operation and his profile; the others go to Staff.
+ assert.deepEqual([code('1').group,code('2').group,code('3').group],['Operation','Staff','Staff']);
+ assert.equal(code('1').employeeId,'e1');                       // via the linked contact
+ assert.equal(code('2').employeeId,'e2');                       // unique name match ("Nobody" ⊂ "Nobody Here")
+ assert.equal(code('3').employeeId,'');                         // two "Sam Lee" profiles: left unlinked
+ assert.equal(list.employees.find(e=>e.id==='e2').avatar,'data:image/png;base64,CC');
+ // move a code into another group, then before another code
+ list=d.move(code('3').id,{group:'Operation',beforeId:code('1').id,revision:code('3').revision},'a@x','code');
+ assert.deepEqual(list.codes.filter(c=>c.group==='Operation').map(c=>c.code),['3','1']);
+ // add a code into a group; unknown group refused
+ d.insertCode({group:'CBS',fields:{code:'4'}},'a@x');list=d.list();assert.equal(code('4').group,'CBS');
+ assert.throws(()=>d.insertCode({group:'Nope',fields:{}},'a@x'),{status:409});
+ // rename moves codes with it; delete refused while a code is still in the group
+ const cbs=list.groupList.find(g=>g.name==='CBS');
+ list=d.renameGroup(cbs.id,{name:'CBS LAX',revision:cbs.revision},'a@x');assert.equal(code('4').group,'CBS LAX');
+ const renamed=list.groupList.find(g=>g.name==='CBS LAX');
+ assert.throws(()=>d.removeGroup(renamed.id,renamed.revision),/1 code/);
+ // manual link / unlink is kept across restarts
+ list=d.update('code',code('2').id,{field:'employeeId',value:'',revision:code('2').revision},'a@x');
+ assert.equal(createContactDirectory({db}).list().codes.find(c=>c.code==='2').employeeId,'');
+});

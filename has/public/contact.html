@@ -5,10 +5,10 @@
   <link rel="manifest" href="/has/push-manifest.webmanifest?v=20261031-mufc-clean-v3">
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#dceaff">
   <title>Contact · Hallmark Aviation Services</title>
-  <link rel="stylesheet" href="/home.css?v=20261030-hr"><link rel="stylesheet" href="/hr.css?v=20261101-charge-account-status"><link rel="stylesheet" href="/has/contact.css?v=20261213-access">
+  <link rel="stylesheet" href="/home.css?v=20261030-hr"><link rel="stylesheet" href="/hr.css?v=20261101-charge-account-status"><link rel="stylesheet" href="/has/contact.css?v=20261213-codegroups">
   <script src="/workspace-routes.js?v=20261030-hr"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script><script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script><script defer src="/__/firebase/init.js"></script>
-  <script defer src="/has/contact.js?v=20261213-access"></script>
+  <script defer src="/has/contact.js?v=20261213-codegroups"></script>
   <script defer src="/department-access.js?v=qa-navigation"></script><link rel="stylesheet" href="/has/page-permissions.css?v=workspace"><script defer src="/has/page-permissions.js?v=editor-visibility"></script></head><body data-workspace-page="hr" data-permission-pending class="home-page hr-page contact-page">
 <div class="app-frame">
   <header class="home-topbar profile-topbar">
@@ -31,7 +31,7 @@
       <div class="hr-chart-toolbar"><div class="hr-view-tabs" role="tablist" aria-label="Contact view"><button id="contacts-tab" role="tab" aria-selected="true" aria-controls="contacts-panel">Contacts</button><button id="ids-tab" role="tab" aria-selected="false" aria-controls="ids-panel" tabindex="-1">Code</button></div><label class="hr-search"><span aria-hidden="true">⌕</span><input id="contact-search" type="search" placeholder="Find a name, phone, email or code…" aria-label="Find a name, phone, email or code"></label></div>
       <p class="hr-state" id="contact-status" role="status" aria-live="polite">Loading contacts…</p>
       <div id="contacts-panel" role="tabpanel" aria-labelledby="contacts-tab"><div class="hr-chart-caption"><div><h2 id="contact-heading">Contacts</h2><p>Double-click a cell to edit. Drag ⋮⋮ to reorder people or groups, or move people to another group. Tap a phone number to call or an email to write.</p></div></div><div id="contact-groups" class="contact-table-wrap"></div></div>
-      <div id="ids-panel" role="tabpanel" aria-labelledby="ids-tab" hidden><div class="hr-chart-caption"><div><h2>Code</h2><p>Double-click a cell to edit.</p></div></div><div class="contact-table-wrap"><table class="contact-table"><thead><tr><th>Name</th><th>Code</th><th>Password</th><th>Level</th><th>Work group</th><th>Department</th><th class="contact-actions-col"><span class="sr-only">Actions</span></th></tr></thead><tbody id="ids-body"></tbody></table><button type="button" id="add-code" class="contact-add">+ Add row</button></div></div>
+      <div id="ids-panel" role="tabpanel" aria-labelledby="ids-tab" hidden><div class="hr-chart-caption"><div><h2>Code</h2><p>Double-click a cell to edit. Uses the same groups as Contacts. Drag ⋮⋮ to reorder codes or groups, or move a code to another group.</p></div></div><div id="code-groups" class="contact-table-wrap"></div></div>
     </section>
     <footer class="page-footer"><span>HALLMARK AVIATION SERVICES</span><span>One team. A world of possibilities.</span></footer>
   </main>
