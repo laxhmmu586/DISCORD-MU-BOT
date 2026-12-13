@@ -29,7 +29,7 @@
   const backStations=$('[data-back-stations]');
   function render(){data.employees=model.applyDefaultReporting(data.employees);
     $('#hr-permissions').hidden=!loaded||!role();if(permissionManager)renderPermissionPeople();
-    $('#add-hr-account').hidden=role()?.mode!=='admin';
+    $('#add-hr-account').hidden=true; // only LAX / MU on this site
     window.employeeAdminState={...data,access:role()};window.dispatchEvent(new CustomEvent('employee-admin-state',{detail:window.employeeAdminState}));
     $('#hr-pending-link').hidden=!(role()?.mode==='admin'&&role()?.canManagePending===true);
     const rows=scopedRows().map(chartRow),seniority=row=>{const rank=model.rank(row.position);return row.position==='President'?-1:rank<0?99:rank;};
@@ -90,7 +90,11 @@
   $('#hr-account-form').onsubmit=async event=>{event.preventDefault();if(saving)return;const form=event.currentTarget,account={station:form.elements.station.value.trim().toUpperCase(),account:form.elements.account.value.trim().toUpperCase()};saving=true;$('#save-hr-account').disabled=true;try{await changeAccount(account,false);$('#hr-account-dialog').close();$('#hr-account-status').textContent=label(key(account))+' added.';}catch(error){$('#hr-account-form-status').textContent=error.message;}finally{saving=false;$('#save-hr-account').disabled=false;}};
   $('#confirm-hr-delete-account').onclick=async()=>{if(saving||!deletingAccount)return;saving=true;$('#confirm-hr-delete-account').disabled=true;try{await changeAccount(deletingAccount,true);$('#hr-delete-account-dialog').close();$('#hr-account-status').textContent=label(key(deletingAccount))+' deleted.';deletingAccount=null;}catch(error){$('#hr-delete-account-status').textContent=error.message;}finally{saving=false;$('#confirm-hr-delete-account').disabled=false;}};
   $('#cancel-hr-delete-account').onclick=()=>{if(!saving)$('#hr-delete-account-dialog').close();};$('#hr-delete-account-dialog').addEventListener('cancel',event=>{if(saving)event.preventDefault();});
-  async function api(options,suffix=''){const token=await user.getIdToken();const response=await fetch((window.MU_API_BASE||'https://api.mufcapp.net').replace(/\/$/,'')+'/employee-admin-api/organization'+suffix,{cache:'no-store',...options,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}});const result=await response.json();if(!response.ok)throw Error(result.error||'Organization unavailable.');return result;}
+  // This site is only for LAX / MU: other station accounts (CZ, CI, YP, …) are never listed or offered here.
+  const SITE_ACCOUNT={station:'LAX',account:'MU'};
+  const siteAccount=a=>String(a?.station||'').toUpperCase()===SITE_ACCOUNT.station&&String(a?.account||'').toUpperCase()===SITE_ACCOUNT.account;
+  const siteAccounts=result=>Array.isArray(result?.accounts)?{...result,accounts:result.accounts.filter(siteAccount)}:result;
+  async function api(options,suffix=''){const token=await user.getIdToken();const response=await fetch((window.MU_API_BASE||'https://api.mufcapp.net').replace(/\/$/,'')+'/employee-admin-api/organization'+suffix,{cache:'no-store',...options,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}});const result=await response.json();if(!response.ok)throw Error(result.error||'Organization unavailable.');return siteAccounts(result);}
   function updateAdditionalOptions(){const form=$('#person-form');for(const name of ['secondScope','thirdScope']){const other=form.elements[name==='secondScope'?'thirdScope':'secondScope'].value;for(const option of form.elements[name].options)option.disabled=Boolean(option.value&&(option.value.split('|')[0]!==form.elements.scope.value.split('|')[0]||option.value===form.elements.scope.value||option.value===other));}}
   for(const name of ['scope','secondScope','thirdScope'])$('#person-form').elements[name].addEventListener('change',updateAdditionalOptions);
   const canMerge=row=>Boolean(row)&&!model.membershipView(row,data.employees,reportingWorkspace)?.membershipSlot&&!preview&&role()?.mode==='admin'&&role()?.canManagePending&&!row?.createdForOrganization&&!row?.isInserted&&!row?.isAdministrator&&!row?.isServerOwner&&row?.id!==role()?.employeeId;
