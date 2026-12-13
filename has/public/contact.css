@@ -55,3 +55,12 @@
 .contact-editable{user-select:text}
 @media (hover:none){.contact-delete{opacity:1}}
 @media (max-width:760px){.contact-actions{text-align:right}.contact-add-inline{float:none;margin-left:8px}}
+.contact-group-title{font-weight:650;cursor:text}
+.contact-group-actions{float:right;display:flex;align-items:center;gap:6px;letter-spacing:0;text-transform:none}
+.contact-group-actions .contact-add-inline{float:none}
+.contact-group-delete{width:24px;height:24px;border:0;border-radius:50%;background:transparent;color:#a3b3c8;font-size:16px;line-height:1;cursor:pointer}
+.contact-group-delete:hover{background:#fbe5e8;color:#b54a5a}
+.contact-group-input{max-width:220px;text-transform:none;letter-spacing:0}
+.contact-add-group{margin:12px 0 4px}
+.contact-add-group .contact-group-input{max-width:260px}
+@media (max-width:760px){.contact-group-actions{float:none;margin-top:6px}}
