@@ -72,3 +72,5 @@ body.contact-dragging,body.contact-dragging *{cursor:grabbing!important;user-sel
 .contact-table tr.drop-before>*{box-shadow:inset 0 3px 0 #347ef0}
 .contact-table tr.drop-after>*{box-shadow:inset 0 -3px 0 #347ef0}
 @media (max-width:760px){.contact-drag-cell{position:absolute;right:44px;top:6px;width:auto}.contact-table tr{position:relative}.contact-drag-cell:before{content:none!important}}
+.contact-group-drag{border:0;background:transparent;color:#a9bad0;font-size:12px;letter-spacing:-3px;line-height:1;padding:3px 7px 3px 3px;margin-left:-6px;border-radius:6px;cursor:grab;touch-action:none;user-select:none;vertical-align:middle}
+.contact-group-drag:hover,.contact-group-drag:focus-visible{color:#347edb;background:#ffffffc4}

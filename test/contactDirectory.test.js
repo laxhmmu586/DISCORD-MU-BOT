@@ -74,3 +74,14 @@ test('move: reorder inside a group and drop into another group',{skip:!Database&
  assert.equal(names(list,'Operation'),'B');
  assert.throws(()=>d.move(by('B').id,{group:'Nope',beforeId:null,revision:by('B').revision},'a@x'),{status:409});
 });
+
+test('moveGroup: reorder groups',{skip:!Database&&'better-sqlite3 not installed'},()=>{
+ const d=createContactDirectory({db:new Database(':memory:')});
+ let list=d.list();const g=n=>list.groupList.find(x=>x.name===n);
+ list=d.moveGroup(g('Operation').id,{beforeId:g('Staff').id,revision:g('Operation').revision},'a@x');
+ assert.deepEqual(list.groups,['Operation','Staff','Bagroom','CBS']);
+ list=d.moveGroup(g('Operation').id,{beforeId:null,revision:g('Operation').revision},'a@x');
+ assert.deepEqual(list.groups,['Staff','Bagroom','CBS','Operation']);
+ assert.throws(()=>d.moveGroup(g('Staff').id,{beforeId:null,revision:99},'a@x'),{status:409});
+ assert.throws(()=>d.moveGroup(g('Staff').id,{beforeId:12345,revision:g('Staff').revision},'a@x'),{status:409});
+});
