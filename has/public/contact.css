@@ -99,3 +99,4 @@ body.contact-dragging,body.contact-dragging *{cursor:grabbing!important;user-sel
 .vault-btn{border:1px solid #ffffffd9;background:#ffffffa8;color:#2f539b;border-radius:7px;padding:2px 8px;font:600 11px inherit;cursor:pointer;box-shadow:0 1px 3px #3c578d14}
 .vault-btn:hover{background:#fff}
 .vault-table td[data-field=url] a{word-break:break-all}
+.hr-create-login-new{display:contents}.hr-create-login-new[hidden]{display:none}
