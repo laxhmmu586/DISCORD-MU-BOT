@@ -294,7 +294,10 @@
     "arrival-express.js",
     "departure-checklist-model.js",
     "departure-checklists.js",
-    "departure-checklists.css"
+    "departure-checklists.css",
+    "contact.html",
+    "contact.js",
+    "contact.css"
   ],
   "server": [
     "briefingDefaults.js",

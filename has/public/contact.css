@@ -1,0 +1,57 @@
+.contact-sync{display:flex;align-items:center;gap:14px;font-size:10px;color:#7e96b5}
+.contact-sync button:disabled{opacity:.55;cursor:progress}
+.contact-page .hr-state.is-error{color:#c0394b}
+.contact-groups{display:grid;gap:22px;padding:8px 26px 30px}
+.contact-group h3{font-size:10px;letter-spacing:1.6px;text-transform:uppercase;color:#7d94b2;margin:0 0 12px;font-weight:650;display:flex;align-items:center;gap:8px}
+.contact-group h3 span{font-size:9px;letter-spacing:0;color:#347edb;background:#ffffffa8;border:1px solid #ffffffd9;border-radius:20px;padding:2px 8px}
+.contact-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.contact-card{display:flex;gap:13px;align-items:flex-start;border:1px solid white;border-radius:16px;background:linear-gradient(140deg,#ffffffc9,#d8e9ff70);padding:16px 18px;color:#2c527f;box-shadow:0 6px 18px #4776bb0a;min-width:0}
+.contact-avatar{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-size:14px;font-weight:650;color:#176bd4;background:linear-gradient(140deg,#ffffff,#dbe9ff);border:1px solid #ffffffe6;box-shadow:0 3px 8px #476fac17}
+.contact-body{display:grid;gap:5px;min-width:0}
+.contact-body strong{font-size:13px;font-weight:650;letter-spacing:-.1px}
+.contact-body a{font-size:11px;color:#2f74c9;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.contact-body a:hover{text-decoration:underline}
+.contact-body small,.contact-muted{font-size:10px;color:#91a5bf}
+.contact-ids{display:flex;flex-wrap:wrap;gap:5px}
+.contact-ids em{font-style:normal;font-size:9px;font-weight:600;color:#176bd4;background:#e3eeffb3;border:1px solid #ffffffd9;border-radius:6px;padding:2px 6px}
+.contact-table-wrap{padding:8px 26px 30px;overflow-x:auto}
+.contact-table{width:100%;border-collapse:separate;border-spacing:0;font-size:11px;color:#2c527f}
+.contact-table th{text-align:left;font-size:9px;letter-spacing:1.2px;text-transform:uppercase;color:#8299b7;font-weight:650;padding:10px 12px;border-bottom:1px solid #c9d9ef80}
+.contact-table td{padding:11px 12px;border-bottom:1px solid #c9d9ef4d;background:#ffffff38}
+.contact-table tbody tr:hover td{background:#ffffffa6}
+@media (max-width:760px){
+ .contact-page .hr-heading{flex-direction:column;align-items:flex-start}
+ .contact-page .hr-chart-toolbar{flex-direction:column;align-items:stretch}
+ .contact-page .hr-search input{width:100%}
+ .contact-groups,.contact-table-wrap{padding:6px 14px 22px}
+ .contact-grid{grid-template-columns:1fr}
+ .contact-table thead{display:none}
+ .contact-table,.contact-table tbody,.contact-table tr,.contact-table td{display:block;width:100%}
+ .contact-table tr{border:1px solid white;border-radius:14px;background:linear-gradient(140deg,#ffffffc9,#d8e9ff70);margin-bottom:10px;padding:6px 0}
+ .contact-table td{display:flex;justify-content:space-between;gap:12px;border:0;background:transparent;padding:6px 14px}
+ .contact-table td:before{content:attr(data-label);font-size:9px;letter-spacing:1px;text-transform:uppercase;color:#8299b7}
+ .contact-table td[colspan]:before{content:none}
+}
+.contact-pw-text{font:600 11px Consolas,'Courier New',monospace;color:#2c527f;background:#ffffff80;border:1px solid #ffffffd9;border-radius:6px;padding:3px 7px;user-select:all}
+.contact-table a{color:#2f74c9;text-decoration:none}
+.contact-table a:hover{text-decoration:underline}
+.contact-table .contact-group-row th{background:#d7e6fc65;color:#4f6f96;font-size:10px;letter-spacing:1.4px;text-transform:uppercase;padding:9px 12px;border-bottom:1px solid #c9d9ef80}
+.contact-table .contact-group-row th span{letter-spacing:0;color:#347edb;background:#ffffffa8;border:1px solid #ffffffd9;border-radius:20px;padding:1px 7px;margin-left:6px}
+@media (max-width:760px){.contact-table .contact-group-row{display:block;background:transparent;border:0;padding:0;margin:14px 0 6px}.contact-table .contact-group-row th{display:block;border-radius:10px}}
+.contact-editable{cursor:text;position:relative}
+.contact-editable:hover{background:#ffffffc4!important}
+.contact-edit-input{font:12px 'Segoe UI',sans-serif;width:100%;min-width:90px;box-sizing:border-box;border:1px solid #8eb8ed;border-radius:7px;padding:5px 8px;background:#fff;color:#2c527f;outline:none;box-shadow:0 0 0 3px #347ef01f}
+.contact-editable.is-saving{opacity:.6}
+.contact-table td.is-saved{background:#dff5e8!important;transition:background .4s}
+.contact-group-row th{position:relative}
+.contact-add{font:600 11px 'Segoe UI',sans-serif;color:#2f74c9;background:#ffffffb3;border:1px dashed #9cc2ef;border-radius:8px;padding:5px 12px;cursor:pointer}
+.contact-add:hover{background:#fff;border-style:solid}
+.contact-add-inline{float:right;letter-spacing:0;text-transform:none}
+#add-code{margin:10px 0 4px}
+.contact-actions-col,.contact-actions{width:34px;text-align:center}
+.contact-delete{width:24px;height:24px;border:0;border-radius:50%;background:transparent;color:#a3b3c8;font-size:16px;line-height:1;cursor:pointer;opacity:0;transition:opacity .15s}
+.contact-table tr:hover .contact-delete,.contact-delete:focus-visible{opacity:1}
+.contact-delete:hover{background:#fbe5e8;color:#b54a5a}
+.contact-editable{user-select:text}
+@media (hover:none){.contact-delete{opacity:1}}
+@media (max-width:760px){.contact-actions{text-align:right}.contact-add-inline{float:none;margin-left:8px}}

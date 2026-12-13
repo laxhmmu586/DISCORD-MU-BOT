@@ -566,6 +566,10 @@
         "destination": "/has/hr.html"
       },
       {
+        "source": "/contact",
+        "destination": "/has/contact.html"
+      },
+      {
         "source": "/has-checklist",
         "destination": "/has/has-checklist.html"
       },

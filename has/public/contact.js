@@ -1,0 +1,135 @@
+(() => {
+  const $=id=>document.getElementById(id);
+  const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const base=()=>(window.MU_API_BASE||'https://api.mufcapp.net').replace(/\/$/,'')+'/employee-admin-api/contacts';
+  let user=null,data=null,view='contacts',busy=false;
+
+  // Sidebar drawer (same behaviour as the Admin page)
+  const mobile=matchMedia('(max-width:760px)'),sidebar=$('hr-sidebar'),menu=document.querySelector('.menu-toggle'),scrim=document.querySelector('.sidebar-scrim');
+  function drawer(open){document.body.classList.toggle('sidebar-open',open);menu.setAttribute('aria-expanded',String(open));scrim.hidden=!open;sidebar.inert=mobile.matches&&!open;if(open)sidebar.querySelector('a').focus();}
+  menu.onclick=()=>drawer(!document.body.classList.contains('sidebar-open'));scrim.onclick=()=>{drawer(false);menu.focus();};mobile.addEventListener('change',()=>drawer(false));drawer(false);
+  document.addEventListener('keydown',event=>{if(event.key==='Escape')drawer(false);});
+  $('hr-date').textContent=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',weekday:'short',month:'short',day:'numeric'}).format(new Date());
+
+  // Tabs
+  function select(next){view=next;for(const [tab,panel,name] of [['contacts-tab','contacts-panel','contacts'],['ids-tab','ids-panel','ids']]){const on=name===view;$(tab).setAttribute('aria-selected',String(on));$(tab).tabIndex=on?0:-1;$(panel).hidden=!on;}}
+  $('contacts-tab').onclick=()=>select('contacts');$('ids-tab').onclick=()=>select('ids');
+  document.querySelector('.hr-view-tabs').addEventListener('keydown',event=>{if(!['ArrowLeft','ArrowRight'].includes(event.key))return;const next=view==='contacts'?'ids':'contacts';select(next);$(next==='contacts'?'contacts-tab':'ids-tab').focus();});
+
+  const status=(text,error=false)=>{$('contact-status').textContent=text;$('contact-status').classList.toggle('is-error',error);};
+  const telHref=phone=>'tel:'+String(phone).replace(/[^\d+]/g,'');
+  const query=()=>$('contact-search').value.trim().toLowerCase();
+  const matches=(q,...values)=>!q||values.some(value=>String(value??'').toLowerCase().includes(q)||(/\d/.test(q)&&q.replace(/\D/g,'').length>=3&&String(value??'').replace(/\D/g,'').includes(q.replace(/\D/g,''))));
+  const muted='<span class="contact-muted">—</span>';
+  // Every editable cell carries its row id; the row's revision guards against overwriting someone else's change.
+  const cell=(kind,row,field,label,html)=>`<td data-label="${label}" class="contact-editable" data-kind="${kind}" data-id="${row.id}" data-field="${field}" title="Double-click to edit">${html||muted}</td>`;
+  const del=(kind,row,label)=>`<td class="contact-actions"><button type="button" class="contact-delete" data-kind="${kind}" data-id="${row.id}" aria-label="Delete ${escape(label)}" title="Delete row">×</button></td>`;
+  const mail=v=>v?`<a href="mailto:${escape(v)}">${escape(v)}</a>`:'';
+
+  function renderContacts(q){
+    const codesFor=id=>data.codes.filter(c=>c.contactId===id);
+    let body='';
+    for(const group of data.groups){
+      const all=data.contacts.filter(c=>c.group===group);
+      const list=all.filter(c=>matches(q,c.name,c.phone,c.email,c.hasEmail,c.group,...codesFor(c.id).map(x=>x.code)));
+      if(q&&!list.length)continue;
+      body+=`<tr class="contact-group-row"><th colspan="6">${escape(group)} <span class="contact-group-count">${all.length}</span><button type="button" class="contact-add contact-add-inline" data-group="${escape(group)}">+ Add row</button></th></tr>`;
+      body+=list.map(c=>`<tr>${cell('contact',c,'name','Name',escape(c.name))}${cell('contact',c,'phone','Phone',c.phone?`<a href="${escape(telHref(c.phone))}">${escape(c.phone)}</a>`:'')}${cell('contact',c,'email','Email',mail(c.email))}${cell('contact',c,'hasEmail','HAS Email',mail(c.hasEmail))}<td data-label="Code">${codesFor(c.id).map(x=>`<strong>${escape(x.code)}</strong>`).join(', ')||muted}</td>${del('contact',c,c.name||'contact')}</tr>`).join('');
+    }
+    if(!body)body='<tr><td colspan="6" class="contact-muted">No contacts match your search.</td></tr>';
+    $('contact-groups').innerHTML=`<table class="contact-table"><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>HAS Email</th><th>Code</th><th class="contact-actions-col"><span class="sr-only">Actions</span></th></tr></thead><tbody>${body}</tbody></table>`;
+  }
+  function renderCodes(q){
+    const rows=data.codes.filter(e=>matches(q,e.name,e.code,e.level,e.workGroup,e.department));
+    $('ids-body').innerHTML=rows.length?rows.map(e=>`<tr>${cell('code',e,'name','Name',escape(e.name))}${cell('code',e,'code','Code',e.code?`<strong>${escape(e.code)}</strong>`:'')}${cell('code',e,'password','Password',e.password?`<code class="contact-pw-text">${escape(e.password)}</code>`:'')}${cell('code',e,'level','Level',escape(e.level))}${cell('code',e,'workGroup','Work group',escape(e.workGroup))}${cell('code',e,'department','Department',escape(e.department))}${del('code',e,e.code||e.name||'code')}</tr>`).join(''):'<tr><td colspan="7" class="contact-muted">No codes match your search.</td></tr>';
+  }
+  function render(){
+    if(!data)return;const q=query();
+    $('contact-count').textContent=data.stats.contacts;$('employee-count').textContent=data.stats.codes;$('matched-count').textContent=data.stats.matched;
+    $('contact-synced').textContent='Last updated '+(data.updatedAt?new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}).format(new Date(data.updatedAt)):'—');
+    renderContacts(q);renderCodes(q);
+  }
+  $('contact-search').oninput=render;
+
+  async function request(method,path='',body){
+    const response=await fetch(base()+path,{method,cache:'no-store',headers:{...(window.workspaceHeaders?.()||{}),Authorization:'Bearer '+await user.getIdToken(),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+    const result=await response.json().catch(()=>({}));
+    if(response.ok)return result;
+    if(response.status===409){await load(true);status('This row was changed by someone else — showing the latest data.',true);throw Object.assign(Error('conflict'),{handled:true});}
+    if(response.status===403)throw Error('You do not have permission to change contacts.');
+    if(response.status===401)throw Error('Please sign in again.');
+    throw Error(result.error||'Could not save the change.');
+  }
+  const record=(kind,id)=>(kind==='code'?data.codes:data.contacts).find(r=>r.id===id);
+  const findCell=(kind,id,field)=>document.querySelector(`td[data-kind="${kind}"][data-id="${id}"][data-field="${field}"]`);
+  function flash(kind,id,field){const td=findCell(kind,id,field);if(td){td.classList.add('is-saved');setTimeout(()=>td.classList.remove('is-saved'),1600);}}
+
+  function edit(td){
+    if(td.querySelector('input'))return;
+    const kind=td.dataset.kind,id=Number(td.dataset.id),field=td.dataset.field,row=record(kind,id);if(!row)return;
+    const original=String(row[field]??'');
+    const input=document.createElement('input');input.className='contact-edit-input';input.value=original;input.maxLength=200;input.setAttribute('aria-label','Edit '+(td.dataset.label||field));
+    if(/email/i.test(field))input.type='email';if(field==='phone')input.type='tel';
+    td.replaceChildren(input);input.focus();input.select();
+    let done=false;
+    const finish=async save=>{
+      if(done)return;done=true;
+      const value=input.value.trim();
+      if(!save||value===original){render();return;}
+      td.classList.add('is-saving');input.disabled=true;status('Saving…');
+      try{data=await request('PATCH',`/${kind}/${id}`,{field,value,revision:row.revision});status('');render();flash(kind,id,field);}
+      catch(error){if(!error.handled){status(error.message,true);render();}}
+    };
+    input.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();finish(true);}if(event.key==='Escape'){event.preventDefault();event.stopPropagation();finish(false);}});
+    input.addEventListener('blur',()=>finish(true));
+  }
+  async function add(kind,group){
+    if(!user||!data)return;status('Adding row…');
+    try{
+      const before=new Set((kind==='code'?data.codes:data.contacts).map(r=>r.id));
+      data=await request('POST','/'+kind,kind==='contact'?{group,fields:{}}:{fields:{}});
+      if(query())$('contact-search').value='';
+      status('');render();
+      const added=(kind==='code'?data.codes:data.contacts).find(r=>!before.has(r.id));
+      const td=added&&findCell(kind,added.id,'name');
+      if(td){td.scrollIntoView({block:'center'});edit(td);}
+    }catch(error){if(!error.handled)status(error.message,true);}
+  }
+  async function remove(kind,id){
+    const row=record(kind,id);if(!row)return;
+    const label=kind==='contact'?(row.name||'this empty contact'):([row.code,row.name].filter(Boolean).join(' · ')||'this empty code');
+    if(!confirm(`Delete ${label}? This cannot be undone.`))return;
+    status('Deleting…');
+    try{data=await request('DELETE',`/${kind}/${id}?revision=${row.revision}`);status('');render();}
+    catch(error){if(!error.handled)status(error.message,true);}
+  }
+  for(const host of [$('contact-groups'),$('ids-body')]){
+    // Single click keeps links working (call / email); double click edits.
+    host.addEventListener('dblclick',event=>{const td=event.target.closest('td.contact-editable');if(td&&user&&data){event.preventDefault();window.getSelection()?.removeAllRanges();edit(td);}});
+    host.addEventListener('click',event=>{
+      const removeButton=event.target.closest('.contact-delete');if(removeButton){remove(removeButton.dataset.kind,Number(removeButton.dataset.id));return;}
+      const addButton=event.target.closest('.contact-add-inline');if(addButton)add('contact',addButton.dataset.group);
+    });
+  }
+  $('add-code').onclick=()=>add('code');
+
+  async function load(refresh=false){
+    if(!user||busy)return;busy=true;$('contact-refresh').disabled=true;if(!refresh)status('Loading contacts…');
+    try{
+      const response=await fetch(base(),{cache:'no-store',headers:{...(window.workspaceHeaders?.()||{}),Authorization:'Bearer '+await user.getIdToken()}});
+      const result=await response.json().catch(()=>({}));
+      if(response.status===403)throw Error('You do not have permission to view contacts.');
+      if(!response.ok)throw Error(result.error||'Contacts are unavailable.');
+      data=result;if(!refresh)status('');render();
+    }catch(error){status(error.message,true);}
+    finally{busy=false;$('contact-refresh').disabled=false;}
+  }
+  $('contact-refresh').onclick=()=>{status('');load(true);};
+
+  function start(){
+    if(!window.firebase?.apps?.length){$('contact-status').innerHTML='Sign in to view contacts. <a href="/login.html">Sign in →</a>';return;}
+    const accountScript=document.createElement('script');accountScript.src='/flight-account.js?v=20261101-hr-account';document.head.append(accountScript);
+    firebase.auth().onAuthStateChanged(current=>{user=current;data=null;$('contact-groups').replaceChildren();$('ids-body').replaceChildren();if(!user){$('contact-status').innerHTML='Sign in to view contacts. <a href="/login.html">Sign in →</a>';return;}load();});
+  }
+  if(document.readyState==='complete')start();else window.addEventListener('load',start,{once:true});
+})();
