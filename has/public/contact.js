@@ -2,21 +2,41 @@
   const $=id=>document.getElementById(id);
   const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const base=()=>(window.MU_API_BASE||'https://api.mufcapp.net').replace(/\/$/,'')+'/employee-admin-api/contacts';
-  let user=null,data=null,view='contacts',busy=false;
+  let user=null,data=null,view='people',busy=false;
 
-  // Sidebar drawer (same behaviour as the Admin page)
-  const mobile=matchMedia('(max-width:760px)'),sidebar=$('hr-sidebar'),menu=document.querySelector('.menu-toggle'),scrim=document.querySelector('.sidebar-scrim');
-  function drawer(open){document.body.classList.toggle('sidebar-open',open);menu.setAttribute('aria-expanded',String(open));scrim.hidden=!open;sidebar.inert=mobile.matches&&!open;if(open)sidebar.querySelector('a').focus();}
-  menu.onclick=()=>drawer(!document.body.classList.contains('sidebar-open'));scrim.onclick=()=>{drawer(false);menu.focus();};mobile.addEventListener('change',()=>drawer(false));drawer(false);
-  document.addEventListener('keydown',event=>{if(event.key==='Escape')drawer(false);});
-  $('hr-date').textContent=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',weekday:'short',month:'short',day:'numeric'}).format(new Date());
+  // Admin page (hr.html) owns the sidebar drawer, date and account menu; this file adds the
+  // Contacts / Code / Account tabs next to People, for people who may open Contact.
+  // Tabs. People is always there; the others appear once the server says this user may see them.
+  const TABS=[['contacts','contacts-tab','contacts-panel'],['ids','ids-tab','ids-panel'],['vault','vault-tab','vault-panel'],['people','people-tab','people-panel']];
+  const HASH={contacts:'contacts',code:'ids',account:'vault',people:'people'};
+  const visibleTabs=()=>TABS.filter(([,tab])=>!$(tab).hidden).map(([name])=>name);
+  let chosen=false;
+  function select(next,remember=false){
+    if(!visibleTabs().includes(next))next='people';
+    view=next;if(remember)chosen=true;
+    for(const [name,tab,panel] of TABS){const on=name===view;$(tab).setAttribute('aria-selected',String(on));$(tab).tabIndex=on?0:-1;$(panel).hidden=!on;}
+    const contactView=view!=='people';
+    $('contact-stats').hidden=!contactView;$('people-stats').hidden=contactView;$('people-note').hidden=contactView;
+    $('contact-search-label').hidden=!contactView;$('contact-status').hidden=!contactView||!$('contact-status').textContent;
+    $('contact-synced').hidden=!contactView||!data;$('contact-refresh').hidden=!contactView||!data;
+    if(remember){const key=Object.keys(HASH).find(k=>HASH[k]===view);history.replaceState(null,'',location.pathname+location.search+(key==='people'?'':'#'+key));}
+  }
+  for(const [name,tab] of TABS)$(tab).onclick=()=>select(name,true);
+  $('admin-tabs').addEventListener('keydown',event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const list=visibleTabs(),i=list.indexOf(view);const next=event.key==='Home'?list[0]:event.key==='End'?list.at(-1):list[(i+(event.key==='ArrowRight'?1:-1)+list.length)%list.length];select(next,true);$(TABS.find(t=>t[0]===next)[1]).focus();});
+  // "Accounts ↗" in the heading opens People > Accounts (hr.js switches the inner view).
+  document.querySelector('.hr-settings')?.addEventListener('click',()=>select('people',true));
+  function showTabs(contacts,vault){
+    $('contacts-tab').hidden=$('ids-tab').hidden=!contacts;$('vault-tab').hidden=!vault;
+    document.querySelectorAll('[data-account-only]').forEach(el=>el.hidden=!vault);
+    // Contact-style first: open Contacts unless a link asked for something else.
+    const params=new URLSearchParams(location.search),wanted=HASH[location.hash.slice(1).toLowerCase()];
+    if(wanted&&visibleTabs().includes(wanted))select(wanted);
+    else if(!chosen&&contacts&&!params.get('person')&&!params.get('view'))select('contacts');
+    else select(view);
+  }
+  view='people';
 
-  // Tabs
-  function select(next){view=next;for(const [tab,panel,name] of [['contacts-tab','contacts-panel','contacts'],['ids-tab','ids-panel','ids']]){const on=name===view;$(tab).setAttribute('aria-selected',String(on));$(tab).tabIndex=on?0:-1;$(panel).hidden=!on;}}
-  $('contacts-tab').onclick=()=>select('contacts');$('ids-tab').onclick=()=>select('ids');
-  document.querySelector('.hr-view-tabs').addEventListener('keydown',event=>{if(!['ArrowLeft','ArrowRight'].includes(event.key))return;const next=view==='contacts'?'ids':'contacts';select(next);$(next==='contacts'?'contacts-tab':'ids-tab').focus();});
-
-  const status=(text,error=false)=>{$('contact-status').textContent=text;$('contact-status').classList.toggle('is-error',error);};
+  const status=(text,error=false)=>{$('contact-status').textContent=text;$('contact-status').classList.toggle('is-error',error);$('contact-status').hidden=!text||view==='people';};
   const telHref=phone=>'tel:'+String(phone).replace(/[^\d+]/g,'');
   const query=()=>$('contact-search').value.trim().toLowerCase();
   const matches=(q,...values)=>!q||values.some(value=>String(value??'').toLowerCase().includes(q)||(/\d/.test(q)&&q.replace(/\D/g,'').length>=3&&String(value??'').replace(/\D/g,'').includes(q.replace(/\D/g,''))));
@@ -95,7 +115,33 @@
     if(!data)return;const q=query();
     $('contact-count').textContent=data.stats.contacts;$('employee-count').textContent=data.stats.codes;$('matched-count').textContent=data.stats.matched;
     $('contact-synced').textContent='Last updated '+(data.updatedAt?new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}).format(new Date(data.updatedAt)):'—');
-    renderTable('contact',q);renderTable('code',q);
+    renderTable('contact',q);renderTable('code',q);renderVault(q);
+    $('contact-synced').hidden=$('contact-refresh').hidden=view==='people';
+  }
+  // ---- Account tab: saved website sign-ins (only sent by the server to Lake) ----
+  const shown=new Set();
+  const safeUrl=v=>{const text=String(v||'').trim();if(!text)return '';const href=/^[a-z][a-z0-9+.-]*:/i.test(text)?text:'https://'+text;return /^https?:\/\//i.test(href)?href:'';};
+  function renderVault(q){
+    const host=$('vault-table');if(!data?.canManageAccounts){host.replaceChildren();return;}
+    $('account-count').textContent=(data.accounts||[]).length;
+    const rows=(data.accounts||[]).filter(a=>matches(q,a.site,a.url,a.username,a.note));
+    const body=rows.map(a=>{
+      const href=safeUrl(a.url),open=shown.has(a.id);
+      const pw=a.password?`<span class="vault-pw"><code class="contact-pw-text">${open?escape(a.password):'••••••••'}</code><button type="button" class="vault-btn" data-show="${a.id}" aria-label="${open?'Hide':'Show'} password for ${escape(a.site||'this site')}">${open?'Hide':'Show'}</button><button type="button" class="vault-btn" data-copy="${a.id}" data-copy-field="password" aria-label="Copy password for ${escape(a.site||'this site')}">Copy</button></span>`:'';
+      const username=a.username?`<span class="vault-pw"><span>${escape(a.username)}</span><button type="button" class="vault-btn" data-copy="${a.id}" data-copy-field="username" aria-label="Copy username for ${escape(a.site||'this site')}">Copy</button></span>`:'';
+      return `<tr data-row-id="${a.id}">${cell('account',a,'site','Site',a.site?`<strong>${escape(a.site)}</strong>`:'')}${cell('account',a,'url','Website',href?`<a href="${escape(href)}" target="_blank" rel="noopener noreferrer">${escape(a.url)}</a>`:escape(a.url))}${cell('account',a,'username','Username',username)}${cell('account',a,'password','Password',pw)}${cell('account',a,'note','Note',escape(a.note))}${del('account',a,a.site||'account')}</tr>`;
+    }).join('')||`<tr><td colspan="6" class="contact-muted">${q?'No accounts match your search.':'No saved accounts yet. Press + Add account to save one.'}</td></tr>`;
+    host.innerHTML=`<table class="contact-table vault-table"><thead><tr><th>Site</th><th>Website</th><th>Username</th><th>Password</th><th>Note</th><th class="contact-actions-col"><span class="sr-only">Actions</span></th></tr></thead><tbody>${body}</tbody></table><div class="contact-add-group"><button type="button" class="contact-add vault-add">+ Add account</button></div>`;
+  }
+  {
+    const host=$('vault-table');
+    host.addEventListener('dblclick',event=>{if(event.target.closest('button,a'))return;const td=event.target.closest('td.contact-editable');if(td&&user&&data){event.preventDefault();window.getSelection()?.removeAllRanges();edit(td);}});
+    host.addEventListener('click',async event=>{
+      const showButton=event.target.closest('[data-show]');if(showButton){const id=Number(showButton.dataset.show);shown.has(id)?shown.delete(id):shown.add(id);render();return;}
+      const copyButton=event.target.closest('[data-copy]');if(copyButton){const row=record('account',Number(copyButton.dataset.copy));try{await navigator.clipboard.writeText(row?.[copyButton.dataset.copyField]||'');copyButton.textContent='Copied';setTimeout(()=>{copyButton.textContent='Copy';},1400);}catch{status('Could not copy. Press Show and copy it by hand.',true);}return;}
+      const removeButton=event.target.closest('.contact-delete');if(removeButton){remove('account',Number(removeButton.dataset.id));return;}
+      if(event.target.closest('.vault-add'))add('account');
+    });
   }
   $('contact-search').oninput=render;
 
@@ -108,7 +154,8 @@
     if(response.status===401)throw Error('Please sign in again.');
     throw Error(result.error||'Could not save the change.');
   }
-  const record=(kind,id)=>(kind==='code'?data.codes:data.contacts).find(r=>r.id===id);
+  const listOf=kind=>kind==='code'?data.codes:kind==='account'?(data.accounts||[]):data.contacts;
+  const record=(kind,id)=>listOf(kind).find(r=>r.id===id);
   const findCell=(kind,id,field)=>document.querySelector(`td[data-kind="${kind}"][data-id="${id}"][data-field="${field}"]`);
   function flash(kind,id,field){const td=findCell(kind,id,field);if(td){td.classList.add('is-saved');setTimeout(()=>td.classList.remove('is-saved'),1600);}}
 
@@ -134,18 +181,18 @@
   async function add(kind,group){
     if(!user||!data)return;status('Adding row…');
     try{
-      const before=new Set((kind==='code'?data.codes:data.contacts).map(r=>r.id));
-      data=await request('POST','/'+kind,{group,fields:{}});
+      const before=new Set(listOf(kind).map(r=>r.id));
+      data=await request('POST','/'+kind,kind==='account'?{fields:{}}:{group,fields:{}});
       if(query())$('contact-search').value='';
       status('');render();
-      const added=(kind==='code'?data.codes:data.contacts).find(r=>!before.has(r.id));
-      const td=added&&findCell(kind,added.id,'name');
+      const added=listOf(kind).find(r=>!before.has(r.id));
+      const td=added&&findCell(kind,added.id,kind==='account'?'site':'name');
       if(td){td.scrollIntoView({block:'center'});edit(td);}
     }catch(error){if(!error.handled)status(error.message,true);}
   }
   async function remove(kind,id){
     const row=record(kind,id);if(!row)return;
-    const label=kind==='contact'?(row.name||'this empty contact'):([row.code,row.name].filter(Boolean).join(' · ')||'this empty code');
+    const label=kind==='account'?(row.site?`the saved account for ${row.site}`:'this empty account'):kind==='contact'?(row.name||'this empty contact'):([row.code,row.name].filter(Boolean).join(' · ')||'this empty code');
     if(!confirm(`Delete ${label}? This cannot be undone.`))return;
     status('Deleting…');
     try{data=await request('POST',`/${kind}/${id}/delete`,{revision:row.revision});status('');render();}
@@ -313,18 +360,17 @@
     try{
       const response=await fetch(base(),{cache:'no-store',headers:{...(window.workspaceHeaders?.()||{}),Authorization:'Bearer '+await user.getIdToken()}});
       const result=await response.json().catch(()=>({}));
-      if(response.status===403){data=null;$('contact-groups').replaceChildren();$('code-groups').replaceChildren();document.querySelector('.hr-organization')?.classList.add('contact-no-access');throw Error('You do not have permission to view Contact. Only Lake and Supervisors can open this page. / 只有 Lake 和 Supervisor 可以查看此页面。');}
+      if(response.status===403){data=null;$('contact-groups').replaceChildren();$('code-groups').replaceChildren();$('vault-table').replaceChildren();showTabs(false,false);status('');return;}
       if(!response.ok)throw Error(result.error||'Contacts are unavailable.');
-      data=result;if(!refresh)status('');render();
+      data=result;if(!refresh)status('');showTabs(true,Boolean(data.canManageAccounts));render();
     }catch(error){status(error instanceof TypeError?'Network or server error — please try again. / 网络或服务器错误，请重试。':error.message,true);}
     finally{busy=false;$('contact-refresh').disabled=false;}
   }
   $('contact-refresh').onclick=()=>{status('');load(true);};
 
   function start(){
-    if(!window.firebase?.apps?.length){$('contact-status').innerHTML='Sign in to view contacts. <a href="/login.html">Sign in →</a>';return;}
-    const accountScript=document.createElement('script');accountScript.src='/flight-account.js?v=20261101-hr-account';document.head.append(accountScript);
-    firebase.auth().onAuthStateChanged(current=>{user=current;data=null;$('contact-groups').replaceChildren();$('code-groups').replaceChildren();if(!user){$('contact-status').innerHTML='Sign in to view contacts. <a href="/login.html">Sign in →</a>';return;}load();});
+    if(!window.firebase?.apps?.length)return; // hr.js shows the sign-in prompt; People stays the only tab
+    firebase.auth().onAuthStateChanged(current=>{user=current;data=null;shown.clear();$('contact-groups').replaceChildren();$('code-groups').replaceChildren();$('vault-table').replaceChildren();showTabs(false,false);if(user)load();});
   }
   if(document.readyState==='complete')start();else window.addEventListener('load',start,{once:true});
 })();

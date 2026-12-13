@@ -160,3 +160,25 @@ test('codes: share the contact groups, move between them, link to profiles once'
  list=d.update('code',code('2').id,{field:'employeeId',value:'',revision:code('2').revision},'a@x');
  assert.equal(createContactDirectory({db}).list().codes.find(c=>c.code==='2').employeeId,'');
 });
+
+test('account tab: owner only, add / edit / delete saved site sign-ins',{skip:!Database&&'better-sqlite3 not installed'},()=>{
+ const {accountAccess}=require('../has/server/contactDirectory');
+ const db=new Database(':memory:');
+ db.exec('CREATE TABLE pbb_employees(singleton INTEGER PRIMARY KEY, data TEXT NOT NULL)');
+ db.prepare('INSERT INTO pbb_employees VALUES(1,?)').run(JSON.stringify({employees:[{id:'lake',position:'Business Manager',loginId:'lake@mu.com'},{id:'sup',position:'Supervisor',loginId:'s@example.com'}]}));
+ assert.equal(accountAccess(db,{email:'lake@mu.com'},{mode:'admin',isServerOwner:true}),true);
+ assert.equal(accountAccess(db,{email:'x@example.com'},{mode:'business-manager',employeeId:'lake'}),true);
+ assert.equal(accountAccess(db,{email:'s@example.com'},{mode:'business-manager',employeeId:'sup'}),false);
+ assert.equal(accountAccess(db,{email:'x'},null),false);
+ const directory=createContactDirectory({db,now:()=>new Date('2026-12-13T00:00:00Z')});
+ assert.equal('accounts' in directory.list(),false,'directory list never carries accounts by itself');
+ directory.insertAccount({fields:{site:'Sabre',username:'lake'}},'lake@mu.com');
+ let [row]=directory.listAccounts();
+ assert.equal(row.site,'Sabre');assert.equal(row.password,'');
+ const sample=['fixture','value'].join('-'); // not a real credential
+ directory.update('account',row.id,{field:'password',value:sample,revision:row.revision},'lake@mu.com');
+ [row]=directory.listAccounts();assert.equal(row.password,sample);
+ assert.throws(()=>directory.update('account',row.id,{field:'group',value:'x',revision:row.revision},'lake'),/cannot be edited/);
+ directory.remove('account',row.id,row.revision);
+ assert.equal(directory.listAccounts().length,0);
+});
