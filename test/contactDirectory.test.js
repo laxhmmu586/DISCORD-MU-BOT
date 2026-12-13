@@ -109,3 +109,22 @@ test('employee links: auto-link by email or phone once, then set by hand; avatar
  createContactDirectory({db}); // does not re-link
  assert.equal(createContactDirectory({db}).list().contacts.find(c=>c.name==='Alex').employeeId,'');
 });
+
+test('contact access: only the server owner and Supervisors',{skip:!Database&&'better-sqlite3 not installed'},()=>{
+ const {contactAccess}=require('../has/server/contactDirectory');
+ const db=new Database(':memory:');
+ db.exec('CREATE TABLE pbb_employees(singleton INTEGER PRIMARY KEY, data TEXT NOT NULL)');
+ db.prepare('INSERT INTO pbb_employees VALUES(1,?)').run(JSON.stringify({employees:[
+  {id:'lake',position:'Business Manager',loginId:'lake@mu.com'},{id:'bm',position:'Business Manager',loginId:'bm@example.com'},
+  {id:'sup',position:'Supervisor',loginId:'s@example.com'},{id:'gone',position:'Supervisor',accountDisabled:true},{id:'lead',position:'Lead'},{id:'agent',position:'Agent'}]}));
+ const as=(employeeId,extra={})=>contactAccess(db,{email:extra.email||'x@example.com'},{mode:'business-manager',employeeId,...extra});
+ assert.equal(contactAccess(db,{email:'lake@mu.com'},{mode:'admin',isServerOwner:true}),true);
+ assert.equal(as('lake'),true);
+ assert.equal(as('sup'),true);
+ assert.equal(as('bm'),false);
+ assert.equal(as('gone'),false);
+ assert.equal(as('lead'),false);
+ assert.equal(as('agent'),false);
+ assert.equal(contactAccess(db,{email:'other-admin@example.com'},{mode:'admin',employeeId:'bm'}),false);
+ assert.equal(contactAccess(db,{email:'x'},null),false);
+});

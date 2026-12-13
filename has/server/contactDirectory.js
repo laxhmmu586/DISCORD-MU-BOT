@@ -241,12 +241,26 @@ function createContactDirectory({db,now=()=>new Date()}){
  return {list,update,insertContact,insertCode,remove,importData,move:(id,body,user)=>{moveContact(id,body,user);return list();},addGroup,moveGroup:(id,body,user)=>{moveGroup(id,body,user);return list();},renameGroup:(id,body,user)=>{renameGroup(id,body,user);return list();},removeGroup};
 }
 
+// Contact is narrower than Admin: only the server owner (Lake) and Supervisors.
+function contactAccess(db,user,access){
+ const owners=require('./serverOwners');
+ if(!access)return false;
+ if(access.isServerOwner||owners.isOwner(user))return true;
+ const me=readEmployees(db).find(e=>e.id===access.employeeId);
+ if(!me||me.accountDisabled)return false;
+ if(owners.isOwner(String(me.loginId||'')))return true;
+ const normalize=require('../public/employee-positions').normalize;
+ return normalize(me.position)==='Supervisor';
+}
 function registerContactDirectory(app,{db,directory=createContactDirectory({db})}){
  // Mounted under /employee-admin-api so it inherits that API's sign-in, disabled-account,
  // admin/business-manager access check and the "hr" (Admin) page permission.
  const who=req=>String(req.employeeAdmin?.email||req.employeeAdmin?.uid||'');
  const handle=fn=>(req,res)=>{res.set('Cache-Control','private, no-store');try{res.json(fn(req));}catch(error){if(error?.status)return res.status(error.status).json({error:error.message});console.error('Contact directory error:',String(error?.message||'').slice(0,160));res.status(500).json({error:'Contact directory is unavailable right now.'});}};
  const json=express.json({limit:'8kb'});
+ // Runs after the /employee-admin-api sign-in and Admin access check.
+ app.get('/employee-admin-api/contacts/access',(req,res)=>{res.set('Cache-Control','private, no-store');res.json({canAccess:contactAccess(db,req.employeeAdmin,req.employeeAccess)});});
+ app.use('/employee-admin-api/contacts',(req,res,next)=>{if(contactAccess(db,req.employeeAdmin,req.employeeAccess))return next();res.set('Cache-Control','private, no-store');res.status(403).json({error:'Only Lake and Supervisors can open Contact.'});});
  app.get('/employee-admin-api/contacts',handle(()=>directory.list()));
  app.patch('/employee-admin-api/contacts/:kind(contact|code)/:id(\\d+)',json,handle(req=>directory.update(req.params.kind,req.params.id,req.body,who(req))));
  app.post('/employee-admin-api/contacts/contact/:id(\\d+)/move',json,handle(req=>directory.move(req.params.id,req.body,who(req))));
@@ -264,4 +278,4 @@ function registerContactDirectory(app,{db,directory=createContactDirectory({db})
  return directory;
 }
 
-module.exports={autoLink,createContactDirectory,registerContactDirectory,parseCode,parseContacts,matchCodes,formatPhone,GROUPS};
+module.exports={contactAccess,autoLink,createContactDirectory,registerContactDirectory,parseCode,parseContacts,matchCodes,formatPhone,GROUPS};
