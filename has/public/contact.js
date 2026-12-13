@@ -33,7 +33,7 @@
       const group=g.name,all=data.contacts.filter(c=>c.group===group);
       const list=all.filter(c=>matches(q,c.name,c.phone,c.email,c.hasEmail,c.group));
       if(q&&!list.length)continue;
-      body+=`<tr class="contact-group-row" data-group="${escape(group)}"><th colspan="6"><strong class="contact-group-title"${g.id?` data-group-id="${g.id}" title="Double-click to rename"`:''}>${escape(group)}</strong> <span class="contact-group-count">${all.length}</span><div class="contact-group-actions"><button type="button" class="contact-add contact-add-inline" data-group="${escape(group)}">+ Add row</button>${g.id?`<button type="button" class="contact-group-delete" data-group-id="${g.id}" aria-label="Delete group ${escape(group)}" title="Delete group">×</button>`:''}</div></th></tr>`;
+      body+=`<tr class="contact-group-row" data-group="${escape(group)}"><th colspan="6">${g.id?`<button type="button" class="contact-group-drag" data-group-id="${g.id}" aria-label="Move group ${escape(group)} (drag, or use the arrow keys)" title="Drag to reorder groups">⋮⋮</button>`:''}<strong class="contact-group-title"${g.id?` data-group-id="${g.id}" title="Double-click to rename"`:''}>${escape(group)}</strong> <span class="contact-group-count">${all.length}</span><div class="contact-group-actions"><button type="button" class="contact-add contact-add-inline" data-group="${escape(group)}">+ Add row</button>${g.id?`<button type="button" class="contact-group-delete" data-group-id="${g.id}" aria-label="Delete group ${escape(group)}" title="Delete group">×</button>`:''}</div></th></tr>`;
       body+=list.map(c=>`<tr data-contact-id="${c.id}" data-group="${escape(group)}"><td class="contact-drag-cell"><button type="button" class="contact-drag" data-id="${c.id}" aria-label="Move ${escape(c.name||'contact')} (drag, or use the arrow keys)" title="Drag to move">⋮⋮</button></td>${cell('contact',c,'name','Name',escape(c.name))}${cell('contact',c,'phone','Phone',c.phone?`<a href="${escape(telHref(c.phone))}">${escape(c.phone)}</a>`:'')}${cell('contact',c,'email','Email',mail(c.email))}${cell('contact',c,'hasEmail','HAS Email',mail(c.hasEmail))}${del('contact',c,c.name||'contact')}</tr>`).join('');
     }
     if(!body)body='<tr><td colspan="6" class="contact-muted">No contacts match your search.</td></tr>';
@@ -146,6 +146,54 @@
   };
   $('contact-groups').addEventListener('pointerup',()=>endDrag(true));
   $('contact-groups').addEventListener('pointercancel',()=>endDrag(false));
+  // ---- dragging whole groups ----
+  let groupDrag=null;
+  const groupOrder=()=>(data.groupList||[]).filter(g=>g.id);
+  async function moveGroupTo(id,beforeId){
+    const g=groupOrder().find(x=>x.id===id);if(!g)return;
+    const others=data.groupList.filter(x=>x.id!==id),at=beforeId==null?others.length:others.findIndex(x=>x.id===beforeId);
+    if(at<0)return;
+    const next=[...others];next.splice(at,0,g);
+    if(next.every((x,i)=>x===data.groupList[i]))return; // dropped where it already was
+    const previous=data;data={...data,groupList:next,groups:next.map(x=>x.name)};render();status('Saving…');
+    try{data=await request('POST',`/group/${id}/move`,{beforeId,revision:g.revision});status('');render();}
+    catch(error){if(!error.handled){data=previous;render();status(error.message,true);}}
+  }
+  function groupDropTarget(x,y){
+    const tr=document.elementFromPoint(x,y)?.closest('#contact-groups tbody tr[data-group]');if(!tr)return null;
+    const name=tr.dataset.group;if(name===groupDrag.name)return null;
+    const order=groupOrder().filter(g=>g.id!==groupDrag.id),i=order.findIndex(g=>g.name===name);if(i<0)return null;
+    const rows=[...document.querySelectorAll('#contact-groups tbody tr[data-group]')].filter(r=>r.dataset.group===name);
+    if(tr.classList.contains('contact-group-row')&&y<tr.getBoundingClientRect().top+tr.getBoundingClientRect().height/2)return {tr,where:'before',beforeId:order[i].id};
+    return {tr:rows.at(-1),where:'after',beforeId:order[i+1]?.id??null};
+  }
+  $('contact-groups').addEventListener('pointerdown',event=>{
+    const handle=event.target.closest('.contact-group-drag');if(!handle||!data||event.button>0)return;
+    event.preventDefault();handle.setPointerCapture(event.pointerId);
+    const id=Number(handle.dataset.groupId),g=groupOrder().find(x=>x.id===id);if(!g)return;
+    const rows=[...document.querySelectorAll('#contact-groups tbody tr[data-group]')].filter(r=>r.dataset.group===g.name);
+    groupDrag={id,name:g.name,rows,target:null};rows.forEach(r=>r.classList.add('is-dragging'));document.body.classList.add('contact-dragging');
+  });
+  $('contact-groups').addEventListener('pointermove',event=>{
+    if(!groupDrag)return;
+    clearMarks();groupDrag.target=groupDropTarget(event.clientX,event.clientY);
+    if(groupDrag.target)groupDrag.target.tr.classList.add(groupDrag.target.where==='before'?'drop-before':'drop-after');
+    if(event.clientY<60)scrollBy(0,-12);else if(event.clientY>innerHeight-60)scrollBy(0,12);
+  });
+  const endGroupDrag=commit=>{
+    if(!groupDrag)return;const {id,target,rows}=groupDrag;groupDrag=null;clearMarks();rows.forEach(r=>r.classList.remove('is-dragging'));document.body.classList.remove('contact-dragging');
+    if(commit&&target)moveGroupTo(id,target.beforeId);
+  };
+  $('contact-groups').addEventListener('pointerup',()=>endGroupDrag(true));
+  $('contact-groups').addEventListener('pointercancel',()=>endGroupDrag(false));
+  $('contact-groups').addEventListener('keydown',event=>{
+    const handle=event.target.closest('.contact-group-drag');if(!handle||!data||!['ArrowUp','ArrowDown'].includes(event.key))return;
+    event.preventDefault();
+    const id=Number(handle.dataset.groupId),order=groupOrder(),i=order.findIndex(g=>g.id===id);if(i<0)return;
+    const done=()=>document.querySelector(`.contact-group-drag[data-group-id="${id}"]`)?.focus();
+    if(event.key==='ArrowUp'&&i>0)moveGroupTo(id,order[i-1].id).then(done);
+    if(event.key==='ArrowDown'&&i<order.length-1)moveGroupTo(id,order[i+2]?.id??null).then(done);
+  });
   $('contact-groups').addEventListener('keydown',event=>{
     const handle=event.target.closest('.contact-drag');if(!handle||!data||!['ArrowUp','ArrowDown'].includes(event.key))return;
     event.preventDefault();
