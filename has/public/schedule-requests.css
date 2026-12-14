@@ -119,3 +119,5 @@
 .off-calendar-months th{white-space:nowrap!important;min-width:128px;text-align:left}.off-calendar-table:has(.off-calendar-months th[colspan="1"]){min-width:132px}
 
 .request-card-note .request-rejection-reason{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 0;color:#b53d4c}
+
+.team-week-table tbody th .team-week-code{display:block;margin:0 0 1px;font-size:9px;line-height:1.1;font-weight:500;color:#5c6a85;letter-spacing:.2px;white-space:nowrap}
