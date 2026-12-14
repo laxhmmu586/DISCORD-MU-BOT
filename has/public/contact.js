@@ -49,6 +49,8 @@
   // ---- avatars and links to employee profiles ----
   const initials=name=>String(name||'?').replace(/\(.*?\)/g,' ').split(/[\s,]+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase()||'?';
   const employeeById=id=>(data.employees||[]).find(e=>e.id===id);
+  // A row linked to a profile but with no typed name shows the profile's name.
+  const rowName=r=>r.name||(r.employeeId&&employeeById(r.employeeId)?.name)||'';
   function avatarButton(c,kind='contact'){
     const e=c.employeeId&&employeeById(c.employeeId),name=c.name||e?.name||'';
     const tone=[...String(c.employeeId||c.name||'')].reduce((n,ch)=>n+ch.charCodeAt(0),0)%4;
@@ -89,12 +91,12 @@
   }
   // Both tables use the same groups. kind: 'contact' | 'code'.
   const TABLES={
-    contact:{host:'contact-groups',rows:()=>data.contacts,find:c=>[c.name,c.phone,c.email,c.hasEmail,c.group],empty:'No contacts match your search.',
+    contact:{host:'contact-groups',rows:()=>data.contacts,find:c=>[rowName(c),c.phone,c.email,c.hasEmail,c.group],empty:'No contacts match your search.',
       head:'<th>Name</th><th>Phone</th><th>Email</th><th>HAS Email</th>',
-      cells:c=>`${cell('contact',c,'phone','Phone',c.phone?`<a href="${escape(telHref(c.phone))}">${escape(c.phone)}</a>`:'')}${cell('contact',c,'email','Email',mail(c.email))}${cell('contact',c,'hasEmail','HAS Email',mail(c.hasEmail))}`,label:c=>c.name||'contact'},
-    code:{host:'code-groups',rows:()=>data.codes,find:e=>[e.name,e.code,e.level,e.workGroup,e.department,e.group],empty:'No codes match your search.',
+      cells:c=>`${cell('contact',c,'phone','Phone',c.phone?`<a href="${escape(telHref(c.phone))}">${escape(c.phone)}</a>`:'')}${cell('contact',c,'email','Email',mail(c.email))}${cell('contact',c,'hasEmail','HAS Email',mail(c.hasEmail))}`,label:c=>rowName(c)||'contact'},
+    code:{host:'code-groups',rows:()=>data.codes,find:e=>[rowName(e),e.code,e.level,e.workGroup,e.department,e.group],empty:'No codes match your search.',
       head:'<th>Name</th><th>Code</th><th>Password</th><th>Level</th><th>Work group</th><th>Department</th>',
-      cells:e=>`${cell('code',e,'code','Code',e.code?`<strong>${escape(e.code)}</strong>`:'')}${cell('code',e,'password','Password',e.password?`<code class="contact-pw-text">${escape(e.password)}</code>`:'')}${cell('code',e,'level','Level',escape(e.level))}${cell('code',e,'workGroup','Work group',escape(e.workGroup))}${cell('code',e,'department','Department',escape(e.department))}`,label:e=>e.code||e.name||'code'},
+      cells:e=>`${cell('code',e,'code','Code',e.code?`<strong>${escape(e.code)}</strong>`:'')}${cell('code',e,'password','Password',e.password?`<code class="contact-pw-text">${escape(e.password)}</code>`:'')}${cell('code',e,'level','Level',escape(e.level))}${cell('code',e,'workGroup','Work group',escape(e.workGroup))}${cell('code',e,'department','Department',escape(e.department))}`,label:e=>e.code||rowName(e)||'code'},
   };
   const KINDS=Object.keys(TABLES);
   const kindOfHost=host=>KINDS.find(k=>TABLES[k].host===host.id);
@@ -106,7 +108,7 @@
       const list=all.filter(r=>matches(q,...t.find(r)));
       if(q&&!list.length)continue;
       body+=`<tr class="contact-group-row" data-group="${escape(group)}"><th colspan="${span}">${g.id?`<button type="button" class="contact-group-drag" data-group-id="${g.id}" aria-label="Move group ${escape(group)} (drag, or use the arrow keys)" title="Drag to reorder groups">⋮⋮</button>`:''}<strong class="contact-group-title"${g.id?` data-group-id="${g.id}" title="Double-click to rename"`:''}>${escape(group)}</strong> <span class="contact-group-count">${all.length}</span><div class="contact-group-actions"><button type="button" class="contact-add contact-add-inline" data-kind="${kind}" data-group="${escape(group)}">+ Add row</button>${g.id?`<button type="button" class="contact-group-delete" data-group-id="${g.id}" aria-label="Delete group ${escape(group)}" title="Delete group">×</button>`:''}</div></th></tr>`;
-      body+=list.map(r=>`<tr data-row-id="${r.id}" data-group="${escape(group)}"><td class="contact-drag-cell"><button type="button" class="contact-drag" data-kind="${kind}" data-id="${r.id}" aria-label="Move ${escape(t.label(r))} (drag, or use the arrow keys)" title="Drag to move">⋮⋮</button></td>${cell(kind,r,'name','Name',`<span class="contact-person">${avatarButton(r,kind)}<span class="contact-person-name">${escape(r.name)||'<span class="contact-muted">—</span>'}</span></span>`)}${t.cells(r)}${del(kind,r,t.label(r))}</tr>`).join('');
+      body+=list.map(r=>`<tr data-row-id="${r.id}" data-group="${escape(group)}"><td class="contact-drag-cell"><button type="button" class="contact-drag" data-kind="${kind}" data-id="${r.id}" aria-label="Move ${escape(t.label(r))} (drag, or use the arrow keys)" title="Drag to move">⋮⋮</button></td>${cell(kind,r,'name','Name',`<span class="contact-person">${avatarButton(r,kind)}<span class="contact-person-name">${escape(rowName(r))||'<span class="contact-muted">—</span>'}</span></span>`)}${t.cells(r)}${del(kind,r,t.label(r))}</tr>`).join('');
     }
     if(!body)body=`<tr><td colspan="${span}" class="contact-muted">${t.empty}</td></tr>`;
     $(t.host).innerHTML=`<table class="contact-table"><thead><tr><th class="contact-drag-col"><span class="sr-only">Move</span></th>${t.head}<th class="contact-actions-col"><span class="sr-only">Actions</span></th></tr></thead><tbody>${body}</tbody></table><div class="contact-add-group"><button type="button" class="contact-add add-group">+ Add group</button></div>`;
