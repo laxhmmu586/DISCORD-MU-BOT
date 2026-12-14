@@ -967,8 +967,8 @@ app.use((req, res, next) => {
 
 const JSON_BODY_LIMIT = process.env.JSON_BODY_LIMIT || '60mb';
 app.use('/flight-day-sync', express.json({limit:'1100kb',verify:desktopProtection.captureBody}));
-// Desktop Notes notebooks carry pasted screenshots (validated to 60 MB of images).
-app.use('/notes-book', express.json({limit:'90mb',verify:desktopProtection.captureBody}));
+// Desktop Notes notebooks carry pasted screenshots (up to 500 MB per notebook).
+app.use('/notes-book', express.json({limit:'500mb',verify:desktopProtection.captureBody}));
 app.use('/has-pbb-api', express.json({limit:'2mb',verify:desktopProtection.captureBody}));
 app.use('/profile-api', express.json({limit:'3mb'}));
 app.use('/staff-schedule-api', express.json({limit:'1mb'}));

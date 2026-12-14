@@ -8,6 +8,10 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
  const release=path.join(out,'release-app'),source=path.join(out,'app-source'),archive=path.join(base,'resources/app.asar');
  fs.cpSync(base,release,{recursive:true});asar.extractAll(archive,source);
  const result=require('./desktop-notes/patch.cjs').apply(source);
+ // Each Core version reads its own signed update feed, so 2.2.8 clients keep theirs.
+ const feed=path.join(source,'update-config.json'),feedText=fs.readFileSync(feed,'utf8');
+ assert.equal(feedText.split('/desktop-updates/stable/2.2.8/').length,2,'2.2.8 update feed not found');
+ fs.writeFileSync(feed,feedText.replace('/desktop-updates/stable/2.2.8/','/desktop-updates/stable/'+version+'/'));result.changed.push('update-config.json');
  const pkg=path.join(source,'package.json');fs.writeFileSync(pkg,JSON.stringify({...JSON.parse(fs.readFileSync(pkg,'utf8')),version},null,2)+'\n');
  const target=path.join(release,'resources/app.asar');await asar.createPackage(source,target);
  const changed=[];for(const entry of asar.listPackage(archive)){const name=entry.replace(/^[\\/]/,'');if(asar.statFile(archive,name).files)continue;if(!asar.extractFile(archive,name).equals(asar.extractFile(target,name)))changed.push(name.replace(/\\/g,'/'));}
