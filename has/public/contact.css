@@ -100,3 +100,11 @@ body.contact-dragging,body.contact-dragging *{cursor:grabbing!important;user-sel
 .vault-btn:hover{background:#fff}
 .vault-table td[data-field=url] a{word-break:break-all}
 .hr-create-login-new{display:contents}.hr-create-login-new[hidden]{display:none}
+/* Phone: the heading buttons sit in one tidy left-aligned row under the title instead of a staggered column */
+@media (max-width:760px){
+ .contact-page .hr-heading-actions{flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:flex-start;width:100%;gap:8px}
+ .contact-page #contact-synced{flex-basis:100%;margin-bottom:2px}
+ .contact-page .hr-heading-actions .hr-pending-link,.contact-page .hr-heading-actions .hr-settings{box-sizing:border-box;height:34px;padding:0 12px;border-radius:10px;justify-content:center}
+ .contact-page .hr-heading-actions .hr-settings{width:34px;padding:0;align-items:center}
+ .contact-page .hr-heading-actions .hr-settings span{font-size:15px;line-height:1}
+}
