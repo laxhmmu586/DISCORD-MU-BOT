@@ -1,0 +1,24 @@
+# MUFC 2.3.0: online Notes
+
+2.3.0 is MUFC 2.2.8 with **only the Notes page changed**. Flight dashboard, live refresh and every other file are byte-identical to 2.2.8 (`scripts/prepare-desktop-notes.cjs` asserts this).
+
+## Behaviour
+
+- Notes are stored on the API server in `data/notes-book.json` (previous copy kept as `notes-book.json.bak`).
+- Every employee signed in on an approved desktop reads the shared notebook.
+- Only server owners (`has/server/serverOwners.js`, LAKE's accounts) can add, delete and edit sections/pages and save. Identity comes from the verified sign-in token (`req.desktopUser`), not from any client header.
+- A save based on an older revision returns 409, so two open editors never overwrite each other.
+- Until the first online save the server has no notebook; the client shows its bundled copy, and the owner's first save puts it on the server.
+- Offline, not signed in, or a server without the route: the bundled copy is shown read-only, as in 2.2.8.
+
+## Server
+
+`notesBook.js` mounts `GET/POST /notes-book` after the desktop API guard (`/notes…` is already a protected desktop path). Body limit 90 MB for pasted screenshots. If nginx limits request size, allow at least that for `/notes-book`.
+
+## Building
+
+```
+node scripts/prepare-desktop-notes.cjs <MUFC 2.2.8 install dir> <new output dir> 2.3.0 <path to @electron/asar>
+```
+
+Then sign and package `release-app` with the existing release steps. `MUFC.exe` is unchanged and keeps its 2.2.8 signature.
