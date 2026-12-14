@@ -7,12 +7,13 @@ const fs=require('node:fs/promises'),path=require('node:path');
 const {validate:validateMarks}=require('./notesFormat');
 const {isOwner}=require('./has/server/serverOwners');
 
-const MAX_IMAGE_CHARS=80*1024*1024;
+// LAKE 2026-12-13: Notes may hold up to 500 MB (images are base64 text in the JSON).
+const MAX_IMAGE_CHARS=480*1024*1024;
 function validateNotebook(data){
  if(data?.version!==1||!Array.isArray(data.sections)||data.sections.length>100)throw Error('Invalid notebook.');
  let imageChars=0;
  for(const section of data.sections)for(const page of section?.pages||[])for(const mark of page?.marks||[])
-  if(mark?.type==='image'){imageChars+=typeof mark.value==='string'?mark.value.length:0;if(imageChars>MAX_IMAGE_CHARS)throw Error('Notebook images exceed 60 MB. Reduce image sizes before saving.');}
+  if(mark?.type==='image'){imageChars+=typeof mark.value==='string'?mark.value.length:0;if(imageChars>MAX_IMAGE_CHARS)throw Error('Notebook exceeds 500 MB. Reduce image sizes before saving.');}
  const ids=new Set();
  const id=v=>{if(typeof v!=='string'||!v||v.length>100||ids.has(v))throw Error('Invalid or duplicate ID.');ids.add(v);return v;};
  const text=(v,max)=>{if(typeof v!=='string'||v.length>max)throw Error('Invalid note text.');return v;};

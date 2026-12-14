@@ -13,7 +13,7 @@
 
 ## Server
 
-`notesBook.js` mounts `GET/POST /notes-book` after the desktop API guard (`/notes…` is already a protected desktop path). Body limit 90 MB for pasted screenshots. If nginx limits request size, allow at least that for `/notes-book`.
+`notesBook.js` mounts `GET/POST /notes-book` after the desktop API guard (`/notes…` is already a protected desktop path). Body limit 500 MB for pasted screenshots (LAKE, 2026-12-13). nginx needs `client_max_body_size 500m` on `location = /notes-book`; its 1 MB default returns 413.
 
 ## Building
 
