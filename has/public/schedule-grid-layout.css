@@ -287,3 +287,8 @@ body.workspace-glass.profile-page[data-workspace-page=schedule] .sidebar-scrim{d
  body.workspace-glass.profile-page[data-workspace-page=schedule] .app-frame{grid-template-columns:minmax(0,1fr)}
  body.workspace-glass.profile-page[data-workspace-page=schedule] .profile-shell{grid-column:1}
 }
+
+/* The group name covers the whole height of its row, so the Today band never shows above or below it while scrolling sideways. */
+.schedule-shell #schedule-table.has-today-column.today-column-has-label .team-heading th{padding-top:0;padding-bottom:0}
+.schedule-shell #schedule-table.has-today-column.today-column-has-label .team-heading span{display:flex;align-items:center;min-height:32px;margin:-1px 0;padding-top:1px;padding-bottom:1px;z-index:2;background:#fbfcfd}
+.schedule-shell .team-week-table.has-today-column.today-column-has-label .team-week-group span{display:flex;align-items:center;min-height:25px;margin:-1px 0;padding-top:0;padding-bottom:0;z-index:2;background:#f5f3fb}

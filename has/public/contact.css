@@ -105,7 +105,5 @@ body.contact-dragging,body.contact-dragging *{cursor:grabbing!important;user-sel
 @media(max-width:760px){
  .hr-heading .hr-heading-actions.contact-sync{flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:6px;width:100%;margin-top:12px}
  .hr-heading .contact-sync #contact-synced{flex:1 0 100%;margin:0 0 2px}
- .hr-heading .contact-sync .hr-pending-link,.hr-heading .contact-sync .hr-settings{box-sizing:border-box;height:34px;min-height:34px;margin:0;padding:0 11px;font-size:11px;justify-content:center}
- .hr-heading .contact-sync .hr-settings{display:inline-flex;align-items:center;width:34px;padding:0;font-size:0;gap:0}
- .hr-heading .contact-sync .hr-settings span{font-size:15px;line-height:1}
+ .hr-heading .contact-sync .hr-pending-link{box-sizing:border-box;height:34px;min-height:34px;margin:0;padding:0 11px;font-size:11px;justify-content:center}
 }
