@@ -21,4 +21,4 @@
 node scripts/prepare-desktop-notes.cjs <MUFC 2.2.8 install dir> <new output dir> 2.3.0 <path to @electron/asar>
 ```
 
-Then sign and package `release-app` with the existing release steps. `MUFC.exe` is unchanged and keeps its 2.2.8 signature.
+Then sign and package `release-app` with the existing release steps. The script also points the client at its own update feed, `/desktop-updates/stable/<version>/`, so 2.2.8 clients keep reading theirs; publish a signed manifest there with `scripts/desktop-updates/publish.cjs`.
