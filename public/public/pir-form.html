@@ -200,7 +200,7 @@
               <label class="attachment-tile attachment-upload"><span class="attachment-preview"></span><span class="attachment-title"><span class="en">Others</span><span class="zh">其他附件</span></span><span class="attachment-filename"></span><input name="otherAttachment" data-attachment-input data-attachment-type="other" type="file" accept="image/*,.pdf" multiple /></label>
             </div>
           </div>
-          <span class="attachment-hint"><span class="en">Maximum 6 attachments in total, 3 MB per file, including bag tags, boarding pass and all photos. Up to 4 other files.</span><span class="zh">所有附件合计最多6个，每个最多3 MB，包含行李牌、登机牌及所有照片。其他附件最多4个。</span></span>
+          <span class="attachment-hint"><span class="en">Maximum 6 attachments in total, including bag tags, boarding pass and all photos. Photos up to 30 MB each; other files up to 3 MB. Up to 4 other files.</span><span class="zh">所有附件合计最多6个，包含行李牌、登机牌及所有照片。每张照片最多30 MB，其他文件最多3 MB。其他附件最多4个。</span></span>
         </section>
 
         <section class="case-fields is-active" data-step="5">
@@ -545,6 +545,11 @@
       }
     }
 
+    // Photos are shrunk in the browser before upload, so a large original is fine; other files are sent as they are.
+    const MAX_PHOTO_BYTES = 30 * 1024 * 1024, MAX_UPLOAD_BYTES = 3 * 1024 * 1024;
+    function selectionLimit(file) { return file.type?.startsWith('image/') ? MAX_PHOTO_BYTES : MAX_UPLOAD_BYTES; }
+    function sizeError(file) { const photo = file.type?.startsWith('image/'); return document.documentElement.lang === 'en' ? (photo ? 'Each photo must be 30 MB or smaller.' : 'Each non-photo file must be 3 MB or smaller.') : (photo ? '每张照片最多30 MB。' : '照片以外的文件每个最多3 MB。'); }
+
     function fileToDataUrl(file) {
       return new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -555,7 +560,7 @@
     }
 
     async function fileToAttachment(file, attachmentType) {
-      if (file.size > 3 * 1024 * 1024) throw new Error(document.documentElement.lang === 'en' ? 'Each attachment must be 3 MB or smaller.' : '每个附件最多3 MB。');
+      if (file.size > selectionLimit(file)) throw new Error(sizeError(file));
       let optimized = false;
       let dataUrl;
       if (file.type?.startsWith('image/')) {
@@ -573,7 +578,7 @@
       const mimeType = optimized ? 'image/jpeg' : (file.type || 'application/octet-stream');
       if (!base64) throw new Error(document.documentElement.lang === 'en' ? 'An attachment could not be read. Please select the file again.' : '附件读取失败，请重新选择文件。');
       const bytes = atob(base64).length;
-      if (bytes > 3 * 1024 * 1024) throw new Error(document.documentElement.lang === 'en' ? 'Each attachment must be 3 MB or smaller.' : '每个附件最多3 MB。');
+      if (bytes > MAX_UPLOAD_BYTES) throw new Error(document.documentElement.lang === 'en' ? (optimized ? 'A photo is still larger than 3 MB after compression. Please choose another photo.' : 'This file could not be compressed and is larger than 3 MB. Please take a JPEG photo or choose a smaller file.') : (optimized ? '照片压缩后仍超过3 MB，请换一张照片。' : '此文件无法压缩且超过3 MB，请拍摄JPEG照片或选择较小的文件。'));
       return { filename:file.name, mimeType, contentBase64:base64, attachmentType };
     }
 
@@ -644,8 +649,9 @@
     function updateAttachmentPreview(input) {
       const files = Array.from(input.files || []);
       if (!files.length) return;
-      if (files.some(file => file.size > 3 * 1024 * 1024)) {
-        document.querySelector('#step-error').textContent = document.documentElement.lang === 'en' ? 'Each attachment must be 3 MB or smaller. Please choose a smaller file.' : '每个附件最多3 MB，请选择较小的文件。';
+      const tooLarge = files.find(file => file.size > selectionLimit(file));
+      if (tooLarge) {
+        document.querySelector('#step-error').textContent = sizeError(tooLarge) + (document.documentElement.lang === 'en' ? ' Please choose a smaller file.' : '请选择较小的文件。');
         input.value = '';
         return;
       }

@@ -55,8 +55,8 @@ test('confirmed durable save shows success; pending delivery is labelled',async(
     assert.equal(r.success,true);assert.equal(r.card.hidden,true);assert.equal(r.button.disabled,true);
   }
 });
-test('file picker enforces six total across every attachment type and 3 MB per file',()=>{
-  const code=html.slice(html.indexOf('    function updateAttachmentPreview('),html.indexOf("    form.addEventListener('input'"));
+test('file picker enforces six total, 30 MB per photo and 3 MB per other file',()=>{
+  const code=html.slice(html.indexOf('    const MAX_PHOTO_BYTES'),html.indexOf('    function fileToDataUrl('))+html.slice(html.indexOf('    function updateAttachmentPreview('),html.indexOf("    form.addEventListener('input'"));
   const selectedAttachments=new Map([['boardingPass',[{size:1}]],['bagTag:1',[{size:1}]],['damagePhoto:1',[{size:1}]],['tagOnBag:1',[{size:1}]],['other',[{size:1},{size:1}]]]);
   const error={};let rendered=0;
   const c=vm.createContext({selectedAttachments,attachmentKey:i=>i.key,renderAttachmentGroup:()=>rendered++,document:{documentElement:{lang:'en'},querySelector:()=>error}});
@@ -66,4 +66,6 @@ test('file picker enforces six total across every attachment type and 3 MB per f
   selectedAttachments.delete('other');
   input.files=[{size:3*1024*1024+1}];c.updateAttachmentPreview(input);assert.match(error.textContent,/3 MB/);assert.equal(rendered,0);
   input.files=[{size:3*1024*1024}];c.updateAttachmentPreview(input);assert.equal(rendered,1);assert.equal(selectedAttachments.get('extra').length,1);
+  input.files=[{size:30*1024*1024+1,type:'image/jpeg'}];c.updateAttachmentPreview(input);assert.match(error.textContent,/30 MB/);assert.equal(rendered,1);
+  input.files=[{size:30*1024*1024,type:'image/jpeg'}];c.updateAttachmentPreview(input);assert.equal(rendered,2);assert.equal(selectedAttachments.get('extra').length,2);
 });
