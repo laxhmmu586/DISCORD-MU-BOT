@@ -200,7 +200,7 @@
               <label class="attachment-tile attachment-upload"><span class="attachment-preview"></span><span class="attachment-title"><span class="en">Others</span><span class="zh">其他附件</span></span><span class="attachment-filename"></span><input name="otherAttachment" data-attachment-input data-attachment-type="other" type="file" accept="image/*,.pdf" multiple /></label>
             </div>
           </div>
-          <span class="attachment-hint"><span class="en">Maximum 6 attachments in total, 3 MB per file, including bag tags, boarding pass and all photos. Up to 4 other files.</span><span class="zh">所有附件合计最多6个，每个最多3 MB，包含行李牌、登机牌及所有照片。其他附件最多4个。</span></span>
+          <span class="attachment-hint"><span class="en">Maximum 6 attachments in total, 20 MB per file, including bag tags, boarding pass and all photos. Up to 4 other files.</span><span class="zh">所有附件合计最多6个，每个最多20 MB，包含行李牌、登机牌及所有照片。其他附件最多4个。</span></span>
         </section>
 
         <section class="case-fields is-active" data-step="5">
@@ -555,7 +555,7 @@
     }
 
     async function fileToAttachment(file, attachmentType) {
-      if (file.size > 3 * 1024 * 1024) throw new Error(document.documentElement.lang === 'en' ? 'Each attachment must be 3 MB or smaller.' : '每个附件最多3 MB。');
+      if (file.size > 20 * 1024 * 1024) throw new Error(document.documentElement.lang === 'en' ? 'Each attachment must be 20 MB or smaller.' : '每个附件最多20 MB。');
       let optimized = false;
       let dataUrl;
       if (file.type?.startsWith('image/')) {
@@ -573,7 +573,7 @@
       const mimeType = optimized ? 'image/jpeg' : (file.type || 'application/octet-stream');
       if (!base64) throw new Error(document.documentElement.lang === 'en' ? 'An attachment could not be read. Please select the file again.' : '附件读取失败，请重新选择文件。');
       const bytes = atob(base64).length;
-      if (bytes > 3 * 1024 * 1024) throw new Error(document.documentElement.lang === 'en' ? 'Each attachment must be 3 MB or smaller.' : '每个附件最多3 MB。');
+      if (bytes > 20 * 1024 * 1024) throw new Error(document.documentElement.lang === 'en' ? 'Each attachment must be 20 MB or smaller.' : '每个附件最多20 MB。');
       return { filename:file.name, mimeType, contentBase64:base64, attachmentType };
     }
 
@@ -644,8 +644,8 @@
     function updateAttachmentPreview(input) {
       const files = Array.from(input.files || []);
       if (!files.length) return;
-      if (files.some(file => file.size > 3 * 1024 * 1024)) {
-        document.querySelector('#step-error').textContent = document.documentElement.lang === 'en' ? 'Each attachment must be 3 MB or smaller. Please choose a smaller file.' : '每个附件最多3 MB，请选择较小的文件。';
+      if (files.some(file => file.size > 20 * 1024 * 1024)) {
+        document.querySelector('#step-error').textContent = document.documentElement.lang === 'en' ? 'Each attachment must be 20 MB or smaller. Please choose a smaller file.' : '每个附件最多20 MB，请选择较小的文件。';
         input.value = '';
         return;
       }
