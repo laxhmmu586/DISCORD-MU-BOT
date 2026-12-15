@@ -51,7 +51,7 @@
  function showPdf(blob,mode){
   releasePdf();pdfReady=false;blobUrl=URL.createObjectURL(blob);$('.express-pdf-preview').src=blobUrl;$('[data-download]').href=blobUrl;
   view=mode;$('[data-list-view]').hidden=true;$('[data-preview-view]').hidden=false;$('.express-email-details').hidden=mode!=='email';$('[data-send]').hidden=mode!=='email';$('[data-print]').hidden=mode!=='posters';
-  $('.express-preview-help').textContent=mode==='email'?'Review the exact attachment and message below, then choose Send email.':rows.length+' passengers · One A4 landscape sheet per person · Name and destination only.';controls();
+  $('.express-preview-help').textContent=mode==='email'?'Review the exact attachment and message below, then choose Send email.':rows.length+' passengers · One Letter sheet per person, printed sideways · Name and destination only.';controls();
  }
  $('.express-pdf-preview').onload=()=>{pdfReady=Boolean(blobUrl)&&$('.express-pdf-preview').src===blobUrl;controls();};
  button.onclick=async()=>{
