@@ -24,7 +24,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),{registerS
   await page.locator('#schedule-table .duty').first().click();assert.equal(await page.locator('#duty-menu .duty-option').filter({hasText:/^G$/}).count(),1);assert.equal(await page.locator('#duty-menu .duty-option').filter({hasText:/^GS$/}).count(),0);await page.keyboard.press('Escape');
   await page.locator('#schedule-table [data-review-date="2026-11-02"]').dblclick();
   for(const label of ['New Year','Typhoon']){const preset=page.locator('[data-date-label="'+label+'"]');await preset.click();assert.equal(await preset.getAttribute('aria-pressed'),'true');}
-  await page.locator('[data-date-label="Today"]').click();await page.locator('[data-date-label="Today"]').click();
+  await page.locator('[data-date-label="Delay"]').click();await page.locator('[data-date-label="Delay"]').click();
   await page.locator('[data-date-label="Short"]').click();assert(await page.locator('#shortage-positions').isVisible());await page.locator('[data-date-label="Short"]').click();assert(!(await page.locator('#shortage-positions').isVisible()));
   await page.screenshot({path:'.verification/ribbon-stability/date-appearance.png'});
   await page.locator('#save-date').click();await page.locator('#date-dialog').waitFor({state:'hidden'});

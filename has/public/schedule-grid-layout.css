@@ -178,7 +178,7 @@
 .schedule-ribbon-overlay .date-badges:has(.date-status-icon):before{content:none}
 .date-label-presets{flex-wrap:wrap}
 .date-label-presets button{display:inline-flex;align-items:center;gap:5px;min-height:42px}
-.date-label-presets .date-preset-today{background:#7944bc;color:#fff}
+.date-label-presets .date-preset-delay{background:#7944bc;color:#fff}
 .date-label-presets .date-preset-short{background:#dc263f;color:#fff}
 .date-label-presets .date-preset-pay{background:#122a5c;color:#fff}
 .date-label-presets .date-preset-holiday{background:#237244;color:#fff}
