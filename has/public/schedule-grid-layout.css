@@ -209,6 +209,7 @@
 .schedule-ribbon-frame .schedule-ribbon-overlay .date-status-combined .date-status-face{width:134px;display:grid;grid-template-columns:1fr 1fr;gap:0}
 .schedule-ribbon-frame .schedule-ribbon-overlay .date-status-combined:before{width:158px;height:53px;left:-12px;top:-8px;background-image:url('/has/assets/schedule-ribbon-today-short-3d-v1.webp')}
 .schedule-ribbon-frame .schedule-ribbon-overlay [data-ribbon-art=today-holiday]:before{background-image:url('/has/assets/schedule-ribbon-today-holiday-3d-v1.webp')}
+.schedule-ribbon-frame .schedule-ribbon-overlay [data-ribbon-art=today-delay]:before{background-image:url('/has/assets/schedule-ribbon-today-delay-3d-v1.webp')}
 @media(max-width:600px){.schedule-ribbon-frame .schedule-ribbon-overlay .date-status-combined{width:112px}.schedule-ribbon-frame .schedule-ribbon-overlay .date-status-combined .date-status-face{width:112px}.schedule-ribbon-frame .schedule-ribbon-overlay .date-status-combined:before{width:132px;height:44px;left:-10px;top:-7px}}
 
 /* Undo sits immediately after Add/Edit, using the same blue 3D icon language. */
