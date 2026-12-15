@@ -62,3 +62,16 @@ test('Short date appearance pushes scoped announcements once, updates headcounts
  appearance.revision=saved.data.revision;appearance.shortRoles=[{code:'C',count:2}];saved=await f.request('',appearance);assert.equal(saved.status,200);
  appearance.revision=saved.data.revision;appearance.labels=[];assert.equal((await f.request('',appearance)).status,200);await original();assert.equal(f.sent.length,2);
 });
+
+test('Delay sends its notice when no positions are chosen and posts a shortage when they are',async t=>{
+ const f=await fixture(t),date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles'}).format(new Date());
+ const day=(await f.request('?month='+date.slice(0,7))).data.days.find(day=>day.date===date);
+ const original=f.push.flush;f.push.flush=async()=>{};
+ const appearance={date,revision:day.revision,dateColor:null,labels:['Delay'],shortRoles:[],shortRoleMode:'and',delayNote:''};
+ assert.equal((await f.request('',appearance)).status,400);
+ appearance.delayNote='MU582 delayed to 15:30.';let saved=await f.request('',appearance);assert.equal(saved.status,200);assert.equal(saved.data.delayNote,'MU582 delayed to 15:30.');await original();
+ assert.deepEqual(f.sent.map(s=>s.token).sort(),['phone','supervisor']);assert.equal(f.sent[0].payload.title,'Delay today');assert.equal(f.sent[0].payload.body,'MU582 delayed to 15:30.');assert.match(f.sent[0].payload.requestId,/^delay-/);
+ appearance.revision=saved.data.revision;appearance.shortRoles=[{code:'C',count:1}];saved=await f.request('',appearance);assert.equal(saved.status,200);await original();
+ assert.equal(f.sent.length,4);const shortage=f.sent.at(-1).payload;assert.match(shortage.requestId,/^short-/);assert.match(shortage.body,/We need 1 C [\s\S]*MU582 delayed to 15:30\./);
+ appearance.revision=saved.data.revision;appearance.labels=[];saved=await f.request('',appearance);assert.equal(saved.status,200);assert.equal(saved.data.delayNote,undefined);assert.deepEqual(saved.data.shortRoles,[]);
+});
