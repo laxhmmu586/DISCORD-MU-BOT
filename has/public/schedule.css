@@ -52,3 +52,4 @@
 html:has(.schedule-person-frame[open]),html:has(.schedule-readonly-profile[open]),body:has(.schedule-person-frame[open]),body:has(.schedule-readonly-profile[open]){overflow:hidden}
 .schedule-person-frame,.schedule-readonly-profile{scrollbar-width:none;-ms-overflow-style:none;overscroll-behavior:contain}
 .schedule-person-frame::-webkit-scrollbar,.schedule-readonly-profile::-webkit-scrollbar{display:none;width:0;height:0}
+.delay-notice-field{display:grid;gap:6px}.delay-notice-field textarea{width:100%;box-sizing:border-box;min-height:72px;resize:vertical;font:inherit;padding:8px 10px;border-radius:10px;border:1px solid #d6deea}.delay-notice-field small{color:#5b6782;font-size:11px}
