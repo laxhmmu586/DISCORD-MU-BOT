@@ -18,13 +18,15 @@ function fit(page,text,font,{x,y,width,height,maxSize=110,maxLines=3}){
 }
 async function posters(rows){
  const doc=await PDFDocument.create();doc.setTitle('Express Connection Passenger Posters');doc.registerFontkit(require('../../vendor/fontkit/fontkit.umd.min.js'));
- const print=doc.catalog.getOrCreateViewerPreferences();print.setDuplex(Duplex.Simplex);print.setPrintScaling(PrintScaling.None);print.setPickTrayByPDFSize(true);
+ const print=doc.catalog.getOrCreateViewerPreferences();// Leave scaling to the viewer (fit to page): forcing actual size clipped both edges when a printer fed portrait A4/Letter.
+ print.setDuplex(Duplex.Simplex);print.setPrintScaling(PrintScaling.AppDefault);print.setPickTrayByPDFSize(true);
  const latin=await doc.embedFont(fs.readFileSync(path.join(root,'vendor/fonts/NotoSans-Bold.ttf')),{subset:true}),cjkPattern=/[\u2e80-\u9fff\uac00-\ud7af]/;
  const needsCjk=rows.some(r=>cjkPattern.test(r.name+r.destination));
  // The existing PDF renderer requires a complete CFF font for CJK glyph maps.
  const cjk=needsCjk?await doc.embedFont(fs.readFileSync(path.join(root,'vendor/fonts/NotoSansCJKsc-Regular.otf')),{subset:false}):null;
  const supported=new Map();const face=text=>{const font=cjkPattern.test(text)?cjk:latin;if(!supported.has(font))supported.set(font,new Set(font.getCharacterSet()));for(const char of text)if(!supported.get(font).has(char.codePointAt(0)))throw Object.assign(Error('Use the passenger’s passport spelling and a plain-text destination for printing.'),{status:422});return font;};
- const W=841.8898,H=595.2756,M=22;
+ // 0.5 in margins stay clear of printers' unprintable edges, on A4 and on Letter after fitting.
+ const W=841.8898,H=595.2756,M=36;
  for(const row of rows){const page=doc.addPage([W,H]),height=(H-3*M)/2;
   fit(page,row.name,face(row.name),{x:M,y:H/2+M/2,width:W-2*M,height,maxSize:240,maxLines:1});
   fit(page,row.destination,face(row.destination),{x:M,y:M,width:W-2*M,height,maxSize:240,maxLines:1});
