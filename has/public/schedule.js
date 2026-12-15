@@ -119,9 +119,9 @@
  }
  function combineDateRibbons(badges){
   if(badges.children.length!==2)return;
-  const current=[...badges.children].find(el=>el.dataset.ribbonArt==='today'),other=[...badges.children].find(el=>['short','holiday'].includes(el.dataset.ribbonArt));
+  const current=[...badges.children].find(el=>el.dataset.ribbonArt==='today'),other=[...badges.children].find(el=>['short','holiday'].includes(el.dataset.ribbonArt)||el.querySelector('.date-status-face')?.textContent.trim().toLowerCase()==='delay');
   if(!current||!other)return;
-  current.setAttribute('aria-label','Today, '+other.querySelector('.date-status-face').textContent);current.classList.add('date-status-combined');current.dataset.ribbonArt='today-'+other.dataset.ribbonArt;
+  current.setAttribute('aria-label','Today, '+other.querySelector('.date-status-face').textContent);current.classList.add('date-status-combined');current.dataset.ribbonArt='today-'+(other.dataset.ribbonArt||'delay');
   current.querySelector('.date-status-face').replaceChildren(node('span','Today'),node('span',other.querySelector('.date-status-face').textContent));
   badges.replaceChildren(current);
  }
