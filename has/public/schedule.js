@@ -92,7 +92,30 @@
   if(['today','short','holiday'].includes(label)){el.classList.add('date-status-rendered');el.dataset.ribbonArt=label;}
   const caption=['today','short','holiday'].includes(label)?label[0].toUpperCase()+label.slice(1):text;el.append(node('span',caption,'date-status-face'));
   const palette=['#2563a6','#b64d21','#087e83','#9b3780','#58652c','#6845a8'];let hash=0;for(const c of label)hash=(hash*31+c.charCodeAt(0))>>>0;
-  const color=label==='today'?'#7944bc':label==='delay'?'#ea7a12':label==='short'?'#dc263f':/holiday/.test(label)?'#237244':/double pay/.test(label)?'#075985':palette[hash%palette.length];el.style.setProperty('--ribbon-color',color);return el;
+  const color=label==='today'?'#7944bc':label==='delay'?'#ea7a12':label==='short'?'#dc263f':/holiday/.test(label)?'#237244':/double pay/.test(label)?'#075985':palette[hash%palette.length];el.style.setProperty('--ribbon-color',color);
+  if(!el.dataset.ribbonArt){el.classList.add('date-status-art');el.dataset.ribbonTint=color.slice(1).toLowerCase();tintRibbon(el.dataset.ribbonTint);}
+  return el;
+ }
+ // Custom labels reuse the 3D ribbon artwork, recolored to the label's own color and stretched to fit its text.
+ const ribbonTints=new Set();let ribbonBase=null,ribbonSheet=null;
+ function tintRibbon(hex){
+  if(ribbonTints.has(hex))return;ribbonTints.add(hex);
+  ribbonBase??=new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>{const canvas=document.createElement('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0);const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);let sum=0,count=0;for(let i=0;i<pixels.data.length;i+=4)if(pixels.data[i+3]>200){const d=pixels.data;sum+=(Math.max(d[i],d[i+1],d[i+2])+Math.min(d[i],d[i+1],d[i+2]))/510;count++;}resolve({pixels,base:count?sum/count:0.5});};img.onerror=reject;img.src='/has/assets/schedule-ribbon-red-3d-v1.webp';});
+  ribbonBase.then(({pixels,base})=>{
+   const target=[0,2,4].map(i=>parseInt(hex.slice(i,i+2),16)),src=pixels.data,out=new ImageData(pixels.width,pixels.height),dst=out.data;
+   for(let i=0;i<src.length;i+=4){const ratio=(Math.max(src[i],src[i+1],src[i+2])+Math.min(src[i],src[i+1],src[i+2]))/510/base;for(let c=0;c<3;c++)dst[i+c]=ratio<=1?target[c]*ratio:target[c]+(255-target[c])*Math.min(1,(ratio-1)/(1/base-1));dst[i+3]=src[i+3];}
+   const canvas=document.createElement('canvas');canvas.width=out.width;canvas.height=out.height;canvas.getContext('2d').putImageData(out,0,0);
+   if(!ribbonSheet){ribbonSheet=document.createElement('style');ribbonSheet.id='schedule-ribbon-tints';document.head.append(ribbonSheet);}
+   // Rules are added per color only once its art exists, so a label never loses its flat fallback while waiting.
+   const at='.schedule-ribbon-frame .schedule-ribbon-overlay .date-status-art[data-ribbon-tint="'+hex+'"]';
+   for(const rule of [
+    at+'{filter:drop-shadow(0 3px 2px #141d2d30)}',
+    at+' .date-status-face{min-width:78px;height:24px;box-sizing:border-box;padding:4px 14px 4px 18px;background:transparent;box-shadow:none;border-radius:0;text-align:center;white-space:nowrap;font-size:12px;line-height:16px;color:#fff;text-shadow:0 1px 2px #0006;transform:translateY(-2px) rotate(-3deg);transform-origin:center}',
+    at+':before{inset:auto;left:-12px;top:-8px;width:calc(100% + 22px);height:50px;box-sizing:border-box;transform:none;border-radius:0;box-shadow:none;background:none;border-style:solid;border-color:transparent;border-width:0 12px 0 35px;border-image:url('+canvas.toDataURL('image/png')+') 0 70 0 210 fill / 0 12px 0 35px stretch;z-index:0}',
+    at+':after{content:none}',
+    '@media(max-width:600px){'+at+' .date-status-face{min-width:64px;height:21px;padding:3px 11px 3px 15px;font-size:10px;line-height:15px}'+at+':before{left:-10px;top:-7px;width:calc(100% + 18px);height:42px;border-width:0 10px 0 29px;border-image-width:0 10px 0 29px}}'
+   ])ribbonSheet.sheet.insertRule(rule,ribbonSheet.sheet.cssRules.length);
+  }).catch(()=>{});
  }
  function combineDateRibbons(badges){
   if(badges.children.length!==2)return;
