@@ -1,6 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto');
 const {Updater,digest,treeHash,safeFile,sourceURL}=require('../scripts/desktop-updates/updater.cjs');
+const UPDATES=path.join(__dirname,'../scripts/desktop-updates');
 const {publish}=require('../scripts/desktop-updates/publish.cjs');
 async function setup(t){
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'mufc-update-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));
@@ -21,7 +22,46 @@ test('signed hotfix stages, falls back from LAN, activates atomically and leaves
  await s.updater.activate();assert.equal(s.updater.state.pending,true);assert.equal(await fs.readFile(path.join(s.updater.root(),'index.html'),'utf8'),'new');await s.updater.healthy();
  const reopened=await new Updater(s.args).init();assert.equal(reopened.state.active,'h1');assert.equal(await fs.readFile(business,'utf8'),'business-data');
 });
-test('crash before health acknowledgement automatically returns to bundled UI',async t=>{const s=await setup(t);await s.updater.check();await s.updater.activate();const reopened=await new Updater(s.args).init();assert.equal(reopened.state.active,null);assert(reopened.state.blocked.includes('h1'));});
+test('closing MUFC before health acknowledgement returns to bundled UI and blocks the release only after three attempts',async t=>{
+ const s=await setup(t);let updater=s.updater;
+ for(let attempt=1;attempt<=3;attempt++){
+  await updater.check();assert.equal(updater.ready,'h1');await updater.activate();updater=await new Updater(s.args).init();
+  assert.equal(updater.state.active,null);assert.equal(updater.state.blocked.includes('h1'),attempt===3);
+ }
+ await updater.check();assert.equal(updater.ready,null);
+});
+test('health check waits per page, retries a timeout and blocks a crash at once',async t=>{
+ const s=await setup(t),handlers={},sent=[],{EventEmitter}=require('node:events');
+ const contents=Object.assign(new EventEmitter(),{mainFrame:{},getURL:()=>'https://app.test/flights.html',isLoadingMainFrame:()=>false,stop(){},reload(){},send:(name,data)=>sent.push(data)});
+ const window=Object.assign(new EventEmitter(),{webContents:contents,isDestroyed:()=>false});
+ const app={getPath:()=>path.join(s.dir,'profile'),getVersion:()=>'2.1.5',on(){}};
+ const timers=[],real=global.setTimeout,interval=global.setInterval,ticks=[];
+ const settle=()=>new Promise(resolve=>real(resolve,150));
+ t.after(()=>{global.setTimeout=real;global.setInterval=interval;});
+ // Same layout as the packaged app: src/updates next to web.
+ const modules=path.join(s.dir,'app','src','updates');await fs.mkdir(modules,{recursive:true});await fs.cp(s.base,path.join(s.dir,'app','web'),{recursive:true});
+ for(const name of ['integration.cjs','updater.cjs'])await fs.copyFile(path.join(UPDATES,name),path.join(modules,name));
+ const {create}=require(path.join(modules,'integration.cjs'));
+ const updates=await create({app,config:s.args.config,ipcMain:{handle:(name,fn)=>{handlers[name]=fn;}},session:{},fetch:s.args.fetch,dialog:{showMessageBox:async()=>({})}});
+ global.setInterval=(fn,ms)=>{if(ms<60000)ticks.push(fn);return {unref(){}};};
+ updates.bind(window);global.setInterval=interval;
+ const apply=async()=>{
+  for(let n=0;n<40&&!updates.updater.ready;n++){if(n%10===0)await updates.updater.check();await settle();}
+  assert.equal(updates.updater.ready,'h1');
+  for(const tick of ticks)tick();
+  const {token}=sent.at(-1);timers.length=0;
+  global.setTimeout=(fn,ms,...args)=>{if(ms>=20000){const timer={fn,ms,unref(){}};timers.push(timer);return timer;}return real(fn,ms,...args);};
+  await handlers['hotfix:prepared']({sender:contents,senderFrame:contents.mainFrame},{token,safe:true,url:'/flights.html'});
+  global.setTimeout=real;assert.equal(updates.updater.state.pending,true);
+ };
+ await apply();
+ assert(timers.at(-1).ms>80000&&timers.at(-1).ms<=90000);
+ const before=timers.length;global.setTimeout=(fn,ms,...args)=>{if(ms>=20000){const timer={fn,ms,unref(){}};timers.push(timer);return timer;}return real(fn,ms,...args);};
+ contents.emit('did-navigate');global.setTimeout=real;assert.equal(timers.length,before+1,'switching pages restarts the wait');
+ await timers.at(-1).fn();assert.equal(updates.updater.state.active,null);assert.deepEqual(updates.updater.state.blocked,[]);
+ await apply();contents.emit('render-process-gone');await settle();
+ assert.equal(updates.updater.state.active,null);assert.deepEqual(updates.updater.state.blocked,['h1']);
+});
 test('unsigned receipt cannot authorize a modified executable UI tree',async t=>{const s=await setup(t);await s.updater.check();await s.updater.activate();await s.updater.healthy();const root=s.updater.root();await fs.writeFile(path.join(root,'assets/a.js'),'tampered');const receiptFile=path.join(path.dirname(root),'receipt.json'),receipt=JSON.parse(await fs.readFile(receiptFile));receipt.tree=await treeHash(root);await fs.writeFile(receiptFile,JSON.stringify(receipt));const reopened=await new Updater(s.args).init();assert.equal(reopened.state.active,null);});
 test('rejects tampered signature, unknown key and wrong channel/core/base',async t=>{
  const s=await setup(t),envelope=JSON.parse(await fs.readFile(path.join(s.feed,'manifest.json')));
@@ -30,6 +70,13 @@ test('rejects tampered signature, unknown key and wrong channel/core/base',async
  for(const patch of [{channel:'evil'},{coreVersion:'0.0.0'},{baseline:'0'.repeat(64)},{expiresAt:1},{issuedAt:Date.now()+100000}]){
   const bytes=Buffer.from(JSON.stringify({...JSON.parse(Buffer.from(envelope.payload,'base64')),...patch}));assert.throws(()=>s.updater.verifyEnvelope({...envelope,payload:bytes.toString('base64'),signature:crypto.sign(null,bytes,s.pair.privateKey).toString('base64')}));
  }
+});
+test('manifests last three months from the version after 2.3.0 and at most seven days before it',async t=>{
+ const s=await setup(t),day=86400000,read=async()=>{const m=JSON.parse(Buffer.from(JSON.parse(await fs.readFile(path.join(s.feed,'manifest.json'))).payload,'base64'));return Math.round((m.expiresAt-m.issuedAt)/day);};
+ for(const coreVersion of ['2.3.1','2.4.0','2.10.0','3.0.0']){await publish({...s.plan,coreVersion},s.key,s.feed);assert.equal(await read(),93);}
+ const next=await new Updater({...s.args,coreVersion:'3.0.0'}).init();await next.check();assert.equal(next.ready,'h1');
+ for(const coreVersion of ['2.1.5','2.3.0'])await assert.rejects(publish({...s.plan,coreVersion,validHours:24*93},s.key,s.feed),/at most 7 days/);
+ await assert.rejects(publish({...s.plan,coreVersion:'2.4.0',validHours:24*94},s.key,s.feed),/at most 93 days/);
 });
 test('checksum failure never alters active pointer',async t=>{const s=await setup(t);const files=await fs.readdir(path.join(s.feed,'files'));await fs.writeFile(path.join(s.feed,'files',files[0]),'bad');await s.updater.check();assert.equal(s.updater.ready,null);assert.equal(s.updater.state.active,null);});
 test('publication pause, replay and emergency disable cannot activate staged code',async t=>{

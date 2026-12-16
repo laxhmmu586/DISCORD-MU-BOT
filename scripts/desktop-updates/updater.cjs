@@ -74,7 +74,7 @@ class Updater {
     this.baseline = await treeHash(this.bundledRoot);
     this.rollbackRequested = Boolean(this.state.disabled && this.state.active || this.state.blocked.includes(this.state.active));
     // An interrupted activation never becomes trusted simply because MUFC restarted.
-    if (this.state.pending) await this.rollback('Interrupted update activation');
+    if (this.state.pending) await this.rollback('Interrupted update activation',true);
     if (this.state.active) {
       try { await this.verifyInstalled(this.state.active); } catch { await this.rollback('Installed UI verification failed'); }
     }
@@ -119,7 +119,7 @@ class Updater {
     assert(Number.isSafeInteger(manifest.sequence) && manifest.sequence > 0, 'Invalid release sequence');
     assert(manifest.coreVersion === this.coreVersion && manifest.baseline === this.baseline, 'Core compatibility mismatch');
     assert(Number.isSafeInteger(manifest.issuedAt) && manifest.issuedAt <= this.now() + 60000, 'Future manifest');
-    assert(Number.isSafeInteger(manifest.expiresAt) && manifest.expiresAt > manifest.issuedAt && manifest.expiresAt - manifest.issuedAt <= 7*86400000, 'Invalid manifest validity');
+    assert(Number.isSafeInteger(manifest.expiresAt) && manifest.expiresAt > manifest.issuedAt && manifest.expiresAt - manifest.issuedAt <= 93*86400000, 'Invalid manifest validity');
     if (expiry) assert(manifest.expiresAt > this.now(), 'Expired manifest');
     assert(Array.isArray(manifest.revoked) && manifest.revoked.every(id => ID.test(id)), 'Invalid revocation list');
     assert(typeof manifest.paused === 'boolean' && typeof manifest.disabled === 'boolean', 'Missing publication controls');
@@ -246,9 +246,12 @@ class Updater {
     } finally {this.activating=false;}
   }
   async healthy() { if(this.state.pending){this.state.pending=false;try{await this.persist();}catch(error){this.state.pending=true;throw error;}} }
-  async rollback(reason) {
-    const failed=this.state.active;
-    if(failed)this.state.blocked=[...new Set([...(this.state.blocked||[]),failed])];
+  // retry: the page never proved itself (slow network, MUFC closed) but did not crash either.
+  // Offer the same release again at a later check and block it only after the third attempt.
+  async rollback(reason,retry=false) {
+    const failed=this.state.active,attempts=(this.state.attempts?.[failed]||0)+1;
+    if(failed)this.state.attempts={[failed]:attempts};
+    if(failed&&(!retry||attempts>=3))this.state.blocked=[...new Set([...(this.state.blocked||[]),failed])];
     this.state.active=this.state.previous||null;this.state.previous=null;this.state.pending=false;
     if(this.state.active){try{await this.verifyInstalled(this.state.active);}catch{this.state.active=null;}}
     this.rollbackRequested=false;await this.persist();this.status={status:'rolled-back',message:reason};return this.root();

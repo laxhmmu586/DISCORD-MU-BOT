@@ -2858,7 +2858,7 @@ function buildCbsUpdateFields(update = {}) {
   const bdo = sanitizeCbsText(update.bdo, 160).toUpperCase();
   const shippingMethods = ['ADC - All Day Courier', 'MBI DELIVERY', 'FedEx Delivery', 'Pick Up at Airport', 'Passenger Pay for Shipping'];
   const shippingMethod = shippingMethods.find((method) => method === sanitizeCbsText(update.shippingMethod, 80));
-  const needsBdo = ['ADC - All Day Courier', 'MBI DELIVERY', 'FedEx Delivery'].includes(shippingMethod);
+  const needsBdo = ['ADC - All Day Courier', 'MBI DELIVERY'].includes(shippingMethod);
   if (!shippingMethod || (shippingMethod === 'FedEx Delivery' && !trackingNumber) || (needsBdo && !bdo)) return null;
   const airportPickup = shippingMethod === 'Pick Up at Airport';
   return { status: airportPickup ? 'Closed - Pick Up at Airport' : 'Closed - Shipping', updateNote: `SHIPPING | Method: ${shippingMethod}${trackingNumber ? ` | Tracking: ${trackingNumber}` : ''} | Ship to: ${shippingTo}${bdo ? ` | BDO: ${bdo}` : ''}${comment ? ` | Comment: ${comment}` : ''}`, replaceEventKey:'shipping', updateEvent: { key: 'shipping', title: airportPickup ? 'Airport Pick Up' : 'Shipping', status:'Shipping', fields: [['Shipping Method', shippingMethod], ...(trackingNumber ? [['Tracking Number', trackingNumber]] : []), ['Ship To', shippingTo], ...(bdo ? [['BDO', bdo]] : []), ...(comment ? [['Comment', comment]] : [])] }, followUpEvent: { key:'closed', title:'Case Closed', fields:[['Comment', 'shipped']] } };
@@ -3969,7 +3969,7 @@ app.post('/cbs-unresolved-baggage/:rowNumber/update', async (req, res) => {
       const comment = sanitizeCbsText(req.body?.comment, 500);
       if (!shippingMethod) return res.status(400).json({ error: 'A valid delivery method is required' });
       if (shippingMethod === 'FedEx Delivery' && !trackingNumber) return res.status(400).json({ error: 'A tracking number is required for FedEx Delivery' });
-      if (['ADC - All Day Courier', 'MBI DELIVERY', 'FedEx Delivery'].includes(shippingMethod) && !bdo) return res.status(400).json({ error: 'BDO is required for courier delivery' });
+      if (['ADC - All Day Courier', 'MBI DELIVERY'].includes(shippingMethod) && !bdo) return res.status(400).json({ error: 'BDO is required for courier delivery' });
       const details = [`Method: ${shippingMethod}`];
       if (trackingNumber) details.push(`Tracking: ${trackingNumber}`);
       if (shippingTo) details.push(`Ship to: ${shippingTo}`);
