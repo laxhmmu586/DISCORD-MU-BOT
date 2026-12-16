@@ -50,5 +50,6 @@
       await window.mufcDesktop.updateHealthy({version:window.mufcUIVersion});clearInterval(health);
     }else readyAt=0;
   },1000);
-  setTimeout(()=>clearInterval(health),30000);
+  // Core decides when to give up (90 s per page, 5 min in total).
+  setTimeout(()=>clearInterval(health),300000);
 })();

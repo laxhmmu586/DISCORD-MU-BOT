@@ -1,9 +1,10 @@
 'use strict';
 const path=require('node:path'),fs=require('node:fs/promises'),crypto=require('node:crypto');
 const {Updater}=require('./updater.cjs');
+const HEALTH_PAGE_MS=90000,HEALTH_TOTAL_MS=300000;
 async function create({app,config,ipcMain,session,fetch}) {
   const updater=await new Updater({directory:path.join(app.getPath('userData'),'updates',app.getVersion()),bundledRoot:path.join(__dirname,'../../web'),coreVersion:app.getVersion(),config,fetch}).init();
-  let pinned=updater.state.active,window,token,timer,watchdog,closing=false;
+  let pinned=updater.state.active,window,token,timer,watchdog,healthDeadline=0,closing=false;
   const trusted=event=>{
     if(!window||event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame)throw Error('Main application frame required.');
   };
@@ -22,10 +23,15 @@ async function create({app,config,ipcMain,session,fetch}) {
     if(updater.rollbackRequested)await updater.rollback('Release disabled by publisher');
     else if(updater.ready)await updater.activate(()=>window.webContents.getURL()===preparedURL&&!window.webContents.isLoadingMainFrame());else return;
     window.webContents.stop();pinned=updater.state.active;window.webContents.reload();
-    clearTimeout(watchdog);watchdog=setTimeout(()=>rollback('Hotfix health check timed out'),30000);watchdog.unref();
+    healthDeadline=Date.now()+HEALTH_TOTAL_MS;watchHealth();
   });
   ipcMain.handle('hotfix:healthy',async(event,data)=>{trusted(event);if(data?.version!==(pinned||'bundled')||pinned!==updater.state.active)return;await updater.healthy();clearTimeout(watchdog);});
-  async function rollback(reason){if(!updater.state.pending)return;await updater.rollback(reason);pinned=updater.state.active;window?.webContents.reload();}
+  // Every page gets HEALTH_PAGE_MS, so switching pages restarts the wait, up to HEALTH_TOTAL_MS.
+  function watchHealth(){
+    clearTimeout(watchdog);
+    watchdog=setTimeout(()=>rollback('Hotfix health check timed out',true),Math.max(0,Math.min(HEALTH_PAGE_MS,healthDeadline-Date.now())));watchdog.unref();
+  }
+  async function rollback(reason,retry=false){if(!updater.state.pending)return;clearTimeout(watchdog);await updater.rollback(reason,retry);pinned=updater.state.active;window?.webContents.reload();}
   function prepare(){if(!window||window.isDestroyed()||token)return;token=crypto.randomBytes(24).toString('hex');window.webContents.send('hotfix:prepare',{token});setTimeout(()=>{token=null;},10000).unref();}
   return {
     updater,
@@ -35,6 +41,7 @@ async function create({app,config,ipcMain,session,fetch}) {
     bind(win,monitor=true){
       window=win;
       if(!monitor)return;
+      window.webContents.on('did-navigate',()=>{if(updater.state.pending)watchHealth();});
       window.webContents.on('render-process-gone',()=>void rollback('Renderer stopped during hotfix'));
       window.webContents.on('did-fail-load',(_e,_code,_description,_url,main)=>{if(main)void rollback('Hotfix page failed to load');});
       // Closing a busy work page exits normally without running an installer.

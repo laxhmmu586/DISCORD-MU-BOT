@@ -1238,7 +1238,7 @@ test('shipping updates offer courier and passenger-paid delivery methods', () =>
   assert.match(page, /data-shipping-tracking placeholder="Tracking number" disabled hidden/);
   assert.match(page, /needsTracking = shippingMethod\.value === 'FedEx Delivery'/);
   assert.match(page, /trackingInput\.required = needsTracking/);
-  assert.match(page, /showsAddress = \['ADC - All Day Courier', 'MBI DELIVERY', 'FedEx Delivery'\]\.includes\(shippingMethod\.value\)/);
+  assert.match(page, /showsAddress = \['ADC - All Day Courier', 'MBI DELIVERY'\]\.includes\(shippingMethod\.value\)/);
   assert.doesNotMatch(page, /\['ADC - All Day Courier', 'MBI DELIVERY', 'FedEx Delivery', 'Passenger Pay for Shipping'\]\.includes/);
   assert.match(page, /addressInput\.required = false/);
   assert.match(page, /bdoInput\.required = showsAddress/);

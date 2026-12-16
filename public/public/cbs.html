@@ -2065,7 +2065,8 @@
         const bdoField = form?.querySelector('[data-shipping-bdo]');
         const bdoInput = bdoField?.matches('input') ? bdoField : bdoField?.querySelector('input');
         const needsTracking = shippingMethod.value === 'FedEx Delivery';
-        const showsAddress = ['ADC - All Day Courier', 'MBI DELIVERY', 'FedEx Delivery'].includes(shippingMethod.value);
+        // Ship-to address and BDO are for couriers only; FedEx just needs its tracking number.
+        const showsAddress = ['ADC - All Day Courier', 'MBI DELIVERY'].includes(shippingMethod.value);
         if (trackingField) trackingField.hidden = !needsTracking;
         if (trackingInput) { trackingInput.disabled = !needsTracking; trackingInput.required = needsTracking; if (!needsTracking) trackingInput.value = ''; }
         if (addressField) addressField.hidden = !showsAddress;
@@ -2416,7 +2417,8 @@
         const bdoField = form.querySelector('[data-shipping-bdo]');
         const bdoInput = bdoField.querySelector('input');
         const needsTracking = shippingMethod.value === 'FedEx Delivery';
-        const showsAddress = ['ADC - All Day Courier', 'MBI DELIVERY', 'FedEx Delivery'].includes(shippingMethod.value);
+        // Ship-to address and BDO are for couriers only; FedEx just needs its tracking number.
+        const showsAddress = ['ADC - All Day Courier', 'MBI DELIVERY'].includes(shippingMethod.value);
         trackingField.hidden = !needsTracking;
         trackingInput.disabled = !needsTracking;
         trackingInput.required = needsTracking;
