@@ -9,6 +9,7 @@ const fs = require('fs/promises');
 const path = require('path');
 const PirDelivery = require('./public/public/pir-delivery');
 const CbsReport = require('./cbsReport');
+const CbsEmailLog = require('./cbsEmailLog');
 const BaggageGuide = require('./public/public/baggage-guide');
 const { BoardingSqliteLive } = require('./boardingSqliteLive');
 const { createNbrdConfirmationStore } = require('./nbrdConfirmation');
@@ -103,6 +104,8 @@ const {
   markCbsMissingBagCase,
   acknowledgeCbsMissingBag,
   sendCbsCaseEmail,
+  recordCbsCaseEmail,
+  attachCbsEmailLog,
   sendBagRoomUnloadAlertEmail,
   hasSentBagRoomUnloadAlertEmail,
   readBagRoomUnloadAlertState,
@@ -3487,7 +3490,7 @@ app.get('/cbs-cases', async (req, res) => {
   try {
     const options = { forceRefresh:req.query.refresh === '1' };
     const [pirRows, wrongBaggageRows] = await Promise.all([getCbsCases(options), getWrongBaggageSubmissions(options)]);
-    const rows=[...pirRows,...wrongBaggageRows],modules=require('./cbsModules');const result=modules.select(rows,req.query);if(req.query.view)Object.assign(result,modules.matchMaps(rows,await getCbsUnresolvedBaggageCases({includeResolved:true})));return res.json(result);
+    const rows=[...attachCbsEmailLog(pirRows),...wrongBaggageRows],modules=require('./cbsModules');const result=modules.select(rows,req.query);if(req.query.view)Object.assign(result,modules.matchMaps(rows,await getCbsUnresolvedBaggageCases({includeResolved:true})));return res.json(result);
   } catch (err) {
     console.error('CBS case list error:', err);
     return res.status(err.status||500).json({ error: err?.message || 'CBS case lookup failed' });
@@ -4147,6 +4150,10 @@ app.post('/cbs-cases', async (req, res) => {
       .catch((mailErr) => {
         console.error('CBS case email error:', mailErr);
         return { emailResults: [], emailError: cbsEmailErrorMessage(mailErr) };
+      })
+      .then(async (delivery) => {
+        await logCbsCaseEmail({ record, emailError:delivery.emailError }, { title:CbsEmailLog.CREATED_TITLE, by:'System', eventAt:record.submittedAt });
+        return delivery;
       });
     const discordDelivery = sendCbsAttachmentsToDiscord(record, attachments, pdfBuffer)
       .then((discord) => ({ discord, discordError: '' }))
@@ -4171,6 +4178,16 @@ app.post('/cbs-cases', async (req, res) => {
   }
 });
 
+// Save whether a case email was really accepted for sending. The email has already
+// been attempted, so a logging problem must never fail the request.
+async function logCbsCaseEmail({ record, emailError = '' }, { title, to, by, eventAt }) {
+  try {
+    await recordCbsCaseEmail({ rowNumber:record?.rowNumber, submittedAt:record?.submittedAt, eventAt, title, to:to || record?.email, by, error:emailError });
+  } catch (error) {
+    console.error('CBS email log error:', error);
+  }
+}
+
 // Rebuild a sent CBS email for Case Activity's Preview button. Email bodies are not
 // stored, so this renders the same template and email layout from the case as it is now.
 // Read-only: nothing is sent. Under /cbs-*, so only approved MUFC computers can call it.
@@ -4186,6 +4203,15 @@ function cbsEmailPreviewMessage(title, record, { availableDate = '', estimatedAr
     case 'Reason: Baggage Picked Up by Another Passenger': return baggagePickedUpByAnotherPassengerEmail(record);
     case 'Pick up Wrong bags': return incorrectBaggagePickupEmail(record);
     case 'Sent Open Bag Authorization to PVG': return signedOpenBagAuthorizationToPvgEmail(record);
+    // Emails sent automatically by a case update (titles from cbsEmailLog.js).
+    case 'Case Created Confirmation': return { subject:'[DO NOT REPLY] China Eastern Baggage Case', html:buildCbsEmailHtml(record), emailContext:{ ...record, template:'received' } };
+    case 'WorldTracer File Number': return worldTracerUpdateEmail(record, record.worldTracerFileNumber || '');
+    case 'Requested Bags': return requestedBagsUpdateEmail(record, record.worldTracerFileNumber || '');
+    case 'Shipping - ADC Delivery': case 'Shipping - MBI Delivery': return adcShippingUpdateEmail(record, record.worldTracerFileNumber || '');
+    case 'Shipping - FedEx Delivery': return fedexShippingUpdateEmail(record, record.worldTracerFileNumber || '', record.trackingNumber, record.shippingAddress);
+    case 'Shipping - Pick Up at Airport': return airportPickupClosureEmail(record, record.worldTracerFileNumber || '');
+    case 'Shipping - Passenger Pay for Shipping': return passengerPaidShippingEmail(record, record.worldTracerFileNumber || '');
+    case 'Lost Baggage - Case Closed': return lostBaggageUpdateEmail(record, record.worldTracerFileNumber || '');
     default: return null;
   }
 }
@@ -4373,6 +4399,11 @@ app.post('/cbs-cases/:rowNumber/update', async (req, res) => {
         result.discordError = discordErr?.message || 'Lost baggage Discord notification failed.';
         console.error('CBS lost baggage Discord notification error:', discordErr);
       }
+    }
+    if (result.email || result.emailError) {
+      const event = updateFields.updateEvent;
+      const to = event.title === 'Sent Open Bag Authorization to PVG' ? new Map(event.fields).get('Email To') : result.record.email;
+      await logCbsCaseEmail(result, { title:CbsEmailLog.titleFor(event), to, by:event.by, eventAt:result.record.updatedAt });
     }
     return res.json(result);
   } catch (err) {

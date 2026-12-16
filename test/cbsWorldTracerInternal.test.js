@@ -20,6 +20,7 @@ function harness() {
   let record = { rowNumber:31, caseType:'DPR', status:'Open', email:'passenger@example.com', updateHistory:'[]' };
   const sent = [];
   const discord = [];
+  const logged = [];
   const context = vm.createContext({
     console,
     app:{ post:(_path, fn) => { handler = fn; } },
@@ -34,6 +35,8 @@ function harness() {
     worldTracerUpdateEmail:() => ({ subject:'Case confirmation', html:'Confirmation' }),
     sendCbsCaseEmail:async (message) => { sent.push(message); return { sent:true }; },
     sendDprWorldTracerUpdateToDiscord:async (...args) => { discord.push(args); return { sent:true }; },
+    CbsEmailLog:require('../cbsEmailLog'),
+    logCbsCaseEmail:async (_result, entry) => { logged.push(entry); },
     cbsEmailErrorMessage:(error) => error.message
   });
   for (const name of ['sanitizeCbsText', 'buildCbsUpdateFields']) vm.runInContext(functionSource(server, name), context);
@@ -41,7 +44,7 @@ function harness() {
   const start = server.indexOf("app.post('/cbs-cases/:rowNumber/update'");
   vm.runInContext(server.slice(start, server.indexOf('\n});', start) + 4), context);
   const response = { statusCode:200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
-  return { handler, response, sent, discord, context, read:() => record };
+  return { handler, response, sent, discord, logged, context, read:() => record };
 }
 
 test('DPR internal WorldTracer saves the reference and closes the case without passenger email', async () => {
@@ -50,6 +53,7 @@ test('DPR internal WorldTracer saves the reference and closes the case without p
   assert.equal(h.response.statusCode, 200);
   assert.equal(h.response.body.updated, true);
   assert.equal(h.sent.length, 0);
+  assert.equal(h.logged.length, 0);
   assert.equal(h.response.body.email, undefined);
   assert.equal(h.response.body.emailError, undefined);
   assert.equal(h.discord.length, 1);
@@ -70,6 +74,11 @@ test('ordinary DPR WorldTracer still emails the passenger and closes the case', 
   assert.equal(h.response.statusCode, 200);
   assert.equal(h.sent.length, 1);
   assert.equal(h.sent[0].passengerEmail, 'passenger@example.com');
+  assert.equal(h.logged.length, 1);
+  assert.equal(h.logged[0].title, 'WorldTracer File Number');
+  assert.equal(h.logged[0].to, 'passenger@example.com');
+  // The Emails tab pairs a log entry with its update by this timestamp.
+  assert.equal(h.logged[0].eventAt, JSON.parse(h.read().updateHistory).at(-1).at);
   assert.equal(h.discord.length, 1);
   assert.equal(h.read().status, 'Closed - WorldTracer');
 });
