@@ -46,6 +46,8 @@ function routeHarness(route, records = []) {
     resolveCbsUnresolvedBaggageCase:async (...args) => { resolutions.push(args); return { record:records[0] }; },
     syncOnHandStatusToBaggage:async () => {},
     updateCbsCase:async (_id, update) => ({ record:records[0], update }),
+    CbsEmailLog:require('../cbsEmailLog'),
+    logCbsCaseEmail:async () => {},
     cbsEmailErrorMessage:(error) => error.message
   });
   for (const name of ['sanitizeCbsText', 'isValidEmail', 'buildCbsUpdateFields']) vm.runInContext(functionSource(server, name), context);
