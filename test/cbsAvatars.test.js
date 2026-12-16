@@ -2,7 +2,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { DatabaseSync } = require('node:sqlite');
-const { lookupAvatars } = require('../cbsAvatars');
+const { lookupPeople } = require('../cbsAvatars');
+const lookupAvatars = (employees, names) => lookupPeople(employees, names).avatars;
 
 const photo = (n) => `data:image/jpeg;base64,${Buffer.from('photo-' + n).toString('base64')}`;
 function fixture() {
@@ -33,4 +34,14 @@ test('CBS avatars match emails, display names and nicknames', () => {
 test('CBS avatars skip disabled accounts and non-image data', () => {
   const avatars = lookupAvatars(fixture(), ['gone@example.com', 'Bad Photo']);
   assert.deepEqual(avatars, {});
+});
+
+test('CBS names prefer the preferred name and fall back to the full name', () => {
+  const { names } = lookupPeople(fixture(), ['nicholas.harto7800@example.com', 'Nicholas Harto7800', 'Lake Admin', 'gone@example.com', 'nobody@example.com']);
+  assert.deepEqual(names, { 'nicholas.harto7800@example.com': 'Nicholas Harto', 'Nicholas Harto7800': 'Nicholas Harto', 'Lake Admin': 'Lake' });
+});
+
+test('CBS names work before any photo has been uploaded', () => {
+  const employees = { db: new DatabaseSync(':memory:'), get: () => ({ employees: [{ id: 'e1', name: 'Full Name', nickname: ' ' }] }) };
+  assert.deepEqual(lookupPeople(employees, ['Full Name']), { avatars: {}, names: { 'Full Name': 'Full Name' } });
 });
