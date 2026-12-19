@@ -17,6 +17,7 @@
 - **Face ID 登录**：第一次用邮箱密码登录成功后，App 询问是否启用 Face ID 登录。账号密码存进 iPhone 钥匙串，并设置为「只有 Face ID / Touch ID 通过才能读取」。之后登录页会出现「使用 Face ID 登录」按钮并自动弹出。代码在 `public/public/native-app.js`，由 `login.html` 加载；普通浏览器里这个脚本什么都不做。
 - **断网页面**：打不开网站时显示原生的「无法连接 / 重试」页面，网络恢复自动重连（`www/offline.html`）。
 - **外部链接**用 App 内 Safari 打开，不会把 App 页面替换掉。
+- **LBS 不在 App 里**：LBS（Lake Baggage System，`/cbs.html`）只在网页版用。App 里所有 LBS 链接都被隐藏，直接打开地址也会被拦下。要排除的页面列表在 `ios/App/App/CapacitorView.swift` 的 `AppScope`。
 - App 内**隐藏 Google 登录**：Google 禁止在内嵌网页里登录；同时这样也不触发审核条款 4.8（用第三方登录必须同时提供「通过 Apple 登录」）。只用 Google 登录的同事，需要先在网页上设置一个密码。
 
 ## 第一次上架：一步步做（只要浏览器）
