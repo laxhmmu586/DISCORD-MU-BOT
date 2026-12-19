@@ -1,0 +1,5 @@
+node_modules/
+ios/App/CapApp-SPM/symlinks/
+ios/App/build/
+build/
+*.p8
