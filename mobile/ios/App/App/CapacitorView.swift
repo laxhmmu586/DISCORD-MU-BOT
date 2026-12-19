@@ -472,8 +472,20 @@ enum FaceIDLogin {
         var email = document.getElementById('email');
         var password = document.getElementById('password');
         if (!form || !email || !password) return;
+        // Google sign-in is fully off in the app: the button stays in the page (the page's
+        // own script still updates it) but is hidden, unfocusable and ignores taps.
         var google = document.getElementById('google-login');
-        if (google) google.remove();
+        if (google) {
+          google.hidden = true;
+          google.setAttribute('aria-hidden', 'true');
+          google.tabIndex = -1;
+          google.onclick = null;
+        }
+        document.addEventListener('click', function (event) {
+          if (event.target && event.target.closest && event.target.closest('#google-login')) {
+            event.preventDefault(); event.stopImmediatePropagation();
+          }
+        }, true);
         form.addEventListener('submit', function () {
           if (email.value && password.value) call('stash', { email: email.value.trim(), password: password.value }).catch(function () {});
         }, true);
