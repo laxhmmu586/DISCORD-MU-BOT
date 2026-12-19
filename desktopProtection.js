@@ -16,6 +16,8 @@ function removedPage(value) { return /^(?:\/public){0,2}(?:\/has)?\/info(?:\.htm
 function privateApi(p) {
   return /^\/(?:nextday-info\/|record-scan|flight-day-sync|flight-email-checks|desktop-access|search|dashboard-snapshot|sy-live-stream|flight-telex|notes|security-reviews|warning-acknowledgements|stored-report|reports\/|sales-report\/|(?:reissue|sales-details|vip|psm|inad|spml|wch|miss-connection|test-baggage|bagroom)-report|pbb-api(?:\/|$)|test-baggage(?:\/|$)|cbs-(?!scan(?:2)?(?:\/|$)))/i.test(p);
 }
+// LBS (baggage management) APIs: what an LBS-only iPhone may call.
+function lbsApi(p) { return /^\/(?:cbs-|test-baggage(?:\/|$))/i.test(p); }
 function webBaggageApi(p,method,body) {
   return method==='GET'&&/^\/test-baggage\/[a-z0-9]{2}\d{6}\/?$/i.test(p)
     ||method==='POST'&&(/^\/test-baggage\/?$/i.test(p)||/^\/test-baggage\/[a-z0-9]{2}\d{6}\/update\/?$/i.test(p))
@@ -61,6 +63,7 @@ function createApiGuard({devicesFile=process.env.MUFC_DESKTOP_DEVICES_FILE||path
       used.set(key,at+120000);
       req.desktopUser=await authenticate(req);
       if(device.allowedEmails?.length&&!device.allowedEmails.includes(req.desktopUser.email.toLowerCase()))throw Error('account');
+      if(device.scope==='lbs'&&!lbsApi(req.path))return res.status(403).json({error:'Report needs approval: an administrator must sign in to MUFC on this iPhone once and open Report. / Report 需要管理员在这台 iPhone 上登录一次并打开 Report。',code:'DESKTOP_REQUIRED'});
       if(req.path==='/flight-email-checks'){
         if(req.method!=='POST')return res.status(405).json({error:'Use POST for email checks.'});
         emailHandler ||= require('./terminalEmailChecks').createHandler(require('./googleDrive'));
@@ -71,4 +74,4 @@ function createApiGuard({devicesFile=process.env.MUFC_DESKTOP_DEVICES_FILE||path
   };
 }
 const captureBody=(req,_res,buffer)=>{req.rawBody=buffer;};
-module.exports={privateFiles,privatePage,removedPage,privateApi,webBaggageApi,staticGuard,createApiGuard,captureBody,message,digest};
+module.exports={privateFiles,privatePage,removedPage,privateApi,lbsApi,webBaggageApi,staticGuard,createApiGuard,captureBody,message,digest};
