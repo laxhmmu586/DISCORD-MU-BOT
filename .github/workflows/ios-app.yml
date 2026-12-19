@@ -31,7 +31,8 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26
+    # Xcode 27 image: builds with the iOS 27 SDK.
+    runs-on: xcode-27
     timeout-minutes: 45
     defaults:
       run:
@@ -49,8 +50,11 @@ jobs:
           cache: npm
           cache-dependency-path: mobile/package-lock.json
 
-      - name: Show Xcode
-        run: xcodebuild -version
+      - name: Select Xcode 27.2 (iOS 27.2 SDK)
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i iphoneos
 
       # Report and LBS are never served by mufcapp.net (MUFC Desktop ships them);
       # the app carries the same files and shows them at their usual address.
