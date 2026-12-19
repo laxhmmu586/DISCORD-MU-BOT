@@ -10,6 +10,8 @@
   'use strict';
   var cap = window.Capacitor;
   if (!cap || typeof cap.isNativePlatform !== 'function' || !cap.isNativePlatform()) return;
+  // Newer app builds handle Face ID login and hide Google sign-in natively.
+  if (window.__mufcNativeLogin) return;
 
   var plugins = cap.Plugins || {};
   var Bio = plugins.NativeBiometric;

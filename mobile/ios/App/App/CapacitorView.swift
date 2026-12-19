@@ -2,6 +2,7 @@ import SwiftUI
 import WebKit
 import CryptoKit
 import Security
+import LocalAuthentication
 import Capacitor
 
 public struct CapacitorView: UIViewControllerRepresentable {
@@ -96,9 +97,12 @@ final class MUFCBridgeViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(AppScopePlugin())
         bridge?.registerPluginInstance(MUFCDevicePlugin())
+        bridge?.registerPluginInstance(MUFCAuthPlugin())
         let controller = webView?.configuration.userContentController
         controller?.addUserScript(WKUserScript(source: AppScope.hideLinksScript,
                                                injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        controller?.addUserScript(WKUserScript(source: FaceIDLogin.loginScript,
+                                               injectionTime: .atDocumentStart, forMainFrameOnly: true))
         controller?.addUserScript(WKUserScript(source: MUFCDevicePlugin.fetchShim,
                                                injectionTime: .atDocumentStart, forMainFrameOnly: true))
         if let webView = webView {
@@ -333,4 +337,199 @@ final class MUFCDevicePlugin: CAPPlugin, CAPBridgedPlugin {
       };
     })();
     """
+}
+
+// MARK: - Face ID login (works without any website change)
+
+/// Email + password for Face ID login, in this iPhone's Keychain. The item can
+/// only be read after Face ID / Touch ID succeeds (never synced or backed up).
+enum FaceIDLogin {
+    private static let service = "net.mufcapp.app.login"
+    private static let account = "mufc-login-v1"
+    private static let emailKey = "mufc.faceid.email"
+    private static let declinedKey = "mufc.faceid.declined"
+
+    static var savedEmail: String? { UserDefaults.standard.string(forKey: emailKey) }
+
+    static var biometryName: String? {
+        let context = LAContext()
+        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else { return nil }
+        switch context.biometryType {
+        case .faceID: return "Face ID"
+        case .touchID: return "Touch ID"
+        default: return nil
+        }
+    }
+
+    static func declined(_ email: String) -> Bool {
+        (UserDefaults.standard.stringArray(forKey: declinedKey) ?? []).contains(email.lowercased())
+    }
+
+    static func decline(_ email: String) {
+        var list = UserDefaults.standard.stringArray(forKey: declinedKey) ?? []
+        list.append(email.lowercased())
+        UserDefaults.standard.set(list, forKey: declinedKey)
+    }
+
+    private static var identity: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service,
+         kSecAttrAccount as String: account]
+    }
+
+    @discardableResult
+    static func save(email: String, password: String) -> Bool {
+        guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
+                                                           .biometryAny, nil),
+              let data = try? JSONSerialization.data(withJSONObject: ["email": email, "password": password]) else { return false }
+        SecItemDelete(identity as CFDictionary)
+        var add = identity
+        add[kSecAttrAccessControl as String] = access
+        add[kSecValueData as String] = data
+        guard SecItemAdd(add as CFDictionary, nil) == errSecSuccess else { return false }
+        UserDefaults.standard.set(email, forKey: emailKey)
+        return true
+    }
+
+    static func forget() {
+        SecItemDelete(identity as CFDictionary)
+        UserDefaults.standard.removeObject(forKey: emailKey)
+    }
+
+    enum ReadResult { case success(String, String), cancelled, missing, failed }
+
+    /// Shows the Face ID prompt. Call off the main thread.
+    static func read() -> ReadResult {
+        let context = LAContext()
+        context.localizedReason = "登录 MUFC / Sign in to MUFC"
+        context.localizedFallbackTitle = ""
+        var query = identity
+        query[kSecReturnData as String] = true
+        query[kSecUseAuthenticationContext as String] = context
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        switch status {
+        case errSecSuccess:
+            guard let data = item as? Data,
+                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: String],
+                  let email = object["email"], let password = object["password"] else { return .failed }
+            return .success(email, password)
+        case errSecUserCanceled:
+            return .cancelled
+        case errSecItemNotFound:
+            forget()
+            return .missing
+        default:
+            return .failed
+        }
+    }
+
+    // The credentials of the last login attempt, held in memory only until the
+    // app sees whether that login succeeded.
+    private static let lock = NSLock()
+    private static var pending: (String, String)?
+    static func stash(email: String, password: String) { lock.lock(); pending = (email, password); lock.unlock() }
+    static func takePending() -> (String, String)? { lock.lock(); defer { pending = nil; lock.unlock() }; return pending }
+
+    /// Runs on mufcapp.net login pages: removes Google sign-in (Google blocks it
+    /// inside apps), adds the Face ID button and remembers the attempt.
+    static let loginScript = """
+    (function () {
+      if (!/^(www\\.)?mufcapp\\.net$/i.test(location.hostname) || !/^\\/(?:has-)?login(?:\\.html)?$/i.test(location.pathname)) return;
+      window.__mufcNativeLogin = true;
+      var style = document.createElement('style');
+      style.textContent = '#google-login{display:none!important}' +
+        '.mufc-faceid-button{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:12px;width:100%}' +
+        '.mufc-faceid-button svg{width:22px;height:22px}';
+      (document.head || document.documentElement).appendChild(style);
+      function call(method, options) {
+        return window.Capacitor && window.Capacitor.nativePromise
+          ? window.Capacitor.nativePromise('MUFCAuth', method, options || {}) : Promise.reject(new Error('unavailable'));
+      }
+      function ready(fn) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fn); else fn(); }
+      ready(function () {
+        var form = document.getElementById('login-form');
+        var email = document.getElementById('email');
+        var password = document.getElementById('password');
+        if (!form || !email || !password) return;
+        var google = document.getElementById('google-login');
+        if (google) google.remove();
+        form.addEventListener('submit', function () {
+          if (email.value && password.value) call('stash', { email: email.value.trim(), password: password.value }).catch(function () {});
+        }, true);
+        var busy = false;
+        function signIn() {
+          if (busy) return;
+          busy = true;
+          call('unlock').then(function (result) {
+            busy = false;
+            if (!result || !result.email) return;
+            email.value = result.email;
+            password.value = result.password;
+            email.dispatchEvent(new Event('input', { bubbles: true }));
+            password.dispatchEvent(new Event('input', { bubbles: true }));
+            if (form.requestSubmit) form.requestSubmit(); else form.submit();
+          }, function () { busy = false; });
+        }
+        call('status').then(function (state) {
+          if (!state || !state.saved || !state.biometry || document.querySelector('.mufc-faceid-button')) return;
+          var submit = form.querySelector('button[type="submit"]');
+          var button = document.createElement('button');
+          button.type = 'button';
+          button.className = (submit ? submit.className + ' ' : '') + 'mufc-faceid-button';
+          button.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9v1.5M15 9v1.5M12 9v4h-1M9.5 16c1.5 1 3.5 1 5 0"/></svg><span>' +
+            (state.biometry === 'Touch ID' ? '使用 Touch ID 登录' : '使用 Face ID 登录') + '</span>';
+          button.addEventListener('click', signIn);
+          (submit ? submit.parentNode.insertBefore(button, submit.nextSibling) : form.appendChild(button));
+          if (!state.autoPrompted) setTimeout(function () {
+            if (!document.hidden && /login/i.test(location.pathname)) { call('markAutoPrompted').catch(function () {}); signIn(); }
+          }, 700);
+        }).catch(function () {});
+      });
+    })();
+    """
+}
+
+@objc(MUFCAuthPlugin)
+final class MUFCAuthPlugin: CAPPlugin, CAPBridgedPlugin {
+    let identifier = "MUFCAuthPlugin"
+    let jsName = "MUFCAuth"
+    let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "status", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "unlock", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "stash", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "markAutoPrompted", returnType: CAPPluginReturnPromise)
+    ]
+
+    /// The automatic Face ID prompt shows once per app launch.
+    static var autoPrompted = false
+
+    @objc func status(_ call: CAPPluginCall) {
+        call.resolve(["saved": FaceIDLogin.savedEmail != nil,
+                      "biometry": FaceIDLogin.biometryName ?? "",
+                      "autoPrompted": Self.autoPrompted])
+    }
+
+    @objc func markAutoPrompted(_ call: CAPPluginCall) {
+        Self.autoPrompted = true
+        call.resolve()
+    }
+
+    @objc func stash(_ call: CAPPluginCall) {
+        if let email = call.getString("email"), let password = call.getString("password"), !email.isEmpty, !password.isEmpty {
+            FaceIDLogin.stash(email: email, password: password)
+        }
+        call.resolve()
+    }
+
+    @objc func unlock(_ call: CAPPluginCall) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            switch FaceIDLogin.read() {
+            case .success(let email, let password): call.resolve(["email": email, "password": password])
+            case .cancelled: call.resolve([:])
+            case .missing: call.reject("No saved login", "MISSING")
+            case .failed: call.reject("Face ID login failed", "FAILED")
+            }
+        }
+    }
 }

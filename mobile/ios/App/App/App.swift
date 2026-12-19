@@ -217,9 +217,43 @@ final class WebNavigator: ObservableObject {
             let current = view.url
             Task { @MainActor in
                 guard let self = self else { return }
+                let previous = self.path
                 self.path = AppScope.isSite(current) ? (current?.path.lowercased() ?? "") : ""
+                if Self.isLogin(previous), !self.path.isEmpty, !Self.isLogin(self.path) {
+                    self.offerFaceIDLogin()
+                }
             }
         }
+    }
+
+    static func isLogin(_ path: String) -> Bool {
+        ["/login.html", "/login", "/has-login.html", "/has-login"].contains(path)
+    }
+
+    /// After a successful password login: keep Face ID login up to date, or offer it once.
+    private func offerFaceIDLogin() {
+        guard let pending = FaceIDLogin.takePending(), let name = FaceIDLogin.biometryName else { return }
+        let (email, password) = pending
+        if FaceIDLogin.savedEmail?.lowercased() == email.lowercased() {
+            FaceIDLogin.save(email: email, password: password)
+            return
+        }
+        guard !FaceIDLogin.declined(email) else { return }
+        let alert = UIAlertController(title: "启用 \(name) 登录？",
+                                      message: "下次打开 MUFC 可直接用 \(name) 登录。\nEnable \(name) login for next time?",
+                                      preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "以后再说 / Not now", style: .cancel) { _ in FaceIDLogin.decline(email) })
+        alert.addAction(UIAlertAction(title: "启用 / Enable", style: .default) { _ in
+            FaceIDLogin.save(email: email, password: password)
+        })
+        Self.topViewController()?.present(alert, animated: true)
+    }
+
+    private static func topViewController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        var top = scenes.flatMap { $0.windows }.first { $0.isKeyWindow }?.rootViewController
+        while let presented = top?.presentedViewController { top = presented }
+        return top
     }
 
     /// No tab bar before sign-in, on the offline page or on other sites.
