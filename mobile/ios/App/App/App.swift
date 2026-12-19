@@ -2,7 +2,6 @@ import SwiftUI
 import Capacitor
 import LocalAuthentication
 import WebKit
-import SafariServices
 
 @main
 struct CapacitorApp: App {
@@ -14,11 +13,11 @@ struct CapacitorApp: App {
     var body: some Scene {
         WindowGroup {
             ZStack {
-                VStack(spacing: 0) {
+                ZStack(alignment: .bottom) {
                     CapacitorView()
-                        // The page starts below the status bar (time, Wi-Fi, battery); the
-                        // tab bar, when shown, takes the bottom edge.
-                        .ignoresSafeArea(edges: nav.showsTabs ? [] : .bottom)
+                        // The page starts below the status bar (time, Wi-Fi, battery) and
+                        // runs to the bottom edge, under the floating tab bar.
+                        .ignoresSafeArea(edges: .bottom)
                         .onOpenURL { url in
                             SceneDelegateProxy.shared.handle(openURL: url)
                         }
@@ -27,17 +26,15 @@ struct CapacitorApp: App {
                         }
                     if nav.showsTabs {
                         MUFCTabBar(nav: nav)
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 6)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
+                .animation(.easeOut(duration: 0.2), value: nav.showsTabs)
                 .background(Color.mufcNavy.ignoresSafeArea())
                 // Dark app chrome: white status bar text on the navy band.
                 .preferredColorScheme(.dark)
-                .sheet(isPresented: $nav.showMore) {
-                    MoreView(nav: nav)
-                }
-                .sheet(item: $nav.external) { link in
-                    SafariView(url: link.url).ignoresSafeArea()
-                }
 
                 if appLock.isCovered {
                     AppLockView(lock: appLock)
@@ -194,19 +191,12 @@ extension Color {
     static let mufcBlue = Color(red: 0.184, green: 0.486, blue: 0.965)
 }
 
-struct ExternalLink: Identifiable {
-    let url: URL
-    var id: String { url.absoluteString }
-}
-
 /// Drives the single web view from native controls and tracks which page is open.
 @MainActor
 final class WebNavigator: ObservableObject {
     static let shared = WebNavigator()
 
     @Published private(set) var path = ""
-    @Published var showMore = false
-    @Published var external: ExternalLink?
 
     private weak var webView: WKWebView?
     private var observation: NSKeyValueObservation?
@@ -222,6 +212,7 @@ final class WebNavigator: ObservableObject {
                 if Self.isLogin(previous), !self.path.isEmpty, !Self.isLogin(self.path) {
                     self.offerFaceIDLogin()
                 }
+                self.updateInset()
             }
         }
     }
@@ -261,148 +252,90 @@ final class WebNavigator: ObservableObject {
         !path.isEmpty && !["/", "/login.html", "/has-login.html"].contains(path)
     }
 
-    func open(_ destination: AppDestination) {
-        showMore = false
-        switch destination.target {
-        case .page(let page):
-            guard let url = URL(string: AppScope.site + page) else { return }
-            webView?.load(URLRequest(url: url))
-        case .external(let url):
-            // Let the More sheet close before showing another sheet.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.external = ExternalLink(url: url) }
+    /// Room under the page so its end can scroll above the floating tab bar.
+    private func updateInset() {
+        guard let scroll = webView?.scrollView else { return }
+        let inset: CGFloat = showsTabs ? 84 : 0
+        if scroll.contentInset.bottom != inset {
+            scroll.contentInset.bottom = inset
+            scroll.verticalScrollIndicatorInsets.bottom = inset
         }
     }
 
-    func isCurrent(_ destination: AppDestination) -> Bool {
-        if case .page(let page) = destination.target { return path == page.lowercased() }
-        return false
+    func open(_ tab: AppTab) {
+        guard let url = URL(string: AppScope.site + tab.path) else { return }
+        webView?.load(URLRequest(url: url))
+    }
+
+    func isCurrent(_ tab: AppTab) -> Bool {
+        tab.matches.contains(path)
     }
 }
 
-struct AppDestination: Identifiable {
-    enum Target { case page(String), external(URL) }
+struct AppTab: Identifiable {
     let title: String
-    let subtitle: String
     let icon: String
-    let target: Target
-    var id: String { title }
+    let path: String
+    let matches: [String]
+    var id: String { path }
 
-    static func page(_ title: String, _ subtitle: String, _ icon: String, _ path: String) -> AppDestination {
-        AppDestination(title: title, subtitle: subtitle, icon: icon, target: .page(path))
-    }
-}
-
-enum AppMenu {
-    static let flights = AppDestination.page("Flights", "航班", "airplane", "/flights.html")
-    static let briefing = AppDestination.page("Briefing", "简报", "doc.text", "/briefing.html")
-    static let boarding = AppDestination.page("Boarding", "登机扫描", "qrcode.viewfinder", "/scan.html")
-    static let baggage = AppDestination.page("Baggage", "行李", "suitcase", "/baggage.html")
-
-    static let tabs = [flights, briefing, boarding, baggage]
-
-    static let sections: [(String, [AppDestination])] = [
-        ("Flight · 航班", [
-            flights, briefing,
-            .page("Schedule", "排班", "calendar", "/schedule.html"),
-            .page("Checklist", "检查单", "checklist", "/has-checklist.html"),
-            .page("Read & Sign", "阅读签字", "signature", "/read-sign.html")
-        ]),
-        ("Boarding · 登机", [
-            boarding,
-            .page("BAB", "人工登机", "list.bullet.rectangle", "/m-board.html"),
-            .page("240 Form", "240 表格", "doc.badge.plus", "/240.html"),
-            .page("Miss Flight Form", "误机表格", "airplane.departure", "/contact-form.html")
-        ]),
-        ("Baggage · 行李", [
-            baggage,
-            .page("LBS", "行李管理", "shippingbox", "/cbs.html"),
-            .page("CBS Form", "行李服务表格", "doc.richtext", "/cbs-form.html")
-        ]),
-        ("Reports · 报告", [
-            .page("Report", "查看报告", "chart.bar.doc.horizontal", "/report.html"),
-            AppDestination(title: "DA", subtitle: "轮椅数字 · HAS Station", icon: "figure.roll",
-                           target: .external(URL(string: "https://has-station.com/has-report")!))
-        ]),
-        ("Account · 账户", [
-            .page("Admin", "管理", "person.badge.key", "/admin.html"),
-            .page("Profile", "个人资料", "person.crop.circle", "/profile.html")
-        ])
+    static let all = [
+        AppTab(title: "Flights", icon: "airplane", path: "/flights.html", matches: ["/flights.html", "/flights"]),
+        AppTab(title: "Briefing", icon: "doc.text.fill", path: "/briefing.html", matches: ["/briefing.html", "/briefing"]),
+        AppTab(title: "Schedule", icon: "calendar", path: "/schedule.html", matches: ["/schedule.html", "/schedule"]),
+        AppTab(title: "LBS", icon: "suitcase.fill", path: "/cbs.html", matches: ["/cbs.html", "/cbs", "/lbs", "/lbs.html"])
     ]
 }
 
+/// Floating glass tab bar.
 struct MUFCTabBar: View {
     @ObservedObject var nav: WebNavigator
 
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(AppMenu.tabs) { item in
-                tabButton(title: item.title, icon: item.icon, selected: nav.isCurrent(item)) { nav.open(item) }
-            }
-            tabButton(title: "More", icon: "square.grid.2x2", selected: nav.showMore) { nav.showMore = true }
-        }
-        .padding(.top, 6)
-        .padding(.bottom, 2)
-        .background(Color.mufcNavy.ignoresSafeArea(edges: .bottom))
-        .overlay(Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5), alignment: .top)
-    }
-
-    private func tabButton(title: String, icon: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 3) {
-                Image(systemName: icon).font(.system(size: 20, weight: .regular))
-                Text(title).font(.system(size: 10, weight: .medium))
-            }
-            .frame(maxWidth: .infinity)
-            .foregroundColor(selected ? .white : .white.opacity(0.55))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-    }
-}
-
-struct MoreView: View {
-    @ObservedObject var nav: WebNavigator
+    private let selectedBlue = Color(red: 0.18, green: 0.45, blue: 0.78)
+    private let idleGray = Color(red: 0.36, green: 0.40, blue: 0.46)
 
     var body: some View {
-        NavigationView {
-            List {
-                ForEach(AppMenu.sections, id: \.0) { section in
-                    Section(header: Text(section.0)) {
-                        ForEach(section.1) { item in
-                            Button { nav.open(item) } label: {
-                                HStack(spacing: 14) {
-                                    Image(systemName: item.icon)
-                                        .font(.system(size: 18))
-                                        .foregroundColor(.mufcBlue)
-                                        .frame(width: 28)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(item.title).foregroundColor(.primary)
-                                        Text(item.subtitle).font(.caption).foregroundColor(.secondary)
-                                    }
-                                    Spacer()
-                                    if case .external = item.target {
-                                        Image(systemName: "arrow.up.right.square").foregroundColor(.secondary)
-                                    }
-                                }
-                                .padding(.vertical, 2)
-                            }
-                        }
+        HStack(spacing: 6) {
+            ForEach(AppTab.all) { tab in
+                let selected = nav.isCurrent(tab)
+                Button { nav.open(tab) } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: tab.icon)
+                            .font(.system(size: 21, weight: .semibold))
+                            .symbolRenderingMode(.hierarchical)
+                        Text(tab.title)
+                            .font(.system(size: 12, weight: selected ? .semibold : .medium))
                     }
+                    .foregroundColor(selected ? selectedBlue : idleGray)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 9)
+                    .background(
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .fill(LinearGradient(colors: [Color(red: 0.89, green: 0.94, blue: 1.0),
+                                                          Color(red: 0.84, green: 0.91, blue: 0.99)],
+                                                 startPoint: .top, endPoint: .bottom))
+                            .shadow(color: Color.white.opacity(0.9), radius: 0, x: 0, y: 1)
+                            .opacity(selected ? 1 : 0)
+                    )
+                    .contentShape(Rectangle())
                 }
-            }
-            .navigationTitle("MUFC")
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { nav.showMore = false }
-                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tab.title)
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
+        .padding(8)
+        .background(
+            ZStack {
+                RoundedRectangle(cornerRadius: 28, style: .continuous).fill(.ultraThinMaterial)
+                RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Color.white.opacity(0.72))
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .strokeBorder(LinearGradient(colors: [Color.white, Color.white.opacity(0.35)],
+                                                 startPoint: .top, endPoint: .bottom), lineWidth: 1)
+            }
+        )
+        .shadow(color: Color(red: 0.10, green: 0.20, blue: 0.40).opacity(0.22), radius: 18, x: 0, y: 8)
+        .environment(\.colorScheme, .light)
+        .animation(.easeOut(duration: 0.18), value: nav.path)
     }
-}
-
-struct SafariView: UIViewControllerRepresentable {
-    let url: URL
-    func makeUIViewController(context: Context) -> SFSafariViewController { SFSafariViewController(url: url) }
-    func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
 }

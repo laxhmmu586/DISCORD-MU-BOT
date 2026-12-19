@@ -19,9 +19,10 @@ enum AppScope {
     static let site = "https://www.mufcapp.net"
 
     /// Pages that stay web/desktop only: the flight preparation dashboard
-    /// (/index.html, Operations Overview) and the desktop-only Notes and DA pages.
+    /// (/index.html, Operations Overview), the desktop-only Notes and DA pages,
+    /// and Checklist.
     static let excludedPaths = try! NSRegularExpression(
-        pattern: "^/(?:public/)*(?:index|notes|da|da-report)(?:\\.html)?/?$",
+        pattern: "^/(?:public/)*(?:index|notes|da|da-report|has-checklist)(?:\\.html)?/?$",
         options: [.caseInsensitive]
     )
 
@@ -43,7 +44,7 @@ enum AppScope {
     static let hideLinksScript = """
     (function () {
       var css = 'a[href$="/index.html"],a[href="index.html"],a[href*="index.html#"],a[href*="index.html?"],' +
-                'a[href^="/notes"],a[href^="/da-report"]{display:none!important}';
+                'a[href^="/notes"],a[href^="/da-report"],a[href*="has-checklist"]{display:none!important}';
       function add() {
         if (document.getElementById('mufc-app-scope')) return;
         var s = document.createElement('style');
@@ -314,6 +315,17 @@ final class MUFCDevicePlugin: CAPPlugin, CAPBridgedPlugin {
         for (var i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
         return bytes;
       }
+      function signedInToken() {
+        try {
+          if (!window.firebase || !firebase.apps || !firebase.apps.length) return Promise.resolve(null);
+          var auth = firebase.auth();
+          var ready = auth.currentUser ? Promise.resolve(auth.currentUser) : new Promise(function (resolve) {
+            var stop = auth.onAuthStateChanged(function (user) { stop(); resolve(user); });
+            setTimeout(function () { resolve(auth.currentUser); }, 5000);
+          });
+          return ready.then(function (user) { return user ? user.getIdToken() : null; }).catch(function () { return null; });
+        } catch (e) { return Promise.resolve(null); }
+      }
       window.fetch = function (input, init) {
         var url;
         try { url = new URL(input instanceof Request ? input.url : String(input), location.href); } catch (e) { return original(input, init); }
@@ -324,7 +336,11 @@ final class MUFCDevicePlugin: CAPPlugin, CAPBridgedPlugin {
         var headers = {};
         request.headers.forEach(function (value, name) { headers[name] = value; });
         var read = (request.method === 'GET' || request.method === 'HEAD') ? Promise.resolve(new ArrayBuffer(0)) : request.arrayBuffer();
-        return read.then(function (buffer) {
+        // MUFC Desktop adds the signed-in employee's token to these calls; so does the app.
+        var token = headers.authorization ? Promise.resolve(null) : signedInToken();
+        return Promise.all([read, token]).then(function (parts) {
+          var buffer = parts[0];
+          if (parts[1]) headers.authorization = 'Bearer ' + parts[1];
           return window.Capacitor.nativePromise('MUFCDevice', 'request', {
             url: url.href, method: request.method, headers: headers, body: toBase64(buffer)
           });

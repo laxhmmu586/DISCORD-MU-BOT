@@ -17,10 +17,10 @@
 - **Face ID 登录**：第一次用邮箱密码登录成功后，App 询问是否启用 Face ID 登录。账号密码存进 iPhone 钥匙串，并设置为「只有 Face ID / Touch ID 通过才能读取」。之后登录页会出现「使用 Face ID 登录」按钮并自动弹出。代码在 `public/public/native-app.js`，由 `login.html` 加载；普通浏览器里这个脚本什么都不做。
 - **断网页面**：打不开网站时显示原生的「无法连接 / 重试」页面，网络恢复自动重连（`www/offline.html`）。
 - **外部链接**用 App 内 Safari 打开，不会把 App 页面替换掉。
-- **原生底部导航栏**：登录后底部固定 Flights / Briefing / Boarding / Baggage / More 五个按钮；More 里列出全部功能（Schedule、Checklist、Read & Sign、BAB、240、误机表格、LBS、CBS 表格、Report、DA、Admin、Profile）。代码在 `ios/App/App/App.swift`。
+- **原生底部导航栏**：登录后底部是浮动的玻璃质感导航条：Flights / Briefing / Schedule / LBS。其它功能从网页里的按钮进入（Flights 页面有 Baggage 等入口）。代码在 `ios/App/App/App.swift`。
 - **Report 和 LBS（和 MUFC Desktop 同样的授权方式）**：网站本身从不提供这两个页面，App 和桌面版一样把页面文件打包在 App 里（云端打包时从 `public/public` 复制）。它们调用的受保护接口由 App 原生层签名后发出：每台 iPhone 在钥匙串里有自己的设备密钥，**第一次需要管理员账号在这台 iPhone 的 App 里登录并打开 Report 或 LBS**，服务器才会批准这台设备；之后员工账号就能用。撤销方法和撤销电脑一样（服务器 `data/desktop-devices.json` 里把该设备标记 revoked，设备名是 "MUFC iPhone app"）。代码在 `ios/App/App/CapacitorView.swift`。
 - **DA**：在 App 内的 Safari 页面打开 HAS Station。
-- **不在 App 里的页面**：航班准备主控页（Operations Overview，`/index.html`）和桌面版才有的 Notes。
+- **不在 App 里的页面**：航班准备主控页（Operations Overview，`/index.html`）、Checklist 和桌面版才有的 Notes。
 - App 内**隐藏 Google 登录**：Google 禁止在内嵌网页里登录；同时这样也不触发审核条款 4.8（用第三方登录必须同时提供「通过 Apple 登录」）。只用 Google 登录的同事，需要先在网页上设置一个密码。
 
 ## 第一次上架：一步步做（只要浏览器）
