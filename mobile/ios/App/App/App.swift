@@ -16,7 +16,9 @@ struct CapacitorApp: App {
             ZStack {
                 VStack(spacing: 0) {
                     CapacitorView()
-                        .ignoresSafeArea(edges: nav.showsTabs ? .top : .all)
+                        // The page starts below the status bar (time, Wi-Fi, battery); the
+                        // tab bar, when shown, takes the bottom edge.
+                        .ignoresSafeArea(edges: nav.showsTabs ? [] : .bottom)
                         .onOpenURL { url in
                             SceneDelegateProxy.shared.handle(openURL: url)
                         }
@@ -28,6 +30,8 @@ struct CapacitorApp: App {
                     }
                 }
                 .background(Color.mufcNavy.ignoresSafeArea())
+                // Dark app chrome: white status bar text on the navy band.
+                .preferredColorScheme(.dark)
                 .sheet(isPresented: $nav.showMore) {
                     MoreView(nav: nav)
                 }
