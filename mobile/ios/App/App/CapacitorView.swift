@@ -44,7 +44,7 @@ enum AppScope {
     static let hideLinksScript = """
     (function () {
       var css = 'a[href$="/index.html"],a[href="index.html"],a[href*="index.html#"],a[href*="index.html?"],' +
-                'a[href^="/notes"],a[href^="/da-report"],a[href*="has-checklist"],a.flight-pbb-link,a[href*="has-pbb"]{display:none!important}';
+                'a[href^="/notes"],a[href^="/da-report"],a[href*="has-checklist"],a.flight-pbb-link,a[href*="has-pbb"],nav a[href="/home"],nav a[href^="/home?"],header a[href="/home"]{display:none!important}';
       function add() {
         if (document.getElementById('mufc-app-scope')) return;
         var s = document.createElement('style');
@@ -104,8 +104,13 @@ final class MUFCBridgeViewController: CAPBridgeViewController {
                                                injectionTime: .atDocumentStart, forMainFrameOnly: false))
         controller?.addUserScript(WKUserScript(source: FaceIDLogin.loginScript,
                                                injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        controller?.addUserScript(WKUserScript(source: AppStyle.script,
+                                               injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        controller?.addUserScript(WKUserScript(source: NativePush.script,
+                                               injectionTime: .atDocumentStart, forMainFrameOnly: true))
         controller?.addUserScript(WKUserScript(source: MUFCDevicePlugin.fetchShim,
                                                injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        webView?.allowsBackForwardNavigationGestures = true
         if let webView = webView {
             Task { @MainActor in WebNavigator.shared.attach(webView) }
         }
@@ -668,6 +673,42 @@ enum NativePush {
           location.href = path;
         });
       } catch (e) {}
+    })();
+    """
+}
+
+// MARK: - App look
+
+/// The app's Flights page background: navy with light-blue waves instead of the
+/// website's night photo. Only the app gets this; the website is unchanged.
+enum AppStyle {
+    static let css = "body.airport-scene.flight-glass-page{background:#08172a url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0MDAgODYwIiBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJ4TWlkWU1pZCBzbGljZSI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJiIiB4MT0iMCIgeTE9IjAiIHgyPSIwIiB5Mj0iMSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjMDgxNzJhIi8+PHN0b3Agb2Zmc2V0PSIuNDUiIHN0b3AtY29sb3I9IiMwYTFhMmMiLz48c3RvcCBvZmZzZXQ9Ii44IiBzdG9wLWNvbG9yPSIjMTAzMjRiIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMWQ1Njc1Ii8+PC9saW5lYXJHcmFkaWVudD48cmFkaWFsR3JhZGllbnQgaWQ9ImciIGN4PSIuOSIgY3k9Ii4xOCIgcj0iLjciPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzNmN2VhNiIgc3RvcC1vcGFjaXR5PSIuNDUiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMzZjdlYTYiIHN0b3Atb3BhY2l0eT0iMCIvPjwvcmFkaWFsR3JhZGllbnQ+PHJhZGlhbEdyYWRpZW50IGlkPSJoIiBjeD0iLjIiIGN5PSIxIiByPSIuOCI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjNWZiNGRjIiBzdG9wLW9wYWNpdHk9Ii4zNSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzVmYjRkYyIgc3RvcC1vcGFjaXR5PSIwIi8+PC9yYWRpYWxHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9InMiIHgxPSIwIiB5MT0iMCIgeDI9IjEiIHkyPSIwIj48c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiNiZmU2ZmYiIHN0b3Atb3BhY2l0eT0iMCIvPjxzdG9wIG9mZnNldD0iLjU1IiBzdG9wLWNvbG9yPSIjYmZlNmZmIiBzdG9wLW9wYWNpdHk9Ii41NSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iI2JmZTZmZiIgc3RvcC1vcGFjaXR5PSIuMSIvPjwvbGluZWFyR3JhZGllbnQ+PGZpbHRlciBpZD0iZiI+PGZlR2F1c3NpYW5CbHVyIHN0ZERldmlhdGlvbj0iNiIvPjwvZmlsdGVyPjxmaWx0ZXIgaWQ9ImYyIj48ZmVHYXVzc2lhbkJsdXIgc3RkRGV2aWF0aW9uPSIxLjIiLz48L2ZpbHRlcj48L2RlZnM+PHJlY3Qgd2lkdGg9IjQwMCIgaGVpZ2h0PSI4NjAiIGZpbGw9InVybCgjYikiLz48cmVjdCB3aWR0aD0iNDAwIiBoZWlnaHQ9Ijg2MCIgZmlsbD0idXJsKCNnKSIvPjxyZWN0IHdpZHRoPSI0MDAiIGhlaWdodD0iODYwIiBmaWxsPSJ1cmwoI2gpIi8+PHBhdGggZD0iTS0yMCAzMzBDOTAgMzAwIDIxMCAyNTAgMjgwIDE3MFMzODAgNDAgNDMwIDEwVi0xMEgtMjBaIiBmaWxsPSIjMmM1ZDgyIiBvcGFjaXR5PSIuMjIiLz48cGF0aCBkPSJNLTIwIDMwMEMxMjAgMjgwIDI0MCAyMjAgMzEwIDE0MCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjOWZkM2Y1IiBzdHJva2Utd2lkdGg9IjE0IiBvcGFjaXR5PSIuMTIiIGZpbHRlcj0idXJsKCNmKSIvPjxwYXRoIGQ9Ik0tMjAgMzAwQzEyMCAyODAgMjQwIDIyMCAzMTAgMTQwUzQwMCA0MCA0MzAgMjAiIGZpbGw9Im5vbmUiIHN0cm9rZT0idXJsKCNzKSIgc3Ryb2tlLXdpZHRoPSIxLjQiIGZpbHRlcj0idXJsKCNmMikiLz48cGF0aCBkPSJNNjAgMzYwQzE3MCAzMzAgMjgwIDI1MCA0MzAgMjEwIiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjcykiIHN0cm9rZS13aWR0aD0iLjgiIG9wYWNpdHk9Ii42Ii8+PHBhdGggZD0iTS0yMCA4NjBWNjkwQzkwIDY0MCAyMzAgNTYwIDQzMCA0NzBWODYwWiIgZmlsbD0iIzJhNmE4ZiIgb3BhY2l0eT0iLjI4Ii8+PHBhdGggZD0iTS0yMCA3MjBDMTEwIDY2MCAyNTAgNTgwIDQzMCA0ODAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2E5ZGNmZiIgc3Ryb2tlLXdpZHRoPSIxNiIgb3BhY2l0eT0iLjE0IiBmaWx0ZXI9InVybCgjZikiLz48cGF0aCBkPSJNLTIwIDcyMEMxMTAgNjYwIDI1MCA1ODAgNDMwIDQ4MCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJ1cmwoI3MpIiBzdHJva2Utd2lkdGg9IjEuNiIgZmlsdGVyPSJ1cmwoI2YyKSIvPjxwYXRoIGQ9Ik0tMjAgNzgwQzE0MCA3MzAgMjgwIDY4MCA0MzAgNjQwIiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjcykiIHN0cm9rZS13aWR0aD0iMSIgb3BhY2l0eT0iLjciLz48cGF0aCBkPSJNLTIwIDg0MEMxMjAgODAwIDI2MCA3OTAgNDMwIDc2MCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjY2RlZWZmIiBzdHJva2Utd2lkdGg9IjIyIiBvcGFjaXR5PSIuMTIiIGZpbHRlcj0idXJsKCNmKSIvPjwvc3ZnPg==') center/cover fixed no-repeat!important}" +
+        "body.airport-scene.flight-glass-page::before,body.airport-scene.flight-glass-page::after{content:none!important;background:none!important}" +
+        "html.mufc-epn .home-topbar,html.mufc-epn .home-hero,html.mufc-epn .page-footer,html.mufc-epn .home-emergency-all,html.mufc-epn .home-overview,html.mufc-epn .home-panels>:not(.home-emergency-panel){display:none!important}html.mufc-epn .home-panels{display:block!important;width:auto!important}html.mufc-epn body{background:linear-gradient(180deg,#eef4fd,#e3ecfa)!important}html.mufc-epn .home-main{display:block!important;padding:18px 16px 120px!important;max-width:640px;margin:0 auto}html.mufc-epn .home-emergency-panel{padding:26px 22px!important;border-radius:28px!important;background:#ffffffb8!important;border:1px solid #fff!important;box-shadow:0 18px 40px #3a5a9a1f!important}html.mufc-epn #home-quick-heading{font-size:27px!important;line-height:1.25!important;font-weight:800!important;color:#0f1d3a!important;letter-spacing:0!important}html.mufc-epn .home-emergency-account{font-size:12px!important;letter-spacing:2px!important;color:#7a8597!important;margin:14px 0 8px!important}html.mufc-epn .home-emergency-list li{display:grid;grid-template-columns:62px minmax(0,1fr) auto;column-gap:10px;align-items:center;padding:17px 0;border-bottom:1px solid #dde5f2}html.mufc-epn .home-emergency-call-heading{display:contents!important}html.mufc-epn .home-emergency-order{font-size:11px!important;color:#3d6fc2!important;letter-spacing:1px!important;padding:0!important}html.mufc-epn .home-emergency-role{font-size:15px!important;font-weight:700!important;color:#22355a!important;line-height:1.35!important}html.mufc-epn .home-emergency-person{grid-column:3;grid-row:1;margin:0!important;font-size:15px!important;font-weight:700!important;color:#3a72c9!important;text-align:right}html.mufc-epn .home-emergency-phone{grid-column:3;font-size:15px!important;font-weight:700!important;color:#3a72c9!important;margin:0!important;text-align:right;justify-self:end}html.mufc-epn .home-emergency-person+.home-emergency-phone{grid-row:2;font-size:12px!important;font-weight:600!important;opacity:.85}html.mufc-rs [data-filter=\"all\"]{display:none!important}"
+
+    static let script = """
+    (function () {
+      var style = document.createElement('style');
+      style.id = 'mufc-app-style';
+      style.textContent = \(String(reflecting: css));
+      (document.head || document.documentElement).appendChild(style);
+      var path = location.pathname.toLowerCase();
+      // EPN tab: the home page shows only the Emergency Procedure Notification card.
+      if (/^\/home(\.html)?\/?$/.test(path)) document.documentElement.classList.add('mufc-epn');
+      // Read & Sign opens on "To sign"; the "All memos" filter is not shown in the app.
+      if (/^\/read-sign(\.html)?\/?$/.test(path)) {
+        document.documentElement.classList.add('mufc-rs');
+        var q = new URLSearchParams(location.search);
+        if (!q.get('memo') && q.get('view') !== 'history') {
+          var done = false;
+          var pick = function () {
+            var content = document.getElementById('rs-content'), b = document.querySelector('[data-filter="pending"]');
+            if (done || !content || content.hidden || !b) return;
+            done = true; b.click();
+          };
+          new MutationObserver(pick).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+        }
+      }
     })();
     """
 }

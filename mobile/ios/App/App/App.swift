@@ -247,9 +247,11 @@ final class WebNavigator: ObservableObject {
         return top
     }
 
-    /// No tab bar before sign-in, on the offline page or on other sites.
+    /// No tab bar before sign-in, on the offline page, on other sites, or on Schedule / Read & Sign.
     var showsTabs: Bool {
         !path.isEmpty && !["/", "/login.html", "/has-login.html"].contains(path)
+            // Schedule and Read & Sign use the full screen; swipe from the left edge to go back.
+            && !["/schedule", "/schedule.html", "/read-sign", "/read-sign.html"].contains(path)
     }
 
     /// Room under the page so its end can scroll above the floating tab bar.
@@ -280,11 +282,11 @@ struct AppTab: Identifiable {
     var id: String { path }
 
     static let all = [
-        AppTab(title: "Flights", icon: "airplane", path: "/flights.html", matches: ["/flights.html", "/flights", "/240.html", "/240"]),
-        AppTab(title: "Report", icon: "chart.bar.doc.horizontal.fill", path: "/report.html", matches: ["/report.html", "/report", "/reports.html", "/reports"]),
-        AppTab(title: "Miss FLT", icon: "airplane.departure", path: "/contact-form.html", matches: ["/contact-form.html", "/contact-form"]),
-        AppTab(title: "LBS", icon: "suitcase.fill", path: "/cbs.html", matches: ["/cbs.html", "/cbs", "/lbs", "/lbs.html"]),
-        AppTab(title: "LBS Form", icon: "doc.text.fill", path: "/cbs-form.html", matches: ["/cbs-form.html", "/cbs-form"])
+        AppTab(title: "Flights", icon: "airplane", path: "/flights.html", matches: ["/flights.html", "/flights"]),
+        AppTab(title: "Briefing", icon: "doc.text.fill", path: "/briefing.html", matches: ["/briefing.html", "/briefing"]),
+        AppTab(title: "Schedule", icon: "calendar", path: "/schedule.html", matches: ["/schedule.html", "/schedule"]),
+        AppTab(title: "Read & Sign", icon: "signature", path: "/read-sign", matches: ["/read-sign", "/read-sign.html"]),
+        AppTab(title: "EPN", icon: "light.beacon.max.fill", path: "/home?epn=1", matches: ["/home", "/home.html"])
     ]
 }
 
