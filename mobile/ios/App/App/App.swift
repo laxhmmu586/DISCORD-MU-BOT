@@ -285,8 +285,7 @@ struct AppTab: Identifiable {
         AppTab(title: "Flights", icon: "airplane", path: "/flights.html", matches: ["/flights.html", "/flights"]),
         AppTab(title: "Briefing", icon: "doc.text.fill", path: "/briefing.html", matches: ["/briefing.html", "/briefing"]),
         AppTab(title: "Schedule", icon: "calendar", path: "/schedule.html", matches: ["/schedule.html", "/schedule"]),
-        AppTab(title: "Read & Sign", icon: "signature", path: "/read-sign", matches: ["/read-sign", "/read-sign.html"]),
-        AppTab(title: "EPN", icon: "light.beacon.max.fill", path: "/home?epn=1", matches: ["/home", "/home.html"])
+        AppTab(title: "Read & Sign", icon: "signature", path: "/read-sign", matches: ["/read-sign", "/read-sign.html"])
     ]
 }
 
