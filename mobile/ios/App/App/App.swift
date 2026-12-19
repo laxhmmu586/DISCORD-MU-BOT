@@ -280,10 +280,11 @@ struct AppTab: Identifiable {
     var id: String { path }
 
     static let all = [
-        AppTab(title: "Flights", icon: "airplane", path: "/flights.html", matches: ["/flights.html", "/flights"]),
-        AppTab(title: "Briefing", icon: "doc.text.fill", path: "/briefing.html", matches: ["/briefing.html", "/briefing"]),
-        AppTab(title: "Schedule", icon: "calendar", path: "/schedule.html", matches: ["/schedule.html", "/schedule"]),
-        AppTab(title: "LBS", icon: "suitcase.fill", path: "/cbs.html", matches: ["/cbs.html", "/cbs", "/lbs", "/lbs.html"])
+        AppTab(title: "Flights", icon: "airplane", path: "/flights.html", matches: ["/flights.html", "/flights", "/240.html", "/240"]),
+        AppTab(title: "Report", icon: "chart.bar.doc.horizontal.fill", path: "/report.html", matches: ["/report.html", "/report", "/reports.html", "/reports"]),
+        AppTab(title: "Miss FLT", icon: "airplane.departure", path: "/contact-form.html", matches: ["/contact-form.html", "/contact-form"]),
+        AppTab(title: "LBS", icon: "suitcase.fill", path: "/cbs.html", matches: ["/cbs.html", "/cbs", "/lbs", "/lbs.html"]),
+        AppTab(title: "LBS Form", icon: "doc.text.fill", path: "/cbs-form.html", matches: ["/cbs-form.html", "/cbs-form"])
     ]
 }
 
@@ -295,7 +296,7 @@ struct MUFCTabBar: View {
     private let idleGray = Color(red: 0.36, green: 0.40, blue: 0.46)
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 2) {
             ForEach(AppTab.all) { tab in
                 let selected = nav.isCurrent(tab)
                 Button { nav.open(tab) } label: {
@@ -304,7 +305,8 @@ struct MUFCTabBar: View {
                             .font(.system(size: 21, weight: .semibold))
                             .symbolRenderingMode(.hierarchical)
                         Text(tab.title)
-                            .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                            .font(.system(size: 11, weight: selected ? .semibold : .medium))
+                            .lineLimit(1).minimumScaleFactor(0.8)
                     }
                     .foregroundColor(selected ? selectedBlue : idleGray)
                     .frame(maxWidth: .infinity)

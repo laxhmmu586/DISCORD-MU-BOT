@@ -44,7 +44,7 @@ enum AppScope {
     static let hideLinksScript = """
     (function () {
       var css = 'a[href$="/index.html"],a[href="index.html"],a[href*="index.html#"],a[href*="index.html?"],' +
-                'a[href^="/notes"],a[href^="/da-report"],a[href*="has-checklist"]{display:none!important}';
+                'a[href^="/notes"],a[href^="/da-report"],a[href*="has-checklist"],a.flight-pbb-link,a[href*="has-pbb"]{display:none!important}';
       function add() {
         if (document.getElementById('mufc-app-scope')) return;
         var s = document.createElement('style');
