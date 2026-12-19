@@ -698,7 +698,9 @@ enum AppStyle {
         "html.mufc-rs [data-filter=\"all\"]{display:none!important}" +
         // Workspace pages (Briefing, Schedule, Read & Sign, Admin): no top menu row and no
         // Permissions button; the side menu opens by swiping right from the left edge.
-        "body.workspace-glass .home-topbar .top-nav,body.workspace-glass .home-topbar .menu-toggle,[data-page-permissions]{display:none!important}"
+        "body.workspace-glass .home-topbar .top-nav,body.workspace-glass .home-topbar .menu-toggle,[data-page-permissions]{display:none!important}" +
+        // ...and no empty row where that menu was.
+        "body.workspace-glass .home-topbar{grid-template-rows:auto!important;min-height:0!important;row-gap:0!important;padding-bottom:7px!important}"
 
     static let script = """
     (function () {
@@ -707,19 +709,32 @@ enum AppStyle {
       style.textContent = \(String(reflecting: css));
       (document.head || document.documentElement).appendChild(style);
       var path = location.pathname.toLowerCase();
-      // Swipe right from the left edge: open the side menu (or go back where there is none).
+      // Swipe right on the left half: open the side menu (or go back where there is none).
       // Swipe left while the menu is open: close it.
       (function () {
         var x0 = 0, y0 = 0, edge = false, active = false;
+        function blocked(node) {
+          for (var n = node; n && n.nodeType === 1; n = n.parentElement) {
+            if (/^(INPUT|TEXTAREA|SELECT|CANVAS)$/.test(n.tagName) || n.isContentEditable) return true;
+            if (n.scrollWidth > n.clientWidth + 2 && n.scrollLeft > 0) {
+              var o = getComputedStyle(n).overflowX;
+              if (o === 'auto' || o === 'scroll') return true;
+            }
+          }
+          return false;
+        }
         document.addEventListener('touchstart', function (e) {
           if (e.touches.length !== 1) { active = false; return; }
           x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
-          edge = x0 < 28; active = edge || document.body.classList.contains('sidebar-open');
+          // Anywhere on the left half, except where the finger is scrolling sideways,
+          // drawing a signature or editing text.
+          edge = x0 < innerWidth * 0.5 && !blocked(e.target);
+          active = edge || document.body.classList.contains('sidebar-open');
         }, { passive: true });
         document.addEventListener('touchend', function (e) {
           if (!active) return; active = false;
           var t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
-          if (Math.abs(dy) > 60 || Math.abs(dx) < 60) return;
+          if (Math.abs(dy) > 60 || Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 2) return;
           var menu = document.querySelector('.menu-toggle'), open = document.body.classList.contains('sidebar-open');
           if (dx > 0 && edge && !open) { if (menu) menu.click(); else if (history.length > 1) history.back(); }
           else if (dx < 0 && open) { var scrim = document.querySelector('.sidebar-scrim'); if (scrim) scrim.click(); else if (menu) menu.click(); }
