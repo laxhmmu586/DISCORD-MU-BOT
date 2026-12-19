@@ -11,11 +11,12 @@ public struct CapacitorView: UIViewControllerRepresentable {
 }
 
 /// Pages of mufcapp.net that are not part of the iOS app.
-/// Web-only: LBS (Lake Baggage System, /cbs.html) and the flight
-/// preparation dashboard (/index.html, Operations Overview).
+/// Web-only: LBS (Lake Baggage System, /cbs.html), the flight preparation
+/// dashboard (/index.html, Operations Overview), Report (/report.html,
+/// /mufc-report.html), and the desktop-only DA and Notes pages.
 enum AppScope {
     static let excludedPaths = try! NSRegularExpression(
-        pattern: "^/(?:public/)*(?:cbs|lbs|index)(?:\\.html)?/?$",
+        pattern: "^/(?:public/)*(?:cbs|lbs|index|reports?|mufc-report|notes|da|da-report)(?:\\.html)?/?$",
         options: [.caseInsensitive]
     )
 
@@ -34,7 +35,8 @@ enum AppScope {
     (function () {
       var css = 'a[href$="cbs.html"],a[href*="cbs.html?"],a[href*="cbs.html#"],a[href="/cbs"],a[href="cbs"],' +
                 'a[href$="lbs.html"],a[href$="/index.html"],a[href="index.html"],a[href*="index.html#"],a[href*="index.html?"],' +
-                '#cbs-nav-link,#mobile-cbs-nav-link{display:none!important}';
+                'a[href^="/report.html"],a[href^="report.html"],a[href^="/mufc-report.html"],a[href^="/notes"],a[href^="/da-report"],' +
+                '#cbs-nav-link,#mobile-cbs-nav-link,#report-nav-link,#mobile-report-nav-link{display:none!important}';
       function add() {
         if (document.getElementById('mufc-app-scope')) return;
         var s = document.createElement('style');
