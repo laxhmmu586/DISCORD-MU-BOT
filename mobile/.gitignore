@@ -3,3 +3,4 @@ ios/App/CapApp-SPM/symlinks/
 ios/App/build/
 build/
 *.p8
+www/private/

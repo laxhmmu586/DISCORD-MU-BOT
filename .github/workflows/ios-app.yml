@@ -52,6 +52,13 @@ jobs:
       - name: Show Xcode
         run: xcodebuild -version
 
+      # Report and LBS are never served by mufcapp.net (MUFC Desktop ships them);
+      # the app carries the same files and shows them at their usual address.
+      - name: Package Report and LBS pages
+        run: |
+          mkdir -p www/private
+          cp ../public/public/report.html ../public/public/report.js ../public/public/cbs.html www/private/
+
       - name: Install and sync Capacitor
         run: |
           npm ci
