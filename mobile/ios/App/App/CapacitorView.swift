@@ -99,6 +99,13 @@ final class MUFCBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(AppScopePlugin())
         bridge?.registerPluginInstance(MUFCDevicePlugin())
         bridge?.registerPluginInstance(MUFCAuthPlugin())
+        // No zooming: pages stay at their real size (pinch-zoom left pages stuck enlarged).
+        if let scroll = webView?.scrollView {
+            scroll.minimumZoomScale = 1
+            scroll.maximumZoomScale = 1
+            scroll.bouncesZoom = false
+            scroll.pinchGestureRecognizer?.isEnabled = false
+        }
         let controller = webView?.configuration.userContentController
         controller?.addUserScript(WKUserScript(source: AppScope.hideLinksScript,
                                                injectionTime: .atDocumentStart, forMainFrameOnly: false))
@@ -626,6 +633,16 @@ enum NativePush {
         if (off) { on = false; paint(); return; }
         call('checkPermissions').then(function (p) {
           if (p && p.receive === 'granted') return register(user);
+          // First sign-in on this iPhone: ask once whether to turn notifications on.
+          var askedKey = 'mufc-push-asked:' + user.uid, asked = true;
+          try { asked = localStorage.getItem(askedKey) === '1'; } catch (e) {}
+          if (p && /^prompt/.test(p.receive || '') && !asked && !/\\/(?:has-)?login/.test(location.pathname)) {
+            try { localStorage.setItem(askedKey, '1'); } catch (e) {}
+            return call('requestPermissions').then(function (q) {
+              if (q && q.receive === 'granted') return register(user);
+              on = false;
+            });
+          }
           on = false;
         }).catch(function () {}).then(paint);
       }
@@ -696,6 +713,10 @@ enum AppStyle {
     static let css = "body.airport-scene.flight-glass-page{background:#08172a url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0MDAgODYwIiBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJ4TWlkWU1pZCBzbGljZSI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJiIiB4MT0iMCIgeTE9IjAiIHgyPSIwIiB5Mj0iMSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjMDgxNzJhIi8+PHN0b3Agb2Zmc2V0PSIuNDUiIHN0b3AtY29sb3I9IiMwYTFhMmMiLz48c3RvcCBvZmZzZXQ9Ii44IiBzdG9wLWNvbG9yPSIjMTAzMjRiIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMWQ1Njc1Ii8+PC9saW5lYXJHcmFkaWVudD48cmFkaWFsR3JhZGllbnQgaWQ9ImciIGN4PSIuOSIgY3k9Ii4xOCIgcj0iLjciPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzNmN2VhNiIgc3RvcC1vcGFjaXR5PSIuNDUiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMzZjdlYTYiIHN0b3Atb3BhY2l0eT0iMCIvPjwvcmFkaWFsR3JhZGllbnQ+PHJhZGlhbEdyYWRpZW50IGlkPSJoIiBjeD0iLjIiIGN5PSIxIiByPSIuOCI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjNWZiNGRjIiBzdG9wLW9wYWNpdHk9Ii4zNSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzVmYjRkYyIgc3RvcC1vcGFjaXR5PSIwIi8+PC9yYWRpYWxHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9InMiIHgxPSIwIiB5MT0iMCIgeDI9IjEiIHkyPSIwIj48c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiNiZmU2ZmYiIHN0b3Atb3BhY2l0eT0iMCIvPjxzdG9wIG9mZnNldD0iLjU1IiBzdG9wLWNvbG9yPSIjYmZlNmZmIiBzdG9wLW9wYWNpdHk9Ii41NSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iI2JmZTZmZiIgc3RvcC1vcGFjaXR5PSIuMSIvPjwvbGluZWFyR3JhZGllbnQ+PGZpbHRlciBpZD0iZiI+PGZlR2F1c3NpYW5CbHVyIHN0ZERldmlhdGlvbj0iNiIvPjwvZmlsdGVyPjxmaWx0ZXIgaWQ9ImYyIj48ZmVHYXVzc2lhbkJsdXIgc3RkRGV2aWF0aW9uPSIxLjIiLz48L2ZpbHRlcj48L2RlZnM+PHJlY3Qgd2lkdGg9IjQwMCIgaGVpZ2h0PSI4NjAiIGZpbGw9InVybCgjYikiLz48cmVjdCB3aWR0aD0iNDAwIiBoZWlnaHQ9Ijg2MCIgZmlsbD0idXJsKCNnKSIvPjxyZWN0IHdpZHRoPSI0MDAiIGhlaWdodD0iODYwIiBmaWxsPSJ1cmwoI2gpIi8+PHBhdGggZD0iTS0yMCAzMzBDOTAgMzAwIDIxMCAyNTAgMjgwIDE3MFMzODAgNDAgNDMwIDEwVi0xMEgtMjBaIiBmaWxsPSIjMmM1ZDgyIiBvcGFjaXR5PSIuMjIiLz48cGF0aCBkPSJNLTIwIDMwMEMxMjAgMjgwIDI0MCAyMjAgMzEwIDE0MCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjOWZkM2Y1IiBzdHJva2Utd2lkdGg9IjE0IiBvcGFjaXR5PSIuMTIiIGZpbHRlcj0idXJsKCNmKSIvPjxwYXRoIGQ9Ik0tMjAgMzAwQzEyMCAyODAgMjQwIDIyMCAzMTAgMTQwUzQwMCA0MCA0MzAgMjAiIGZpbGw9Im5vbmUiIHN0cm9rZT0idXJsKCNzKSIgc3Ryb2tlLXdpZHRoPSIxLjQiIGZpbHRlcj0idXJsKCNmMikiLz48cGF0aCBkPSJNNjAgMzYwQzE3MCAzMzAgMjgwIDI1MCA0MzAgMjEwIiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjcykiIHN0cm9rZS13aWR0aD0iLjgiIG9wYWNpdHk9Ii42Ii8+PHBhdGggZD0iTS0yMCA4NjBWNjkwQzkwIDY0MCAyMzAgNTYwIDQzMCA0NzBWODYwWiIgZmlsbD0iIzJhNmE4ZiIgb3BhY2l0eT0iLjI4Ii8+PHBhdGggZD0iTS0yMCA3MjBDMTEwIDY2MCAyNTAgNTgwIDQzMCA0ODAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2E5ZGNmZiIgc3Ryb2tlLXdpZHRoPSIxNiIgb3BhY2l0eT0iLjE0IiBmaWx0ZXI9InVybCgjZikiLz48cGF0aCBkPSJNLTIwIDcyMEMxMTAgNjYwIDI1MCA1ODAgNDMwIDQ4MCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJ1cmwoI3MpIiBzdHJva2Utd2lkdGg9IjEuNiIgZmlsdGVyPSJ1cmwoI2YyKSIvPjxwYXRoIGQ9Ik0tMjAgNzgwQzE0MCA3MzAgMjgwIDY4MCA0MzAgNjQwIiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjcykiIHN0cm9rZS13aWR0aD0iMSIgb3BhY2l0eT0iLjciLz48cGF0aCBkPSJNLTIwIDg0MEMxMjAgODAwIDI2MCA3OTAgNDMwIDc2MCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjY2RlZWZmIiBzdHJva2Utd2lkdGg9IjIyIiBvcGFjaXR5PSIuMTIiIGZpbHRlcj0idXJsKCNmKSIvPjwvc3ZnPg==') center/cover fixed no-repeat!important}" +
         "body.airport-scene.flight-glass-page::before,body.airport-scene.flight-glass-page::after{content:none!important;background:none!important}" +
         "html.mufc-rs [data-filter=\"all\"]{display:none!important}" +
+        "body[data-workspace-page=\"profile\"] section[aria-labelledby=\"profile-pbb-title\"],body[data-workspace-page=\"profile\"] .profile-emergency-panel{display:none!important}" +
+        "html.mufc-briefing .briefing-roster.mufc-roster{display:block!important;position:fixed!important;z-index:2147483000;top:0;bottom:0;left:0;width:min(78vw,320px);max-height:none!important;margin:0;padding:calc(env(safe-area-inset-top) + 18px) 14px 110px!important;border-radius:0 22px 22px 0!important;overflow:auto;transform:translateX(-105%);transition:transform .22s ease;background:linear-gradient(160deg,#f7f9fe,#e8eef9)!important;box-shadow:12px 0 30px #1b2f5a33}html.mufc-roster-open .briefing-roster.mufc-roster{transform:none}.mufc-roster-scrim{position:fixed;inset:0;z-index:2147482999;background:#0d1a3355;opacity:0;pointer-events:none;transition:opacity .22s}html.mufc-roster-open .mufc-roster-scrim{opacity:1;pointer-events:auto}html.mufc-briefing .briefing-roster.mufc-roster .roster-person{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}.mufc-drag-ghost{position:fixed;z-index:2147483600;pointer-events:none;padding:8px 14px;border-radius:14px;background:#fff;box-shadow:0 10px 28px #1b2f5a55;font:600 15px -apple-system,sans-serif;color:#1b315d;transform:translate(-50%,-120%)}html.mufc-briefing .drag-over{outline:2px dashed #3a72c9!important;outline-offset:2px}" +
+        "html.mufc-flights nav.flight-services{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important}" +
+        "html.mufc-flights nav.flight-services>a{display:flex!important}" +
         // Workspace pages (Briefing, Schedule, Read & Sign, Admin): no top menu row and no
         // Permissions button; the side menu opens by swiping right from the left edge.
         "body.workspace-glass .home-topbar .top-nav,body.workspace-glass .home-topbar .menu-toggle,[data-page-permissions]{display:none!important}" +
@@ -709,6 +730,96 @@ enum AppStyle {
       style.textContent = \(String(reflecting: css));
       (document.head || document.documentElement).appendChild(style);
       var path = location.pathname.toLowerCase();
+      (function () {
+        var content = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover';
+        var fix = function () {
+          var meta = document.querySelector('meta[name="viewport"]');
+          if (!meta && document.head) { meta = document.createElement('meta'); meta.name = 'viewport'; document.head.appendChild(meta); }
+          if (meta && meta.content !== content) meta.content = content;
+        };
+        fix();
+        document.addEventListener('DOMContentLoaded', fix);
+        document.addEventListener('gesturestart', function (e) { e.preventDefault(); }, { passive: false });
+      })();
+      // Flights page: the app's own service tiles, two rows of three.
+      if (/^\\/flights(\\.html)?\\/?$/.test(path)) {
+        document.documentElement.classList.add('mufc-flights');
+        var tiles = "<a href=\\"/baggage.html\\"><span><svg viewBox=\\"0 0 24 24\\" aria-hidden=\\"true\\"><rect x=\\"5\\" y=\\"7\\" width=\\"14\\" height=\\"13\\" rx=\\"2\\"/><path d=\\"M9 7V3h6v4M9 10v7M15 10v7M8 20v2M16 20v2\\"/></svg></span><b>BAGGAGE</b></a><a href=\\"/cbs.html\\"><span><svg viewBox=\\"0 0 24 24\\" aria-hidden=\\"true\\"><rect x=\\"3\\" y=\\"8\\" width=\\"11\\" height=\\"12\\" rx=\\"2\\"/><path d=\\"M6 8V5h5v3\\"/><circle cx=\\"17.5\\" cy=\\"14.5\\" r=\\"3.5\\"/><path d=\\"m20 17 2.5 2.5\\"/></svg></span><b>LBS</b></a><a href=\\"https://has-station.com/has-report\\" target=\\"_blank\\" rel=\\"noopener\\"><span><svg viewBox=\\"0 0 24 24\\" aria-hidden=\\"true\\"><circle cx=\\"11\\" cy=\\"4\\" r=\\"2\\"/><path d=\\"M11 7v6h6l2 6M11 10h5\\"/><path d=\\"M8.5 11.5A5 5 0 1 0 15 18\\"/></svg></span><b>DA</b></a><a href=\\"/240.html\\"><span><svg viewBox=\\"0 0 24 24\\" aria-hidden=\\"true\\"><circle cx=\\"12\\" cy=\\"6\\" r=\\"3\\"/><circle cx=\\"4\\" cy=\\"8\\" r=\\"2\\"/><circle cx=\\"20\\" cy=\\"8\\" r=\\"2\\"/><path d=\\"M7 21v-5a5 5 0 0 1 10 0v5M1 21v-5a3 3 0 0 1 4-3M23 21v-5a3 3 0 0 0-4-3M11 15v6M13 15v6\\"/></svg></span><b>240</b></a><a href=\\"/cbs-form.html\\"><span><svg viewBox=\\"0 0 24 24\\" aria-hidden=\\"true\\"><path d=\\"M6 3h9l4 4v14H6zM15 3v5h4M9 12h7M9 16h7\\"/></svg></span><b>CBS FORM</b></a><a href=\\"/contact-form.html\\"><span><svg viewBox=\\"0 0 24 24\\" aria-hidden=\\"true\\"><path d=\\"m3 12 7-2V4l2-2 2 2v6l7 2v2l-7-1v5l2 2H8l2-2v-5l-7 1zM3 3l18 18\\"/></svg></span><b>MISS FLT</b></a>";
+        var fill = function () {
+          var nav = document.querySelector('nav.flight-services');
+          if (nav && nav.getAttribute('data-mufc-tiles') !== '1') { nav.setAttribute('data-mufc-tiles', '1'); nav.innerHTML = tiles; }
+        };
+        new MutationObserver(fill).observe(document.documentElement, { childList: true, subtree: true });
+      }
+      // Briefing: swiping right opens Today's Team; people can be dragged from it (and
+      // between assignments) with a long press, reusing the page's own drag and drop.
+      var briefing = /^\\/briefing(\\.html)?\\/?$/.test(path);
+      if (briefing) document.documentElement.classList.add('mufc-briefing');
+      var roster = function () {
+        var el = document.querySelector('.briefing-roster');
+        if (el && !el.classList.contains('mufc-roster')) {
+          el.classList.add('mufc-roster');
+          document.body.appendChild(el);
+          var scrim = document.createElement('div');
+          scrim.className = 'mufc-roster-scrim';
+          scrim.addEventListener('click', function () { document.documentElement.classList.remove('mufc-roster-open'); });
+          document.body.appendChild(scrim);
+        }
+        return el;
+      };
+      var rosterOpen = function (open) {
+        if (open && !roster()) return false;
+        document.documentElement.classList.toggle('mufc-roster-open', open);
+        return true;
+      };
+      if (briefing) (function () {
+        var hold = 0, drag = null, ghost = null, dt = null, over = null, sx = 0, sy = 0;
+        function target(x, y) {
+          var el = document.elementFromPoint(x, y);
+          for (var n = el; n && n.nodeType === 1; n = n.parentElement) if (n.ondrop) return n;
+          return null;
+        }
+        function fire(el, type, x, y) {
+          var ev;
+          try { ev = new DragEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, dataTransfer: dt }); }
+          catch (e) { return; }
+          el.dispatchEvent(ev);
+        }
+        function end() { clearTimeout(hold); hold = 0; if (ghost) ghost.remove(); ghost = null; if (over) over.classList.remove('drag-over'); over = null; drag = null; }
+        document.addEventListener('touchstart', function (e) {
+          var el = e.target && e.target.closest && e.target.closest('[draggable="true"]');
+          if (!el || e.touches.length !== 1 || typeof DataTransfer === 'undefined') return;
+          sx = e.touches[0].clientX; sy = e.touches[0].clientY;
+          hold = setTimeout(function () {
+            hold = 0; dt = new DataTransfer(); drag = el;
+            fire(el, 'dragstart', sx, sy);
+            ghost = document.createElement('div'); ghost.className = 'mufc-drag-ghost';
+            ghost.textContent = (el.textContent || '').replace(/[×✕]/g, '').trim();
+            ghost.style.left = sx + 'px'; ghost.style.top = sy + 'px'; document.body.appendChild(ghost);
+            if (navigator.vibrate) navigator.vibrate(10);
+            // Slide Today's Team away so the assignments are visible.
+            if (el.closest('.mufc-roster')) rosterOpen(false);
+          }, 280);
+        }, { passive: true });
+        document.addEventListener('touchmove', function (e) {
+          var t = e.touches[0];
+          if (hold && (Math.abs(t.clientX - sx) > 8 || Math.abs(t.clientY - sy) > 8)) { clearTimeout(hold); hold = 0; }
+          if (!drag) return;
+          e.preventDefault();
+          ghost.style.left = t.clientX + 'px'; ghost.style.top = t.clientY + 'px';
+          var next = target(t.clientX, t.clientY);
+          if (next !== over) { if (over) { over.classList.remove('drag-over'); fire(over, 'dragleave', t.clientX, t.clientY); } over = next; }
+          if (over) fire(over, 'dragover', t.clientX, t.clientY);
+        }, { passive: false });
+        document.addEventListener('touchend', function (e) {
+          if (!drag) { clearTimeout(hold); hold = 0; return; }
+          var t = e.changedTouches[0], drop = target(t.clientX, t.clientY);
+          if (drop) fire(drop, 'drop', t.clientX, t.clientY);
+          fire(drag, 'dragend', t.clientX, t.clientY);
+          end();
+        });
+        document.addEventListener('touchcancel', end);
+      })();
       // Swipe right on the left half: open the side menu (or go back where there is none).
       // Swipe left while the menu is open: close it.
       (function () {
@@ -728,13 +839,15 @@ enum AppStyle {
           x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
           // Anywhere on the left half, except where the finger is scrolling sideways,
           // drawing a signature or editing text.
-          edge = x0 < innerWidth * 0.5 && !blocked(e.target);
-          active = edge || document.body.classList.contains('sidebar-open');
+          edge = x0 < innerWidth * 0.5 && !blocked(e.target) && !(e.target.closest && e.target.closest('[draggable="true"]'));
+          active = edge || document.body.classList.contains('sidebar-open') || document.documentElement.classList.contains('mufc-roster-open');
         }, { passive: true });
         document.addEventListener('touchend', function (e) {
           if (!active) return; active = false;
           var t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
           if (Math.abs(dy) > 60 || Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 2) return;
+          if (briefing && document.documentElement.classList.contains('mufc-roster-open')) { if (dx < 0) rosterOpen(false); return; }
+          if (briefing && dx > 0 && edge && rosterOpen(true)) return;
           var menu = document.querySelector('.menu-toggle'), open = document.body.classList.contains('sidebar-open');
           if (dx > 0 && edge && !open) { if (menu) menu.click(); else if (history.length > 1) history.back(); }
           else if (dx < 0 && open) { var scrim = document.querySelector('.sidebar-scrim'); if (scrim) scrim.click(); else if (menu) menu.click(); }
