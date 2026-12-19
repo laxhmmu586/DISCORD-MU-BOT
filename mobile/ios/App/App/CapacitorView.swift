@@ -714,9 +714,9 @@ enum AppStyle {
         }, { passive: true });
       })();
       // EPN tab: the home page shows only the Emergency Procedure Notification card.
-      if (/^\/home(\.html)?\/?$/.test(path)) document.documentElement.classList.add('mufc-epn');
+      if (/^\\/home(\\.html)?\\/?$/.test(path)) document.documentElement.classList.add('mufc-epn');
       // Read & Sign opens on "To sign"; the "All memos" filter is not shown in the app.
-      if (/^\/read-sign(\.html)?\/?$/.test(path)) {
+      if (/^\\/read-sign(\\.html)?\\/?$/.test(path)) {
         document.documentElement.classList.add('mufc-rs');
         var q = new URLSearchParams(location.search);
         if (!q.get('memo') && q.get('view') !== 'history') {
