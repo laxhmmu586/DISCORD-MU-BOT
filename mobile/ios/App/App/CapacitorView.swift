@@ -11,12 +11,16 @@ public struct CapacitorView: UIViewControllerRepresentable {
 }
 
 /// Pages of mufcapp.net that are not part of the iOS app.
-/// LBS (Lake Baggage System, /cbs.html) is web-only.
+/// Web-only: LBS (Lake Baggage System, /cbs.html) and the flight
+/// preparation dashboard (/index.html, Operations Overview).
 enum AppScope {
     static let excludedPaths = try! NSRegularExpression(
-        pattern: "^/(?:public/)*(?:cbs|lbs)(?:\\.html)?/?$",
+        pattern: "^/(?:public/)*(?:cbs|lbs|index)(?:\\.html)?/?$",
         options: [.caseInsensitive]
     )
+
+    /// Where the app goes instead of an excluded page.
+    static let homeURL = URL(string: "https://www.mufcapp.net/flights.html")!
 
     static func isExcluded(_ url: URL?) -> Bool {
         guard let url = url, let host = url.host?.lowercased(),
@@ -29,7 +33,8 @@ enum AppScope {
     static let hideLinksScript = """
     (function () {
       var css = 'a[href$="cbs.html"],a[href*="cbs.html?"],a[href*="cbs.html#"],a[href="/cbs"],a[href="cbs"],' +
-                'a[href$="lbs.html"],#cbs-nav-link,#mobile-cbs-nav-link{display:none!important}';
+                'a[href$="lbs.html"],a[href$="/index.html"],a[href="index.html"],a[href*="index.html#"],a[href*="index.html?"],' +
+                '#cbs-nav-link,#mobile-cbs-nav-link{display:none!important}';
       function add() {
         if (document.getElementById('mufc-app-scope')) return;
         var s = document.createElement('style');
@@ -62,6 +67,14 @@ final class AppScopePlugin: CAPPlugin, CAPBridgedPlugin {
     let pluginMethods: [CAPPluginMethod] = []
 
     override func shouldOverrideLoad(_ navigationAction: WKNavigationAction) -> NSNumber? {
-        AppScope.isExcluded(navigationAction.request.url) ? true : nil
+        guard AppScope.isExcluded(navigationAction.request.url) else { return nil }
+        // A blocked page load (not a link inside a frame) would leave the user
+        // on a half-finished screen, so go to flight selection instead.
+        if navigationAction.targetFrame?.isMainFrame ?? true {
+            DispatchQueue.main.async { [weak self] in
+                self?.bridge?.webView?.load(URLRequest(url: AppScope.homeURL))
+            }
+        }
+        return true
     }
 }
