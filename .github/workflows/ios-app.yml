@@ -75,7 +75,11 @@ jobs:
           printf '%s\n' "$KEY_P8" > "$RUNNER_TEMP/keys/AuthKey_${KEY_ID}.p8"
           echo "ASC_KEY_PATH=$RUNNER_TEMP/keys/AuthKey_${KEY_ID}.p8" >> "$GITHUB_ENV"
 
-      - name: Archive (cloud-managed signing)
+      # The archive is built unsigned: signing it here would need an
+      # "Apple Development" profile, which Apple only issues to teams with a
+      # registered iPhone. The export step below signs it for App Store
+      # distribution with a cloud-managed certificate instead (no device needed).
+      - name: Archive (unsigned)
         if: env.SIGNED == 'true'
         env:
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -91,8 +95,7 @@ jobs:
             -authenticationKeyID "$KEY_ID" \
             -authenticationKeyIssuerID "$ISSUER_ID" \
             DEVELOPMENT_TEAM="$TEAM_ID" \
-            CODE_SIGN_STYLE=Automatic \
-            CODE_SIGN_IDENTITY="Apple Development" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             MARKETING_VERSION="$MARKETING_VERSION" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
 
