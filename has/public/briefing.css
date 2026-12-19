@@ -165,3 +165,7 @@ body.workspace-glass.profile-page.briefing-embedded-flight .profile-sidebar,body
 /* Keep wheel/touch scrolling without a visible roster scrollbar. */
 .briefing-roster{scrollbar-width:none;-ms-overflow-style:none}
 .briefing-roster::-webkit-scrollbar{display:none;width:0;height:0}
+
+/* Phones: when the Permissions button is shown the heading no longer fits on one
+   row, so let Arrival/Departure drop to its own row instead of running off-screen. */
+@media(max-width:600px){.briefing-heading{flex-wrap:wrap;row-gap:10px}.briefing-heading>div:first-child{flex:1 1 auto;min-width:0}.briefing-heading>[data-page-permissions]{flex:0 0 auto;padding:7px 10px;font-size:13px}.briefing-heading>.briefing-direction{flex:0 0 auto;margin-left:auto;max-width:100%}}
