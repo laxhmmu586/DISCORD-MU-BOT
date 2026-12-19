@@ -23,7 +23,7 @@ function summaryLayout(snapshot,{photo=false}={}){
   const checkTop=height+4,checks=fields.timeChecks(require('../../etabAdvisory').localDate(new Date(snapshot.generatedAt)));heading('TIME CHECK',0,checkTop);
   const times=[['24 Hr Transit not over',checks.transit],['240 Last Day',checks.visa240],['21 YRS OLD',checks.age21]],cell=(panel-10)/3,labels=times.map(([label])=>wrap(label,cell-10,6.1)),labelHeight=Math.max(...labels.map(lines=>lines.length))*8,cellTop=checkTop+24,cellHeight=labelHeight+22;
   times.forEach(([,value],i)=>{const x=i*(cell+5);rect(x,cellTop,cell,cellHeight);labels[i].forEach((line,j)=>text(line,x+5,cellTop+4+j*8,6.1,false,'#58718a'));text(value,x+5,cellTop+labelHeight+7,8,true);});height=cellTop+cellHeight+5;
-  const prices=require('../public/briefing-prices'),cards=prices.cards(snapshot.priceReference),start=panel+gap;heading('PRICE',start);let top=24;
+  const prices=require('../public/briefing-prices'),cards=prices.cards(snapshot.priceReference,snapshot.chargeQuote),start=panel+gap;heading('PRICE',start);let top=24;
   const paragraph=(value,size=6.7,color='#58718a')=>{for(const line of wrap(value,panel-10,size)){text(line,start+5,top,size,false,color);top+=size+2;}top+=3;};
   paragraph(prices.notice,7.2,'#14385e');
   // Align the shared baggage labels once, with a price column for each route.
