@@ -1,0 +1,20 @@
+const assert=require('node:assert/strict'),path=require('node:path');
+const {chromium}=require('../.verification/desktop-build-tools/node_modules/playwright-core');
+(async()=>{const browser=await chromium.launch({channel:'msedge',headless:true});try{
+ const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.setContent('<div class="briefing-shell"><div class="briefing-sheet"></div><div class="briefing-mobile-tabs"><button id="tab-details"><span>Details</span></button></div><details><form id="contacts-form"></form></details><details><label>Instructions</label><textarea id="briefing-instructions"></textarea></details><div id="gate-control-panel"></div></div>');
+ await page.evaluate(()=>{window.BriefingMembership={tiers:{},englishLabel:s=>s};window.quote={prices:{biz0:1500,biz1:2700,biz2:3200,biz3:3020,first0:1000,first1:2500},pricing:{pax:45,tier:'above45'}};window.calls=[];window.peopleApi=async url=>{if(url==='/briefing-api/reference')return {revision:0,values:{'price.34':'check charge form'},boxes:{},canEdit:true};window.calls.push(url);if(window.offline)throw Error('offline');return window.quote;};});
+ for(const file of ['briefing-prices.js','briefing-reference.js'])await page.addScriptTag({path:path.resolve('has/public',file)});
+ const scope=async(flight,date='2026-12-07')=>page.evaluate(({flight,date})=>window.dispatchEvent(new CustomEvent('briefing-direction',{detail:{ready:true,direction:'departure',canEdit:true,flight,date}})),{flight,date});
+ await scope('MU586');await page.locator('[data-reference=price]').click();
+ await page.waitForFunction(()=>document.querySelector('[data-flight-price=biz0]')?.textContent==='$1,500');
+ assert.equal(await page.locator('[data-flight-price=biz0]').getAttribute('contenteditable'),'false');
+ await page.evaluate(()=>{window.quote={prices:{biz0:1100,biz1:2200,biz2:2700,biz3:3020,first0:1000,first1:2500},pricing:{pax:30,tier:'atMost45'}};});
+ await page.waitForFunction(()=>document.querySelector('[data-flight-price=biz0]')?.textContent==='$1,100',{},{timeout:7000});
+ await scope('MU578','2026-12-08');await page.waitForFunction(()=>window.calls.some(u=>u.includes('MU578')&&u.includes('2026-12-08')));
+ await page.evaluate(()=>{window.quote={prices:{first0:1000,first1:2500},pricing:{pax:null,tier:null}};});
+ await page.waitForFunction(()=>document.querySelector('[data-flight-price=biz0]')?.textContent==='PAX unavailable',{},{timeout:7000});
+ assert.equal(await page.locator('[data-flight-price=first0]').innerText(),'$1,000');
+ await page.evaluate(()=>{window.offline=true;});await page.waitForFunction(()=>document.querySelector('[data-flight-price=biz0]')?.textContent==='Price unavailable',{},{timeout:7000});
+ assert.deepEqual(errors,[]);console.log('PASS: live tier changes, flight/date scope, saved text protection, missing PAX, offline state, read-only prices.');
+ }finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -118,7 +118,7 @@ function registerBriefing(app,{employees,profiles,authenticate=require('./pbbAut
  async function reportSnapshot(key,access,expected,reportId){
   const current=record(key),source=await etabSource(key,current),bookingSource=current.direction==='departure'?await booking.read(key.date,key.flight):null;if(!expected||Object.keys(DEFAULTS).some(field=>expected[field]!==current.fields[field]))fail('The briefing changed. Reload before generating a report.',409);
   const id=reportId||crypto.randomUUID(),generatedAt=now().toISOString(),snapshot={id,...key,direction:current.direction,generatedAt,generatedBy:access.name,assignmentLabels:Object.fromEntries([...DUTIES].map(field=>{return [field,departureFields.assignmentNames(current.fields[field]).map(name=>{const matches=employees.get().employees.filter(employee=>allowed(employee)&&employee.name===name);return matches.length===1?(matches[0].nickname||matches[0].name):name;}).join(' / ')];})),fields:Object.fromEntries(Object.entries(current.fields).filter(([field])=>field!=='instructions').map(([field,value])=>[field,/^booking[FJY]$/.test(field)&&!value?(bookingSource?.fields?.[field]||''):AUTO.has(field)&&value===null?(source.status==='available'?source[field]||'':''):value])),etab:source.status==='available'?source:null,updatedAt:current.updatedAt};
-  if(current.direction==='departure')snapshot.fields.boardingTime=departureFields.boardingTime(snapshot.fields.etd);
+  if(current.direction==='departure'){snapshot.fields.boardingTime=departureFields.boardingTime(snapshot.fields.etd);snapshot.chargeQuote=chargeForm.quote(chargeForm.read(),await chargeBooking(key),false);}
   return snapshot;
  }
  async function generateReport(key,access,expected,reportId){
