@@ -8,6 +8,7 @@
     "prepare-ios": "node scripts/prepare-ios.cjs"
   },
   "dependencies": {
+    "@capacitor-firebase/messaging": "^9.0.0",
     "@capacitor/app": "^9.0.2",
     "@capacitor/browser": "^9.0.2",
     "@capacitor/core": "^9.2.0",
@@ -16,7 +17,8 @@
     "@capacitor/network": "^9.0.2",
     "@capacitor/splash-screen": "^9.0.2",
     "@capacitor/status-bar": "^9.0.2",
-    "@capgo/capacitor-native-biometric": "^9.0.2"
+    "@capgo/capacitor-native-biometric": "^9.0.2",
+    "firebase": "^13.5.1"
   },
   "devDependencies": {
     "@capacitor/assets": "^4.0.0",

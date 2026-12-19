@@ -549,3 +549,125 @@ final class MUFCAuthPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 }
+
+// MARK: - Push notifications (the Notifications switch in the avatar menu)
+
+/// The website's switch uses Web Push, which needs "Add to Home Screen". In the app the
+/// switch drives native push instead (FirebaseMessaging plugin, FCM over APNs) and the
+/// device registers with the server as platform "ios-app".
+enum NativePush {
+    static let script = """
+    (function () {
+      if (window.__mufcNativePush) return;
+      window.__mufcNativePush = true;
+      var C = window.Capacitor;
+      if (!C || !C.nativePromise) return;
+      var call = function (method, options) { return C.nativePromise('FirebaseMessaging', method, options || {}); };
+      var base = (window.MU_API_BASE || 'https://api.mufcapp.net').replace(/\\/$/, '');
+      var on = null, busy = false;
+
+      function auth() { try { return (window.firebase && firebase.apps && firebase.apps.length) ? firebase.auth() : null; } catch (e) { return null; } }
+      function device() {
+        var id = localStorage.getItem('mufc-push-device');
+        if (!id) { id = crypto.randomUUID(); localStorage.setItem('mufc-push-device', id); }
+        return id;
+      }
+      function prefKey(user) { return 'mufc-push-enabled:' + user.uid; }
+      function api(user, body) {
+        return user.getIdToken().then(function (token) {
+          return fetch(base + '/notification-api/device', { method: 'POST', cache: 'no-store',
+            headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        }).then(function (response) {
+          return response.json().catch(function () { return {}; }).then(function (result) {
+            if (!response.ok) throw new Error(result.error || 'Unable to save notification settings.');
+            return result;
+          });
+        });
+      }
+      function button() { return document.querySelector('#enable-notifications'); }
+      function tell(message) {
+        var b = button(); if (!b) return;
+        var status = b.nextElementSibling;
+        if (status && status.getAttribute('role') === 'status') { status.textContent = message; status.hidden = !message; }
+      }
+      function paint() {
+        var b = button(); if (!b) return;
+        var value = String(Boolean(on));
+        if (b.getAttribute('aria-checked') !== value) b.setAttribute('aria-checked', value);
+        if (b.disabled !== busy) b.disabled = busy;
+        b.title = '';
+      }
+      // Register this phone's current token (it can change) with the server.
+      function register(user) {
+        return call('getToken').then(function (result) {
+          if (!result || !result.token) throw new Error('Unable to register this iPhone. Please retry.');
+          return api(user, { deviceId: device(), token: result.token, platform: 'ios-app', userAgent: navigator.userAgent });
+        }).then(function () { try { localStorage.setItem(prefKey(user), 'true'); } catch (e) {} on = true; });
+      }
+      function sync(user) {
+        var off = false;
+        try { off = localStorage.getItem(prefKey(user)) === 'false'; } catch (e) {}
+        if (off) { on = false; paint(); return; }
+        call('checkPermissions').then(function (p) {
+          if (p && p.receive === 'granted') return register(user);
+          on = false;
+        }).catch(function () {}).then(paint);
+      }
+      function toggle() {
+        var a = auth(), user = a && a.currentUser;
+        if (busy) return;
+        if (!user) { tell('Please sign in first.'); return; }
+        busy = true; paint(); tell('');
+        var job = on
+          ? api(user, { deviceId: device(), enabled: false }).then(function () {
+              try { localStorage.setItem(prefKey(user), 'false'); } catch (e) {} on = false;
+            })
+          : call('requestPermissions').then(function (p) {
+              if (!p || p.receive !== 'granted') {
+                throw new Error('Notifications are off for MUFC. Turn them on in iPhone Settings → MUFC → Notifications, then try again.');
+              }
+              return register(user);
+            });
+        job.catch(function (error) { tell(error.message || String(error)); })
+          .then(function () { busy = false; paint(); });
+      }
+
+      // Take over the website's switch: run before its own click handler.
+      document.addEventListener('click', function (event) {
+        var b = event.target && event.target.closest && event.target.closest('#enable-notifications');
+        if (!b) return;
+        event.preventDefault(); event.stopImmediatePropagation();
+        toggle();
+      }, true);
+      // The website's script repaints the switch from Web Push state; keep the app's state.
+      new MutationObserver(function () {
+        var b = button(); if (!b) return;
+        if (on !== null && (b.getAttribute('aria-checked') !== String(Boolean(on)) || b.disabled !== busy)) paint();
+        var status = b.nextElementSibling;
+        if (status && /Home Screen|Web Push|phone only/.test(status.textContent || '')) tell('');
+      }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['aria-checked', 'disabled'], childList: true, characterData: true });
+
+      var tries = 0;
+      (function waitForAuth() {
+        var a = auth();
+        if (!a) { if (++tries < 40) setTimeout(waitForAuth, 250); return; }
+        a.onAuthStateChanged(function (user) { on = user ? on : null; if (user) sync(user); });
+      })();
+
+      // Tapping a notification opens its page, like the website's notifications.
+      try {
+        C.Plugins.FirebaseMessaging.addListener('notificationActionPerformed', function (event) {
+          var data = (event && event.notification && event.notification.data) || {};
+          var allowed = ['/schedule', '/has-form', '/read-sign'];
+          var path = allowed.indexOf(data.url) >= 0 ? data.url : '/home';
+          var type = data.eventType || data.type;
+          if (path === '/schedule' && data.source === 'schedule' && (type === 'approval_required' || type === 'schedule_notification')
+              && /^[a-zA-Z0-9_-]{1,128}$/.test(data.requestId || '')) {
+            path += '?request=' + encodeURIComponent(data.requestId);
+          }
+          location.href = path;
+        });
+      } catch (e) {}
+    })();
+    """
+}
