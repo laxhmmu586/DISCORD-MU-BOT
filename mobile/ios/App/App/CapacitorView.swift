@@ -719,7 +719,7 @@ enum AppStyle {
         "html.mufc-flights .flight-actions{display:none!important}" +
         "html,body{overflow-x:hidden!important;max-width:100%}" +
         "body[data-workspace-page=\"profile\"] section[aria-labelledby=\"profile-pbb-title\"],body[data-workspace-page=\"profile\"] .profile-emergency-panel{display:none!important}" +
-        "html.mufc-briefing .briefing-roster.mufc-roster{display:block!important;position:fixed!important;z-index:2147483000;top:0;bottom:0;left:0;width:min(78vw,320px);max-height:none!important;margin:0;padding:calc(env(safe-area-inset-top) + 18px) 14px 110px!important;border-radius:0 22px 22px 0!important;overflow:auto;transform:translateX(-105%);transition:transform .22s ease;background:linear-gradient(160deg,#f7f9fe,#e8eef9)!important;box-shadow:12px 0 30px #1b2f5a33}html.mufc-roster-open .briefing-roster.mufc-roster{transform:none}.mufc-roster-scrim{position:fixed;inset:0;z-index:2147482999;background:#0d1a3355;opacity:0;pointer-events:none;transition:opacity .22s}html.mufc-roster-open .mufc-roster-scrim{opacity:1;pointer-events:auto}html.mufc-briefing .briefing-roster.mufc-roster .roster-person{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}.mufc-drag-ghost{position:fixed;z-index:2147483600;pointer-events:none;padding:8px 14px;border-radius:14px;background:#fff;box-shadow:0 10px 28px #1b2f5a55;font:600 15px -apple-system,sans-serif;color:#1b315d;transform:translate(-50%,-120%)}html.mufc-briefing .drag-over{outline:2px dashed #3a72c9!important;outline-offset:2px}" +
+        "html.mufc-briefing .briefing-roster.mufc-roster{display:block!important;position:fixed!important;z-index:2147483000;top:0;bottom:0;left:0;width:auto!important;max-width:200px!important;min-width:0!important;max-height:none!important;margin:0;padding:calc(env(safe-area-inset-top) + 12px) 8px 110px 10px!important;border-radius:0 22px 22px 0!important;overflow:auto;transform:translateX(-105%);transition:transform .22s ease;background:linear-gradient(160deg,#f7f9fe,#e8eef9)!important;box-shadow:12px 0 30px #1b2f5a33}html.mufc-roster-open .briefing-roster.mufc-roster{transform:none}.mufc-roster-scrim{display:none!important}html.mufc-briefing .mufc-roster h2{font-size:15px!important;margin:0 0 2px!important}html.mufc-briefing .mufc-roster #roster-date{font-size:11px!important;margin:0 0 8px!important}html.mufc-briefing .mufc-roster #roster-people>*{display:flex!important;align-items:center!important;gap:5px!important;margin:0 0 6px!important}html.mufc-briefing .mufc-roster .roster-person{flex:1 1 auto!important;width:auto!important;min-width:0!important;gap:6px!important;padding:5px 8px 5px 5px!important;font-size:14px!important;line-height:1.1!important}html.mufc-briefing .mufc-roster .roster-person img,html.mufc-briefing .mufc-roster .roster-person .avatar,html.mufc-briefing .mufc-roster .roster-person>:first-child{width:26px!important;height:26px!important;min-width:26px!important;font-size:10px!important}html.mufc-briefing .mufc-roster .roster-person span{white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;max-width:96px!important}html.mufc-briefing .mufc-roster .roster-shift{flex:none!important;min-width:26px!important;height:26px!important;padding:0 4px!important;font-size:12px!important;line-height:26px!important;border-radius:7px!important}.mufc-roster-toggle{position:fixed;z-index:2147483001;top:42%;left:0;width:28px;height:64px;padding:0;border:1px solid #ffffffe6;border-left:0;border-radius:0 14px 14px 0;background:linear-gradient(180deg,#2f6fd8,#1d4fae);color:#fff;font:700 22px/1 -apple-system,sans-serif;box-shadow:4px 4px 14px #1b2f5a40;transition:left .22s ease}html.mufc-briefing .briefing-roster.mufc-roster .roster-person{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}.mufc-drag-ghost{position:fixed;z-index:2147483600;pointer-events:none;padding:8px 14px;border-radius:14px;background:#fff;box-shadow:0 10px 28px #1b2f5a55;font:600 15px -apple-system,sans-serif;color:#1b315d;transform:translate(-50%,-120%)}html.mufc-briefing .drag-over{outline:2px dashed #3a72c9!important;outline-offset:2px}" +
         "html.mufc-flights nav.flight-services{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important}" +
         "html.mufc-flights nav.flight-services>a{display:flex!important}" +
         // Workspace pages (Briefing, Schedule, Read & Sign, Admin): no top menu row and no
@@ -885,7 +885,7 @@ enum AppStyle {
         };
         new MutationObserver(fill).observe(document.documentElement, { childList: true, subtree: true });
       }
-      // Briefing: swiping right opens Today's Team; people can be dragged from it (and
+      // Briefing: an arrow on the left edge opens Today's Team; people are dragged from it (and
       // between assignments) with a long press, reusing the page's own drag and drop.
       var briefing = /^\\/briefing(\\.html)?\\/?$/.test(path);
       if (briefing) document.documentElement.classList.add('mufc-briefing');
@@ -901,11 +901,30 @@ enum AppStyle {
         }
         return el;
       };
+      var toggle = null;
       var rosterOpen = function (open) {
-        if (open && !roster()) return false;
+        var el = roster();
+        if (open && !el) return false;
         document.documentElement.classList.toggle('mufc-roster-open', open);
+        if (toggle) {
+          toggle.textContent = open ? '\\u2039' : '\\u203a';
+          toggle.setAttribute('aria-expanded', String(open));
+          toggle.style.left = open && el ? Math.round(el.getBoundingClientRect().width) + 'px' : '0';
+        }
         return true;
       };
+      if (briefing) (function addToggle() {
+        if (!document.body || !document.querySelector('.briefing-roster')) { setTimeout(addToggle, 300); return; }
+        toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'mufc-roster-toggle';
+        toggle.setAttribute('aria-label', "Today's Team");
+        toggle.textContent = '\\u203a';
+        toggle.addEventListener('click', function () {
+          rosterOpen(!document.documentElement.classList.contains('mufc-roster-open'));
+        });
+        document.body.appendChild(toggle);
+      })();
       if (briefing) (function () {
         var hold = 0, drag = null, ghost = null, dt = null, over = null, sx = 0, sy = 0;
         function target(x, y) {
@@ -931,8 +950,6 @@ enum AppStyle {
             ghost.textContent = (el.textContent || '').replace(/[×✕]/g, '').trim();
             ghost.style.left = sx + 'px'; ghost.style.top = sy + 'px'; document.body.appendChild(ghost);
             if (navigator.vibrate) navigator.vibrate(10);
-            // Slide Today's Team away so the assignments are visible.
-            if (el.closest('.mufc-roster')) rosterOpen(false);
           }, 280);
         }, { passive: true });
         document.addEventListener('touchmove', function (e) {
@@ -974,14 +991,12 @@ enum AppStyle {
           // Anywhere on the left half, except where the finger is scrolling sideways,
           // drawing a signature or editing text.
           edge = x0 < innerWidth * 0.5 && !blocked(e.target) && !(e.target.closest && e.target.closest('[draggable="true"]'));
-          active = edge || document.body.classList.contains('sidebar-open') || document.documentElement.classList.contains('mufc-roster-open');
+          active = edge || document.body.classList.contains('sidebar-open');
         }, { passive: true });
         document.addEventListener('touchend', function (e) {
           if (!active) return; active = false;
           var t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
           if (Math.abs(dy) > 60 || Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 2) return;
-          if (briefing && document.documentElement.classList.contains('mufc-roster-open')) { if (dx < 0) rosterOpen(false); return; }
-          if (briefing && dx > 0 && edge && rosterOpen(true)) return;
           var menu = document.querySelector('.menu-toggle'), open = document.body.classList.contains('sidebar-open');
           if (dx > 0 && edge && !open) { if (menu) menu.click(); else if (history.length > 1) history.back(); }
           else if (dx < 0 && open) { var scrim = document.querySelector('.sidebar-scrim'); if (scrim) scrim.click(); else if (menu) menu.click(); }
