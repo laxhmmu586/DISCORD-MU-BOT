@@ -24,8 +24,9 @@ struct CapacitorApp: App {
                         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
                             SceneDelegateProxy.shared.handle(userActivity: activity)
                         }
-                    if nav.showsNativeFlights {
-                        NativeFlightsView(nav: nav)
+                    if let page = nav.nativePage {
+                        NativePageView(page: page, nav: nav)
+                            .id(page)
                             .transition(.opacity)
                     }
                     if nav.showsTabs {
@@ -41,7 +42,7 @@ struct CapacitorApp: App {
                 .background(
                     VStack(spacing: 0) { nav.topColor; nav.bottomColor }.ignoresSafeArea()
                 )
-                .preferredColorScheme(nav.topIsLight ? .light : .dark)
+                .preferredColorScheme(nav.nativePage.map { $0.isLight ? .light : .dark } ?? (nav.topIsLight ? .light : .dark))
 
                 if appLock.isCovered {
                     AppLockView(lock: appLock)
@@ -250,7 +251,8 @@ final class WebNavigator: ObservableObject {
                 let previous = self.path
                 self.path = AppScope.isSite(current) ? (current?.path.lowercased() ?? "") : ""
                 if self.path != previous { self.pageHidesTabs = false }
-                if !Self.isFlights(self.path) { self.flightsWebVersion = false }
+                if self.webVersionPath != self.path { self.webVersionPath = nil }
+                if Self.isLogin(self.path), self.nativePath != nil { self.nativePath = nil }
                 if Self.isLogin(previous), !self.path.isEmpty, !Self.isLogin(self.path) {
                     self.offerFaceIDLogin()
                 }
@@ -291,7 +293,8 @@ final class WebNavigator: ObservableObject {
 
     /// No tab bar before sign-in, on the offline page, on other sites, or while a page pop-up is open.
     var showsTabs: Bool {
-        !path.isEmpty && !["/", "/login.html", "/has-login.html"].contains(path) && !pageHidesTabs
+        if nativePath != nil { return true }
+        return !path.isEmpty && !["/", "/login.html", "/has-login.html"].contains(path) && !pageHidesTabs
     }
 
     func setPageHidesTabs(_ value: Bool) {
@@ -311,39 +314,100 @@ final class WebNavigator: ObservableObject {
     }
 
     func open(_ tab: AppTab) {
-        if tab.title == "Flights" { flightsWebVersion = false }
-        guard let url = URL(string: AppScope.site + tab.path) else { return }
+        webVersionPath = nil
+        load(path: tab.path)
+    }
+
+    // MARK: Native pages
+
+    /// The native page being shown (its site path, e.g. /flights.html). The web view is not
+    /// loaded for it: native pages fetch their own data (NativeAPI).
+    @Published private(set) var nativePath: String?
+
+    /// The page the person switched to its web version (long press on a native page's title);
+    /// cleared when they leave it, so the next visit is native again.
+    @Published var webVersionPath: String?
+
+    /// The page on screen: the native page, or the web page.
+    var currentPath: String { nativePath ?? path }
+
+    var nativePage: NativePage? {
+        guard let native = nativePath else { return nil }
+        return NativePage(path: native)
+    }
+
+    /// Asked for every main-frame load: a page with a native version is shown natively instead,
+    /// once the app holds a sign-in (else the web page loads, signs in and reports it).
+    func interceptsLoad(_ url: URL) -> Bool {
+        guard AppScope.isSite(url) else { return false }
+        let target = url.path.lowercased()
+        guard NativePage(path: target) != nil, webVersionPath != target, NativeAuth.shared.hasSession else {
+            if nativePath != nil { nativePath = nil; updateInset() }
+            return false
+        }
+        nativePath = target
+        pageHidesTabs = false
+        updateInset()
+        return true
+    }
+
+    /// Opens a page of the site: natively when it has a native version, else in the web view.
+    func load(path target: String) {
+        guard let url = URL(string: AppScope.site + target) else { return }
+        if interceptsLoad(url) { return }
         webView?.load(URLRequest(url: url))
     }
 
-    // MARK: Native Flights
-
-    /// The person asked for the web Flights page (account menu, anything the native page lacks).
-    @Published var flightsWebVersion = false
-
-    static func isFlights(_ path: String) -> Bool { ["/flights.html", "/flights"].contains(path) }
-
-    /// The native Flights page covers the web one; the web page stays loaded underneath
-    /// and does the signed-in network calls for it.
-    var showsNativeFlights: Bool { Self.isFlights(path) && !flightsWebVersion && !pageHidesTabs }
-
-    /// Opens a page of the site in the web view.
-    func load(path: String) {
-        guard let url = URL(string: AppScope.site + path) else { return }
+    /// Shows the current native page's web version.
+    func showWebVersion() {
+        guard let native = nativePath, let url = URL(string: AppScope.site + native) else { return }
+        webVersionPath = native
+        nativePath = nil
         webView?.load(URLRequest(url: url))
     }
 
-    /// Runs an async function body in the page (its Firebase sign-in and signed fetch).
-    /// The body must return a string.
-    @MainActor
-    func runInPage(_ body: String, arguments: [String: Any] = [:]) async throws -> String {
-        guard let webView = webView else { throw NativeFlightsError.message("The page is not ready yet.") }
-        let value = try await webView.callAsyncJavaScript(body, arguments: arguments, in: nil, contentWorld: .page)
-        return value as? String ?? ""
+    /// The site reported a signed-in user. If the web page on screen has a native version,
+    /// switch to it now and leave the web view empty.
+    func nativeSessionReady() {
+        guard nativePath == nil, NativePage(path: path) != nil, webVersionPath != path else { return }
+        nativePath = path
+        pageHidesTabs = false
+        updateInset()
+        webView?.loadHTMLString("<html><body style=\"background:#08172a\"></body></html>", baseURL: nil)
+    }
+
+    /// The app's sign-in was refused (expired or revoked): sign in again on the website.
+    func nativeSignedOutLocally() {
+        nativePath = nil
+        load(path: "/login.html?next=%2Fflights.html")
+    }
+
+    /// The site reported a sign-out: leave native pages for the login page.
+    func nativeSignedOut() {
+        guard nativePath != nil else { return }
+        nativePath = nil
+        load(path: "/login.html")
+    }
+
+    /// The selected flight in the web session too (sessionStorage 'mufc-online-flight'), set
+    /// before page scripts run, so web pages opened later know it.
+    func setWebFlight(_ json: String?) {
+        guard let controller = webView?.configuration.userContentController else { return }
+        let value = json.map { "sessionStorage.setItem('mufc-online-flight', \(Self.jsString($0)));" }
+            ?? "sessionStorage.removeItem('mufc-online-flight');"
+        let source = "try{if(/^(www\\.)?mufcapp\\.net$/i.test(location.hostname)){\(value)}}catch(e){}"
+        controller.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        if AppScope.isSite(webView?.url) { webView?.evaluateJavaScript(source, completionHandler: nil) }
+    }
+
+    private static func jsString(_ text: String) -> String {
+        let data = (try? JSONSerialization.data(withJSONObject: [text])) ?? Data("[\"\"]".utf8)
+        let array = String(data: data, encoding: .utf8) ?? "[\"\"]"
+        return String(array.dropFirst().dropLast())
     }
 
     func isCurrent(_ tab: AppTab) -> Bool {
-        tab.matches.contains(path)
+        tab.matches.contains(currentPath)
     }
 }
 
@@ -420,13 +484,8 @@ struct MUFCTabBar: View {
 
 // MARK: - Native Flights page
 
-enum NativeFlightsError: LocalizedError {
-    case message(String)
-    var errorDescription: String? { if case .message(let text) = self { return text }; return nil }
-}
-
-/// Today's flights and briefing quick tasks, read through the web page so the
-/// sign-in token and approved-device signing are the same as on the website.
+/// Today's flights and briefing quick tasks, read from the API directly (NativeAPI), the same
+/// calls as flights.js and flight-briefing.js on the website.
 @MainActor
 final class NativeFlightsModel: ObservableObject {
     struct Flight: Identifiable {
@@ -450,37 +509,18 @@ final class NativeFlightsModel: ObservableObject {
     private var timer: Timer?
     /// Failed reads in a row; the error card only shows after a few, the cards stay on screen meanwhile.
     private var failures = 0
+    private var tasksTick = 0
 
-    /// Runs in the web Flights page (callAsyncJavaScript, `force` is an argument). Every failure is
-    /// caught here and returned as { error, stage } so the app can say what went wrong.
-    static let script = """
-    let stage = 'start';
-    try {
-      const fb = window.firebase;
-      if (!(fb && fb.apps && fb.apps.length && typeof fb.auth === 'function')) return JSON.stringify({ pending: true });
-      stage = 'sign-in';
-      const user = fb.auth().currentUser || await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => resolve(undefined), 8000);
-        const off = fb.auth().onAuthStateChanged(u => { clearTimeout(timer); off(); resolve(u); }, e => { clearTimeout(timer); reject(e); });
-      });
-      if (user === undefined) return JSON.stringify({ pending: true });
-      if (!user) return JSON.stringify({ signedOut: true });
-      stage = 'token';
-      const auth = { Authorization: 'Bearer ' + await user.getIdToken() };
-      const base = (window.MU_API_BASE || 'https://api.mufcapp.net').replace(/\\/$/, '');
-      const get = async (path, extra) => {
-        const r = await fetch(base + path, { cache: 'no-store', headers: Object.assign({}, extra || {}, auth) });
-        return { status: r.status, body: await r.text() };
-      };
-      stage = 'flights';
-      const flights = await get('/flights' + (force ? '?refresh=1' : ''));
-      let tasks = null;
-      try { tasks = await get('/briefing-api/quick-tasks', (window.workspaceHeaders && window.workspaceHeaders()) || {}); } catch (e) {}
-      return JSON.stringify({ flights: flights, tasks: tasks });
-    } catch (e) {
-      return JSON.stringify({ error: String((e && (e.message || e.code)) || e), stage: stage });
+    private static var cacheKey: String { "mufc.flight-list.v1:\(NativeAuth.shared.uid ?? ""):\(NativeSession.today)" }
+
+    init() {
+        // Today's list from last time, so the page is never empty while it refreshes (like flights.js).
+        if let data = UserDefaults.standard.data(forKey: Self.cacheKey),
+           let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+            flights = list.map { Flight(raw: $0) }
+            loaded = true
+        }
     }
-    """
 
     func start() {
         Task { await refresh(force: false) }
@@ -490,16 +530,16 @@ final class NativeFlightsModel: ObservableObject {
         }
     }
 
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+    }
+
     private func retry(after seconds: Double) {
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
             await self.refresh(force: false)
         }
-    }
-
-    func stop() {
-        timer?.invalidate()
-        timer = nil
     }
 
     func refresh(force: Bool) async {
@@ -508,69 +548,53 @@ final class NativeFlightsModel: ObservableObject {
         if force { refreshing = true }
         defer { running = false; refreshing = false }
         do {
-            let text = try await WebNavigator.shared.runInPage(Self.script, arguments: ["force": force])
-            guard let object = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else {
-                throw NativeFlightsError.message("Unable to read flight list.")
+            let response = try await NativeAPI.request("/flights" + (force ? "?refresh=1" : ""))
+            if !response.ok || response.object["error"] != nil {
+                throw NativeAPI.Failure.message(response.errorMessage ?? "Unable to read flight logs.")
             }
-            if object["pending"] != nil || object["signedOut"] != nil {
-                // The web page is still starting (or sends the person to sign in); try again shortly.
-                if !loaded { retry(after: 0.8) }
-                return
+            guard let list = response.object["flights"] as? [[String: Any]] else {
+                throw NativeAPI.Failure.message("Unable to read flight list.")
             }
-            if let error = object["error"] as? String {
-                throw NativeFlightsError.message("\(error) (\(object["stage"] as? String ?? "?"))")
-            }
-            let response = object["flights"] as? [String: Any] ?? [:]
-            let status = response["status"] as? Int ?? 0
-            let body = (try? JSONSerialization.jsonObject(with: Data((response["body"] as? String ?? "").utf8))) as? [String: Any] ?? [:]
-            if status >= 400 || body["error"] != nil {
-                throw NativeFlightsError.message(body["error"] as? String ?? "Unable to read flight logs.")
-            }
-            guard let list = body["flights"] as? [[String: Any]] else { throw NativeFlightsError.message("Unable to read flight list.") }
             flights = list.map { Flight(raw: $0) }
             message = nil
             failures = 0
-            if let tasksResponse = object["tasks"] as? [String: Any], tasksResponse["status"] as? Int == 200,
-               let tasksBody = (try? JSONSerialization.jsonObject(with: Data((tasksResponse["body"] as? String ?? "").utf8))) as? [String: Any],
-               let list = tasksBody["tasks"] as? [[String: Any]] {
-                tasks = list.compactMap { item in
-                    guard let id = item["id"] as? String, let label = item["label"] as? String else { return nil }
-                    return QuickTask(id: id, label: label)
-                }
-            } else {
-                tasks = []
+            if let data = try? JSONSerialization.data(withJSONObject: list) {
+                UserDefaults.standard.set(data, forKey: Self.cacheKey)
             }
+            // Briefing tasks every 20 s, like flight-briefing.js.
+            if force || tasksTick % 2 == 0 { await refreshTasks() }
+            tasksTick += 1
+        } catch NativeAPI.Failure.signedOut {
+            loaded = true
+            WebNavigator.shared.nativeSignedOutLocally()
+            return
         } catch {
-            // A read can fail while the web page underneath is loading or the phone is waking up:
-            // try again quietly a few times before showing the error.
             failures += 1
             if failures < 4 {
                 retry(after: [1.0, 2.0, 4.0][failures - 1])
                 if !loaded || !flights.isEmpty { return }
             }
-            message = Self.describe(error)
+            message = error.localizedDescription
         }
         loaded = true
     }
 
-    /// WebKit reports a page exception only as "A JavaScript exception occurred"; add its own text.
-    private static func describe(_ error: Error) -> String {
-        let info = (error as NSError).userInfo
-        if let text = info["WKJavaScriptExceptionMessage"] as? String, !text.isEmpty {
-            return "JavaScript: \(text)"
+    private func refreshTasks() async {
+        guard let response = try? await NativeAPI.request("/briefing-api/quick-tasks"), response.ok,
+              let list = response.object["tasks"] as? [[String: Any]] else {
+            tasks = []
+            return
         }
-        return error.localizedDescription
+        tasks = list.compactMap { item in
+            guard let id = item["id"] as? String, let label = item["label"] as? String else { return nil }
+            return QuickTask(id: id, label: label)
+        }
     }
 
     /// Same as the web page: remember the flight for Boarding, then open the scanner.
     func enterBoarding(_ flight: Flight) {
-        Task {
-            _ = try? await WebNavigator.shared.runInPage("""
-            if (window.setMufcFlight) window.setMufcFlight(Object.assign({}, flight, { source: 'current' }));
-            location.assign('/scan.html');
-            return 'ok';
-            """, arguments: ["flight": flight.raw])
-        }
+        NativeSession.select(flight.raw)
+        WebNavigator.shared.load(path: "/scan.html")
     }
 }
 
@@ -663,8 +687,8 @@ struct NativeFlightsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         // The page title is also the quiet way back to the web page.
         .contentShape(Rectangle())
-        .onLongPressGesture { nav.flightsWebVersion = true }
-        .accessibilityAction(named: "Web version") { nav.flightsWebVersion = true }
+        .onLongPressGesture { nav.showWebVersion() }
+        .accessibilityAction(named: "Web version") { nav.showWebVersion() }
     }
 
     @ViewBuilder private func content(width: CGFloat) -> some View {
@@ -682,7 +706,7 @@ struct NativeFlightsView: View {
                     .multilineTextAlignment(.center)
                     .lineSpacing(5)
                 if model.message != nil {
-                    Button("Web version") { nav.flightsWebVersion = true }
+                    Button("Web version") { nav.showWebVersion() }
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(Self.hex(0xcee1fb))
                 }
@@ -960,3 +984,42 @@ struct FlightServiceIcon: Shape {
         return path
     }
 }
+
+// MARK: - Native page routing
+
+/// Pages of the site that have a native SwiftUI version in the app.
+enum NativePage: Hashable {
+    case flights, boarding, bab, transit240, missFlight, cbsForm
+
+    init?(path: String) {
+        switch path {
+        case "/flights.html", "/flights": self = .flights
+        case "/scan.html", "/scan": self = .boarding
+        case "/m-board.html", "/m-board": self = .bab
+        case "/240.html", "/240": self = .transit240
+        case "/contact-form.html", "/contact-form": self = .missFlight
+        case "/cbs-form.html", "/cbs-form": self = .cbsForm
+        default: return nil
+        }
+    }
+
+    /// Light pages (the pearl-white boarding and form pages) get dark status bar text.
+    var isLight: Bool { self != .flights }
+}
+
+struct NativePageView: View {
+    let page: NativePage
+    @ObservedObject var nav: WebNavigator
+
+    var body: some View {
+        switch page {
+        case .flights: NativeFlightsView(nav: nav)
+        case .boarding: NativeBoardingView(nav: nav)
+        case .bab: NativeBABView(nav: nav)
+        case .transit240: NativeTransit240View(nav: nav)
+        case .missFlight: NativeMissFlightView(nav: nav)
+        case .cbsForm: NativeCBSFormView(nav: nav)
+        }
+    }
+}
+

@@ -16,6 +16,11 @@
 		504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC3101FED79650016851F /* LaunchScreen.storyboard */; };
 		50B271D11FEDC1A000F3C39B /* public in Resources */ = {isa = PBXBuildFile; fileRef = 50B271D01FEDC1A000F3C39B /* public */; };
 		9575E845302683A8004C1ED7 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E844302683A6004C1ED7 /* App.swift */; };
+		9575E9013026900000000005 /* NativeCBSForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E9023026900000000005 /* NativeCBSForm.swift */; };
+		9575E9013026900000000004 /* NativeMissFlight.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E9023026900000000004 /* NativeMissFlight.swift */; };
+		9575E9013026900000000003 /* Native240.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E9023026900000000003 /* Native240.swift */; };
+		9575E9013026900000000002 /* NativeBoarding.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E9023026900000000002 /* NativeBoarding.swift */; };
+		9575E9013026900000000001 /* NativeBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E9023026900000000001 /* NativeBridge.swift */; };
 		9575E847302683C1004C1ED7 /* CapacitorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E846302683BC004C1ED7 /* CapacitorView.swift */; };
 		9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E848302683D5004C1ED7 /* SceneDelegate.swift */; };
 /* End PBXBuildFile section */
@@ -32,6 +37,11 @@
 		504EC3131FED79650016851F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		50B271D01FEDC1A000F3C39B /* public */ = {isa = PBXFileReference; lastKnownFileType = folder; path = public; sourceTree = "<group>"; };
 		9575E844302683A6004C1ED7 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
+		9575E9023026900000000005 /* NativeCBSForm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeCBSForm.swift; sourceTree = "<group>"; };
+		9575E9023026900000000004 /* NativeMissFlight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeMissFlight.swift; sourceTree = "<group>"; };
+		9575E9023026900000000003 /* Native240.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Native240.swift; sourceTree = "<group>"; };
+		9575E9023026900000000002 /* NativeBoarding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeBoarding.swift; sourceTree = "<group>"; };
+		9575E9023026900000000001 /* NativeBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeBridge.swift; sourceTree = "<group>"; };
 		9575E846302683BC004C1ED7 /* CapacitorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapacitorView.swift; sourceTree = "<group>"; };
 		9575E848302683D5004C1ED7 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -69,6 +79,11 @@
 			children = (
 				9575E846302683BC004C1ED7 /* CapacitorView.swift */,
 				9575E844302683A6004C1ED7 /* App.swift */,
+				9575E9023026900000000005 /* NativeCBSForm.swift */,
+				9575E9023026900000000004 /* NativeMissFlight.swift */,
+				9575E9023026900000000003 /* Native240.swift */,
+				9575E9023026900000000002 /* NativeBoarding.swift */,
+				9575E9023026900000000001 /* NativeBridge.swift */,
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
 				9575E848302683D5004C1ED7 /* SceneDelegate.swift */,
@@ -165,6 +180,11 @@
 			buildActionMask = 2147483647;
 			files = (
 				9575E845302683A8004C1ED7 /* App.swift in Sources */,
+				9575E9013026900000000005 /* NativeCBSForm.swift in Sources */,
+				9575E9013026900000000004 /* NativeMissFlight.swift in Sources */,
+				9575E9013026900000000003 /* Native240.swift in Sources */,
+				9575E9013026900000000002 /* NativeBoarding.swift in Sources */,
+				9575E9013026900000000001 /* NativeBridge.swift in Sources */,
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				9575E847302683C1004C1ED7 /* CapacitorView.swift in Sources */,
 				9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */,
