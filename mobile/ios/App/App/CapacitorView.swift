@@ -113,6 +113,8 @@ final class MUFCBridgeViewController: CAPBridgeViewController {
                                                injectionTime: .atDocumentStart, forMainFrameOnly: true))
         controller?.addUserScript(WKUserScript(source: AppStyle.script,
                                                injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        controller?.addUserScript(WKUserScript(source: AppStyle.pagesScript,
+                                               injectionTime: .atDocumentStart, forMainFrameOnly: true))
         controller?.addUserScript(WKUserScript(source: NativePush.script,
                                                injectionTime: .atDocumentStart, forMainFrameOnly: true))
         controller?.addUserScript(WKUserScript(source: MUFCDevicePlugin.fetchShim,
@@ -713,10 +715,11 @@ enum AppStyle {
     static let css = "body.airport-scene.flight-glass-page{background:#08172a url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0MDAgODYwIiBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJ4TWlkWU1pZCBzbGljZSI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJiIiB4MT0iMCIgeTE9IjAiIHgyPSIwIiB5Mj0iMSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjMDgxNzJhIi8+PHN0b3Agb2Zmc2V0PSIuNDUiIHN0b3AtY29sb3I9IiMwYTFhMmMiLz48c3RvcCBvZmZzZXQ9Ii44IiBzdG9wLWNvbG9yPSIjMTAzMjRiIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMWQ1Njc1Ii8+PC9saW5lYXJHcmFkaWVudD48cmFkaWFsR3JhZGllbnQgaWQ9ImciIGN4PSIuOSIgY3k9Ii4xOCIgcj0iLjciPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzNmN2VhNiIgc3RvcC1vcGFjaXR5PSIuNDUiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMzZjdlYTYiIHN0b3Atb3BhY2l0eT0iMCIvPjwvcmFkaWFsR3JhZGllbnQ+PHJhZGlhbEdyYWRpZW50IGlkPSJoIiBjeD0iLjIiIGN5PSIxIiByPSIuOCI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjNWZiNGRjIiBzdG9wLW9wYWNpdHk9Ii4zNSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzVmYjRkYyIgc3RvcC1vcGFjaXR5PSIwIi8+PC9yYWRpYWxHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9InMiIHgxPSIwIiB5MT0iMCIgeDI9IjEiIHkyPSIwIj48c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiNiZmU2ZmYiIHN0b3Atb3BhY2l0eT0iMCIvPjxzdG9wIG9mZnNldD0iLjU1IiBzdG9wLWNvbG9yPSIjYmZlNmZmIiBzdG9wLW9wYWNpdHk9Ii41NSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iI2JmZTZmZiIgc3RvcC1vcGFjaXR5PSIuMSIvPjwvbGluZWFyR3JhZGllbnQ+PGZpbHRlciBpZD0iZiI+PGZlR2F1c3NpYW5CbHVyIHN0ZERldmlhdGlvbj0iNiIvPjwvZmlsdGVyPjxmaWx0ZXIgaWQ9ImYyIj48ZmVHYXVzc2lhbkJsdXIgc3RkRGV2aWF0aW9uPSIxLjIiLz48L2ZpbHRlcj48L2RlZnM+PHJlY3Qgd2lkdGg9IjQwMCIgaGVpZ2h0PSI4NjAiIGZpbGw9InVybCgjYikiLz48cmVjdCB3aWR0aD0iNDAwIiBoZWlnaHQ9Ijg2MCIgZmlsbD0idXJsKCNnKSIvPjxyZWN0IHdpZHRoPSI0MDAiIGhlaWdodD0iODYwIiBmaWxsPSJ1cmwoI2gpIi8+PHBhdGggZD0iTS0yMCAzMzBDOTAgMzAwIDIxMCAyNTAgMjgwIDE3MFMzODAgNDAgNDMwIDEwVi0xMEgtMjBaIiBmaWxsPSIjMmM1ZDgyIiBvcGFjaXR5PSIuMjIiLz48cGF0aCBkPSJNLTIwIDMwMEMxMjAgMjgwIDI0MCAyMjAgMzEwIDE0MCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjOWZkM2Y1IiBzdHJva2Utd2lkdGg9IjE0IiBvcGFjaXR5PSIuMTIiIGZpbHRlcj0idXJsKCNmKSIvPjxwYXRoIGQ9Ik0tMjAgMzAwQzEyMCAyODAgMjQwIDIyMCAzMTAgMTQwUzQwMCA0MCA0MzAgMjAiIGZpbGw9Im5vbmUiIHN0cm9rZT0idXJsKCNzKSIgc3Ryb2tlLXdpZHRoPSIxLjQiIGZpbHRlcj0idXJsKCNmMikiLz48cGF0aCBkPSJNNjAgMzYwQzE3MCAzMzAgMjgwIDI1MCA0MzAgMjEwIiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjcykiIHN0cm9rZS13aWR0aD0iLjgiIG9wYWNpdHk9Ii42Ii8+PHBhdGggZD0iTS0yMCA4NjBWNjkwQzkwIDY0MCAyMzAgNTYwIDQzMCA0NzBWODYwWiIgZmlsbD0iIzJhNmE4ZiIgb3BhY2l0eT0iLjI4Ii8+PHBhdGggZD0iTS0yMCA3MjBDMTEwIDY2MCAyNTAgNTgwIDQzMCA0ODAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2E5ZGNmZiIgc3Ryb2tlLXdpZHRoPSIxNiIgb3BhY2l0eT0iLjE0IiBmaWx0ZXI9InVybCgjZikiLz48cGF0aCBkPSJNLTIwIDcyMEMxMTAgNjYwIDI1MCA1ODAgNDMwIDQ4MCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJ1cmwoI3MpIiBzdHJva2Utd2lkdGg9IjEuNiIgZmlsdGVyPSJ1cmwoI2YyKSIvPjxwYXRoIGQ9Ik0tMjAgNzgwQzE0MCA3MzAgMjgwIDY4MCA0MzAgNjQwIiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjcykiIHN0cm9rZS13aWR0aD0iMSIgb3BhY2l0eT0iLjciLz48cGF0aCBkPSJNLTIwIDg0MEMxMjAgODAwIDI2MCA3OTAgNDMwIDc2MCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjY2RlZWZmIiBzdHJva2Utd2lkdGg9IjIyIiBvcGFjaXR5PSIuMTIiIGZpbHRlcj0idXJsKCNmKSIvPjwvc3ZnPg==') center/cover fixed no-repeat!important}" +
         "body.airport-scene.flight-glass-page::before,body.airport-scene.flight-glass-page::after{content:none!important;background:none!important}" +
         "html.mufc-rs [data-filter=\"all\"]{display:none!important}" +
+        "html.mufc-lbs body{background:linear-gradient(180deg,#eef4ff 0%,#e3ecfb 100%)!important}html.mufc-lbs header{background:transparent!important;box-shadow:none!important;border:0!important}html.mufc-lbs .nav-kicker,html.mufc-lbs .sidebar-toggle,html.mufc-lbs .sidebar-action-label{display:none!important}html.mufc-lbs .page-tabs{display:grid!important;grid-template-columns:repeat(3,1fr);gap:4px;overflow:visible!important;margin:6px 12px 0!important;padding:8px 6px!important;border:1px solid #ffffffe6;border-radius:20px;background:linear-gradient(180deg,#ffffffd9,#f1f5fdc7);box-shadow:inset 0 1px #fff,0 8px 22px #3a5a9a1f}html.mufc-lbs .page-tabs>.page-tab:not(#open-cases-tab):not(#worldtracer-tab):not(#add-baggage-tab){display:none!important}html.mufc-lbs .page-tab{display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:0!important;width:auto!important;height:auto!important;margin:0!important;padding:4px 2px 8px!important;border:0!important;border-radius:0!important;background:none!important;box-shadow:none!important;color:#14254a!important;font-weight:700!important;position:relative}html.mufc-lbs .page-tab .page-tab-icon{width:34px!important;height:34px!important;margin:0!important;background:none!important;box-shadow:none!important;border:0!important}html.mufc-lbs .page-tab .page-tab-icon img{width:32px!important;height:32px!important}html.mufc-lbs .page-tab .page-tab-label{font-size:15px!important;line-height:1.1;white-space:nowrap;display:block!important}html.mufc-lbs .page-tab .zh{display:none!important}html.mufc-lbs .page-tab.is-active{color:#1f63d8!important}html.mufc-lbs .page-tab.is-active:after{content:'';position:absolute;left:18%;right:18%;bottom:0;height:3px;border-radius:3px;background:#2a6ee0}html.mufc-lbs main.wrap{padding:12px 12px 110px!important}html.mufc-lbs main.wrap>.card{border-radius:24px!important;border:1px solid #ffffffe6!important;background:linear-gradient(180deg,#ffffffe0,#f3f7fee0)!important;box-shadow:inset 0 1px #fff,0 10px 26px #3a5a9a1c!important;padding:18px 14px 20px!important}html.mufc-lbs .case-dashboard-head{display:block!important}html.mufc-lbs .case-dashboard-head h1,html.mufc-lbs main.wrap>.card>h1{font-size:30px!important;font-weight:800!important;color:#0f1f44!important;margin:0 0 14px!important}html.mufc-lbs .case-dashboard-head h1 .zh{display:none!important}html.mufc-lbs .case-search-wrap{display:block!important;width:100%!important}html.mufc-lbs .case-search-wrap input{width:100%!important;height:46px!important;border-radius:14px!important;font-size:16px!important}html.mufc-lbs .case-summary-cards{display:grid!important;grid-template-columns:repeat(3,1fr)!important;gap:10px!important;margin:16px 0 8px!important}html.mufc-lbs .case-stat-card{display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:6px!important;min-height:0!important;height:auto!important;padding:16px 6px 14px!important;border:1px solid #ffffffe6!important;border-radius:18px!important;background:linear-gradient(180deg,#fff,#f2f6fd)!important;box-shadow:inset 0 1px #fff,0 6px 16px #3a5a9a1a!important;text-align:center!important}html.mufc-lbs .case-stat-card.is-active{border:2px solid #2f79e6!important;background:linear-gradient(180deg,#f3f8ff,#d9e8ff)!important;box-shadow:0 8px 20px #2f79e62e!important}html.mufc-lbs .case-stat-card .case-stat-icon{position:static!important;margin:0!important;width:38px!important;height:38px!important;background:none!important;box-shadow:none!important}html.mufc-lbs .case-stat-card .case-stat-heading,html.mufc-lbs .case-stat-card .case-stat-subtitle{position:static!important;display:block!important;font-size:15px!important;font-weight:800!important;color:#0f1f44!important;text-align:center!important;margin:0!important;line-height:1.15}html.mufc-lbs .case-stat-card .case-stat-count{position:static!important;font-size:34px!important;font-weight:800!important;color:#0f1f44!important;line-height:1!important;margin:0!important}html.mufc-lbs .open-case-group{border:0!important;background:none!important;box-shadow:none!important;padding:0!important;margin-top:8px!important}html.mufc-lbs .open-case-group-head{display:flex!important;align-items:center;gap:8px;padding:10px 2px 12px!important;border-bottom:1px solid #dfe6f3;margin-bottom:14px}html.mufc-lbs .open-case-group-head h2{display:flex!important;align-items:center;gap:8px;font-size:18px!important;font-weight:800!important;color:#0f1f44!important;margin:0!important}html.mufc-lbs .open-case-group-head h2 img{width:28px!important;height:28px!important}html.mufc-lbs .open-case-group-head .case-view-all{margin-left:auto!important;border:0!important;background:none!important;color:#1f63d8!important;font-weight:800!important;font-size:16px!important;box-shadow:none!important;padding:4px!important}html.mufc-lbs .sheet-shell{overflow:visible!important;border:0!important;background:none!important;box-shadow:none!important;max-height:none!important}html.mufc-lbs table.cbs-sheet{display:block!important;width:100%!important;min-width:0!important;border:0!important;background:none!important}html.mufc-lbs table.cbs-sheet colgroup,html.mufc-lbs table.cbs-sheet thead{display:none!important}html.mufc-lbs table.cbs-sheet tbody{display:block!important}html.mufc-lbs tr.case-summary-row{display:flex!important;flex-direction:column;position:relative;margin:0 0 14px;border:1px solid #ffffffe6;border-radius:20px;background:#fff;box-shadow:0 8px 20px #3a5a9a1f;overflow:hidden;-webkit-mask:radial-gradient(circle 11px at 0 94px,#0000 98%,#000) left/51% 100% no-repeat,radial-gradient(circle 11px at 100% 94px,#0000 98%,#000) right/51% 100% no-repeat}html.mufc-lbs tr.case-summary-row>td{display:flex!important;align-items:center;gap:12px;width:auto!important;margin:0 18px;padding:12px 0!important;border:0!important;border-top:1px solid #e8edf6!important;background:none!important;font-size:16px!important;color:#0f1f44!important;text-align:left!important;white-space:normal!important}html.mufc-lbs tr.case-summary-row>td:before{content:attr(data-label);flex:0 0 46%;font-weight:500;color:#26365a}html.mufc-lbs tr.case-summary-row>td{font-weight:800}html.mufc-lbs tr.case-summary-row>td.mufc-tag{order:-1;display:block!important;margin:0;padding:16px 18px 18px 84px!important;border:0!important;border-bottom:2px dashed #9cc0f1!important;background:linear-gradient(120deg,#dceaff,#f4f8ff 70%)!important;font-size:30px!important;letter-spacing:.5px;min-height:88px;position:relative}html.mufc-lbs tr.case-summary-row>td.mufc-tag:before{content:'Bag Tag';display:block;font-size:15px;font-weight:600;color:#26365a;letter-spacing:0;margin-bottom:2px}html.mufc-lbs tr.case-summary-row>td.mufc-tag:after{content:'';position:absolute;left:20px;top:22px;width:46px;height:46px;background:url('/assets/cbs-icons/on-hand.webp') center/contain no-repeat}html.mufc-lbs tr.case-summary-row>td.mufc-tag+td{border-top:0!important}html.mufc-lbs tr.case-summary-row>td.mufc-tag *{font-size:inherit!important;font-weight:800!important;color:#0f1f44!important;background:none!important;border:0!important;padding:0!important}html.mufc-lbs tr.case-summary-row[aria-expanded=true]{border-color:#2f79e6;box-shadow:0 0 0 2px #2f79e6,0 8px 20px #2f79e62e}html.mufc-lbs tr.case-detail-row{display:block!important;margin:-6px 0 18px}html.mufc-lbs tr.case-detail-row[hidden]{display:none!important}html.mufc-lbs tr.case-detail-row>td{display:block!important;padding:0!important;border:0!important;background:none!important}html.mufc-lbs .case-detail-layout{display:flex!important;flex-direction:column!important;gap:14px!important;padding:0!important}html.mufc-lbs .case-progress-column,html.mufc-lbs .case-detail-right{width:auto!important;max-width:none!important;min-width:0!important;position:static!important;height:auto!important;max-height:none!important}html.mufc-lbs .case-detail-right{display:flex!important;flex-direction:column!important;gap:14px!important}html.mufc-lbs .case-detail-right>*{margin:0!important;border-radius:20px!important}html.mufc-lbs .unresolved-update,html.mufc-lbs form.case-update{display:grid!important;grid-template-columns:1fr!important;gap:10px!important;padding:16px!important;background:#fff!important;border:1px solid #e6ecf7!important;box-shadow:0 6px 16px #3a5a9a14!important}html.mufc-lbs .unresolved-update label,html.mufc-lbs .unresolved-update-fields,html.mufc-lbs .unresolved-update-fields label{display:block!important;width:auto!important;grid-column:auto!important}html.mufc-lbs .unresolved-update input,html.mufc-lbs .unresolved-update select,html.mufc-lbs .unresolved-update textarea{width:100%!important;min-height:46px;font-size:16px!important;border-radius:12px!important}html.mufc-lbs .unresolved-update .actions,html.mufc-lbs .unresolved-update .actions button{width:100%!important}html.mufc-lbs .unresolved-update .actions button{min-height:48px;border-radius:14px!important;font-size:17px!important}html.mufc-lbs textarea,html.mufc-lbs input,html.mufc-lbs select{font-size:16px!important}html.mufc-lbs .list-pagination{display:flex!important;justify-content:center;gap:8px;flex-wrap:wrap}html.mufc-lbs .case-stat-card>*{align-self:center!important;justify-self:center!important;text-align:center!important;width:auto!important}html.mufc-lbs .open-case-group-head h2:before{content:'';width:28px;height:28px;flex:none;background:url('/assets/cbs-icons/passenger.webp') center/contain no-repeat}html.mufc-lbs .open-case-group-head h2:has(img):before{display:none}html.mufc-lbs #on-hand-group .open-case-group-head h2:before{background-image:url('/assets/cbs-icons/on-hand.webp')}html.mufc-lbs #bag-room-unload-group .open-case-group-head h2:before{background-image:url('/assets/cbs-icons/bag-room.webp')}html.mufc-lbs [data-case-title-count]{font-size:18px!important;font-weight:800!important;color:#0f1f44!important}html.mufc-lbs #bag-room-unload-group tr.case-summary-row>td.mufc-tag:after{background-image:url('/assets/cbs-icons/bag-room.webp')}html.mufc-lbs #cases-output tr.case-summary-row>td.mufc-tag:after{background-image:url('/assets/cbs-icons/passenger.webp')}html.mufc-lbs tr.case-detail-row,html.mufc-lbs tr.case-detail-row>td{height:auto!important;max-height:none!important;min-height:0!important;overflow:visible!important}html.mufc-lbs tr.case-summary-row>td{height:auto!important;min-height:0!important}html.mufc-lbs .case-progress-column,html.mufc-lbs .tracking-workspace{padding:16px!important;border-radius:20px!important;background:#fff!important;border:1px solid #e6ecf7!important;box-shadow:0 6px 16px #3a5a9a14!important}html.mufc-lbs .case-progress-column .tracking-workspace{padding:0!important;border:0!important;box-shadow:none!important}html.mufc-lbs .on-hand-status{display:flex!important;flex-direction:column;align-items:flex-start;gap:4px}html.mufc-lbs .unresolved-update label,html.mufc-lbs .unresolved-update-fields label{display:flex!important;flex-direction:column!important;align-items:stretch!important;gap:6px!important;margin:0!important}html.mufc-lbs .unresolved-update label>span{text-align:left!important;width:auto!important;font-size:13px!important}html.mufc-lbs .unresolved-update-fields{display:flex!important;flex-direction:column!important;gap:10px!important}html.mufc-lbs .case-progress-column *{overflow-wrap:anywhere;min-width:0}html.mufc-lbs .case-progress-column [class*=tracking-step],html.mufc-lbs .case-progress-column li{max-width:100%!important;box-sizing:border-box}html.mufc-lbs .case-progress-column *{white-space:normal!important;text-overflow:clip!important}html.mufc-report .service-topbar nav,html.mufc-report .flight-switch,html.mufc-report .report-intro .back-home,html.mufc-report .report-intro .eyebrow,html.mufc-report .report-intro p,html.mufc-report a.report-download[href*=\"mufc-report\"],html.mufc-report #report-sales-mode{display:none!important}html.mufc-report .report-intro{padding-bottom:4px!important}html.mufc-report .report-mode-actions{display:grid!important;grid-template-columns:1fr 1fr!important;gap:10px!important;margin:0 0 18px!important}html.mufc-report .report-mode-actions>button{width:100%!important;min-width:0!important;height:56px!important;margin:0!important;padding:0 8px!important;font-size:15px!important;white-space:normal!important;line-height:1.15!important}html.mufc-report form.report-form{display:grid!important;grid-template-columns:1fr 1fr!important;gap:14px 10px!important;align-items:end!important}html.mufc-report form.report-form .report-field{display:flex!important;flex-direction:column!important;gap:6px!important;min-width:0!important;width:auto!important;margin:0!important;grid-column:auto!important;grid-row:auto!important}html.mufc-report form.report-form .report-field>span{margin:0!important;line-height:1.2!important}html.mufc-report form.report-form :is(input,select){box-sizing:border-box!important;width:100%!important;min-width:0!important;max-width:100%!important;height:52px!important;margin:0!important;font-size:16px!important;-webkit-appearance:none;appearance:none;text-align:left!important}html.mufc-report form.report-form input[type=date]::-webkit-date-and-time-value{text-align:left}html.mufc-report form.report-form .report-run{grid-column:1/-1!important;width:100%!important;height:52px!important;margin:4px 0 0!important}html.mufc-report .report-actions-row{display:grid!important;grid-template-columns:1fr 1fr!important;gap:10px!important}html.mufc-report .report-actions-row>button{width:100%!important;min-width:0!important;height:52px!important;margin:0!important}html.mufc-report .report-actions-row>button[hidden]{display:none!important}html.mufc-report .report-shell{padding-bottom:110px!important}html.mufc-report .report-actions-row:has(#report-pdf-download[hidden]) #report-download{grid-column:1/-1}html.mufc-report form.report-form .report-run{font-size:17px!important}html.mufc-report .mufc-range-hidden{display:none!important}html.mufc-report .mufc-range{grid-column:1/-1;display:flex;flex-direction:column;gap:6px;min-width:0}html.mufc-report .mufc-range-label{font-size:13px;font-weight:600;color:#c9d6ee}html.mufc-report .mufc-range-button{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:10px!important;width:100%!important;height:52px!important;padding:0 16px!important;border:1.5px solid #3b7be0!important;border-radius:12px!important;background:#fff!important;color:#123a73!important;font:600 16px -apple-system,system-ui,sans-serif!important;box-shadow:0 0 0 3px #3b7be033!important;text-align:left!important}html.mufc-report .mufc-range-button svg{flex:none!important;color:#2563c9!important}.mufc-cal-scrim{position:fixed!important;inset:0!important;z-index:2147483600!important;display:flex!important;align-items:flex-end!important;justify-content:center!important;background:#0a142866!important;-webkit-backdrop-filter:blur(2px)!important;backdrop-filter:blur(2px)!important}.mufc-cal{width:100%!important;max-width:440px!important;box-sizing:border-box!important;padding:18px 16px calc(env(safe-area-inset-bottom) + 18px)!important;border-radius:24px 24px 0 0!important;background:#fff!important;color:#1b2a44!important;font-family:-apple-system,system-ui,sans-serif!important;box-shadow:0 -10px 40px #0a14284d!important}.mufc-cal-head{display:flex!important;align-items:center!important;justify-content:space-between!important;padding:0 4px 12px!important;border-bottom:1px solid #e8edf5!important}.mufc-cal-head strong{font-size:20px!important;font-weight:800!important;color:#1d5fb4!important}.mufc-cal-head button{width:40px!important;height:40px!important;border:0!important;border-radius:20px!important;background:none!important;font-size:26px!important;color:#5a6b86!important}.mufc-cal-grid{display:grid!important;grid-template-columns:repeat(7,1fr)!important;row-gap:6px!important;padding:12px 0 8px!important}.mufc-cal-dow{text-align:center!important;font-size:13px!important;color:#8692a6!important;padding-bottom:6px!important}.mufc-cal-day{position:relative!important;height:44px!important;border:0!important;background:none!important;padding:0!important;font:500 17px -apple-system,system-ui,sans-serif!important;color:#1b2a44!important}.mufc-cal-day b{position:relative!important;z-index:1!important;display:inline-grid!important;place-items:center!important;width:40px!important;height:40px!important;border-radius:20px!important;font-weight:inherit!important}.mufc-cal-day.in-range{background:#e5efff!important;color:#1d5fb4!important}.mufc-cal-day.is-start:not(.is-end){background:linear-gradient(90deg,transparent 50%,#e5efff 50%)!important}.mufc-cal-day.is-end:not(.is-start){background:linear-gradient(90deg,#e5efff 50%,transparent 50%)!important}.mufc-cal-day.is-start b,.mufc-cal-day.is-end b{background:#1d5fb4!important;color:#fff!important;font-weight:800!important}.mufc-cal-day.is-today b:after{content:''!important;position:absolute!important;bottom:4px!important;left:50%!important;width:4px!important;height:4px!important;margin-left:-2px!important;border-radius:2px!important;background:currentColor!important}.mufc-cal-quick{display:flex!important;gap:18px!important;padding:8px 4px 14px!important;border-top:1px solid #e8edf5!important}.mufc-cal-quick button{border:0!important;background:none!important;padding:6px 0!important;font:500 16px -apple-system,system-ui,sans-serif!important;color:#1d5fb4!important}.mufc-cal-foot{display:grid!important;grid-template-columns:1fr 1fr!important;gap:12px!important}.mufc-cal-foot button{height:50px!important;border-radius:12px!important;font:600 17px -apple-system,system-ui,sans-serif!important}.mufc-cal-cancel{border:1px solid #d9dfe9!important;background:#f2f4f8!important;color:#2b3950!important}.mufc-cal-ok{border:0!important;background:#1d5fb4!important;color:#fff!important}html.mufc-report form.report-form .report-field.mufc-range-hidden{display:none!important}html.mufc-report form.report-form>*{order:5}html.mufc-report form.report-form>.report-field:has(#report-flight){order:1}html.mufc-report form.report-form>.report-keyword-field{order:2}html.mufc-report form.report-form>.mufc-range{order:3}html.mufc-report form.report-form>.report-run{order:6}" +
         "html.mufc-flights .flight-actions{display:none!important}" +
         "html,body{overflow-x:hidden!important;max-width:100%}" +
         "body[data-workspace-page=\"profile\"] section[aria-labelledby=\"profile-pbb-title\"],body[data-workspace-page=\"profile\"] .profile-emergency-panel{display:none!important}" +
-        "html.mufc-briefing .briefing-roster.mufc-roster{display:block!important;position:fixed!important;z-index:2147483000;top:0;bottom:0;left:0;width:min(78vw,320px);max-height:none!important;margin:0;padding:calc(env(safe-area-inset-top) + 18px) 14px 110px!important;border-radius:0 22px 22px 0!important;overflow:auto;transform:translateX(-105%);transition:transform .22s ease;background:linear-gradient(160deg,#f7f9fe,#e8eef9)!important;box-shadow:12px 0 30px #1b2f5a33}html.mufc-roster-open .briefing-roster.mufc-roster{transform:none}.mufc-roster-scrim{position:fixed;inset:0;z-index:2147482999;background:#0d1a3355;opacity:0;pointer-events:none;transition:opacity .22s}html.mufc-roster-open .mufc-roster-scrim{opacity:1;pointer-events:auto}html.mufc-briefing .briefing-roster.mufc-roster .roster-person{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}.mufc-drag-ghost{position:fixed;z-index:2147483600;pointer-events:none;padding:8px 14px;border-radius:14px;background:#fff;box-shadow:0 10px 28px #1b2f5a55;font:600 15px -apple-system,sans-serif;color:#1b315d;transform:translate(-50%,-120%)}html.mufc-briefing .drag-over{outline:2px dashed #3a72c9!important;outline-offset:2px}" +
+        "html.mufc-briefing .briefing-roster.mufc-roster{display:block!important;position:fixed!important;z-index:2147483000;top:0;bottom:0;left:0;width:auto!important;max-width:200px!important;min-width:0!important;max-height:none!important;margin:0;padding:calc(env(safe-area-inset-top) + 12px) 8px 110px 10px!important;border-radius:0 22px 22px 0!important;overflow:auto;transform:translateX(-105%);transition:transform .22s ease;background:linear-gradient(160deg,#f7f9fe,#e8eef9)!important;box-shadow:12px 0 30px #1b2f5a33}html.mufc-roster-open .briefing-roster.mufc-roster{transform:none}.mufc-roster-scrim{display:none!important}html.mufc-briefing .mufc-roster h2{font-size:15px!important;margin:0 0 2px!important}html.mufc-briefing .mufc-roster #roster-date{font-size:11px!important;margin:0 0 8px!important}html.mufc-briefing .mufc-roster #roster-people>*{display:flex!important;align-items:center!important;gap:5px!important;margin:0 0 6px!important}html.mufc-briefing .mufc-roster .roster-person{flex:1 1 auto!important;width:auto!important;min-width:0!important;gap:6px!important;padding:5px 8px 5px 5px!important;font-size:14px!important;line-height:1.1!important}html.mufc-briefing .mufc-roster .roster-person img,html.mufc-briefing .mufc-roster .roster-person .avatar,html.mufc-briefing .mufc-roster .roster-person>:first-child{width:26px!important;height:26px!important;min-width:26px!important;font-size:10px!important}html.mufc-briefing .mufc-roster .roster-person span{white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;max-width:96px!important}html.mufc-briefing .mufc-roster .roster-shift{flex:none!important;min-width:26px!important;height:26px!important;padding:0 4px!important;font-size:12px!important;line-height:26px!important;border-radius:7px!important}.mufc-roster-toggle{position:fixed;z-index:2147483001;top:42%;left:0;width:28px;height:64px;padding:0;border:1px solid #ffffffe6;border-left:0;border-radius:0 14px 14px 0;background:linear-gradient(180deg,#2f6fd8,#1d4fae);color:#fff;font:700 22px/1 -apple-system,sans-serif;box-shadow:4px 4px 14px #1b2f5a40;transition:left .22s ease}html.mufc-briefing .briefing-roster.mufc-roster .roster-person{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}.mufc-drag-ghost{position:fixed;z-index:2147483600;pointer-events:none;padding:8px 14px;border-radius:14px;background:#fff;box-shadow:0 10px 28px #1b2f5a55;font:600 15px -apple-system,sans-serif;color:#1b315d;transform:translate(-50%,-120%)}html.mufc-briefing .drag-over{outline:2px dashed #3a72c9!important;outline-offset:2px}" +
         "html.mufc-flights nav.flight-services{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important}" +
         "html.mufc-flights nav.flight-services>a{display:flex!important}" +
         // Workspace pages (Briefing, Schedule, Read & Sign, Admin): no top menu row and no
@@ -724,6 +727,126 @@ enum AppStyle {
         "body.workspace-glass .home-topbar .top-nav,body.workspace-glass .home-topbar .menu-toggle,[data-page-permissions]{display:none!important}" +
         // ...and no empty row where that menu was.
         "body.workspace-glass .home-topbar{grid-template-rows:auto!important;min-height:0!important;row-gap:0!important;padding-bottom:7px!important}"
+
+    // LBS (case cards) and Report (layout + date range picker) in the app only.
+    static let pagesScript = """
+(function () {
+  var p = location.pathname.toLowerCase();
+  if (/\\/reports?(\\.html)?\\/?$/.test(p)) { document.documentElement.classList.add('mufc-report'); return; }
+  if (!/\\/(?:cbs|lbs)(\\.html)?\\/?$/.test(p)) return;
+  document.documentElement.classList.add('mufc-lbs');
+  var label = function (root) {
+    (root || document).querySelectorAll('table.cbs-sheet').forEach(function (table) {
+      var heads = Array.prototype.map.call(table.querySelectorAll('thead th'), function (th) { return th.textContent.trim(); });
+      table.querySelectorAll('tr.case-summary-row').forEach(function (tr) {
+        Array.prototype.forEach.call(tr.children, function (td, i) {
+          var name = heads[i] || '';
+          if (td.getAttribute('data-label') !== name) td.setAttribute('data-label', name);
+          td.classList.toggle('mufc-tag', /^bag tag$/i.test(name));
+        });
+      });
+    });
+  };
+  var run = function () { label(); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run); else run();
+  new MutationObserver(function () { clearTimeout(run.t); run.t = setTimeout(run, 30); }).observe(document.documentElement, { childList: true, subtree: true });
+})();
+(function () {
+  if (!/\\/report(s)?(\\.html)?\\/?$/i.test(location.pathname)) return;
+  var MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+  var ymd = function (d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+  var parse = function (s) { var m = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(s || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
+  var nice = function (d) { return d ? MONTHS[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear() : ''; };
+  var icon = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
+  var fromIn = function () { return document.getElementById('report-from'); };
+  var toIn = function () { return document.getElementById('report-to'); };
+  function setValue(input, value) {
+    if (!input || input.value === value) return;
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  function paint() {
+    var btn = document.querySelector('.mufc-range-button span');
+    if (!btn) return;
+    var a = parse((fromIn() || {}).value), b = parse((toIn() || {}).value);
+    btn.textContent = a ? (b && ymd(b) !== ymd(a) ? nice(a) + ' – ' + nice(b) : nice(a)) : 'Select dates';
+  }
+  function ensure() {
+    var f = fromIn(), t = toIn();
+    if (!f || !t) return;
+    var field = f.closest('label');
+    if (!field) return;
+    var range = document.querySelector('.mufc-range');
+    if (!range || range.nextElementSibling !== field) {
+      if (range) range.remove();
+      range = document.createElement('div');
+      range.className = 'mufc-range';
+      range.innerHTML = '<span class="mufc-range-label">Date range</span><button type="button" class="mufc-range-button"><span></span>' + icon + '</button>';
+      field.parentNode.insertBefore(range, field);
+      range.querySelector('button').addEventListener('click', open);
+    }
+    field.classList.add('mufc-range-hidden');
+    var tf = t.closest('label'); if (tf) tf.classList.add('mufc-range-hidden');
+    paint();
+  }
+  var state = null;
+  function open() {
+    var a = parse(fromIn().value) || new Date(), b = parse(toIn().value) || a;
+    state = { start: a, end: b, view: new Date(b.getFullYear(), b.getMonth(), 1) };
+    var sheet = document.createElement('div');
+    sheet.className = 'mufc-cal-scrim';
+    sheet.innerHTML = '<div class="mufc-cal" role="dialog" aria-label="Choose dates"><div class="mufc-cal-head"><button type="button" data-nav="-1" aria-label="Previous month">‹</button><strong></strong><button type="button" data-nav="1" aria-label="Next month">›</button></div><div class="mufc-cal-grid"></div><div class="mufc-cal-quick"><button type="button" data-quick="today">Today</button><button type="button" data-quick="7">Last 7 days</button><button type="button" data-quick="month">This month</button></div><div class="mufc-cal-foot"><button type="button" class="mufc-cal-cancel">Cancel</button><button type="button" class="mufc-cal-ok">Confirm</button></div></div>';
+    document.body.appendChild(sheet);
+    sheet.addEventListener('click', function (e) {
+      var el = e.target.closest('button');
+      if (e.target === sheet || (el && el.classList.contains('mufc-cal-cancel'))) { sheet.remove(); return; }
+      if (!el) return;
+      if (el.dataset.nav) { state.view = new Date(state.view.getFullYear(), state.view.getMonth() + (+el.dataset.nav), 1); draw(sheet); return; }
+      if (el.dataset.day) {
+        var d = parse(el.dataset.day);
+        if (state.picking) { if (d < state.start) { state.end = state.start; state.start = d; } else state.end = d; state.picking = false; }
+        else { state.start = d; state.end = d; state.picking = true; }
+        draw(sheet); return;
+      }
+      if (el.dataset.quick) {
+        var now = new Date(); now = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        if (el.dataset.quick === 'today') { state.start = now; state.end = now; }
+        else if (el.dataset.quick === '7') { state.start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6); state.end = now; }
+        else { state.start = new Date(now.getFullYear(), now.getMonth(), 1); state.end = now; }
+        state.picking = false; state.view = new Date(state.end.getFullYear(), state.end.getMonth(), 1); draw(sheet); return;
+      }
+      if (el.classList.contains('mufc-cal-ok')) {
+        setValue(fromIn(), ymd(state.start)); setValue(toIn(), ymd(state.end || state.start));
+        sheet.remove(); paint();
+      }
+    });
+    draw(sheet);
+  }
+  function draw(sheet) {
+    var v = state.view, y = v.getFullYear(), m = v.getMonth();
+    sheet.querySelector('.mufc-cal-head strong').textContent = y + ' / ' + MONTHS[m];
+    var lead = (new Date(y, m, 1).getDay() + 6) % 7, days = new Date(y, m + 1, 0).getDate();
+    var today = ymd(new Date()), s = ymd(state.start), e = ymd(state.end || state.start);
+    var html = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(function (d) { return '<span class="mufc-cal-dow">' + d + '</span>'; }).join('');
+    for (var i = 0; i < lead; i++) html += '<span></span>';
+    for (var d = 1; d <= days; d++) {
+      var key = y + '-' + pad(m + 1) + '-' + pad(d), cls = 'mufc-cal-day';
+      if (key > s && key < e) cls += ' in-range';
+      if (key === s) cls += ' is-start';
+      if (key === e) cls += ' is-end';
+      if (key === today) cls += ' is-today';
+      html += '<button type="button" class="' + cls + '" data-day="' + key + '"><b>' + d + '</b></button>';
+    }
+    sheet.querySelector('.mufc-cal-grid').innerHTML = html;
+  }
+  var go = function () { ensure(); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
+  new MutationObserver(function () { clearTimeout(go.t); go.t = setTimeout(go, 40); }).observe(document.documentElement, { childList: true, subtree: true });
+  document.addEventListener('change', function (e) { if (e.target === fromIn() || e.target === toIn()) paint(); }, true);
+})();
+"""
 
     static let script = """
     (function () {
@@ -762,7 +885,7 @@ enum AppStyle {
         };
         new MutationObserver(fill).observe(document.documentElement, { childList: true, subtree: true });
       }
-      // Briefing: swiping right opens Today's Team; people can be dragged from it (and
+      // Briefing: an arrow on the left edge opens Today's Team; people are dragged from it (and
       // between assignments) with a long press, reusing the page's own drag and drop.
       var briefing = /^\\/briefing(\\.html)?\\/?$/.test(path);
       if (briefing) document.documentElement.classList.add('mufc-briefing');
@@ -778,11 +901,30 @@ enum AppStyle {
         }
         return el;
       };
+      var toggle = null;
       var rosterOpen = function (open) {
-        if (open && !roster()) return false;
+        var el = roster();
+        if (open && !el) return false;
         document.documentElement.classList.toggle('mufc-roster-open', open);
+        if (toggle) {
+          toggle.textContent = open ? '\\u2039' : '\\u203a';
+          toggle.setAttribute('aria-expanded', String(open));
+          toggle.style.left = open && el ? Math.round(el.getBoundingClientRect().width) + 'px' : '0';
+        }
         return true;
       };
+      if (briefing) (function addToggle() {
+        if (!document.body || !document.querySelector('.briefing-roster')) { setTimeout(addToggle, 300); return; }
+        toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'mufc-roster-toggle';
+        toggle.setAttribute('aria-label', "Today's Team");
+        toggle.textContent = '\\u203a';
+        toggle.addEventListener('click', function () {
+          rosterOpen(!document.documentElement.classList.contains('mufc-roster-open'));
+        });
+        document.body.appendChild(toggle);
+      })();
       if (briefing) (function () {
         var hold = 0, drag = null, ghost = null, dt = null, over = null, sx = 0, sy = 0;
         function target(x, y) {
@@ -808,8 +950,6 @@ enum AppStyle {
             ghost.textContent = (el.textContent || '').replace(/[×✕]/g, '').trim();
             ghost.style.left = sx + 'px'; ghost.style.top = sy + 'px'; document.body.appendChild(ghost);
             if (navigator.vibrate) navigator.vibrate(10);
-            // Slide Today's Team away so the assignments are visible.
-            if (el.closest('.mufc-roster')) rosterOpen(false);
           }, 280);
         }, { passive: true });
         document.addEventListener('touchmove', function (e) {
@@ -851,14 +991,12 @@ enum AppStyle {
           // Anywhere on the left half, except where the finger is scrolling sideways,
           // drawing a signature or editing text.
           edge = x0 < innerWidth * 0.5 && !blocked(e.target) && !(e.target.closest && e.target.closest('[draggable="true"]'));
-          active = edge || document.body.classList.contains('sidebar-open') || document.documentElement.classList.contains('mufc-roster-open');
+          active = edge || document.body.classList.contains('sidebar-open');
         }, { passive: true });
         document.addEventListener('touchend', function (e) {
           if (!active) return; active = false;
           var t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
           if (Math.abs(dy) > 60 || Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 2) return;
-          if (briefing && document.documentElement.classList.contains('mufc-roster-open')) { if (dx < 0) rosterOpen(false); return; }
-          if (briefing && dx > 0 && edge && rosterOpen(true)) return;
           var menu = document.querySelector('.menu-toggle'), open = document.body.classList.contains('sidebar-open');
           if (dx > 0 && edge && !open) { if (menu) menu.click(); else if (history.length > 1) history.back(); }
           else if (dx < 0 && open) { var scrim = document.querySelector('.sidebar-scrim'); if (scrim) scrim.click(); else if (menu) menu.click(); }
