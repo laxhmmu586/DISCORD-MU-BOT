@@ -7,8 +7,8 @@ const colors={K:'#ffff00',D:'#ffff00',C:'#99ff00',CL:'#77933c',FL:'#3333ff',F:'#
 const fail=(message,status=400)=>{throw Object.assign(Error(message),{status});};
 const excluded=row=>[row?.name,row?.nickname].some(value=>['DEMOHAS','HASOPSRAMP'].includes(String(value||'').toUpperCase().replace(/[^A-Z0-9]/g,'')));
 const allowed=row=>Boolean(row&&!row.mergedInto&&(row.isServerOwner||require('./serverOwners').isOwner(row.loginId)||!excluded(row)&&groups.belongs(row,{station:'LAX',account:'MU'})&&!groups.isHeadquarter(row)));
-// @mu.com logins other than the owner accounts (lax@mu.com, lake@mu.com) never see Schedule.
-const externalMu=user=>{const email=String(user?.email||'').trim().toLowerCase();return /^[^@\s]+@mu\.com$/.test(email)&&!['lax@mu.com','lake@mu.com'].includes(email);};
+// @mu.com logins other than lake@mu.com never see Schedule.
+const externalMu=user=>{const email=String(user?.email||'').trim().toLowerCase();return /^[^@\s]+@mu\.com$/.test(email)&&email!=='lake@mu.com';};
 const canEdit=(user,row)=>require('../public/employee-permissions').allowed(row,'schedule.edit');
 function date(value){if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value)||!Number.isFinite(Date.parse(value))||new Date(value).toISOString().slice(0,10)!==value)fail('Choose a valid date.');return value;}
 function registerStaffSchedule(app,{employees,profiles,authenticate=require('./pbbAuth').authenticate,sync:provided,env=process.env,now=()=>new Date()}){
