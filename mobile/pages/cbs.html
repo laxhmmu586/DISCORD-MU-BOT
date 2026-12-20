@@ -858,6 +858,61 @@
       paintActivityAvatars();
     }
     new MutationObserver(() => { clearTimeout(activityAvatarTimer); activityAvatarTimer = setTimeout(loadActivityAvatars, 150); }).observe(document.body, { childList:true, subtree:true });
+    // Show each person's nickname (preferred name) wherever LBS names who did something.
+    const nicknameCache = new Map(); // raw name -> nickname, '' when unknown
+    const nicknameSeen = new WeakMap();
+    const nicknamePending = new Set();
+    const nicknamePatterns = [/((?:Updated by|Comment by|更新人|留言人)\s*[:：]\s*)([^|·\n]+?)(\s*(?:[|·]|$))/g];
+    function nicknameTexts() {
+      const root = document.querySelector('main') || document.body, out = [];
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (nicknameSeen.get(node) === node.nodeValue || !node.nodeValue.trim()) continue;
+        if (node.parentElement?.closest('input,textarea,select,script,style')) continue;
+        out.push(node);
+      }
+      return out;
+    }
+    function namesIn(node) {
+      const names = [], text = node.nodeValue;
+      nicknamePatterns.forEach((re) => { re.lastIndex = 0; let m; while ((m = re.exec(text))) names.push(m[2].trim()); });
+      const meta = node.parentElement?.closest('.activity-meta');
+      if (meta) { const parts = text.split(' · '); if (parts.length > 1) names.push(parts.at(-1).trim()); }
+      return names.filter((n) => n && !/^system$/i.test(n) && !/^\d/.test(n));
+    }
+    function paintNicknames(nodes) {
+      nodes.forEach((node) => {
+        let text = node.nodeValue;
+        nicknamePatterns.forEach((re) => { text = text.replace(re, (all, pre, who, post) => { const nick = nicknameCache.get(who.trim()); return nick ? pre + nick + post : all; }); });
+        if (node.parentElement?.closest('.activity-meta')) {
+          const parts = text.split(' · '), last = parts.length > 1 ? parts.at(-1).trim() : '';
+          const nick = last && nicknameCache.get(last);
+          if (nick) { parts[parts.length - 1] = nick; text = parts.join(' · '); }
+        }
+        if (text !== node.nodeValue) node.nodeValue = text;
+        if (namesIn(node).every((n) => nicknameCache.has(n) && !nicknamePending.has(n))) nicknameSeen.set(node, node.nodeValue);
+      });
+    }
+    let nicknameTimer = 0, nicknameRetryAt = 0;
+    async function loadNicknames() {
+      const nodes = nicknameTexts(), wanted = new Set();
+      nodes.forEach((node) => namesIn(node).forEach((n) => { if (!nicknameCache.has(n)) wanted.add(n); }));
+      const missing = Date.now() < nicknameRetryAt ? [] : [...wanted].slice(0, 60);
+      if (missing.length) {
+        missing.forEach((n) => { nicknameCache.set(n, ''); nicknamePending.add(n); });
+        let ok = false;
+        try {
+          const response = await fetch(`${apiBase}/cbs-avatars?${missing.map((who) => 'who=' + encodeURIComponent(who)).join('&')}`, { cache:'no-store' });
+          const people = response.ok ? await response.json() : {};
+          Object.entries(people.names || {}).forEach(([who, name]) => { nicknameCache.set(who, String(name)); nicknameCache.set(String(name), String(name)); });
+          ok = response.ok;
+        } catch {}
+        missing.forEach((n) => { nicknamePending.delete(n); if (!ok) nicknameCache.delete(n); });
+        if (!ok) { nicknameRetryAt = Date.now() + 30000; paintNicknames(nodes); setTimeout(loadNicknames, 30500); return; }
+      }
+      paintNicknames(nodes);
+    }
+    new MutationObserver(() => { clearTimeout(nicknameTimer); nicknameTimer = setTimeout(loadNicknames, 200); }).observe(document.body, { childList:true, subtree:true, characterData:true });
     document.addEventListener('click', async (event) => {
       const button = event.target.closest('[data-email-preview]');
       if (!button || button.getAttribute('aria-busy') === 'true') return;
@@ -1465,7 +1520,7 @@
         const activityHtml = caseActivityHtml(onHandActivityItems(row, allUpdateEvents, active), { kind:'onhand', id:active?.rowNumber || '', canComment:Boolean(active) });
         const expandKey = `unresolved-${row.rowNumber}`, isExpanded = (window._expandedUnresolved || new Set()).has(expandKey);
         const recordTabs = recordTabsHtml(allUpdateEvents, `unresolved-${row.rowNumber}`);
-        const historyHtml = resolvedHistory.length ? `<section class="unresolved-history"><h3>History</h3>${resolvedHistory.map((item) => `<p><strong>${escapeHtml(item.resolution || 'Completed')}</strong> · ${escapeHtml(item.resolvedAt ? new Date(item.resolvedAt).toLocaleString() : '')}${item.resolutionNote ? `<br>${escapeHtml(item.resolutionNote)}` : ''}</p>`).join('')}</section>` : '';
+        const historyHtml = resolvedHistory.length ? `<section class="unresolved-history"><h3>History</h3>${resolvedHistory.map((item) => `<p><strong>${escapeHtml(item.resolution || 'Completed')}</strong> · ${escapeHtml(item.resolvedAt ? new Date(item.resolvedAt).toLocaleString() : '')}${item.resolutionNote ? `<br>${String(item.resolutionNote).split(/\s*\|\s*/).filter(Boolean).map(escapeHtml).join('<br>')}` : ''}</p>`).join('')}</section>` : '';
         const recordPanelHtml = recordTabs ? `<section class="record-panel-card"><h3>Records</h3>${recordTabs}</section>` : '';
         const closed = !active && showClosed ? row : null;
         const matchedCase = active ? matchingPassengerCaseForOnHand(active) : null;
