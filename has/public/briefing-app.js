@@ -1,11 +1,12 @@
 /* Phone-size Briefing in the MUFC app's look (same rules the iOS app injects); the top menu
    row folds into the side menu (menu button, or swipe right on the left half). Wider screens
-   keep the website look. Inactive inside the iOS app, which brings its own copy. */
+   keep the website layout in the app's colours, cards, buttons and fonts. Inactive inside the iOS app, which brings its own copy. */
 (function () {
   if (document.getElementById('mufc-app-style')) return;
   var narrow = window.matchMedia('(max-width: 820px)');
   if (narrow.addEventListener) narrow.addEventListener('change', function () { location.reload(); });
-  if (!narrow.matches) return;
+  /* Wider screens: the website layout, in the app's colours, cards, buttons and fonts. */
+  if (!narrow.matches) { document.documentElement.classList.add('mufc-briefing-desk'); return; }
   document.documentElement.classList.add('mufc-briefing', 'mufc-briefing-web');
   var briefing = true;
   var ready = function (fn) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fn); else fn(); };

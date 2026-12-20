@@ -9,3 +9,57 @@ html.mufc-briefing .briefing-actions>#briefing-status:not([data-state=error]){di
 /* Phone browsers: no top menu row (the side menu holds it: menu button or swipe right). */
 html.mufc-briefing-web body.workspace-glass .home-topbar .top-nav,html.mufc-briefing-web [data-page-permissions]{display:none!important}
 html.mufc-briefing-web body.workspace-glass .home-topbar{grid-template-rows:auto!important;min-height:0!important;height:auto!important;row-gap:0!important;flex-wrap:nowrap!important}
+/* Wider screens (html.mufc-briefing-desk): website layout, app colours, cards, buttons and fonts
+   (the visual declarations of the rules above, without the phone layout). */
+html.mufc-briefing-desk #briefing-clear{color:#d43c3c!important}
+html.mufc-briefing-desk .briefing-actions>#briefing-status{color:transparent!important}
+html.mufc-briefing-desk .briefing-mobile-tabs{border:1px solid #e3eaf5!important;border-radius:16px!important;background:#fff!important;box-shadow:0 2px 10px #1d3c6a10!important}
+html.mufc-briefing-desk .briefing-mobile-tabs>button{border:0!important;border-bottom:3px solid transparent!important;border-radius:0!important;background:none!important;box-shadow:none!important;color:#5b6e8c!important;font:600 15px -apple-system,system-ui,sans-serif!important}
+html.mufc-briefing-desk .briefing-mobile-tabs>button[aria-selected=true]{color:#1d5fb4!important;border-bottom-color:#1d5fb4!important;font-weight:800!important}
+html.mufc-briefing-desk .briefing-panel .briefing-card{border:1px solid #e3eaf5!important;border-radius:18px!important;background:#fff!important;box-shadow:0 4px 16px #1d3c6a12!important}
+html.mufc-briefing-desk .briefing-panel input:not([type=checkbox]):not([type=radio]),html.mufc-briefing-desk .briefing-panel textarea,html.mufc-briefing-desk .briefing-panel select{background-color:#f7f9fd!important;border:1px solid #dfe6f1!important;border-radius:10px!important;color:#14233d!important;font-weight:700!important;box-shadow:none!important}
+html.mufc-briefing-desk .flight-information{background:none!important;border:0!important;box-shadow:none!important}
+html.mufc-briefing-desk .flight-fields>label:not([hidden]){border:1px solid #e3eaf5!important;border-radius:14px!important;background:#fff!important;box-shadow:0 2px 10px #1d3c6a10!important;color:#33425c!important;font:600 13px -apple-system,system-ui,sans-serif!important}
+html.mufc-briefing-desk .flight-fields>label:has(#briefing-flight){border:0!important;border-radius:16px 0 0 16px!important;background:#0f2a5a!important;color:transparent!important;box-shadow:0 6px 18px #0f2a5a40!important}
+html.mufc-briefing-desk .flight-fields>label:has(#etab-gate){border:0!important;border-left:1px solid #ffffff40!important;border-radius:0 16px 16px 0!important;background:linear-gradient(90deg,#0f2a5a,#1d4d9a)!important;color:#dfe8f7!important;box-shadow:0 6px 18px #0f2a5a40!important}
+html.mufc-briefing-desk .flight-fields>label:has(#briefing-flight) input,html.mufc-briefing-desk .flight-fields>label:has(#etab-gate) input{border:0!important;background:transparent!important;font-weight:800!important}
+html.mufc-briefing-desk .flight-fields>label:has(#briefing-flight) input{color:#fff!important;-webkit-text-fill-color:#fff!important}
+html.mufc-briefing-desk .flight-fields>label:has(#etab-gate) input{color:#f5d38a!important;-webkit-text-fill-color:#f5d38a!important}
+html.mufc-briefing-desk .booking-row{border:1px solid #e8eef7!important;border-radius:12px!important;background:#fbfcff!important}
+html.mufc-briefing-desk .booking-row.booking-heading{border:0!important;background:none!important;color:#6b7a92!important;font:600 12px -apple-system,system-ui,sans-serif!important}
+html.mufc-briefing-desk .booking-row>strong{border-radius:10px!important;background:#e3eefc!important;color:#1d3c6a!important}
+html.mufc-briefing-desk .assignment-switch{border-radius:14px!important;background:#eef2f8!important}
+html.mufc-briefing-desk .assignment-switch>button{border:0!important;border-radius:10px!important;background:transparent!important;color:#4a5b78!important;font:700 14px -apple-system,system-ui,sans-serif!important}
+html.mufc-briefing-desk .assignment-switch>button[aria-selected=true]{background:#1d5fb4!important;color:#fff!important;box-shadow:0 4px 10px #1d5fb440!important}
+html.mufc-briefing-desk .duty-fields>label:not([hidden]){border:0!important;border-bottom:1px solid #edf1f7!important;border-radius:0!important;background:none!important;box-shadow:none!important;color:#1c2b45!important;font:700 15px -apple-system,system-ui,sans-serif!important}
+html.mufc-briefing-desk .assignment-cell{background:none!important;border:0!important}
+html.mufc-briefing-desk .assignment-cell input{font-weight:500!important}
+html.mufc-briefing-desk .assignment-person{border:1px solid #dfe6f1!important;border-radius:16px!important;background:#fff!important;box-shadow:0 1px 4px #1d3c6a14!important;color:#14233d!important;font:700 14px -apple-system,system-ui,sans-serif!important}
+html.mufc-briefing-desk .assignment-person .briefing-person-avatar{border-radius:50%!important}
+html.mufc-briefing-desk .assignment-person .briefing-person-avatar img{border-radius:50%!important}
+html.mufc-briefing-desk .assignment-add{border:1px solid #cfd9e8!important;border-radius:50%!important;background:#fff!important;color:#2b3d5c!important;font:600 18px/1 -apple-system,system-ui,sans-serif!important}
+html.mufc-briefing-desk .counter-assignment:not([hidden]){border-radius:12px!important}
+html.mufc-briefing-desk #gate-assignments .gate-role{border:0!important;background:none!important;box-shadow:none!important}
+html.mufc-briefing-desk #gate-assignments .gate-role textarea{border:0!important;background:transparent!important;color:#1c2b45!important;-webkit-text-fill-color:#1c2b45!important;font:700 15px/1.2 -apple-system,system-ui,sans-serif!important;box-shadow:none!important}
+html.mufc-briefing-desk .gate-control-dialog .briefing-card{border:1px solid #e3eaf5!important;border-radius:18px!important;background:#fff!important;box-shadow:0 4px 16px #1d3c6a12!important}
+html.mufc-briefing-desk .gate-control-inputs>section:first-child>label{color:#1c2b45!important;font:600 15px -apple-system,system-ui,sans-serif!important}
+html.mufc-briefing-desk .gate-control-inputs>section:first-child input,html.mufc-briefing-desk .gate-delay-inputs input{background:#fff url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%236b7a92%22%20stroke-width%3D%222%22%3E%3Cpath%20d%3D%22M4%2020h4L19%209l-4-4L4%2016z%22%2F%3E%3C%2Fsvg%3E") right 10px center/14px no-repeat!important;border:1px solid #cfd9e8!important;border-radius:10px!important;font:800 17px -apple-system,system-ui,sans-serif!important;color:#14233d!important}
+html.mufc-briefing-desk .gate-control-pax>label{border-radius:12px!important;background:#f1f6fd!important;color:#33425c!important;font:800 15px -apple-system,system-ui,sans-serif!important}
+html.mufc-briefing-desk .gate-control-pax input{border:0!important;background:transparent!important;font:800 26px -apple-system,system-ui,sans-serif!important;color:#14233d!important}
+html.mufc-briefing-desk .gate-delay-inputs input{font-weight:600!important}
+html.mufc-briefing-desk #gate-assignments>label:not([hidden]){border:0!important;border-bottom:1px solid #edf1f7!important;border-radius:0!important;background:none!important;box-shadow:none!important}
+html.mufc-briefing-desk .gate-control-dialog input:not([type=checkbox]),html.mufc-briefing-desk .gate-control-dialog textarea{background-color:#fff!important;border:1px solid #cfd9e8!important;border-radius:10px!important;box-shadow:none!important;color:#14233d!important}
+html.mufc-briefing-desk .gate-control-dialog .gate-control-inputs>section:first-child>label{font-weight:600!important}
+html.mufc-briefing-desk .gate-control-dialog .gate-control-inputs>section:first-child input,html.mufc-briefing-desk .gate-control-dialog .gate-delay-inputs input{background:#fff url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%236b7a92%22%20stroke-width%3D%222%22%3E%3Cpath%20d%3D%22M4%2020h4L19%209l-4-4L4%2016z%22%2F%3E%3C%2Fsvg%3E") right 9px center/13px no-repeat!important}
+html.mufc-briefing-desk .gate-control-dialog .gate-control-pax input{border:0!important;background:transparent!important}
+html.mufc-briefing-desk #gate-assignments>.gate-assignment-row{border:0!important;border-radius:0!important;background:none!important;box-shadow:none!important}
+html.mufc-briefing-desk #gate-assignments>.gate-assignment-row>label:not([hidden]){border:0!important;border-bottom:1px solid #edf1f7!important;background:none!important;box-shadow:none!important}
+html.mufc-briefing-desk body .gate-control-dialog .gate-control-pax label input[data-field]{background:transparent!important;background-color:transparent!important;border:0!important}
+html.mufc-briefing-desk #gate-assignments>.gate-assignment-row{border-bottom:1px solid #edf1f7!important}
+html.mufc-briefing-desk #gate-assignments>.gate-assignment-row>label:not([hidden]){border-bottom:0!important}
+html.mufc-briefing-desk .drag-over{outline:2px dashed #3a72c9!important}
+html.mufc-briefing-desk .flight-information .flight-fields>label:has(#etab-gate){border:0!important;box-shadow:none!important}
+html.mufc-briefing-desk .flight-information .flight-fields>label:has(#etab-gate){background:radial-gradient(170px 24px at 96% 104%,#3b9bffd9,#3b9bff00 72%),linear-gradient(90deg,#0f2a5a,#2560bd)!important}
+html.mufc-briefing-desk .flight-information .flight-fields>label:has(#briefing-flight){border:0!important;box-shadow:none!important}
+html.mufc-briefing-desk .flight-information .flight-fields>label:has(#briefing-flight) input,html.mufc-briefing-desk .flight-information .flight-fields>label:has(#etab-gate) input{border:0!important;box-shadow:none!important}
+html.mufc-briefing-desk .flight-fields>label:has(#briefing-flight),html.mufc-briefing-desk .flight-fields>label:has(#etab-gate){border-radius:12px!important;border-left:0!important;color:#dfe8f7!important}
