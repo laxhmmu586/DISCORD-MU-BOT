@@ -324,6 +324,9 @@ final class WebNavigator: ObservableObject {
     /// loaded for it: native pages fetch their own data (NativeAPI).
     @Published private(set) var nativePath: String?
 
+    /// The query of the address the native page was opened with (e.g. quick=… on Briefing).
+    @Published private(set) var nativeQuery: [String: String] = [:]
+
     /// The page the person switched to its web version (long press on a native page's title);
     /// cleared when they leave it, so the next visit is native again.
     @Published var webVersionPath: String? {
@@ -352,6 +355,7 @@ final class WebNavigator: ObservableObject {
     /// Shows the native version of a site page.
     func showNative(_ url: URL) {
         nativePath = url.path.lowercased()
+        nativeQuery = Dictionary((URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
         pageHidesTabs = false
         updateInset()
     }
@@ -995,6 +999,7 @@ struct FlightServiceIcon: Shape {
 /// Pages of the site that have a native SwiftUI version in the app.
 enum NativePage: Hashable {
     case flights, boarding, bab, transit240, missFlight, cbsForm
+    case briefing, schedule, readSign, lbs, baggage, report
 
     init?(path: String) {
         switch path {
@@ -1004,12 +1009,21 @@ enum NativePage: Hashable {
         case "/240.html", "/240": self = .transit240
         case "/contact-form.html", "/contact-form": self = .missFlight
         case "/cbs-form.html", "/cbs-form": self = .cbsForm
+        case "/read-sign.html", "/read-sign": self = .readSign
+        case "/report.html", "/report", "/reports.html", "/reports": self = .report
+        case "/baggage.html", "/baggage": self = .baggage
+        // Not routed yet (pages in progress): briefing, schedule, lbs.
         default: return nil
         }
     }
 
     /// Light pages (the pearl-white boarding and form pages) get dark status bar text.
-    var isLight: Bool { self != .flights }
+    var isLight: Bool {
+        switch self {
+        case .flights: return false
+        default: return true
+        }
+    }
 }
 
 struct NativePageView: View {
@@ -1024,6 +1038,12 @@ struct NativePageView: View {
         case .transit240: NativeTransit240View(nav: nav)
         case .missFlight: NativeMissFlightView(nav: nav)
         case .cbsForm: NativeCBSFormView(nav: nav)
+        case .briefing: NativeBriefingView(nav: nav)
+        case .schedule: NativeScheduleView(nav: nav)
+        case .readSign: NativeReadSignView(nav: nav)
+        case .lbs: NativeLBSView(nav: nav)
+        case .baggage: NativeBaggageView(nav: nav)
+        case .report: NativeReportView(nav: nav)
         }
     }
 }

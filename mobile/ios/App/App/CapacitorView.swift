@@ -1609,7 +1609,9 @@ enum AppStyle {
       })();
       // Swipe right on the left half: open the side menu (or go back where there is none).
       // Swipe left while the menu is open: close it.
-      (function () {
+      // Not on LBS: its own script opens its section menu, and going back there left LBS
+      // for the previously opened tab (Briefing or Schedule).
+      if (!/^\\/(?:cbs|lbs)(\\.html)?\\/?$/.test(path)) (function () {
         var x0 = 0, y0 = 0, edge = false, active = false;
         function blocked(node) {
           for (var n = node; n && n.nodeType === 1; n = n.parentElement) {

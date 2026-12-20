@@ -13,19 +13,32 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 
 主要代码：`ios/App/App/App.swift`（底部导航、Face ID 锁、状态栏颜色）、`ios/App/App/CapacitorView.swift`（各页面的 App 样式和脚本、设备签名、推送）、`pages/`（打包进 App 的 LBS 页面）。
 
+## 原生页面进度（接手前先看这里）
+
+> 换账号或换会话继续时：先 `git fetch` 并切到分支 `claude/project-thread-5ebjxi`，看这一节和 `git log`，不要重做已完成的页面。每做完一页就更新这一节并推送。
+
+- 分支：`claude/project-thread-5ebjxi`（有一个打开的 PR，每次推送 GitHub Actions 会在云端 Mac 自动编译检查，没有 Mac 也能看结果：`gh run list --workflow ios-app.yml`，失败看 `gh run view <id> --log-failed`）。
+- **已完成并接上路由**：Flights、登机扫描 Scan（Vision + AVFoundation 读 PDF417）、BAB、240、Miss FLT、CBS Form、Read & Sign、Report、Baggage。
+- **暂停（主人说先不做，仍显示网页版；`NativeBriefing.swift` / `NativeSchedule.swift` / `NativeLBS.swift` 是占位）**：Schedule、Briefing、LBS。主人没明确说继续之前不要写。
+  - Schedule 写了一半的代码在 `mobile/wip/NativeSchedule.swift.wip`（不参与编译）：已写完图标/形状、数据结构、`ScheduleModel`（加载、5 秒轮询 revision、申请收件箱、审批/拒绝、Request Off、Report Time、Come Late / Call Off、公告、Notice、Rules）。还没写：所有界面（头部、Quick Access、排班表和缎带、弹窗、日历）。继续时把它改名放回 `ios/App/App/NativeSchedule.swift`，写完界面再在 `App.swift` 的 `NativePage(path:)` 加 `/schedule` 路由。
+- 已修：LBS 页面左半边右滑会退回 Briefing / Schedule（App 的全局返回手势不再用于 LBS）。
+- **TestFlight**：2026-12-20 上传了 1.0.0 build 103（提交 `0e198f06`），包含以上已完成的原生页面。上传方法：GitHub → Actions → iOS app (MUFC) → Run workflow，选这个分支，填版本号，勾 upload（或 `gh workflow run ios-app.yml --ref claude/project-thread-5ebjxi -f version=1.0.0 -f upload=true`）。build 号自动加一。
+- 待真机确认：Scan 能否识别登机牌（如果还不行，问是纸质还是手机屏幕上的登机牌）、以上原生页面的样子和功能。
+- 规则：原生页面照网页版手机尺寸的 CSS 做（颜色、字号、圆角、间距直接取网页样式，不加网页没有的东西），接口和请求内容和网页版一样；切网页版的入口是长按标题。
+
 ## App 里现在有什么
 
 ### 导航
 - **底部玻璃导航条（5 个）**：Flights / Briefing / Schedule / Read & Sign / LBS。不在排班表里的账号看不到 Schedule。
-- **原生页面（SwiftUI）**：Flights、登机扫描（/scan.html）、BAB（/m-board.html）、240、Miss FLT（/contact-form.html）、CBS Form。样子照各自网页版的手机尺寸 CSS 做（加上 app 的样式覆盖），功能、接口、请求内容和网页版一样。打开这些页面时 app **不加载网页**（`CapacitorView.swift` 的 `AppScopePlugin` 拦下，`WebNavigator.nativePath`）；**长按页面标题**切到网页版，离开再回来又是原生。代码：`App.swift`（Flights、路由 `NativePage`）、`NativeBoarding.swift`、`Native240.swift`、`NativeMissFlight.swift`、`NativeCBSForm.swift`。
+- **原生页面（SwiftUI）**：Flights、登机扫描（/scan.html）、BAB（/m-board.html）、240、Miss FLT（/contact-form.html）、CBS Form、Read & Sign（/read-sign.html）、Report（/report.html）、Baggage（/baggage.html）。样子照各自网页版的手机尺寸 CSS 做（加上 app 的样式覆盖），功能、接口、请求内容和网页版一样。打开这些页面时 app **不加载网页**（`CapacitorView.swift` 的 `AppScopePlugin` 拦下，`WebNavigator.nativePath`）；**长按页面标题**切到网页版，离开再回来又是原生。代码：`App.swift`（Flights、路由 `NativePage`）、`NativeBoarding.swift`、`Native240.swift`、`NativeMissFlight.swift`、`NativeCBSForm.swift`、`NativeReadSign.swift`、`NativeReport.swift`、`NativeBaggage.swift`。
   - **登录和取数据（`NativeBridge.swift`）**：登录还是在网站登录页。每个网站页面加载后把 Firebase 登录（uid + refresh token + 当前 workspace 账号）报给 app，refresh token 存在这台 iPhone 的钥匙串（不同步、不备份）。原生页面用它向 Firebase 换 ID token，再用 `NativeAPI.request` 直接请求 api.mufcapp.net，带同样的 Authorization / X-Workspace-Account，并用设备密钥签名（和 MUFC Desktop 一样）。退出登录或 token 失效就回登录页。新版第一次打开时 app 还没有登录，会先显示一次网页版 Flights 拿到登录。
   - **选中的航班**：Flights 的 Enter Boarding 记住航班（`NativeSession`），登机扫描/BAB 的接口带 flightNo / flightDate；同时写进网页的 sessionStorage，切到网页版也知道航班。
   - Flights：GET /flights（每 10 秒，下拉 = refresh=1），GET /briefing-api/quick-tasks（每 20 秒），没有 Jet Bridge 图标。
-  - 登机扫描：相机读登机牌 PDF417（AVFoundation），NBRD 蜂窝、Check Total Nbrd、NBRD 表单、扫描失败排队重发（存在手机里，重启 app 也在）、实时状态（/cbs-scan/live-stream）。BOX 和 Emergency 还是网页。
+  - 登机扫描：相机读登机牌 PDF417（AVFoundation 和 Vision 两个识别器同时读，谁先读到用谁；相机自动放大，登机牌拿近也能对焦），NBRD 蜂窝、Check Total Nbrd、NBRD 表单、扫描失败排队重发（存在手机里，重启 app 也在）、实时状态（/cbs-scan/live-stream）。BOX 和 Emergency 还是网页。
   - BAB：Boarding / Infant、点 BN 标记登机、Refresh、清空当前航班（要确认）。
   - 240：扫登机牌、国籍、护照有效期、行程和日期、附件（相册 / 拍照 / 文件），POST /transit-240。
   - Miss FLT：中英切换、附件，POST /contact-form-submissions（和网页一样不带登录）。CBS Form：两张卡片打开 PIR 表单（网页）。
-- **侧栏菜单**：Briefing、Schedule、Read & Sign 去掉了顶部菜单行，在屏幕左半边往右滑打开侧栏，往左滑关闭。
+- **侧栏菜单**：（LBS 除外：LBS 的左半边右滑打开它自己的分区菜单，不会返回上一页）Briefing、Schedule、Read & Sign 去掉了顶部菜单行，在屏幕左半边往右滑打开侧栏，往左滑关闭。
 - **状态栏**：时间、电量那一条的颜色跟着页面顶部变，底部导航条下面也跟着页面底部的颜色，不再出现黑条。
 - 页面不能缩放；编辑完一个框，页面会自动回到原位。
 
