@@ -24,6 +24,10 @@ struct CapacitorApp: App {
                         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
                             SceneDelegateProxy.shared.handle(userActivity: activity)
                         }
+                    if nav.showsNativeFlights {
+                        NativeFlightsView(nav: nav)
+                            .transition(.opacity)
+                    }
                     if nav.showsTabs {
                         MUFCTabBar(nav: nav)
                             .padding(.horizontal, 16)
@@ -246,6 +250,7 @@ final class WebNavigator: ObservableObject {
                 let previous = self.path
                 self.path = AppScope.isSite(current) ? (current?.path.lowercased() ?? "") : ""
                 if self.path != previous { self.pageHidesTabs = false }
+                if !Self.isFlights(self.path) { self.flightsWebVersion = false }
                 if Self.isLogin(previous), !self.path.isEmpty, !Self.isLogin(self.path) {
                     self.offerFaceIDLogin()
                 }
@@ -306,8 +311,35 @@ final class WebNavigator: ObservableObject {
     }
 
     func open(_ tab: AppTab) {
+        if tab.title == "Flights" { flightsWebVersion = false }
         guard let url = URL(string: AppScope.site + tab.path) else { return }
         webView?.load(URLRequest(url: url))
+    }
+
+    // MARK: Native Flights
+
+    /// The person asked for the web Flights page (account menu, anything the native page lacks).
+    @Published var flightsWebVersion = false
+
+    static func isFlights(_ path: String) -> Bool { ["/flights.html", "/flights"].contains(path) }
+
+    /// The native Flights page covers the web one; the web page stays loaded underneath
+    /// and does the signed-in network calls for it.
+    var showsNativeFlights: Bool { Self.isFlights(path) && !flightsWebVersion && !pageHidesTabs }
+
+    /// Opens a page of the site in the web view.
+    func load(path: String) {
+        guard let url = URL(string: AppScope.site + path) else { return }
+        webView?.load(URLRequest(url: url))
+    }
+
+    /// Runs an async function body in the page (its Firebase sign-in and signed fetch).
+    /// The body must return a string.
+    @MainActor
+    func runInPage(_ body: String, arguments: [String: Any] = [:]) async throws -> String {
+        guard let webView = webView else { throw NativeFlightsError.message("The page is not ready yet.") }
+        let value = try await webView.callAsyncJavaScript(body, arguments: arguments, in: nil, contentWorld: .page)
+        return value as? String ?? ""
     }
 
     func isCurrent(_ tab: AppTab) -> Bool {
@@ -325,7 +357,7 @@ struct AppTab: Identifiable {
     static let all = [
         AppTab(title: "Flights", icon: "airplane", path: "/flights.html", matches: ["/flights.html", "/flights"]),
         AppTab(title: "Briefing", icon: "list.clipboard", path: "/briefing", matches: ["/briefing", "/briefing.html"]),
-        AppTab(title: "Schedule", icon: "calendar", path: "/schedule.html", matches: ["/schedule.html", "/schedule"]),
+        AppTab(title: "Schedule", icon: "calendar.day.timeline.left", path: "/schedule.html", matches: ["/schedule.html", "/schedule"]),
         AppTab(title: "Read & Sign", icon: "signature", path: "/read-sign", matches: ["/read-sign", "/read-sign.html"]),
         AppTab(title: "LBS", icon: "suitcase.fill", path: "/cbs.html", matches: ["/cbs.html", "/cbs", "/lbs", "/lbs.html"])
     ]
@@ -347,6 +379,7 @@ struct MUFCTabBar: View {
                         Image(systemName: tab.icon)
                             .font(.system(size: 21, weight: .semibold))
                             .symbolRenderingMode(.hierarchical)
+                            .frame(width: 30, height: 26)
                         Text(tab.title)
                             .font(.system(size: 11, weight: selected ? .semibold : .medium))
                             .lineLimit(1).minimumScaleFactor(0.8)
@@ -384,3 +417,330 @@ struct MUFCTabBar: View {
         .animation(.easeOut(duration: 0.18), value: nav.path)
     }
 }
+
+// MARK: - Native Flights page
+
+enum NativeFlightsError: LocalizedError {
+    case message(String)
+    var errorDescription: String? { if case .message(let text) = self { return text }; return nil }
+}
+
+/// Today's flights and briefing quick tasks, read through the web page so the
+/// sign-in token and approved-device signing are the same as on the website.
+@MainActor
+final class NativeFlightsModel: ObservableObject {
+    struct Flight: Identifiable {
+        let raw: [String: Any]
+        var flightNo: String { raw["flightNo"] as? String ?? "" }
+        var flightDate: String { raw["flightDate"] as? String ?? "" }
+        var id: String { flightNo + "|" + flightDate }
+    }
+    struct QuickTask: Identifiable {
+        let id: String
+        let label: String
+    }
+
+    @Published var flights: [Flight] = []
+    @Published var tasks: [QuickTask] = []
+    @Published var message: String?
+    @Published var loaded = false
+    @Published var refreshing = false
+
+    private var running = false
+    private var timer: Timer?
+
+    private static let script = """
+    if (!(window.firebase && firebase.apps && firebase.apps.length)) return JSON.stringify({ pending: true });
+    const user = await new Promise(resolve => { const off = firebase.auth().onAuthStateChanged(u => { off(); resolve(u); }); });
+    if (!user) return JSON.stringify({ signedOut: true });
+    const base = (window.MU_API_BASE || 'https://api.mufcapp.net').replace(/\\/$/, '');
+    const auth = { Authorization: 'Bearer ' + await user.getIdToken() };
+    const get = async (path, extra) => {
+      const r = await fetch(base + path, { cache: 'no-store', headers: Object.assign({}, extra || {}, auth) });
+      return { status: r.status, body: await r.text() };
+    };
+    const flights = await get('/flights' + (force ? '?refresh=1' : ''));
+    let tasks = null;
+    try { tasks = await get('/briefing-api/quick-tasks', (window.workspaceHeaders && window.workspaceHeaders()) || {}); } catch (e) {}
+    return JSON.stringify({ flights: flights, tasks: tasks });
+    """
+
+    func start() {
+        Task { await refresh(force: false) }
+        guard timer == nil else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+            Task { @MainActor in await self?.refresh(force: false) }
+        }
+    }
+
+    private func pendingRetry() {
+        guard !loaded else { return }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            await self.refresh(force: false)
+        }
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    func refresh(force: Bool) async {
+        if running { return }
+        running = true
+        if force { refreshing = true }
+        defer { running = false; refreshing = false }
+        do {
+            let text = try await WebNavigator.shared.runInPage(Self.script, arguments: ["force": force])
+            guard let object = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else {
+                throw NativeFlightsError.message("Unable to read flight list.")
+            }
+            if object["pending"] != nil || object["signedOut"] != nil {
+                // The web page is still starting (or sends the person to sign in); try again shortly.
+                pendingRetry()
+                return
+            }
+            let response = object["flights"] as? [String: Any] ?? [:]
+            let status = response["status"] as? Int ?? 0
+            let body = (try? JSONSerialization.jsonObject(with: Data((response["body"] as? String ?? "").utf8))) as? [String: Any] ?? [:]
+            if status >= 400 || body["error"] != nil {
+                throw NativeFlightsError.message(body["error"] as? String ?? "Unable to read flight logs.")
+            }
+            guard let list = body["flights"] as? [[String: Any]] else { throw NativeFlightsError.message("Unable to read flight list.") }
+            flights = list.map { Flight(raw: $0) }
+            message = nil
+            if let tasksResponse = object["tasks"] as? [String: Any], tasksResponse["status"] as? Int == 200,
+               let tasksBody = (try? JSONSerialization.jsonObject(with: Data((tasksResponse["body"] as? String ?? "").utf8))) as? [String: Any],
+               let list = tasksBody["tasks"] as? [[String: Any]] {
+                tasks = list.compactMap { item in
+                    guard let id = item["id"] as? String, let label = item["label"] as? String else { return nil }
+                    return QuickTask(id: id, label: label)
+                }
+            } else {
+                tasks = []
+            }
+        } catch {
+            message = error.localizedDescription
+        }
+        loaded = true
+    }
+
+    /// Same as the web page: remember the flight for Boarding, then open the scanner.
+    func enterBoarding(_ flight: Flight) {
+        Task {
+            _ = try? await WebNavigator.shared.runInPage("""
+            if (window.setMufcFlight) window.setMufcFlight(Object.assign({}, flight, { source: 'current' }));
+            location.assign('/scan.html');
+            return 'ok';
+            """, arguments: ["flight": flight.raw])
+        }
+    }
+}
+
+struct NativeFlightsView: View {
+    @ObservedObject var nav: WebNavigator
+    @StateObject private var model = NativeFlightsModel()
+
+    private struct Service: Identifiable {
+        let title: String
+        let icon: String
+        let path: String
+        var id: String { path }
+    }
+    private let services = [
+        Service(title: "BAGGAGE", icon: "suitcase", path: "/baggage.html"),
+        Service(title: "REPORT", icon: "doc.text", path: "/report.html"),
+        Service(title: "BRIEFING", icon: "list.clipboard", path: "/briefing"),
+        Service(title: "240", icon: "doc.badge.clock", path: "/240.html"),
+        Service(title: "CBS FORM", icon: "suitcase.rolling", path: "/cbs-form.html"),
+        Service(title: "MISS FLT", icon: "clock.badge.exclamationmark", path: "/contact-form.html")
+    ]
+
+    /// The same background the app gives the web Flights page (embedded in AppStyle.css).
+    private static let background: UIImage? = {
+        let css = AppStyle.css
+        guard let anchor = css.range(of: "html.mufc-flights body.airport-scene.flight-glass-page"),
+              let start = css.range(of: "data:image/webp;base64,", range: anchor.upperBound..<css.endIndex),
+              let end = css.range(of: "'", range: start.upperBound..<css.endIndex),
+              let data = Data(base64Encoded: String(css[start.upperBound..<end.lowerBound])) else { return nil }
+        return UIImage(data: data)
+    }()
+
+    private let accent = Color(red: 0.29, green: 0.62, blue: 1.0)
+    private let cardFill = Color(red: 0.024, green: 0.075, blue: 0.145).opacity(0.72)
+    private let cardStroke = Color(red: 0.62, green: 0.78, blue: 1.0).opacity(0.22)
+
+    var body: some View {
+        ZStack {
+            Color(red: 0.031, green: 0.09, blue: 0.165).ignoresSafeArea()
+            if let image = Self.background {
+                GeometryReader { proxy in
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .clipped()
+                }
+                .ignoresSafeArea()
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    header
+                    content
+                    servicesGrid
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 120)
+            }
+            .refreshable { await model.refresh(force: true) }
+        }
+        .environment(\.colorScheme, .dark)
+        .onAppear { model.start() }
+        .onDisappear { model.stop() }
+    }
+
+    private var header: some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("WELCOME TO MUFC")
+                    .font(.system(size: 12, weight: .semibold))
+                    .tracking(1.5)
+                    .foregroundColor(accent.opacity(0.9))
+                Text("Select Your Flight")
+                    .font(.system(size: 30, weight: .heavy))
+                    .foregroundColor(.white)
+            }
+            Spacer()
+            Menu {
+                Button { nav.flightsWebVersion = true } label: { Label("Web version", systemImage: "globe") }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.9))
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("More")
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        if !model.loaded {
+            HStack { Spacer(); ProgressView("THINKING").tint(.white).foregroundColor(.white); Spacer() }
+                .padding(.vertical, 40)
+        } else if model.flights.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(model.message == nil ? "No flights detected" : "Flights unavailable")
+                    .font(.system(size: 20, weight: .bold)).foregroundColor(.white)
+                Text(model.message ?? "MU586 · MU9586 · MU578 · MU9578\nOnly today's LAX departures found in today's SY logs appear here.")
+                    .font(.system(size: 14)).foregroundColor(.white.opacity(0.75))
+                HStack(spacing: 10) {
+                    Button("Try again") { Task { await model.refresh(force: true) } }
+                        .buttonStyle(.borderedProminent)
+                    Button("Web version") { nav.flightsWebVersion = true }
+                        .buttonStyle(.bordered)
+                }
+                .padding(.top, 4)
+            }
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(cardFill))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(cardStroke))
+        } else {
+            VStack(spacing: 14) {
+                ForEach(model.flights) { flight in
+                    flightCard(flight, showsTasks: flight.id == taskFlightID)
+                }
+            }
+            if let message = model.message {
+                Text(message).font(.footnote).foregroundColor(.orange)
+            } else {
+                Text("\(model.flights.count) flight\(model.flights.count == 1 ? "" : "s") departing LAX today")
+                    .font(.footnote).foregroundColor(.white.opacity(0.65))
+            }
+        }
+    }
+
+    /// Briefing quick tasks sit on the MU586 card, or the first card, like the web page.
+    private var taskFlightID: String? {
+        (model.flights.first { $0.flightNo == "MU586" } ?? model.flights.first)?.id
+    }
+
+    private func flightCard(_ flight: NativeFlightsModel.Flight, showsTasks: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(flight.flightNo)
+                        .font(.system(size: 34, weight: .heavy))
+                        .foregroundColor(.white)
+                    Text(flight.flightDate)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(accent)
+                }
+                Spacer()
+            }
+            Button { model.enterBoarding(flight) } label: {
+                Text("Enter Boarding")
+                    .font(.system(size: 17, weight: .bold))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 50)
+                    .foregroundColor(.white)
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(LinearGradient(colors: [Color(red: 0.16, green: 0.47, blue: 0.93), Color(red: 0.09, green: 0.33, blue: 0.75)],
+                                             startPoint: .top, endPoint: .bottom)))
+            }
+            .accessibilityLabel("Enter \(flight.flightNo) boarding")
+            if showsTasks && !model.tasks.isEmpty {
+                HStack(spacing: 10) {
+                    ForEach(model.tasks) { task in
+                        let color = task.id == "arrival" ? Color(red: 0.22, green: 0.73, blue: 1.0) : Color(red: 1.0, green: 0.82, blue: 0.27)
+                        Button { nav.load(path: "/briefing?quick=" + (task.id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? task.id)) } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "list.clipboard").foregroundColor(color)
+                                Text(task.label)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(.white)
+                                    .multilineTextAlignment(.leading)
+                                Spacer(minLength: 0)
+                                Image(systemName: "arrow.right").foregroundColor(color)
+                            }
+                            .padding(12)
+                            .frame(maxWidth: .infinity, minHeight: 64)
+                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.black.opacity(0.25)))
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(color.opacity(0.8)))
+                        }
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(cardFill))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(cardStroke))
+    }
+
+    private var servicesGrid: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+            ForEach(services) { service in
+                Button { nav.load(path: service.path) } label: {
+                    VStack(spacing: 8) {
+                        Image(systemName: service.icon)
+                            .font(.system(size: 24, weight: .semibold))
+                            .frame(height: 28)
+                            .foregroundColor(accent)
+                        Text(service.title)
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 84)
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(cardFill))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(cardStroke))
+                }
+                .accessibilityLabel(service.title)
+            }
+        }
+    }
+}
+
