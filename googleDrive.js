@@ -1096,6 +1096,11 @@ async function readSalesReportSourceValues() {
   return res.data.values || [];
 }
 
+function salesFlightFromValue(value) {
+  const match = String(value || '').toUpperCase().match(/\bMU\s*0*(\d{3,4})\b/);
+  return match ? 'MU' + match[1] : '';
+}
+
 function salesDetailRowFromValues(values, file = {}) {
   const date = normalizeSheetDateToIso(values?.[0]) || String(values?.[0] || '').trim();
   const emd = String(values?.[1] || '').trim();
@@ -1105,6 +1110,9 @@ function salesDetailRowFromValues(values, file = {}) {
   const value = typeof rawValue === 'number' ? rawValue : Number(String(rawValue || '').replace(/[^0-9.-]+/g, ''));
   const row = { date, emd, value: Number.isFinite(value) ? value : 0, type, flightNo: file.flightNo || '', reportDate: file.reportDate || date, fileName: file.name || '' };
   row.key = buildStoredReportKey('salesDetails', row);
+  // Source-sheet rows keep the key they had before the flight was read, so rows saved earlier
+  // are updated in place instead of duplicated.
+  if (!row.flightNo && file.flightFromRow) row.flightNo = file.flightFromRow;
   return row;
 }
 
@@ -1123,7 +1131,8 @@ function salesDetailRowsFromSourceValues(rows = []) {
     const dateIndex = labels.indexOf('DATE');
     const typeIndexes = labels.map((label, index) => (label === 'TYPE' ? index : -1)).filter((index) => index >= 0);
     if (emdIndex >= 0 && valueIndex >= 0 && dateIndex >= 0 && typeIndexes.length) {
-      columns = { dateIndex, emdIndex, valueIndex, typeIndex: typeIndexes[typeIndexes.length - 1] };
+      const flightIndex = labels.findIndex((label) => ['FLIGHT', 'FLT', 'FLIGHTNO', 'FLTNO', 'FLIGHTNUMBER'].includes(label));
+      columns = { dateIndex, emdIndex, valueIndex, typeIndex: typeIndexes[typeIndexes.length - 1], flightIndex };
       continue;
     }
     if (!columns) continue;
@@ -1136,7 +1145,12 @@ function salesDetailRowsFromSourceValues(rows = []) {
       values[columns.valueIndex],
       ...Array(14).fill(''),
       values[columns.typeIndex]
-    ], { name: 'Daily Sales Report' });
+    ], {
+      name: 'Daily Sales Report',
+      flightFromRow: columns.flightIndex >= 0
+        ? salesFlightFromValue(values[columns.flightIndex])
+        : (values || []).map(salesFlightFromValue).find(Boolean) || ''
+    });
     if (row) parsed.push(row);
   }
   return parsed;
@@ -4669,6 +4683,7 @@ module.exports = {
   getSalesReportMeta,
   downloadSalesReportByFlight,
   getSalesDetailsReportRows,
+  salesDetailRowsFromSourceValues,
   syncSalesDetailsFromSourceSheet,
   hasNextDayInfoEmail,
   getNextDayInfoEmail,
