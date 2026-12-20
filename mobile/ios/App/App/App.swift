@@ -34,7 +34,9 @@ struct CapacitorApp: App {
                 .animation(.easeOut(duration: 0.2), value: nav.showsTabs)
                 // The band behind the time and battery takes the colour of the top of the page,
                 // with dark status bar text on light pages.
-                .background(nav.topColor.ignoresSafeArea())
+                .background(
+                    VStack(spacing: 0) { nav.topColor; nav.bottomColor }.ignoresSafeArea()
+                )
                 .preferredColorScheme(nav.topIsLight ? .light : .dark)
 
                 if appLock.isCovered {
@@ -203,6 +205,14 @@ final class WebNavigator: ObservableObject {
     /// Colour of the top of the current page, painted behind the status bar.
     @Published private(set) var topColor = Color.mufcNavy
     @Published private(set) var topIsLight = false
+    /// Colour of the bottom of the current page, painted under the tab bar and home indicator.
+    @Published private(set) var bottomColor = Color.mufcNavy
+
+    func setBottomColor(_ rgb: String) {
+        let parts = rgb.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+        guard parts.count == 3 else { return }
+        bottomColor = Color(red: parts[0] / 255, green: parts[1] / 255, blue: parts[2] / 255)
+    }
 
     func setTopColor(_ rgb: String) {
         let parts = rgb.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
