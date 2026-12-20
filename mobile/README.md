@@ -17,7 +17,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 
 ### 导航
 - **底部玻璃导航条（5 个）**：Flights / Briefing / Schedule / Read & Sign / LBS。不在排班表里的账号看不到 Schedule。
-- **原生页面（SwiftUI）**：Flights、登机扫描（/scan.html）、BAB（/m-board.html）、240、Miss FLT（/contact-form.html）、CBS Form。样子照各自网页版的手机尺寸 CSS 做（加上 app 的样式覆盖），功能、接口、请求内容和网页版一样。打开这些页面时 app **不加载网页**（`CapacitorView.swift` 的 `AppScopePlugin` 拦下，`WebNavigator.nativePath`）；**长按页面标题**切到网页版，离开再回来又是原生。代码：`App.swift`（Flights、路由 `NativePage`）、`NativeBoarding.swift`、`Native240.swift`、`NativeMissFlight.swift`、`NativeCBSForm.swift`。
+- **原生页面（SwiftUI）**：Flights、登机扫描（/scan.html）、BAB（/m-board.html）、240、Miss FLT（/contact-form.html）、CBS Form、Read & Sign（/read-sign.html）、Report（/report.html）。样子照各自网页版的手机尺寸 CSS 做（加上 app 的样式覆盖），功能、接口、请求内容和网页版一样。打开这些页面时 app **不加载网页**（`CapacitorView.swift` 的 `AppScopePlugin` 拦下，`WebNavigator.nativePath`）；**长按页面标题**切到网页版，离开再回来又是原生。代码：`App.swift`（Flights、路由 `NativePage`）、`NativeBoarding.swift`、`Native240.swift`、`NativeMissFlight.swift`、`NativeCBSForm.swift`、`NativeReadSign.swift`、`NativeReport.swift`。
   - **登录和取数据（`NativeBridge.swift`）**：登录还是在网站登录页。每个网站页面加载后把 Firebase 登录（uid + refresh token + 当前 workspace 账号）报给 app，refresh token 存在这台 iPhone 的钥匙串（不同步、不备份）。原生页面用它向 Firebase 换 ID token，再用 `NativeAPI.request` 直接请求 api.mufcapp.net，带同样的 Authorization / X-Workspace-Account，并用设备密钥签名（和 MUFC Desktop 一样）。退出登录或 token 失效就回登录页。新版第一次打开时 app 还没有登录，会先显示一次网页版 Flights 拿到登录。
   - **选中的航班**：Flights 的 Enter Boarding 记住航班（`NativeSession`），登机扫描/BAB 的接口带 flightNo / flightDate；同时写进网页的 sessionStorage，切到网页版也知道航班。
   - Flights：GET /flights（每 10 秒，下拉 = refresh=1），GET /briefing-api/quick-tasks（每 20 秒），没有 Jet Bridge 图标。

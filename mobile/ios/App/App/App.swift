@@ -1011,7 +1011,9 @@ enum NativePage: Hashable {
         case "/240.html", "/240": self = .transit240
         case "/contact-form.html", "/contact-form": self = .missFlight
         case "/cbs-form.html", "/cbs-form": self = .cbsForm
-        // Not routed yet (pages in progress): briefing, schedule, readSign, lbs, baggage, report.
+        case "/read-sign.html", "/read-sign": self = .readSign
+        case "/report.html", "/report", "/reports.html", "/reports": self = .report
+        // Not routed yet (pages in progress): briefing, schedule, lbs, baggage.
         default: return nil
         }
     }
