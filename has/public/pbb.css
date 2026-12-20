@@ -16,7 +16,7 @@
 .pbb-page{background:radial-gradient(ellipse at 15% 8%,#192c5150,transparent 48%),linear-gradient(145deg,#050b16,#0c1629 55%,#09101f);isolation:isolate}
 .pbb-page:before,.pbb-page:after{content:'';position:fixed;z-index:-1;pointer-events:none;width:145vw;height:62vh;left:-22vw;top:18vh;border-radius:50%;transform:rotate(-24deg);border-top:2px solid #7499e466;box-shadow:0 -24px 42px #31569f2b,inset 0 26px 36px #5a80cd26;background:linear-gradient(180deg,#668fe214,transparent 42%)}
 .pbb-page:after{top:59vh;left:-10vw;transform:rotate(-27deg);border-color:#638ada66;box-shadow:0 -18px 40px #577bc22b,inset 0 22px 40px #3d5fa320}
-.pbb-page{background:linear-gradient(145deg,#060e1ede,#0b162dd1 55%,#080f1edb),url('/assets/china-eastern-777-mobile-small.png') center/cover fixed}
+.pbb-page{background:linear-gradient(145deg,#060e1ede,#0b162dd1 55%,#080f1edb),none center/cover fixed}
 .pbb-page:before,.pbb-page:after{display:none}
 .pbb-page .flight-topbar{background:#070e1ca6;backdrop-filter:blur(22px);height:88px;border-bottom:1px solid #7491cb33}
 .pbb-brand-logo{display:block;width:122px;height:68px;object-fit:contain;border-radius:5px;background:white;padding:5px;letter-spacing:normal}
@@ -25,7 +25,7 @@
 @media(max-width:850px){.pbb-page .flight-topbar{height:82px}.pbb-brand-logo{width:105px;height:61px}.pbb-hero{min-height:225px}.pbb-hero img.scene{height:225px}.pbb-choices{gap:18px;padding:25px 23px}}
 
 /* Consistent navy glass surfaces and touch controls across the workflow. */
-.pbb-page{background:linear-gradient(145deg,#050b18e8,#091429dc 55%,#060d1ce3),url('/assets/china-eastern-777-mobile-small.png') center/cover fixed}
+.pbb-page{background:linear-gradient(145deg,#050b18e8,#091429dc 55%,#060d1ce3),none center/cover fixed}
 .pbb-home,.pbb-panel{background:linear-gradient(145deg,#0e192faa,#081020b8);border:1px solid #7796d44d;border-radius:22px;backdrop-filter:blur(22px);box-shadow:inset 0 1px 1px #e0e7f626,0 18px 55px #0005}
 .type-card,.type-card.departure,.primary{background:linear-gradient(145deg,#274785ad,#183266cf);border:1px solid #c3d1ee88;color:#f5f7fc;box-shadow:inset 0 1px 2px #e4eaf747,0 5px 22px #1a3f8829}
 .type-card:hover,.primary:hover{background:linear-gradient(145deg,#345493,#1c386f)}
