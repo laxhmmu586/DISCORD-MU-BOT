@@ -4,7 +4,7 @@ body.report-admin-page {
   min-height:100svh;
   color:#eff5ff;
   font-family:Arial,Helvetica,sans-serif;
-  background:linear-gradient(145deg,#010b24e8,#061b3bdc 55%,#031229e3),url('/assets/china-eastern-777-mobile-small.png') center/cover fixed;
+  background:linear-gradient(145deg,#010b24e8,#061b3bdc 55%,#031229e3),none center/cover fixed;
 }
 .report-admin-page .service-topbar {
   min-height:60px;
