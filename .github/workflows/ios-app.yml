@@ -61,7 +61,8 @@ jobs:
       - name: Package Report and LBS pages
         run: |
           mkdir -p www/private
-          cp ../public/public/report.html ../public/public/report.js ../public/public/cbs.html www/private/
+          cp ../public/public/report.html ../public/public/report.js www/private/
+          cp pages/cbs.html www/private/cbs.html
 
       - name: Install and sync Capacitor
         run: |
