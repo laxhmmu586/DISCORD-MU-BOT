@@ -1014,7 +1014,7 @@ enum AppStyle {
     static let round2Script = """
 (function () {
   var last = '';
-  function color() { return colorAt(2); }
+  function color() { return colorAt(2) || '11,26,46'; }
   function colorAt(y) {
     var el = document.elementFromPoint(Math.round(window.innerWidth / 2), y);
     while (el && el.nodeType === 1) {
@@ -1023,12 +1023,13 @@ enum AppStyle {
       if (cs.backgroundImage && cs.backgroundImage !== 'none' && el === document.body) break;
       el = el.parentElement;
     }
-    return '11,26,46';
+    return '';
   }
   function send() {
     if (!document.body) return;
-    var c = color(); if (c === last) return; last = c;
-    try { window.webkit.messageHandlers.mufcChrome.postMessage({ topColor: c, bottomColor: colorAt(window.innerHeight - 3) }); } catch (e) {}
+    // Bottom band: a page whose bottom is a picture has no solid colour there; use the top colour, not black.
+    var c = color(), b = colorAt(window.innerHeight - 3) || c; if (c + '|' + b === last) return; last = c + '|' + b;
+    try { window.webkit.messageHandlers.mufcChrome.postMessage({ topColor: c, bottomColor: b }); } catch (e) {}
   }
   var later = function () { clearTimeout(later.t); later.t = setTimeout(send, 250); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', later); else later();
@@ -1152,8 +1153,8 @@ enum AppStyle {
             }).join('') + '</div>' : '<p class="panel-muted">No reissue records for these dates.</p>';
             if (dl) {
               dl.disabled = !rows.length;
-              dl._csv = ['Date,Passenger,Old Ticket,New Ticket,Locator,Issued,Remark'].concat(rows.map(function (r) {
-                return [r.date, r.passenger, ticket(r.oldTicket), ticket(r.newTicket), r.locator, r.issuedAt, r.remark].map(function (v) { return '"' + String(v || '').replace(/"/g, '""') + '"'; }).join(',');
+              dl._csv = ['Date,Passenger,Old Ticket,New Ticket,Issued,Remark'].concat(rows.map(function (r) {
+                return [r.date, r.passenger, ticket(r.oldTicket), ticket(r.newTicket), r.issuedAt, r.remark].map(function (v) { return '"' + String(v || '').replace(/"/g, '""') + '"'; }).join(',');
               })).join(String.fromCharCode(10));
               dl._fileName = 'reissue-report-' + from + (to !== from ? '_' + to : '') + '.csv';
             }
