@@ -448,21 +448,38 @@ final class NativeFlightsModel: ObservableObject {
 
     private var running = false
     private var timer: Timer?
+    /// Failed reads in a row; the error card only shows after a few, the cards stay on screen meanwhile.
+    private var failures = 0
 
-    private static let script = """
-    if (!(window.firebase && firebase.apps && firebase.apps.length)) return JSON.stringify({ pending: true });
-    const user = await new Promise(resolve => { const off = firebase.auth().onAuthStateChanged(u => { off(); resolve(u); }); });
-    if (!user) return JSON.stringify({ signedOut: true });
-    const base = (window.MU_API_BASE || 'https://api.mufcapp.net').replace(/\\/$/, '');
-    const auth = { Authorization: 'Bearer ' + await user.getIdToken() };
-    const get = async (path, extra) => {
-      const r = await fetch(base + path, { cache: 'no-store', headers: Object.assign({}, extra || {}, auth) });
-      return { status: r.status, body: await r.text() };
-    };
-    const flights = await get('/flights' + (force ? '?refresh=1' : ''));
-    let tasks = null;
-    try { tasks = await get('/briefing-api/quick-tasks', (window.workspaceHeaders && window.workspaceHeaders()) || {}); } catch (e) {}
-    return JSON.stringify({ flights: flights, tasks: tasks });
+    /// Runs in the web Flights page (callAsyncJavaScript, `force` is an argument). Every failure is
+    /// caught here and returned as { error, stage } so the app can say what went wrong.
+    static let script = """
+    let stage = 'start';
+    try {
+      const fb = window.firebase;
+      if (!(fb && fb.apps && fb.apps.length && typeof fb.auth === 'function')) return JSON.stringify({ pending: true });
+      stage = 'sign-in';
+      const user = fb.auth().currentUser || await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => resolve(undefined), 8000);
+        const off = fb.auth().onAuthStateChanged(u => { clearTimeout(timer); off(); resolve(u); }, e => { clearTimeout(timer); reject(e); });
+      });
+      if (user === undefined) return JSON.stringify({ pending: true });
+      if (!user) return JSON.stringify({ signedOut: true });
+      stage = 'token';
+      const auth = { Authorization: 'Bearer ' + await user.getIdToken() };
+      const base = (window.MU_API_BASE || 'https://api.mufcapp.net').replace(/\\/$/, '');
+      const get = async (path, extra) => {
+        const r = await fetch(base + path, { cache: 'no-store', headers: Object.assign({}, extra || {}, auth) });
+        return { status: r.status, body: await r.text() };
+      };
+      stage = 'flights';
+      const flights = await get('/flights' + (force ? '?refresh=1' : ''));
+      let tasks = null;
+      try { tasks = await get('/briefing-api/quick-tasks', (window.workspaceHeaders && window.workspaceHeaders()) || {}); } catch (e) {}
+      return JSON.stringify({ flights: flights, tasks: tasks });
+    } catch (e) {
+      return JSON.stringify({ error: String((e && (e.message || e.code)) || e), stage: stage });
+    }
     """
 
     func start() {
@@ -473,10 +490,9 @@ final class NativeFlightsModel: ObservableObject {
         }
     }
 
-    private func pendingRetry() {
-        guard !loaded else { return }
+    private func retry(after seconds: Double) {
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 800_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
             await self.refresh(force: false)
         }
     }
@@ -498,8 +514,11 @@ final class NativeFlightsModel: ObservableObject {
             }
             if object["pending"] != nil || object["signedOut"] != nil {
                 // The web page is still starting (or sends the person to sign in); try again shortly.
-                pendingRetry()
+                if !loaded { retry(after: 0.8) }
                 return
+            }
+            if let error = object["error"] as? String {
+                throw NativeFlightsError.message("\(error) (\(object["stage"] as? String ?? "?"))")
             }
             let response = object["flights"] as? [String: Any] ?? [:]
             let status = response["status"] as? Int ?? 0
@@ -510,6 +529,7 @@ final class NativeFlightsModel: ObservableObject {
             guard let list = body["flights"] as? [[String: Any]] else { throw NativeFlightsError.message("Unable to read flight list.") }
             flights = list.map { Flight(raw: $0) }
             message = nil
+            failures = 0
             if let tasksResponse = object["tasks"] as? [String: Any], tasksResponse["status"] as? Int == 200,
                let tasksBody = (try? JSONSerialization.jsonObject(with: Data((tasksResponse["body"] as? String ?? "").utf8))) as? [String: Any],
                let list = tasksBody["tasks"] as? [[String: Any]] {
@@ -521,9 +541,25 @@ final class NativeFlightsModel: ObservableObject {
                 tasks = []
             }
         } catch {
-            message = error.localizedDescription
+            // A read can fail while the web page underneath is loading or the phone is waking up:
+            // try again quietly a few times before showing the error.
+            failures += 1
+            if failures < 4 {
+                retry(after: [1.0, 2.0, 4.0][failures - 1])
+                if !loaded || !flights.isEmpty { return }
+            }
+            message = Self.describe(error)
         }
         loaded = true
+    }
+
+    /// WebKit reports a page exception only as "A JavaScript exception occurred"; add its own text.
+    private static func describe(_ error: Error) -> String {
+        let info = (error as NSError).userInfo
+        if let text = info["WKJavaScriptExceptionMessage"] as? String, !text.isEmpty {
+            return "JavaScript: \(text)"
+        }
+        return error.localizedDescription
     }
 
     /// Same as the web page: remember the flight for Boarding, then open the scanner.
