@@ -166,7 +166,7 @@
         ]
       },
       {
-        "source": "/{flights.html,flight-briefing.js,flight-account.js,workspace-header.js,workspace-header.css,briefing.html,briefing.js,briefing.css,briefing-fields.js,briefing-defaults.js,briefing-defaults.css,briefing-prices.js,briefing-reference.js,briefing-reference.css}",
+        "source": "/{flights.html,flight-briefing.js,flight-account.js,workspace-header.js,workspace-header.css,briefing.html,briefing.js,briefing.css,briefing-fields.js,briefing-defaults.js,briefing-defaults.css,briefing-prices.js,briefing-reference.js,briefing-reference.css,briefing-app.js,briefing-app.css}",
         "headers": [
           {
             "key": "Cache-Control",
@@ -610,10 +610,6 @@
         "destination": "/has/assets/checklist-resource-icon-v1.webp"
       },
       {
-        "source": "/assets/china-eastern-777-mobile-small.png",
-        "destination": "/has/assets/china-eastern-777-mobile-small.png"
-      },
-      {
         "source": "/assets/flights-griffith-stone-terrace.webp",
         "destination": "/has/assets/flights-griffith-stone-terrace.webp"
       },
@@ -858,10 +854,6 @@
         "destination": "/has/assets/pbb/has-stopped.svg"
       },
       {
-        "source": "/assets/pbb/hero.webp",
-        "destination": "/has/assets/pbb/hero.webp"
-      },
-      {
         "source": "/assets/pbb/image-prompts.json",
         "destination": "/has/assets/pbb/image-prompts.json"
       },
@@ -1022,14 +1014,6 @@
         "destination": "/has/assets/pbb/wheel-check.webp"
       },
       {
-        "source": "/assets/profile-airport-night-v1.webp",
-        "destination": "/has/assets/profile-airport-night-v1.webp"
-      },
-      {
-        "source": "/assets/profile-ce777-night-v10.webp",
-        "destination": "/has/assets/profile-ce777-night-v10.webp"
-      },
-      {
         "source": "/assets/profile-checkin-team-v1.webp",
         "destination": "/has/assets/profile-checkin-team-v1.webp"
       },
@@ -1040,10 +1024,6 @@
       {
         "source": "/assets/profile-glass-reference-v3.webp",
         "destination": "/has/assets/profile-glass-reference-v3.webp"
-      },
-      {
-        "source": "/assets/profile-tail-night-v1.webp",
-        "destination": "/has/assets/profile-tail-night-v1.webp"
       },
       {
         "source": "/assets/request/camera-glossy-v1.webp",
@@ -1100,6 +1080,14 @@
       {
         "source": "/briefing-employee-sheet.css",
         "destination": "/has/briefing-employee-sheet.css"
+      },
+      {
+        "source": "/briefing-app.css",
+        "destination": "/has/briefing-app.css"
+      },
+      {
+        "source": "/briefing-app.js",
+        "destination": "/has/briefing-app.js"
       },
       {
         "source": "/briefing-live.js",
