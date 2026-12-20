@@ -129,6 +129,9 @@ final class MUFCBridgeViewController: CAPBridgeViewController {
                                                injectionTime: .atDocumentStart, forMainFrameOnly: true))
         controller?.addUserScript(WKUserScript(source: MUFCDevicePlugin.fetchShim,
                                                injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        controller?.addUserScript(WKUserScript(source: NativeAuth.captureScript,
+                                               injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        controller?.add(NativeAuthHandler(), name: "mufcAuth")
         controller?.add(PageChromeHandler(), name: "mufcChrome")
         controller?.add(FileShareHandler(), name: "mufcShare")
         if let webView = webView {
@@ -154,6 +157,11 @@ final class AppScopePlugin: CAPPlugin, CAPBridgedPlugin {
         if let shown = showing, let url = url, url == shown {
             showing = nil
             return false
+        }
+        // Pages with a native version open natively (no web page is loaded for them).
+        if mainFrame, let url = url, NativeRoute.intercepts(url) {
+            DispatchQueue.main.async { WebNavigator.shared.showNative(url) }
+            return true
         }
         if mainFrame, let url = url, let page = LocalPages.page(for: url), let html = LocalPages.html(for: page) {
             showing = url
