@@ -11,7 +11,7 @@ import UIKit
 // MARK: Ordered JSON
 
 /// JSON that keeps the server's key order (report.js builds CSV columns from Object.keys order).
-private indirect enum ReportJSON: Equatable {
+indirect enum ReportJSON: Equatable {
     case null
     case bool(Bool)
     case number(String)
@@ -100,12 +100,12 @@ private indirect enum ReportJSON: Equatable {
     }
 }
 
-private struct ReportPair: Equatable {
+struct ReportPair: Equatable {
     let key: String
     var value: ReportJSON
 }
 
-private struct ReportJSONParser {
+struct ReportJSONParser {
     private let bytes: [UInt8]
     private var index = 0
 
