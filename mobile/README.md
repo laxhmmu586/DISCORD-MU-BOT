@@ -17,7 +17,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 
 ### 导航
 - **底部玻璃导航条（5 个）**：Flights / Briefing / Schedule / Read & Sign / LBS。不在排班表里的账号看不到 Schedule。
-- **Flights 页面（原生 SwiftUI）**：App.swift 里的 `NativeFlightsView`，盖在网页版 /flights.html 上面；网页版仍在下面加载，负责登录和带签名的请求（`WebNavigator.runInPage`），所以接口、权限和网站完全一样（GET /flights、/briefing-api/quick-tasks，每 10 秒刷新，下拉强制刷新）。你的背景图（从 AppStyle.css 里取同一张），航班卡片 + Enter Boarding（和网页一样先记住航班再进 /scan.html），MU586 卡片上显示 Briefing 待办；下面两排按钮：**BAGGAGE、REPORT、BRIEFING / 240、CBS FORM、MISS FLT**。没有 Refresh flights、Back to login，也没有 Jet Bridge 图标。右上角 ⋯ → **Web version** 回到网页版（头像菜单、退出登录在网页版里）；出错时也有 Web version 按钮。离开 Flights 再回来就又是原生页面。
+- **Flights 页面（原生 SwiftUI）**：App.swift 里的 `NativeFlightsView`，盖在网页版 /flights.html 上面；网页版仍在下面加载，负责登录和带签名的请求（`WebNavigator.runInPage`），所以接口、权限和网站完全一样（GET /flights、/briefing-api/quick-tasks，每 10 秒刷新，下拉强制刷新）。你的背景图（从 AppStyle.css 里取同一张），航班卡片 + Enter Boarding（和网页一样先记住航班再进 /scan.html），MU586 卡片上显示 Briefing 待办；下面两排按钮：**BAGGAGE、REPORT、BRIEFING / 240、CBS FORM、MISS FLT**。没有 Refresh flights、Back to login，也没有 Jet Bridge 图标。样子照网页版 flights.css / flights-glass.css 的手机尺寸做（细字标题、玻璃卡片、蓝色发光描边的 Enter Boarding、白色线条图标的玻璃方块，图标和 app 里网页版 tiles 同一套 SVG）。**长按标题 “Select Your Flight”** 回到网页版（头像菜单、退出登录在网页版里）；出错时也有 Web version 按钮。离开 Flights 再回来就又是原生页面。
 - **侧栏菜单**：Briefing、Schedule、Read & Sign 去掉了顶部菜单行，在屏幕左半边往右滑打开侧栏，往左滑关闭。
 - **状态栏**：时间、电量那一条的颜色跟着页面顶部变，底部导航条下面也跟着页面底部的颜色，不再出现黑条。
 - 页面不能缩放；编辑完一个框，页面会自动回到原位。
