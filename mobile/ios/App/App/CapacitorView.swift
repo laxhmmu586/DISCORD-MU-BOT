@@ -800,6 +800,8 @@ enum AppStyle {
         "html.mufc-briefing .briefing-actions>#briefing-status:after{content:attr(data-short);font:700 14px -apple-system,system-ui,sans-serif;color:#24365a}" +
         "html.mufc-briefing .briefing-actions>#briefing-status[data-state=ok]:after{color:#1f8a4c}" +
         "html.mufc-briefing .briefing-actions>#briefing-status[data-state=error]:after{color:#d43c3c}" +
+        // No "Saved." box: the status shows only when saving fails.
+        "html.mufc-briefing .briefing-actions>#briefing-status:not([data-state=error]){display:none!important}" +
         "html.mufc-briefing .briefing-reference-rail.mufc-ref-row{position:static!important;inset:auto!important;transform:none!important;display:grid!important;grid-auto-flow:column!important;grid-auto-columns:1fr!important;gap:8px!important;width:auto!important;height:auto!important;margin:8px 0 0!important;padding:0!important;background:none!important;border:0!important;box-shadow:none!important;writing-mode:horizontal-tb!important;z-index:auto!important}" +
         "html.mufc-briefing .mufc-ref-row>button[hidden],html.mufc-briefing .mufc-ref-row>[data-reference=gatelead]{display:none!important}" +
         "html.mufc-briefing .mufc-ref-row>button:before{content:'';width:18px;height:18px;flex:none;background:center/contain no-repeat}" +
