@@ -41,3 +41,16 @@ for(const existing of [false,true])test('schedule notification click opens its e
  handlers.notificationclick({notification:{data:shown[0].data,close(){}},waitUntil:promise=>done=promise});await done;assert.deepEqual(opened,['https://www.mufcapp.net/schedule?request=request-123']);
 });
 test('announcement and invalid request targets never become request links',async()=>{const worker=fs.readFileSync(require.resolve('../public/public/firebase-messaging-sw.js'),'utf8');for(const payload of [{type:'approval_required',eventType:'schedule_announcement',source:'schedule',url:'/schedule',requestId:'notice-123'},{type:'approval_required',source:'schedule',url:'/schedule',requestId:'<bad>&ref=anything'},{type:'approval_required',source:'schedule',url:'https://untrusted.invalid',requestId:'request-123'}]){const [notice]=await deliver(worker,{data:payload});assert.equal(notice.options.data.url,payload.url==='/schedule'?'/schedule':'/home');}});
+
+test('iPhone app devices get an APNs alert; web devices stay data-only',()=>{
+ const payload={type:'schedule_notification',source:'schedule',requestId:'r1',title:'Report Time',body:'Shift updated',url:'/schedule'};
+ const app=messageForDevice('app-token',payload,'ios-app');
+ assert.deepEqual(app.apns.payload.aps.alert,{title:'Report Time',body:'Shift updated'});
+ assert.equal(app.apns.headers['apns-push-type'],'alert');assert.equal(app.data.url,'/schedule');assert.equal(app.data.eventType,'schedule_notification');
+ assert.equal(messageForDevice('web-token',payload,'ios-pwa').apns,undefined);
+ assert.equal(messageForDevice('web-token',payload).apns,undefined);
+});
+test('the iPhone app counts as a phone',()=>{
+ const {isMobileDevice}=require('../has/server/pushDevice');
+ assert.equal(isMobileDevice({platform:'ios-app',user_agent:''}),true);
+});

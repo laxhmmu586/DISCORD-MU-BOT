@@ -1,0 +1,33 @@
+{
+  "appId": "net.mufcapp.app",
+  "appName": "MUFC",
+  "webDir": "www",
+  "server": {
+    "url": "https://www.mufcapp.net/login.html",
+    "errorPath": "offline.html",
+    "allowNavigation": [
+      "www.mufcapp.net",
+      "mufcapp.net"
+    ]
+  },
+  "ios": {
+    "contentInset": "never",
+    "scheme": "MUFC",
+    "limitsNavigationsToAppBoundDomains": false,
+    "backgroundColor": "#0b1a2e"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 800,
+      "backgroundColor": "#0b1a2e",
+      "showSpinner": false
+    },
+    "FirebaseMessaging": {
+      "presentationOptions": [
+        "badge",
+        "sound",
+        "alert"
+      ]
+    }
+  }
+}

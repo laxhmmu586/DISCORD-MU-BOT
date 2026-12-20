@@ -52,7 +52,7 @@
   const fields = (...items) => `<div class="flight-form-fields">${items.join("")}</div>`;
   const table = (headers, rows) => `<table><thead><tr>${headers.map(name =>
     `<th scope="col" data-wording>${name}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
-  const header = (heading, subtitle = "", detail = "") => `<header><img src="/has/assets/charge-form/china-eastern-logo.png" alt="China Eastern Airlines"><h1 data-wording>${heading}</h1>${subtitle ? text(subtitle) : ""}${detail ? `<div class="flight-form-header-detail">${detail}</div>` : ""}</header>`;
+  const header = (heading, subtitle = "", detail = "") => `<header><img src="/has/assets/charge-form/china-eastern-logo.png" alt="MUFC"><h1 data-wording>${heading}</h1>${subtitle ? text(subtitle) : ""}${detail ? `<div class="flight-form-header-detail">${detail}</div>` : ""}</header>`;
 
   const printCards = (kind, count, card) =>
     `<div class="flight-print-cards ${kind}">${Array.from({length: count}, () => `<section>${card}</section>`).join("")}</div>`;

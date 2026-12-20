@@ -9,9 +9,9 @@ function createPushService({db,env=process.env,send}){
  for(const device of db.prepare('SELECT token_id,platform,user_agent FROM notification_tokens WHERE enabled=1').all())if(!isMobileDevice(device))db.prepare('UPDATE notification_tokens SET enabled=0 WHERE token_id=?').run(device.token_id);
  const resolvers=new Map(),filters=new Map();let running=false,client;
  const configured=()=>Boolean(env.FCM_VAPID_PUBLIC_KEY&&env.FCM_VAPID_PUBLIC_KEY!=='PASTE_YOUR_FIREBASE_WEB_PUSH_PUBLIC_KEY_HERE');
- const transmit=send|| (async(token,data)=>{
+ const transmit=send|| (async(token,data,platform)=>{
   if(!client){const {google}=require('googleapis');client=await new google.auth.GoogleAuth({credentials:{client_email:env.GOOGLE_CLIENT_EMAIL,private_key:env.GOOGLE_PRIVATE_KEY?.replace(/\\n/g,'\n')},scopes:['https://www.googleapis.com/auth/firebase.messaging']}).getClient();}
-  return client.request({url:'https://fcm.googleapis.com/v1/projects/'+encodeURIComponent(env.FIREBASE_PROJECT_ID||'china-eastern')+'/messages:send',method:'POST',data:{message:require('./pushMessage').messageForDevice(token,data)},timeout:15000,retry:false});
+  return client.request({url:'https://fcm.googleapis.com/v1/projects/'+encodeURIComponent(env.FIREBASE_PROJECT_ID||'china-eastern')+'/messages:send',method:'POST',data:{message:require('./pushMessage').messageForDevice(token,data,platform)},timeout:15000,retry:false});
  });
  function enqueue(source,id,stage,uid,payload){db.prepare('INSERT OR IGNORE INTO approval_push_outbox(event_key,source,request_id,stage,uid,payload,created_at) VALUES(?,?,?,?,?,?,?)').run(hash(JSON.stringify([source,id,stage,uid])),source,id,stage,uid,JSON.stringify(payload),new Date().toISOString());}
  async function flush(){if(running||(!send&&!configured()))return;running=true;try{
@@ -26,7 +26,7 @@ function createPushService({db,env=process.env,send}){
     if(require('./employeeAccountStatus').blocked(db,{uid:job.uid}))break;
     // Claim before sending: an ambiguous network response must never cause a duplicate.
     if(!db.prepare("INSERT OR IGNORE INTO approval_push_delivery VALUES(?,?,'sending',NULL)").run(job.event_key,device.token_id).changes)continue;
-    try{await transmit(device.token,JSON.parse(job.payload));db.prepare("UPDATE approval_push_delivery SET status='sent' WHERE event_key=? AND token_id=?").run(job.event_key,device.token_id);}
+    try{await transmit(device.token,JSON.parse(job.payload),device.platform);db.prepare("UPDATE approval_push_delivery SET status='sent' WHERE event_key=? AND token_id=?").run(job.event_key,device.token_id);}
     catch(error){const code=error.response?.data?.error?.details?.find(d=>d.errorCode)?.errorCode;if(code==='UNREGISTERED')db.prepare('UPDATE notification_tokens SET enabled=0 WHERE token_id=?').run(device.token_id);const detail=String(code||error.response?.status||'send-failed');db.prepare("UPDATE approval_push_delivery SET status='failed',error=? WHERE event_key=? AND token_id=?").run(detail,job.event_key,device.token_id);}
    }
    db.prepare("UPDATE approval_push_outbox SET status='processed' WHERE event_key=?").run(job.event_key);

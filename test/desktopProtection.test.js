@@ -72,3 +72,31 @@ test('hosting excludes original page code and all desktop aliases',()=>{
  for(const source of ['/index.html','/has/index.html','/index','/public/index.html','/public/public/index.html','/cbs.html','/has/cbs.html','/cbs','/lbs'])assert(!hosting.rewrites.some(r=>r.source===source),'Retired page falls through to a real 404');
  assert(privateApi('/cbs-cases'));assert(!privateApi('/cbs-scan'));assert(!privatePage('/has-report'));
 });
+
+test('MUFC iPhone app self-enrolls for LBS with an employee login; Report still needs an administrator',async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'mufc-iphone-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=path.join(dir,'devices.json'),admin=[...require('../has/server/employees').ADMIN_EMAILS][0];
+ const users={'Bearer employee':{uid:'employee',email:'employee@mu.com'},'Bearer admin':{uid:'admin',email:admin}};
+ const app=express();app.use(express.json({verify:captureBody}));app.use(createApiGuard({devicesFile:file,authenticate:async req=>{const user=users[req.get('Authorization')];if(!user)throw Error('login');return user;}}));app.use((_q,r)=>r.json({ok:true}));
+ const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));t.after(()=>server.close());const base='http://127.0.0.1:'+server.address().port;
+ const device=()=>{const pair=crypto.generateKeyPairSync('ed25519'),publicKey=pair.publicKey.export({type:'spki',format:'pem'});return {pair,publicKey,id:crypto.createHash('sha256').update(publicKey).digest('hex')};};
+ const call=(d,url,authorization,body='',method=body?'POST':'GET')=>{const time=String(Date.now()),nonce=crypto.randomBytes(24).toString('base64url');
+  return fetch(base+url,{method,...(body?{body}:{}),headers:{'Content-Type':'application/json',Authorization:authorization,'X-MUFC-Device':d.id,'X-MUFC-Time':time,'X-MUFC-Nonce':nonce,'X-MUFC-Signature':crypto.sign(null,Buffer.from(message({method,url,time,nonce,authorization,body})),d.pair.privateKey).toString('base64url')}});};
+ const enroll=(d,authorization,computer)=>call(d,'/desktop-device-enroll',authorization,JSON.stringify({id:d.id,publicKey:d.publicKey,computer}));
+ const phone=device();
+ assert.equal((await call(phone,'/cbs-cases','Bearer employee')).status,403,'unknown iPhone');
+ assert.equal((await enroll(phone,'Bearer employee','MUFC iPhone app')).status,200,'employee enrolls the iPhone app');
+ assert.equal(JSON.parse(fs.readFileSync(file,'utf8'))[phone.id].scope,'lbs');
+ for(const p of ['/cbs-cases','/cbs-revision','/cbs-unresolved-baggage/3','/test-baggage'])assert.equal((await call(phone,p,'Bearer employee')).status,200,p);
+ for(const p of ['/psm-report','/reports/x','/search?q=SY','/dashboard-snapshot','/desktop-access']){
+  const response=await call(phone,p,'Bearer employee');assert.equal(response.status,403,p);assert.equal((await response.json()).code,'DESKTOP_REQUIRED');
+ }
+ const computer=device();
+ const refused=await enroll(computer,'Bearer employee','LAX-PC-7');assert.equal(refused.status,403,'computers still need an administrator');assert.equal((await refused.json()).code,'DESKTOP_ADMIN_REQUIRED');
+ assert.equal((await enroll(phone,'Bearer admin','MUFC iPhone app')).status,200,'administrator approves the iPhone');
+ assert.equal(JSON.parse(fs.readFileSync(file,'utf8'))[phone.id].scope,undefined);
+ assert.equal((await call(phone,'/psm-report','Bearer employee')).status,200,'Report after administrator approval');
+ const devices=JSON.parse(fs.readFileSync(file,'utf8'));devices[phone.id].revoked=true;fs.writeFileSync(file,JSON.stringify(devices));
+ assert.equal((await call(phone,'/cbs-cases','Bearer employee')).status,403,'revoked');
+ assert.equal((await enroll(phone,'Bearer employee','MUFC iPhone app')).status,403,'revoked iPhone cannot re-enroll');
+});

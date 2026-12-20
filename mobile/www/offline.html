@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MUFC</title>
+<style>
+  html,body{margin:0;height:100%;background:#0b1a2e;color:#eaf1fb;font:16px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+  main{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px;box-sizing:border-box;text-align:center;gap:14px}
+  img{width:88px;height:88px;border-radius:20px}
+  h1{font-size:22px;margin:8px 0 0}
+  p{margin:0;color:#a9bbd3;line-height:1.5}
+  button{margin-top:18px;border:0;border-radius:12px;padding:14px 28px;font-size:17px;font-weight:600;background:#2f7cf6;color:#fff}
+</style>
+</head>
+<body>
+<main>
+  <img src="icon.png" alt="">
+  <h1>无法连接 MUFC</h1>
+  <p>请检查网络连接后重试。<br>Cannot reach MUFC. Check your connection and try again.</p>
+  <button id="retry" type="button">重试 / Retry</button>
+</main>
+<script>
+  var TARGET = 'https://www.mufcapp.net/login.html';
+  function retry(){ location.href = TARGET; }
+  document.getElementById('retry').addEventListener('click', retry);
+  var Network = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Network;
+  if (Network) Network.addListener('networkStatusChange', function (s) { if (s.connected) retry(); });
+</script>
+</body>
+</html>

@@ -281,6 +281,7 @@
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
     <script src="/__/firebase/init.js"></script>
     <script src="/employee-profile-api.js?v=20261026-avatar-crop"></script>
+    <script src="/native-app.js?v=20261219-ios"></script>
     <script>
       const form = document.querySelector("#login-form");
       const emailInput = document.querySelector("#email");
@@ -429,6 +430,7 @@
             const credential = await auth.signInWithEmailAndPassword(emailInput.value.trim(), passwordInput.value);
             if(pendingGoogleCredential&&credential?.user){const googleCredential=pendingGoogleCredential;await credential.user.linkWithCredential(googleCredential);const linked=await auth.signInWithCredential(googleCredential);pendingGoogleCredential=null;await finishLogin(linked.user);return;}
             if (credential?.user) {
+              await window.MUFCNative?.afterPasswordLogin?.(emailInput.value.trim(), passwordInput.value);
               await finishLogin(credential.user);
             }
           } catch (error) {
