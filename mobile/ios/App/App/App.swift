@@ -542,21 +542,6 @@ struct NativeFlightsView: View {
     @ObservedObject var nav: WebNavigator
     @StateObject private var model = NativeFlightsModel()
 
-    private struct Service: Identifiable {
-        let title: String
-        let icon: String
-        let path: String
-        var id: String { path }
-    }
-    private let services = [
-        Service(title: "BAGGAGE", icon: "suitcase", path: "/baggage.html"),
-        Service(title: "REPORT", icon: "doc.text", path: "/report.html"),
-        Service(title: "BRIEFING", icon: "list.clipboard", path: "/briefing"),
-        Service(title: "240", icon: "doc.badge.clock", path: "/240.html"),
-        Service(title: "CBS FORM", icon: "suitcase.rolling", path: "/cbs-form.html"),
-        Service(title: "MISS FLT", icon: "clock.badge.exclamationmark", path: "/contact-form.html")
-    ]
-
     /// The same background the app gives the web Flights page (embedded in AppStyle.css).
     private static let background: UIImage? = {
         let css = AppStyle.css
@@ -567,97 +552,120 @@ struct NativeFlightsView: View {
         return UIImage(data: data)
     }()
 
-    private let accent = Color(red: 0.29, green: 0.62, blue: 1.0)
-    private let cardFill = Color(red: 0.024, green: 0.075, blue: 0.145).opacity(0.72)
-    private let cardStroke = Color(red: 0.62, green: 0.78, blue: 1.0).opacity(0.22)
+    private struct Service: Identifiable {
+        let title: String
+        let icon: FlightServiceIcon.Kind
+        let path: String
+        var id: String { path }
+    }
+    // The app's own tiles on the web Flights page (CapacitorView), same order and pages.
+    private let services = [
+        Service(title: "BAGGAGE", icon: .baggage, path: "/baggage.html"),
+        Service(title: "REPORT", icon: .report, path: "/report.html"),
+        Service(title: "BRIEFING", icon: .briefing, path: "/briefing.html"),
+        Service(title: "240", icon: .transit240, path: "/240.html"),
+        Service(title: "CBS FORM", icon: .cbsForm, path: "/cbs-form.html"),
+        Service(title: "MISS FLT", icon: .missFlight, path: "/contact-form.html")
+    ]
+
+    /// Colours and sizes from flights.css / flights-glass.css at phone width.
+    private static func hex(_ value: UInt32, _ alpha: Double = 1) -> Color {
+        Color(red: Double((value >> 16) & 0xff) / 255, green: Double((value >> 8) & 0xff) / 255,
+              blue: Double(value & 0xff) / 255, opacity: alpha)
+    }
+    private static func a(_ byte: UInt8) -> Double { Double(byte) / 255 }
+
+    private var glassBorder: Color { Self.hex(0xa8c6e4, Self.a(0x5c)) }
 
     var body: some View {
-        ZStack {
-            Color(red: 0.031, green: 0.09, blue: 0.165).ignoresSafeArea()
-            if let image = Self.background {
-                GeometryReader { proxy in
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let side = min(max(width * 0.08, 20), 42)
+            ZStack {
+                Self.hex(0x08172a).ignoresSafeArea()
+                if let image = Self.background {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFill()
-                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .frame(width: width, height: proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom)
                         .clipped()
+                        .ignoresSafeArea()
                 }
-                .ignoresSafeArea()
-            }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    header
-                    content
-                    servicesGrid
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        welcome(width: width)
+                        content(width: width)
+                            .padding(.top, 33 + 23)
+                        servicesGrid
+                            .padding(.top, 31)
+                    }
+                    .frame(maxWidth: 520)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, side)
+                    .padding(.top, 36)
+                    .padding(.bottom, 120)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 120)
+                .refreshable { await model.refresh(force: true) }
             }
-            .refreshable { await model.refresh(force: true) }
         }
         .environment(\.colorScheme, .dark)
         .onAppear { model.start() }
         .onDisappear { model.stop() }
     }
 
-    private var header: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("WELCOME TO MUFC")
-                    .font(.system(size: 12, weight: .semibold))
-                    .tracking(1.5)
-                    .foregroundColor(accent.opacity(0.9))
-                Text("Select Your Flight")
-                    .font(.system(size: 30, weight: .heavy))
-                    .foregroundColor(.white)
-            }
-            Spacer()
-            Menu {
-                Button { nav.flightsWebVersion = true } label: { Label("Web version", systemImage: "globe") }
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .font(.system(size: 24, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.9))
-                    .frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("More")
+    private func welcome(width: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("WELCOME TO MUFC")
+                .font(.system(size: 10, weight: .medium))
+                .tracking(3.3)
+                .foregroundColor(Self.hex(0xcee1fb))
+            Text("Select Your Flight")
+                .font(.system(size: min(max(width * 0.074, 27), 38), weight: .light))
+                .tracking(-0.7)
+                .foregroundColor(.white)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // The page title is also the quiet way back to the web page.
+        .contentShape(Rectangle())
+        .onLongPressGesture { nav.flightsWebVersion = true }
+        .accessibilityAction(named: "Web version") { nav.flightsWebVersion = true }
     }
 
-    @ViewBuilder private var content: some View {
+    @ViewBuilder private func content(width: CGFloat) -> some View {
         if !model.loaded {
-            HStack { Spacer(); ProgressView("THINKING").tint(.white).foregroundColor(.white); Spacer() }
-                .padding(.vertical, 40)
+            HStack { Spacer(); ThinkingLabel(); Spacer() }
+                .padding(.vertical, 60)
         } else if model.flights.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(spacing: 12) {
                 Text(model.message == nil ? "No flights detected" : "Flights unavailable")
-                    .font(.system(size: 20, weight: .bold)).foregroundColor(.white)
-                Text(model.message ?? "MU586 · MU9586 · MU578 · MU9578\nOnly today's LAX departures found in today's SY logs appear here.")
-                    .font(.system(size: 14)).foregroundColor(.white.opacity(0.75))
-                HStack(spacing: 10) {
-                    Button("Try again") { Task { await model.refresh(force: true) } }
-                        .buttonStyle(.borderedProminent)
+                    .font(.system(size: 23, weight: .bold))
+                    .foregroundColor(.white)
+                Text(model.message ?? "MU586 · MU9586 · MU578 · MU9578\nOnly today's LAX departures found in today’s SY logs appear here.")
+                    .font(.system(size: 15))
+                    .foregroundColor(Self.hex(0xc8d0e1))
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(5)
+                if model.message != nil {
                     Button("Web version") { nav.flightsWebVersion = true }
-                        .buttonStyle(.bordered)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(Self.hex(0xcee1fb))
                 }
-                .padding(.top, 4)
             }
-            .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(cardFill))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(cardStroke))
+            .padding(30)
+            .frame(maxWidth: .infinity)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Self.hex(0x070f1f, Self.a(0xed))))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Self.hex(0x4c69a2, Self.a(0x66))))
         } else {
-            VStack(spacing: 14) {
+            VStack(spacing: 22) {
                 ForEach(model.flights) { flight in
-                    flightCard(flight, showsTasks: flight.id == taskFlightID)
+                    flightCard(flight, width: width, showsTasks: flight.id == taskFlightID)
                 }
             }
             if let message = model.message {
-                Text(message).font(.footnote).foregroundColor(.orange)
-            } else {
-                Text("\(model.flights.count) flight\(model.flights.count == 1 ? "" : "s") departing LAX today")
-                    .font(.footnote).foregroundColor(.white.opacity(0.65))
+                Text(message)
+                    .font(.system(size: 13))
+                    .foregroundColor(Self.hex(0xc8d0e1))
+                    .padding(.top, 14)
             }
         }
     }
@@ -667,80 +675,252 @@ struct NativeFlightsView: View {
         (model.flights.first { $0.flightNo == "MU586" } ?? model.flights.first)?.id
     }
 
-    private func flightCard(_ flight: NativeFlightsModel.Flight, showsTasks: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(flight.flightNo)
-                        .font(.system(size: 34, weight: .heavy))
-                        .foregroundColor(.white)
-                    Text(flight.flightDate)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(accent)
-                }
-                Spacer()
-            }
+    private func flightCard(_ flight: NativeFlightsModel.Flight, width: CGFloat, showsTasks: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 27, style: .continuous)
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(flight.flightNo)
+                .font(.custom("Arial-BoldMT", size: min(max(width * 0.135, 46), 68)).weight(.heavy))
+                .tracking(-1.5)
+                .foregroundColor(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(.top, 10)
+            Text(flight.flightDate)
+                .font(.system(size: 13))
+                .tracking(3.4)
+                .foregroundColor(Self.hex(0xc1dcfc))
+                .padding(.top, 12)
             Button { model.enterBoarding(flight) } label: {
                 Text("Enter Boarding")
-                    .font(.system(size: 17, weight: .bold))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 50)
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(.white)
-                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(LinearGradient(colors: [Color(red: 0.16, green: 0.47, blue: 0.93), Color(red: 0.09, green: 0.33, blue: 0.75)],
-                                             startPoint: .top, endPoint: .bottom)))
+                    .shadow(color: Self.hex(0xb4e8ff, Self.a(0x47)), radius: 4.5)
+                    .frame(maxWidth: .infinity, minHeight: 43)
+                    .background(EnterBoardingBackground())
             }
+            .buttonStyle(.plain)
+            .padding(.top, 31)
             .accessibilityLabel("Enter \(flight.flightNo) boarding")
             if showsTasks && !model.tasks.isEmpty {
-                HStack(spacing: 10) {
+                HStack(spacing: 12) {
                     ForEach(model.tasks) { task in
-                        let color = task.id == "arrival" ? Color(red: 0.22, green: 0.73, blue: 1.0) : Color(red: 1.0, green: 0.82, blue: 0.27)
-                        Button { nav.load(path: "/briefing?quick=" + (task.id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? task.id)) } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: "list.clipboard").foregroundColor(color)
-                                Text(task.label)
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundColor(.white)
-                                    .multilineTextAlignment(.leading)
-                                Spacer(minLength: 0)
-                                Image(systemName: "arrow.right").foregroundColor(color)
-                            }
-                            .padding(12)
-                            .frame(maxWidth: .infinity, minHeight: 64)
-                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.black.opacity(0.25)))
-                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(color.opacity(0.8)))
-                        }
+                        briefingTask(task)
                     }
                 }
+                .padding(.top, 16)
             }
         }
-        .padding(16)
-        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(cardFill))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(cardStroke))
+        .padding(EdgeInsets(top: 27, leading: 24, bottom: 30, trailing: 24))
+        .frame(maxWidth: .infinity, minHeight: 245, alignment: .topLeading)
+        .background(
+            ZStack {
+                shape.fill(LinearGradient(stops: [
+                    .init(color: Self.hex(0x0b182b, Self.a(0x85)), location: 0),
+                    .init(color: Self.hex(0x02070f, Self.a(0xb8)), location: 0.65),
+                    .init(color: Self.hex(0x0b203b, Self.a(0x70)), location: 1)
+                ], startPoint: UnitPoint(x: 0.21, y: 0), endPoint: UnitPoint(x: 0.79, y: 1)))
+                shape.fill(LinearGradient(stops: [
+                    .init(color: Self.hex(0xe4f0ff, Self.a(0x24)), location: 0),
+                    .init(color: Self.hex(0xc5dcf4, Self.a(0x09)), location: 0.28),
+                    .init(color: .clear, location: 0.48)
+                ], startPoint: UnitPoint(x: 0, y: 0.1), endPoint: UnitPoint(x: 1, y: 0.9)))
+                CardWave().opacity(0.23).clipShape(shape)
+            }
+        )
+        .overlay(shape.strokeBorder(glassBorder))
+        .overlay(shape.inset(by: 0.5).trim(from: 0, to: 1).stroke(LinearGradient(colors: [Self.hex(0xf0f7ff, Self.a(0x66)), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.08)), lineWidth: 1))
+        .shadow(color: .black.opacity(0.35), radius: 14, y: 10)
+    }
+
+    private func briefingTask(_ task: NativeFlightsModel.QuickTask) -> some View {
+        let accent = task.id == "arrival" ? Self.hex(0x39baff) : Self.hex(0xffd044)
+        let border = task.id == "arrival" ? Self.hex(0xa78bfa) : accent
+        return Button { nav.load(path: "/briefing?quick=" + (task.id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? task.id)) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "list.clipboard")
+                    .font(.system(size: 20))
+                    .foregroundColor(accent)
+                Text(task.label)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(Self.hex(0xf1f7ff))
+                    .multilineTextAlignment(.leading)
+                    .padding(.leading, 9)
+                    .overlay(Rectangle().fill(accent.opacity(0.55)).frame(width: 1), alignment: .leading)
+                Spacer(minLength: 0)
+                Text("→")
+                    .font(.system(size: 21, weight: .semibold))
+                    .foregroundColor(accent)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 72)
+            .background(RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .fill(LinearGradient(colors: [Self.hex(0x052845, Self.a(0xe8)), Self.hex(0x021123, Self.a(0xed))],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing)))
+            .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(border))
+            .shadow(color: border.opacity(0.35), radius: 5)
+        }
+        .buttonStyle(.plain)
     }
 
     private var servicesGrid: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+        let shape = RoundedRectangle(cornerRadius: 21, style: .continuous)
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 13), count: 3), spacing: 13) {
             ForEach(services) { service in
                 Button { nav.load(path: service.path) } label: {
-                    VStack(spacing: 8) {
-                        Image(systemName: service.icon)
-                            .font(.system(size: 24, weight: .semibold))
-                            .frame(height: 28)
-                            .foregroundColor(accent)
+                    VStack(spacing: 12) {
+                        FlightServiceIcon(kind: service.icon)
+                            .stroke(Color.white, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                            .frame(width: 28, height: 28)
+                            .shadow(color: Self.hex(0xc1d0ed, Self.a(0x33)), radius: 5)
+                            .frame(width: 32, height: 32)
                         Text(service.title)
-                            .font(.system(size: 13, weight: .bold))
+                            .font(.system(size: 10, weight: .medium))
+                            .tracking(0.1)
                             .foregroundColor(.white)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
+                            .multilineTextAlignment(.center)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 84)
-                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(cardFill))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(cardStroke))
+                    .padding(EdgeInsets(top: 17, leading: 6, bottom: 14, trailing: 6))
+                    .frame(maxWidth: .infinity, minHeight: 105)
+                    .background(
+                        ZStack {
+                            shape.fill(LinearGradient(stops: [
+                                .init(color: Self.hex(0x13253a, Self.a(0x75)), location: 0),
+                                .init(color: Self.hex(0x030a16, Self.a(0xa6)), location: 0.7),
+                                .init(color: Self.hex(0x162d45, Self.a(0x59)), location: 1)
+                            ], startPoint: UnitPoint(x: 0.2, y: 0), endPoint: UnitPoint(x: 0.8, y: 1)))
+                            shape.fill(LinearGradient(stops: [
+                                .init(color: Self.hex(0xe2f0ff, Self.a(0x14)), location: 0),
+                                .init(color: .clear, location: 0.5)
+                            ], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        }
+                    )
+                    .overlay(shape.strokeBorder(Self.hex(0xa8c6e4, Self.a(0x4d))))
+                    .overlay(shape.inset(by: 0.5).stroke(LinearGradient(colors: [Self.hex(0xedf6ff, Self.a(0x40)), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.1)), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.3), radius: 12, y: 12)
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel(service.title)
             }
         }
     }
 }
 
+/// "THINKING" with moving dots, like the web page while flights load.
+private struct ThinkingLabel: View {
+    @State private var dots = 0
+    private let timer = Timer.publish(every: 0.275, on: .main, in: .common).autoconnect()
+    var body: some View {
+        Text("THINKING" + String(repeating: ".", count: dots))
+            .font(.system(size: 34, weight: .black))
+            .tracking(1)
+            .foregroundColor(.white)
+            .shadow(color: .black.opacity(0.8), radius: 9, y: 4)
+            .frame(width: 260, alignment: .center)
+            .onReceive(timer) { _ in dots = (dots + 1) % 4 }
+    }
+}
+
+/// Enter Boarding: dark glass capsule with a blue glowing rim (flights-glass.css).
+private struct EnterBoardingBackground: View {
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        shape.fill(LinearGradient(stops: [
+            .init(color: Color(red: 0.439, green: 0.776, blue: 1, opacity: 0.55), location: 0),
+            .init(color: Color(red: 0.196, green: 0.482, blue: 0.718, opacity: 0.63), location: 0.15),
+            .init(color: Color(red: 0.039, green: 0.141, blue: 0.263, opacity: 0.93), location: 0.5),
+            .init(color: Color(red: 0.086, green: 0.302, blue: 0.482, opacity: 0.84), location: 0.85),
+            .init(color: Color(red: 0.349, green: 0.729, blue: 0.941, opacity: 0.47), location: 1)
+        ], startPoint: .top, endPoint: .bottom))
+        .overlay(shape.strokeBorder(Color(red: 0.643, green: 0.906, blue: 1)))
+        .shadow(color: Color(red: 0.424, green: 0.859, blue: 1, opacity: 0.65), radius: 2.5)
+        .shadow(color: Color(red: 0.086, green: 0.6, blue: 1, opacity: 0.4), radius: 9.5)
+    }
+}
+
+/// The light wave in the lower part of each flight card (flights-glass.css ::before).
+private struct CardWave: View {
+    var body: some View {
+        GeometryReader { proxy in
+            let w = proxy.size.width, h = proxy.size.height
+            let p = { (x: CGFloat, y: CGFloat) in CGPoint(x: x / 400 * w, y: y / 270 * h) }
+            ZStack {
+                Path { path in
+                    path.move(to: p(-10, 270))
+                    path.addQuadCurve(to: p(410, 207), control: p(240, 293))
+                    path.addLine(to: p(410, 280))
+                    path.closeSubpath()
+                }
+                .fill(LinearGradient(stops: [
+                    .init(color: Color(red: 0.008, green: 0.443, blue: 0.875, opacity: 0), location: 0),
+                    .init(color: Color(red: 0.098, green: 0.6, blue: 1, opacity: 0.45), location: 0.6),
+                    .init(color: Color(red: 0.294, green: 0.784, blue: 1, opacity: 0.7), location: 1)
+                ], startPoint: .leading, endPoint: .trailing))
+                Path { path in
+                    path.move(to: p(-10, 270))
+                    path.addQuadCurve(to: p(410, 207), control: p(240, 293))
+                }
+                .stroke(Color(red: 0.725, green: 0.937, blue: 1), lineWidth: 1.5)
+            }
+            .shadow(color: Color(red: 0.235, green: 0.769, blue: 1), radius: 5)
+        }
+    }
+}
+
+/// The white line icons of the app's Flights tiles (24 × 24 SVG paths from CapacitorView).
+struct FlightServiceIcon: Shape {
+    enum Kind { case baggage, report, briefing, transit240, cbsForm, missFlight }
+    let kind: Kind
+
+    func path(in rect: CGRect) -> Path {
+        let s = min(rect.width, rect.height) / 24
+        let ox = rect.minX + (rect.width - 24 * s) / 2, oy = rect.minY + (rect.height - 24 * s) / 2
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: ox + x * s, y: oy + y * s) }
+        var path = Path()
+        func poly(_ points: [(CGFloat, CGFloat)], close: Bool = false) {
+            guard let first = points.first else { return }
+            path.move(to: p(first.0, first.1))
+            for point in points.dropFirst() { path.addLine(to: p(point.0, point.1)) }
+            if close { path.closeSubpath() }
+        }
+        func circle(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat) {
+            path.addEllipse(in: CGRect(x: ox + (x - r) * s, y: oy + (y - r) * s, width: 2 * r * s, height: 2 * r * s))
+        }
+        func document(left: CGFloat, fold: CGFloat) {
+            poly([(left, 3), (fold, 3), (fold + 4, 7), (fold + 4, 21), (left, 21)], close: true)
+        }
+        switch kind {
+        case .baggage:
+            path.addRoundedRect(in: CGRect(x: ox + 5 * s, y: oy + 7 * s, width: 14 * s, height: 13 * s), cornerSize: CGSize(width: 2 * s, height: 2 * s))
+            poly([(9, 7), (9, 3), (15, 3), (15, 7)])
+            poly([(9, 10), (9, 17)]); poly([(15, 10), (15, 17)])
+            poly([(8, 20), (8, 22)]); poly([(16, 20), (16, 22)])
+        case .report:
+            document(left: 6, fold: 15)
+            poly([(15, 3), (15, 8), (19, 8)])
+            poly([(9, 17), (9, 14)]); poly([(12, 17), (12, 11)]); poly([(15, 17), (15, 13)])
+        case .briefing:
+            document(left: 7, fold: 14)
+            poly([(14, 3), (14, 7), (18, 7)])
+            poly([(10, 12), (15, 12)]); poly([(10, 16), (15, 16)])
+        case .transit240:
+            circle(12, 6, 3); circle(4, 8, 2); circle(20, 8, 2)
+            path.move(to: p(7, 21)); path.addLine(to: p(7, 16))
+            path.addCurve(to: p(12, 11), control1: p(7, 13.24), control2: p(9.76, 11))
+            path.addCurve(to: p(17, 16), control1: p(14.24, 11), control2: p(17, 13.24))
+            path.addLine(to: p(17, 21))
+            path.move(to: p(1, 21)); path.addLine(to: p(1, 16)); path.addQuadCurve(to: p(5, 13), control: p(1, 13))
+            path.move(to: p(23, 21)); path.addLine(to: p(23, 16)); path.addQuadCurve(to: p(19, 13), control: p(23, 13))
+            poly([(11, 15), (11, 21)]); poly([(13, 15), (13, 21)])
+        case .cbsForm:
+            document(left: 6, fold: 15)
+            poly([(15, 3), (15, 8), (19, 8)])
+            poly([(9, 12), (16, 12)]); poly([(9, 16), (16, 16)])
+        case .missFlight:
+            poly([(3, 12), (10, 10), (10, 4), (12, 2), (14, 4), (14, 10), (21, 12), (21, 14), (14, 13), (14, 18), (16, 20),
+                  (8, 20), (10, 18), (10, 13), (3, 14)], close: true)
+            poly([(3, 3), (21, 21)])
+        }
+        return path
+    }
+}
