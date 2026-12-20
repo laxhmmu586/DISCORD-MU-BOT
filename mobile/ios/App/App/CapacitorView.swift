@@ -753,7 +753,11 @@ enum AppStyle {
         ".mufc-reissue-card{padding:14px 16px;border:1px solid #9fc6ff2e;border-radius:18px;background:#06132599;color:#e8f0ff}" +
         ".mufc-reissue-card header{display:flex;justify-content:space-between;gap:10px;align-items:baseline;margin-bottom:8px}" +
         ".mufc-reissue-card header strong{font:800 16px -apple-system,system-ui,sans-serif;color:#fff}" +
-        ".mufc-reissue-card header span{font:600 13px -apple-system,system-ui,sans-serif;color:#9fc6ff}" +
+        ".mufc-reissue-card header strong{min-width:0;overflow-wrap:anywhere}" +
+        ".mufc-reissue-card header span{flex:none;white-space:nowrap;font:600 13px -apple-system,system-ui,sans-serif;color:#9fc6ff}" +
+        ".mufc-reissue-remark{display:flex;flex-direction:column;gap:4px;margin-top:10px;font:600 11px -apple-system,system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#8fa6c8}" +
+        ".mufc-reissue-remark input{box-sizing:border-box;width:100%;height:44px;padding:0 12px;border:1px solid #9fc6ff4d;border-radius:12px;background:#0b1d36;color:#f2f6ff;font:500 16px -apple-system,system-ui,sans-serif;letter-spacing:0;text-transform:none}" +
+        ".mufc-reissue-remark input.is-saving{border-color:#f5c26b}.mufc-reissue-remark input.is-save-error{border-color:#ff7a7a}" +
         ".mufc-reissue-card dl{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;margin:0}" +
         ".mufc-reissue-card dt{font:600 11px -apple-system,system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#8fa6c8}" +
         ".mufc-reissue-card dd{margin:2px 0 0;font:700 15px -apple-system,system-ui,sans-serif;color:#f2f6ff}" +
@@ -1132,8 +1136,8 @@ enum AppStyle {
             out.innerHTML = rows.length ? '<div class="mufc-reissue-list">' + rows.map(function (r) {
               return '<article class="mufc-reissue-card"><header><strong>' + esc(r.passenger) + '</strong><span>' + esc(r.date) + '</span></header>' +
                 '<dl><div><dt>Old ticket</dt><dd>' + esc(ticket(r.oldTicket)) + '</dd></div><div><dt>New ticket</dt><dd>' + esc(ticket(r.newTicket)) + '</dd></div>' +
-                '<div><dt>Locator</dt><dd>' + esc(r.locator || '—') + '</dd></div><div><dt>Issued</dt><dd>' + esc(r.issuedAt || '—') + '</dd></div></dl>' +
-                (r.remark ? '<p>' + esc(r.remark) + '</p>' : '') + '</article>';
+                '<div><dt>Issued</dt><dd>' + esc(r.issuedAt || '—') + '</dd></div></dl>' +
+                '<label class="mufc-reissue-remark">Remark<input type="text" maxlength="1000" placeholder="Add a remark" data-reissue-remark="' + esc(r.key) + '" data-saved-remark="' + esc(r.remark || '') + '" value="' + esc(r.remark || '') + '"></label></article>';
             }).join('') + '</div>' : '<p class="panel-muted">No reissue records for these dates.</p>';
             if (dl) {
               dl.disabled = !rows.length;
@@ -1145,6 +1149,30 @@ enum AppStyle {
           })
           .catch(function (err) { if (out) out.innerHTML = '<p class="panel-muted">' + esc(err.message) + '</p>'; });
       }, true);
+      var out0 = document.getElementById('report-output');
+      if (out0 && !out0._mufcReissueRemark) {
+        out0._mufcReissueRemark = true;
+        var save = function (input) {
+          clearTimeout(input._mufcTimer);
+          var value = input.value, key = input.getAttribute('data-reissue-remark');
+          input._mufcQueue = (input._mufcQueue || Promise.resolve()).catch(function () {}).then(function () {
+            if (input.getAttribute('data-saved-remark') === value) { input.classList.remove('is-saving'); return; }
+            if (typeof apiJson !== 'function') { input.classList.remove('is-saving'); input.classList.add('is-save-error'); input.title = 'Remark save failed'; return; }
+            return apiJson('/reissue-report/remark', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: key, remark: value }) })
+              .then(function () {
+                input.setAttribute('data-saved-remark', value);
+                rows.forEach(function (r) { if (r.key === key) r.remark = value; });
+                if (input.value === value) { input.classList.remove('is-saving', 'is-save-error'); input.title = 'Saved'; }
+              }, function (err) { input.classList.remove('is-saving'); input.classList.add('is-save-error'); input.title = (err && err.message) || 'Remark save failed'; });
+          });
+        };
+        out0.addEventListener('input', function (e) {
+          var input = e.target.closest && e.target.closest('[data-reissue-remark]'); if (!input) return;
+          clearTimeout(input._mufcTimer); input.classList.remove('is-save-error'); input.classList.add('is-saving');
+          input._mufcTimer = setTimeout(function () { save(input); }, 600);
+        });
+        out0.addEventListener('change', function (e) { var input = e.target.closest && e.target.closest('[data-reissue-remark]'); if (input) save(input); });
+      }
     };
     ready(setup);
     new MutationObserver(function () { setup(); }).observe(document.documentElement, { childList: true, subtree: true });
