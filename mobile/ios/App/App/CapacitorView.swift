@@ -900,7 +900,8 @@ enum AppStyle {
         "html.mufc-form body.aviation-page:before,html.mufc-form body.aviation-page:after{content:none!important;display:none!important}" +
         "html.mufc-form body.aviation-page>main{padding-top:14px!important}" +
         "html.mufc-form main .mufc-primary{background:linear-gradient(180deg,#183d6a,#0b2546)!important;background-color:#0b2546!important;border:1.5px solid #6fc0ff!important;box-shadow:0 0 16px #3d9bff59,inset 0 1px 0 #ffffff1f!important;color:#fff!important}" +
-        "html.mufc-form main .mufc-primary *{color:#fff!important}"
+        "html.mufc-form main .mufc-primary *{color:#fff!important}" +
+        "html.mufc-briefing .flight-information .flight-fields>label:has(#etab-gate){border:0!important;box-shadow:none!important;margin-left:-2px!important;padding-left:2px!important}html.mufc-briefing .flight-information .flight-fields>label:has(#briefing-flight){border:0!important;box-shadow:none!important}html.mufc-briefing .flight-information .flight-fields>label:has(#briefing-flight) input,html.mufc-briefing .flight-information .flight-fields>label:has(#etab-gate) input{border:0!important;box-shadow:none!important}"
 
     // LBS: section menu slides out from the left (swipe right or tap the edge tab).
     static let lbsScript = """
