@@ -19,10 +19,12 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 
 - 分支：`claude/project-thread-5ebjxi`（有一个打开的 PR，每次推送 GitHub Actions 会在云端 Mac 自动编译检查，没有 Mac 也能看结果：`gh run list --workflow ios-app.yml`，失败看 `gh run view <id> --log-failed`）。
 - **已完成并接上路由**：Flights、登机扫描 Scan（Vision + AVFoundation 读 PDF417）、BAB、240、Miss FLT、CBS Form、Read & Sign、Report、Baggage。
-- **还没做（仍显示网页版，`NativeBriefing.swift` / `NativeSchedule.swift` / `NativeLBS.swift` 是占位）**：Schedule（下一个）、Briefing、LBS。
+- **暂停（主人说先不做，仍显示网页版；`NativeBriefing.swift` / `NativeSchedule.swift` / `NativeLBS.swift` 是占位）**：Schedule、Briefing、LBS。主人没明确说继续之前不要写。
+  - Schedule 写了一半的代码在 `mobile/wip/NativeSchedule.swift.wip`（不参与编译）：已写完图标/形状、数据结构、`ScheduleModel`（加载、5 秒轮询 revision、申请收件箱、审批/拒绝、Request Off、Report Time、Come Late / Call Off、公告、Notice、Rules）。还没写：所有界面（头部、Quick Access、排班表和缎带、弹窗、日历）。继续时把它改名放回 `ios/App/App/NativeSchedule.swift`，写完界面再在 `App.swift` 的 `NativePage(path:)` 加 `/schedule` 路由。
 - 已修：LBS 页面左半边右滑会退回 Briefing / Schedule（App 的全局返回手势不再用于 LBS）。
-- 待真机确认：Scan 能否识别登机牌、以上原生页面的样子和功能（用 TestFlight 装）。
-- 规则：原生页面照网页版手机尺寸的 CSS 做，接口和请求内容和网页版一样。
+- **TestFlight**：2026-12-20 上传了 1.0.0 build 103（提交 `0e198f06`），包含以上已完成的原生页面。上传方法：GitHub → Actions → iOS app (MUFC) → Run workflow，选这个分支，填版本号，勾 upload（或 `gh workflow run ios-app.yml --ref claude/project-thread-5ebjxi -f version=1.0.0 -f upload=true`）。build 号自动加一。
+- 待真机确认：Scan 能否识别登机牌（如果还不行，问是纸质还是手机屏幕上的登机牌）、以上原生页面的样子和功能。
+- 规则：原生页面照网页版手机尺寸的 CSS 做（颜色、字号、圆角、间距直接取网页样式，不加网页没有的东西），接口和请求内容和网页版一样；切网页版的入口是长按标题。
 
 ## App 里现在有什么
 
