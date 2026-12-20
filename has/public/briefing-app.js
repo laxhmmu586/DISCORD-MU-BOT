@@ -1,44 +1,6 @@
-/* Briefing in the MUFC app's look (same rules the iOS app injects), in every browser:
-   - phone width: the page itself takes the app look; the top menu row folds into the side
-     menu (the menu button, or a swipe right on the left half, opens it);
-   - wider screens: the website header and side menu stay, and the Briefing shows in a
-     phone-width column in the app look (the same page, framed with ?embed=1).
-   Inactive inside the iOS app, which brings its own copy. */
-(function () {
-  if (document.getElementById('mufc-app-style')) return;
-  var query = new URLSearchParams(location.search);
-  if (query.get('embed') === '1') {
-    /* The framed copy: no website header or side menu (the page around it has them);
-       links open in the whole window. */
-    document.documentElement.classList.add('mufc-briefing-embed');
-    document.addEventListener('click', function (e) {
-      var a = e.target && e.target.closest && e.target.closest('a[href]');
-      if (!a || a.target || a.hasAttribute('download') || e.defaultPrevented) return;
-      var url = new URL(a.href, location.href);
-      if (url.origin !== location.origin || url.pathname === location.pathname) return;
-      e.preventDefault();
-      window.top.location.href = url.href;
-    });
-    return;
-  }
-  if (window.self !== window.top || query.get('quick')) return;
-  if (window.matchMedia('(max-width: 820px)').matches) return;
-  document.documentElement.classList.add('mufc-briefing-frame');
-  var mount = function () {
-    var main = document.querySelector('main.briefing-shell');
-    if (!main || main.querySelector('.mufc-briefing-frame-wrap')) return;
-    var q = new URLSearchParams(location.search);
-    q.set('embed', '1');
-    var wrap = document.createElement('div');
-    wrap.className = 'mufc-briefing-frame-wrap';
-    var frame = document.createElement('iframe');
-    frame.title = 'Briefing';
-    frame.src = location.pathname + '?' + q.toString() + location.hash;
-    wrap.appendChild(frame);
-    main.appendChild(wrap);
-  };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
-})();
+/* Phone-size Briefing in the MUFC app's look (same rules the iOS app injects); the top menu
+   row folds into the side menu (menu button, or swipe right on the left half). Wider screens
+   keep the website look. Inactive inside the iOS app, which brings its own copy. */
 (function () {
   if (document.getElementById('mufc-app-style')) return;
   var narrow = window.matchMedia('(max-width: 820px)');
@@ -181,7 +143,6 @@
    the side menu, a swipe left closes it, as in the app. */
 (function () {
   if (document.getElementById('mufc-app-style') || !document.documentElement.classList.contains('mufc-briefing-web')) return;
-  if (document.documentElement.classList.contains('mufc-briefing-embed')) return;
   var x0 = 0, y0 = 0, edge = false, active = false;
   function blocked(node) {
     for (var n = node; n && n.nodeType === 1; n = n.parentElement) {
