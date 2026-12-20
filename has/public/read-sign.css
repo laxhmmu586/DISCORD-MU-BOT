@@ -146,3 +146,4 @@
 
 .rs-draft-files:empty{display:none}.rs-dialog #memo-account{display:block;box-sizing:border-box;width:100%;margin-top:8px;padding:10px;font:inherit;border:1px solid #7c91bc4d;border-radius:8px}
 @media screen and (max-width:1100px){.rs-layout.rs-inline{display:flex;flex-direction:column;gap:12px}.rs-layout.rs-inline>.rs-list{display:contents}.rs-layout.rs-inline>.rs-list>*{scroll-margin-top:80px}.rs-layout.rs-inline>.rs-detail.rs-collapsed{display:none!important}}
+.rs-stats>button.rs-stat{display:block;width:100%;min-width:0;text-align:left;padding:18px 22px;border-radius:10px;font-size:inherit;cursor:pointer;transition:border-color .15s,box-shadow .15s}.rs-stats>button.rs-stat[aria-pressed=true]{border-color:#2f79e6!important;box-shadow:0 0 0 2px #2f79e640!important}@media(max-width:600px){.rs-stats>button.rs-stat{padding:15px}}
