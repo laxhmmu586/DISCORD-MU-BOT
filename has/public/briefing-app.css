@@ -63,3 +63,8 @@ html.mufc-briefing-desk .flight-information .flight-fields>label:has(#etab-gate)
 html.mufc-briefing-desk .flight-information .flight-fields>label:has(#briefing-flight){border:0!important;box-shadow:none!important}
 html.mufc-briefing-desk .flight-information .flight-fields>label:has(#briefing-flight) input,html.mufc-briefing-desk .flight-information .flight-fields>label:has(#etab-gate) input{border:0!important;box-shadow:none!important}
 html.mufc-briefing-desk .flight-fields>label:has(#briefing-flight),html.mufc-briefing-desk .flight-fields>label:has(#etab-gate){border-radius:12px!important;border-left:0!important;color:#dfe8f7!important}
+/* Wide screens: labels and cabin letters sit inside their boxes. */
+html.mufc-briefing-desk .flight-fields>label:not([hidden]){box-sizing:border-box!important;padding-left:12px!important}
+html.mufc-briefing-desk .booking-row{box-sizing:border-box!important;padding-left:6px!important;padding-right:4px!important}
+html.mufc-briefing-desk .booking-row>strong{display:flex!important;align-items:center!important;justify-content:center!important;min-width:34px!important;padding:0 8px!important;box-sizing:border-box!important}
+html.mufc-briefing-desk .booking-row.booking-heading>*:first-child{overflow:visible!important;white-space:nowrap!important;text-align:center!important}
