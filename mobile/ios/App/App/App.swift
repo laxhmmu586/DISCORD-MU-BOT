@@ -197,6 +197,20 @@ final class WebNavigator: ObservableObject {
     static let shared = WebNavigator()
 
     @Published private(set) var path = ""
+    /// A page pop-up (date picker, request form) asked for the tab bar to step aside.
+    @Published var pageHidesTabs = false
+    /// False once the schedule service says this person is not on the LAX / MU schedule.
+    @Published var showsSchedule = UserDefaults.standard.object(forKey: "mufc.showsSchedule") as? Bool ?? true
+
+    func setShowsSchedule(_ value: Bool) {
+        guard value != showsSchedule else { return }
+        showsSchedule = value
+        UserDefaults.standard.set(value, forKey: "mufc.showsSchedule")
+    }
+
+    var visibleTabs: [AppTab] {
+        AppTab.all.filter { showsSchedule || $0.title != "Schedule" }
+    }
 
     private weak var webView: WKWebView?
     private var observation: NSKeyValueObservation?
@@ -209,6 +223,7 @@ final class WebNavigator: ObservableObject {
                 guard let self = self else { return }
                 let previous = self.path
                 self.path = AppScope.isSite(current) ? (current?.path.lowercased() ?? "") : ""
+                if self.path != previous { self.pageHidesTabs = false }
                 if Self.isLogin(previous), !self.path.isEmpty, !Self.isLogin(self.path) {
                     self.offerFaceIDLogin()
                 }
@@ -247,11 +262,15 @@ final class WebNavigator: ObservableObject {
         return top
     }
 
-    /// No tab bar before sign-in, on the offline page, on other sites, or on Schedule / Read & Sign.
+    /// No tab bar before sign-in, on the offline page, on other sites, or while a page pop-up is open.
     var showsTabs: Bool {
-        !path.isEmpty && !["/", "/login.html", "/has-login.html"].contains(path)
-            // Schedule and Read & Sign use the full screen; swipe from the left edge to go back.
-            && !["/schedule", "/schedule.html", "/read-sign", "/read-sign.html"].contains(path)
+        !path.isEmpty && !["/", "/login.html", "/has-login.html"].contains(path) && !pageHidesTabs
+    }
+
+    func setPageHidesTabs(_ value: Bool) {
+        guard value != pageHidesTabs else { return }
+        pageHidesTabs = value
+        updateInset()
     }
 
     /// Room under the page so its end can scroll above the floating tab bar.
@@ -283,7 +302,6 @@ struct AppTab: Identifiable {
 
     static let all = [
         AppTab(title: "Flights", icon: "airplane", path: "/flights.html", matches: ["/flights.html", "/flights"]),
-        AppTab(title: "Briefing", icon: "doc.text.fill", path: "/briefing.html", matches: ["/briefing.html", "/briefing"]),
         AppTab(title: "Schedule", icon: "calendar", path: "/schedule.html", matches: ["/schedule.html", "/schedule"]),
         AppTab(title: "Read & Sign", icon: "signature", path: "/read-sign", matches: ["/read-sign", "/read-sign.html"]),
         AppTab(title: "LBS", icon: "suitcase.fill", path: "/cbs.html", matches: ["/cbs.html", "/cbs", "/lbs", "/lbs.html"])
@@ -299,7 +317,7 @@ struct MUFCTabBar: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            ForEach(AppTab.all) { tab in
+            ForEach(nav.visibleTabs) { tab in
                 let selected = nav.isCurrent(tab)
                 Button { nav.open(tab) } label: {
                     VStack(spacing: 4) {
