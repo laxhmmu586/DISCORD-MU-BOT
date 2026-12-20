@@ -161,3 +161,20 @@
  $('confirm-publish').onclick=async()=>{if(busy||!draft)return;busy=true;dialog.querySelectorAll('button').forEach(b=>b.disabled=true);try{const r=await api('',draft);publishId=crypto.randomUUID();draft=null;form.reset();selectedFiles=[];renderSelectedFiles();$('compose-fields').hidden=false;$('compose-preview').hidden=true;dialog.close();await load();await open(r.id);status.textContent='Published. Email reminders are queued; delivery status appears beside each employee in the register.';}catch(e){cs.textContent=e.message;}finally{busy=false;dialog.querySelectorAll('button').forEach(b=>b.disabled=false);}};
  firebase.auth().onAuthStateChanged(async user=>{if(!user){peopleSignIn();return;}try{await load();$('rs-content').hidden=false;filter=new URLSearchParams(location.search).get('view')==='history'?'signed':'all';list();const id=new URLSearchParams(location.search).get('memo');if(id)await open(id);else{const first=filter==='signed'?data.memos.find(m=>m.myStatus==='signed'):data.memos[0];if(first)await open(first.id);}status.textContent='';}catch(e){status.textContent=e.message;}});
 })();
+/* Phones and narrow windows: a memo opens right under the card that was tapped, one at a time. */
+(()=>{const mq=matchMedia('(max-width:1100px)');let collapsed=true,lastKey='';
+ const key=c=>c?.querySelector('h3')?.textContent||'';
+ const apply=()=>{const layout=document.querySelector('.rs-layout'),list=document.getElementById('rs-list'),detail=layout?.querySelector(':scope>.rs-detail');if(!layout||!list||!detail)return;
+  const inline=mq.matches;layout.classList.toggle('rs-inline',inline);
+  const cards=[...list.children];cards.forEach((c,i)=>{c.style.order=inline?String(i*2):'';});
+  const i=cards.findIndex(c=>c.classList.contains('is-selected')),sel=cards[i];
+  detail.style.order=inline?String(i<0?cards.length*2:i*2+1):'';
+  detail.classList.toggle('rs-collapsed',inline&&(i<0||collapsed));
+  if(inline&&sel&&!collapsed&&key(sel)!==lastKey){lastKey=key(sel);requestAnimationFrame(()=>sel.scrollIntoView({block:'start',behavior:'smooth'}));}};
+ const start=()=>{const list=document.getElementById('rs-list');if(!list)return;
+  list.addEventListener('click',e=>{const card=e.target.closest('#rs-list>button');if(!card||!mq.matches)return;
+   if(card.classList.contains('is-selected')){e.stopPropagation();collapsed=!collapsed;if(collapsed)lastKey='';apply();return;}
+   collapsed=false;lastKey='';},true);
+  new MutationObserver(apply).observe(list,{childList:true});mq.addEventListener?.('change',apply);apply();};
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
+})();
