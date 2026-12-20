@@ -17,7 +17,14 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 
 ### 导航
 - **底部玻璃导航条（5 个）**：Flights / Briefing / Schedule / Read & Sign / LBS。不在排班表里的账号看不到 Schedule。
-- **Flights 页面（原生 SwiftUI）**：App.swift 里的 `NativeFlightsView`，盖在网页版 /flights.html 上面；网页版仍在下面加载，负责登录和带签名的请求（`WebNavigator.runInPage`），所以接口、权限和网站完全一样（GET /flights、/briefing-api/quick-tasks，每 10 秒刷新，下拉强制刷新）。你的背景图（从 AppStyle.css 里取同一张），航班卡片 + Enter Boarding（和网页一样先记住航班再进 /scan.html），MU586 卡片上显示 Briefing 待办；下面两排按钮：**BAGGAGE、REPORT、BRIEFING / 240、CBS FORM、MISS FLT**。没有 Refresh flights、Back to login，也没有 Jet Bridge 图标。样子照网页版 flights.css / flights-glass.css 的手机尺寸做（细字标题、玻璃卡片、蓝色发光描边的 Enter Boarding、白色线条图标的玻璃方块，图标和 app 里网页版 tiles 同一套 SVG）。**长按标题 “Select Your Flight”** 回到网页版（头像菜单、退出登录在网页版里）；出错时也有 Web version 按钮。离开 Flights 再回来就又是原生页面。
+- **原生页面（SwiftUI）**：Flights、登机扫描（/scan.html）、BAB（/m-board.html）、240、Miss FLT（/contact-form.html）、CBS Form。样子照各自网页版的手机尺寸 CSS 做（加上 app 的样式覆盖），功能、接口、请求内容和网页版一样。打开这些页面时 app **不加载网页**（`CapacitorView.swift` 的 `AppScopePlugin` 拦下，`WebNavigator.nativePath`）；**长按页面标题**切到网页版，离开再回来又是原生。代码：`App.swift`（Flights、路由 `NativePage`）、`NativeBoarding.swift`、`Native240.swift`、`NativeMissFlight.swift`、`NativeCBSForm.swift`。
+  - **登录和取数据（`NativeBridge.swift`）**：登录还是在网站登录页。每个网站页面加载后把 Firebase 登录（uid + refresh token + 当前 workspace 账号）报给 app，refresh token 存在这台 iPhone 的钥匙串（不同步、不备份）。原生页面用它向 Firebase 换 ID token，再用 `NativeAPI.request` 直接请求 api.mufcapp.net，带同样的 Authorization / X-Workspace-Account，并用设备密钥签名（和 MUFC Desktop 一样）。退出登录或 token 失效就回登录页。新版第一次打开时 app 还没有登录，会先显示一次网页版 Flights 拿到登录。
+  - **选中的航班**：Flights 的 Enter Boarding 记住航班（`NativeSession`），登机扫描/BAB 的接口带 flightNo / flightDate；同时写进网页的 sessionStorage，切到网页版也知道航班。
+  - Flights：GET /flights（每 10 秒，下拉 = refresh=1），GET /briefing-api/quick-tasks（每 20 秒），没有 Jet Bridge 图标。
+  - 登机扫描：相机读登机牌 PDF417（AVFoundation），NBRD 蜂窝、Check Total Nbrd、NBRD 表单、扫描失败排队重发（存在手机里，重启 app 也在）、实时状态（/cbs-scan/live-stream）。BOX 和 Emergency 还是网页。
+  - BAB：Boarding / Infant、点 BN 标记登机、Refresh、清空当前航班（要确认）。
+  - 240：扫登机牌、国籍、护照有效期、行程和日期、附件（相册 / 拍照 / 文件），POST /transit-240。
+  - Miss FLT：中英切换、附件，POST /contact-form-submissions（和网页一样不带登录）。CBS Form：两张卡片打开 PIR 表单（网页）。
 - **侧栏菜单**：Briefing、Schedule、Read & Sign 去掉了顶部菜单行，在屏幕左半边往右滑打开侧栏，往左滑关闭。
 - **状态栏**：时间、电量那一条的颜色跟着页面顶部变，底部导航条下面也跟着页面底部的颜色，不再出现黑条。
 - 页面不能缩放；编辑完一个框，页面会自动回到原位。
