@@ -893,7 +893,8 @@ enum AppStyle {
         "html.mufc-lbs .case-detail-layout *{min-width:0;max-width:100%;box-sizing:border-box}" +
         "html.mufc-lbs .case-detail-content [class*=grid]:not(.tracking-chip){grid-template-columns:repeat(2,minmax(0,1fr))!important}" +
         "html.mufc-lbs .case-activity-tabs{grid-template-columns:none!important;grid-auto-flow:column!important;grid-auto-columns:minmax(0,1fr)!important}" +
-        "html.mufc-lbs .case-activity-tabs>[hidden],html.mufc-lbs .case-activity-tabs>:empty{display:none!important}"
+        "html.mufc-lbs .case-activity-tabs>[hidden],html.mufc-lbs .case-activity-tabs>:empty{display:none!important}" +
+        "html.mufc-lbs body tr.case-summary-row:not([aria-expanded=true])>td:not(.mufc-tag){display:none!important}html.mufc-lbs body tr.case-summary-row:not([aria-expanded=true])>td.mufc-tag{border-bottom:0!important}"
 
     // LBS: section menu slides out from the left (swipe right or tap the edge tab).
     static let lbsScript = """
