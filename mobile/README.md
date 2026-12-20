@@ -21,11 +21,11 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - **登录和取数据（`NativeBridge.swift`）**：登录还是在网站登录页。每个网站页面加载后把 Firebase 登录（uid + refresh token + 当前 workspace 账号）报给 app，refresh token 存在这台 iPhone 的钥匙串（不同步、不备份）。原生页面用它向 Firebase 换 ID token，再用 `NativeAPI.request` 直接请求 api.mufcapp.net，带同样的 Authorization / X-Workspace-Account，并用设备密钥签名（和 MUFC Desktop 一样）。退出登录或 token 失效就回登录页。新版第一次打开时 app 还没有登录，会先显示一次网页版 Flights 拿到登录。
   - **选中的航班**：Flights 的 Enter Boarding 记住航班（`NativeSession`），登机扫描/BAB 的接口带 flightNo / flightDate；同时写进网页的 sessionStorage，切到网页版也知道航班。
   - Flights：GET /flights（每 10 秒，下拉 = refresh=1），GET /briefing-api/quick-tasks（每 20 秒），没有 Jet Bridge 图标。
-  - 登机扫描：相机读登机牌 PDF417（AVFoundation），NBRD 蜂窝、Check Total Nbrd、NBRD 表单、扫描失败排队重发（存在手机里，重启 app 也在）、实时状态（/cbs-scan/live-stream）。BOX 和 Emergency 还是网页。
+  - 登机扫描：相机读登机牌 PDF417（AVFoundation 和 Vision 两个识别器同时读，谁先读到用谁；相机自动放大，登机牌拿近也能对焦），NBRD 蜂窝、Check Total Nbrd、NBRD 表单、扫描失败排队重发（存在手机里，重启 app 也在）、实时状态（/cbs-scan/live-stream）。BOX 和 Emergency 还是网页。
   - BAB：Boarding / Infant、点 BN 标记登机、Refresh、清空当前航班（要确认）。
   - 240：扫登机牌、国籍、护照有效期、行程和日期、附件（相册 / 拍照 / 文件），POST /transit-240。
   - Miss FLT：中英切换、附件，POST /contact-form-submissions（和网页一样不带登录）。CBS Form：两张卡片打开 PIR 表单（网页）。
-- **侧栏菜单**：Briefing、Schedule、Read & Sign 去掉了顶部菜单行，在屏幕左半边往右滑打开侧栏，往左滑关闭。
+- **侧栏菜单**：（LBS 除外：LBS 的左半边右滑打开它自己的分区菜单，不会返回上一页）Briefing、Schedule、Read & Sign 去掉了顶部菜单行，在屏幕左半边往右滑打开侧栏，往左滑关闭。
 - **状态栏**：时间、电量那一条的颜色跟着页面顶部变，底部导航条下面也跟着页面底部的颜色，不再出现黑条。
 - 页面不能缩放；编辑完一个框，页面会自动回到原位。
 

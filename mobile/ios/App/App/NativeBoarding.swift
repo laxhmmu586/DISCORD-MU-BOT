@@ -1,6 +1,7 @@
 import SwiftUI
 import AVFoundation
 import UIKit
+import Vision
 
 // Native Boarding (public/public/scan.html) and BAB / "Manual" (public/public/m-board.html).
 // Same API calls, request bodies, validation and messages as the pages' inline scripts and
@@ -935,12 +936,35 @@ private final class BoardingLive {
 }
 
 // MARK: - Camera (ZXing BrowserPDF417Reader on the web)
+//
+// Two readers run on the same camera, and whichever reads a PDF417 first wins:
+// AVFoundation's metadata reader and Vision's barcode detector (which reads boarding-pass
+// PDF417 more reliably: small, curved, rotated or glossy codes). The camera zooms in so a
+// boarding pass held close enough to fill the frame is still in focus (the wide camera of
+// recent iPhones cannot focus closer than about 15–20 cm), as Apple's AVCamBarcode does.
 
-private final class BoardingCamera: NSObject, AVCaptureMetadataOutputObjectsDelegate {
+private final class BoardingCamera: NSObject, AVCaptureMetadataOutputObjectsDelegate, AVCaptureVideoDataOutputSampleBufferDelegate {
     let session = AVCaptureSession()
     var onCode: (@MainActor (String) -> Void)?
     private let queue = DispatchQueue(label: "net.mufcapp.boarding.camera")
+    private let frames = DispatchQueue(label: "net.mufcapp.boarding.frames")
     private var configured = false
+    private var frameCount = 0
+    private var visionBusy = false
+    private lazy var request: VNDetectBarcodesRequest = {
+        let request = VNDetectBarcodesRequest { [weak self] request, _ in
+            guard let self = self else { return }
+            let results = request.results as? [VNBarcodeObservation] ?? []
+            for result in results where result.symbology == .pdf417 {
+                if let text = result.payloadStringValue, !text.isEmpty {
+                    self.found(text)
+                    return
+                }
+            }
+        }
+        request.symbologies = [.pdf417]
+        return request
+    }()
 
     func start() async throws {
         switch AVCaptureDevice.authorizationStatus(for: .video) {
@@ -985,32 +1009,71 @@ private final class BoardingCamera: NSObject, AVCaptureMetadataOutputObjectsDele
             throw BoardingError("Unable to start the camera.")
         }
         session.addInput(input)
-        let output = AVCaptureMetadataOutput()
-        guard session.canAddOutput(output) else {
+        let metadata = AVCaptureMetadataOutput()
+        guard session.canAddOutput(metadata) else {
             session.commitConfiguration()
             throw BoardingError("Unable to start the camera.")
         }
-        session.addOutput(output)
-        output.setMetadataObjectsDelegate(self, queue: DispatchQueue.main)
-        output.metadataObjectTypes = [AVMetadataObject.ObjectType.pdf417].filter { output.availableMetadataObjectTypes.contains($0) }
+        session.addOutput(metadata)
+        metadata.setMetadataObjectsDelegate(self, queue: frames)
+        metadata.metadataObjectTypes = [AVMetadataObject.ObjectType.pdf417].filter { metadata.availableMetadataObjectTypes.contains($0) }
+        let video = AVCaptureVideoDataOutput()
+        video.alwaysDiscardsLateVideoFrames = true
+        video.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange]
+        if session.canAddOutput(video) {
+            session.addOutput(video)
+            video.setSampleBufferDelegate(self, queue: frames)
+        }
         session.commitConfiguration()
-        // applyCameraFocus(): continuous focus, exposure and white balance where supported.
+        // applyCameraFocus(): continuous focus, exposure and white balance where supported,
+        // focus favouring near subjects, and the zoom that keeps a close pass in focus.
         if (try? device.lockForConfiguration()) != nil {
             if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
+            if device.isAutoFocusRangeRestrictionSupported { device.autoFocusRangeRestriction = .near }
+            if device.isSmoothAutoFocusSupported { device.isSmoothAutoFocusEnabled = false }
             if device.isExposureModeSupported(.continuousAutoExposure) { device.exposureMode = .continuousAutoExposure }
             if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) { device.whiteBalanceMode = .continuousAutoWhiteBalance }
+            device.videoZoomFactor = Self.zoom(for: device)
             device.unlockForConfiguration()
         }
         configured = true
     }
 
+    /// AVCamBarcode: the zoom at which a code `codeWidth` mm wide fills `fill` of the frame
+    /// at the camera's minimum focus distance (1 when the camera focuses close enough).
+    private static func zoom(for device: AVCaptureDevice) -> CGFloat {
+        let minimumFocus = Float(device.minimumFocusDistance)  // mm, -1 when unknown
+        guard minimumFocus > 0 else { return 1 }
+        let codeWidth: Float = 60, fill: Float = 0.8
+        let halfAngle = device.activeFormat.videoFieldOfView / 2 * .pi / 180
+        let distance = (codeWidth / fill) / tan(halfAngle)
+        guard distance < minimumFocus else { return 1 }
+        let factor = CGFloat(minimumFocus / distance)
+        return max(1, min(factor, min(device.activeFormat.videoMaxZoomFactor, 3)))
+    }
+
+    private func found(_ text: String) {
+        let handler = onCode
+        Task { @MainActor in handler?(text) }
+    }
+
     func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput metadataObjects: [AVMetadataObject], from connection: AVCaptureConnection) {
         for object in metadataObjects {
             guard let code = object as? AVMetadataMachineReadableCodeObject, let text = code.stringValue, !text.isEmpty else { continue }
-            let handler = onCode
-            Task { @MainActor in handler?(text) }
+            found(text)
             return
         }
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        // Every third frame (about 10 a second) is enough and keeps the phone cool.
+        frameCount += 1
+        guard frameCount % 3 == 0, !visionBusy, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        visionBusy = true
+        defer { visionBusy = false }
+        // The sensor is landscape; the phone is held upright.
+        let handler = VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .right, options: [:])
+        try? handler.perform([request])
     }
 }
 

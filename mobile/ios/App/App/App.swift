@@ -1004,9 +1004,7 @@ enum NativePage: Hashable {
     init?(path: String) {
         switch path {
         case "/flights.html", "/flights": self = .flights
-        // Boarding scan stays on the web version until the native camera scan is confirmed on a
-        // device (build 92 reported scanning not working).
-        // case "/scan.html", "/scan": self = .boarding
+        case "/scan.html", "/scan": self = .boarding
         case "/m-board.html", "/m-board": self = .bab
         case "/240.html", "/240": self = .transit240
         case "/contact-form.html", "/contact-form": self = .missFlight
