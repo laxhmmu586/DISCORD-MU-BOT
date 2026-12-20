@@ -326,7 +326,9 @@ final class WebNavigator: ObservableObject {
 
     /// The page the person switched to its web version (long press on a native page's title);
     /// cleared when they leave it, so the next visit is native again.
-    @Published var webVersionPath: String?
+    @Published var webVersionPath: String? {
+        didSet { NativeRoute.webVersionPath = webVersionPath }
+    }
 
     /// The page on screen: the native page, or the web page.
     var currentPath: String { nativePath ?? path }
@@ -339,16 +341,19 @@ final class WebNavigator: ObservableObject {
     /// Asked for every main-frame load: a page with a native version is shown natively instead,
     /// once the app holds a sign-in (else the web page loads, signs in and reports it).
     func interceptsLoad(_ url: URL) -> Bool {
-        guard AppScope.isSite(url) else { return false }
-        let target = url.path.lowercased()
-        guard NativePage(path: target) != nil, webVersionPath != target, NativeAuth.shared.hasSession else {
+        guard NativeRoute.intercepts(url) else {
             if nativePath != nil { nativePath = nil; updateInset() }
             return false
         }
-        nativePath = target
+        showNative(url)
+        return true
+    }
+
+    /// Shows the native version of a site page.
+    func showNative(_ url: URL) {
+        nativePath = url.path.lowercased()
         pageHidesTabs = false
         updateInset()
-        return true
     }
 
     /// Opens a page of the site: natively when it has a native version, else in the web view.

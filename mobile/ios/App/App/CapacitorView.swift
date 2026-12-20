@@ -159,7 +159,8 @@ final class AppScopePlugin: CAPPlugin, CAPBridgedPlugin {
             return false
         }
         // Pages with a native version open natively (no web page is loaded for them).
-        if mainFrame, let url = url, WebNavigator.shared.interceptsLoad(url) {
+        if mainFrame, let url = url, NativeRoute.intercepts(url) {
+            DispatchQueue.main.async { WebNavigator.shared.showNative(url) }
             return true
         }
         if mainFrame, let url = url, let page = LocalPages.page(for: url), let html = LocalPages.html(for: page) {

@@ -315,6 +315,27 @@ enum NativeAPI {
     }
 }
 
+// MARK: - Routing
+
+/// What the page-load decision (made off the main actor, in AppScopePlugin) needs to know.
+enum NativeRoute {
+    private static let lock = NSLock()
+    private static var _webVersionPath: String?
+
+    /// The page shown as its web version (mirrors WebNavigator.webVersionPath).
+    static var webVersionPath: String? {
+        get { lock.withLock { _webVersionPath } }
+        set { lock.withLock { _webVersionPath = newValue } }
+    }
+
+    /// A site page with a native version, while the app holds a sign-in.
+    static func intercepts(_ url: URL) -> Bool {
+        guard AppScope.isSite(url) else { return false }
+        let target = url.path.lowercased()
+        return NativePage(path: target) != nil && webVersionPath != target && NativeAuth.shared.hasSession
+    }
+}
+
 // MARK: - Selected flight
 
 /// The flight picked on the native Flights page (today, LAX). Boarding, BAB and the boarding
@@ -345,6 +366,7 @@ enum NativeSession {
     static var flightNo: String? { flight?["flightNo"] as? String }
     static var flightDate: String? { flight?["flightDate"] as? String }
 
+    @MainActor
     static func select(_ flight: [String: Any]?) {
         if var value = flight {
             value["source"] = "current"
