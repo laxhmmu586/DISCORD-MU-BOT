@@ -32,9 +32,12 @@ struct CapacitorApp: App {
                     }
                 }
                 .animation(.easeOut(duration: 0.2), value: nav.showsTabs)
-                .background(Color.mufcNavy.ignoresSafeArea())
-                // Dark app chrome: white status bar text on the navy band.
-                .preferredColorScheme(.dark)
+                // The band behind the time and battery takes the colour of the top of the page,
+                // with dark status bar text on light pages.
+                .background(
+                    VStack(spacing: 0) { nav.topColor; nav.bottomColor }.ignoresSafeArea()
+                )
+                .preferredColorScheme(nav.topIsLight ? .light : .dark)
 
                 if appLock.isCovered {
                     AppLockView(lock: appLock)
@@ -199,6 +202,25 @@ final class WebNavigator: ObservableObject {
     @Published private(set) var path = ""
     /// A page pop-up (date picker, request form) asked for the tab bar to step aside.
     @Published var pageHidesTabs = false
+    /// Colour of the top of the current page, painted behind the status bar.
+    @Published private(set) var topColor = Color.mufcNavy
+    @Published private(set) var topIsLight = false
+    /// Colour of the bottom of the current page, painted under the tab bar and home indicator.
+    @Published private(set) var bottomColor = Color.mufcNavy
+
+    func setBottomColor(_ rgb: String) {
+        let parts = rgb.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+        guard parts.count == 3 else { return }
+        bottomColor = Color(red: parts[0] / 255, green: parts[1] / 255, blue: parts[2] / 255)
+    }
+
+    func setTopColor(_ rgb: String) {
+        let parts = rgb.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+        guard parts.count == 3 else { return }
+        let (r, g, b) = (parts[0] / 255, parts[1] / 255, parts[2] / 255)
+        topColor = Color(red: r, green: g, blue: b)
+        topIsLight = (0.299 * r + 0.587 * g + 0.114 * b) > 0.6
+    }
     /// False once the schedule service says this person is not on the LAX / MU schedule.
     @Published var showsSchedule = UserDefaults.standard.object(forKey: "mufc.showsSchedule") as? Bool ?? true
 
