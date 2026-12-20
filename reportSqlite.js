@@ -53,7 +53,8 @@ class ReportStore {
     const conditions=['type=?'],args=[type];
     if(from){conditions.push('date>=?');args.push(from);}
     if(to){conditions.push('date<=?');args.push(to);}
-    if(flight){conditions.push('flight=?');args.push(flight);}
+    // Sales Details saved before flight numbers were recorded have no flight; keep them when filtering by flight.
+    if(flight){conditions.push(type==='salesDetails'?"(flight=? OR flight='')":'flight=?');args.push(flight);}
     return this.db.prepare('SELECT data FROM report_records WHERE '+conditions.join(' AND ')+' ORDER BY date,flight,key').all(...args).map(r=>JSON.parse(r.data));
   }
   remark(key,remark) {
