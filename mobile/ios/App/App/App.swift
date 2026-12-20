@@ -325,7 +325,7 @@ struct AppTab: Identifiable {
     static let all = [
         AppTab(title: "Flights", icon: "airplane", path: "/flights.html", matches: ["/flights.html", "/flights"]),
         AppTab(title: "Briefing", icon: "list.clipboard", path: "/briefing", matches: ["/briefing", "/briefing.html"]),
-        AppTab(title: "Schedule", icon: "calendar", path: "/schedule.html", matches: ["/schedule.html", "/schedule"]),
+        AppTab(title: "Schedule", icon: "calendar.day.timeline.left", path: "/schedule.html", matches: ["/schedule.html", "/schedule"]),
         AppTab(title: "Read & Sign", icon: "signature", path: "/read-sign", matches: ["/read-sign", "/read-sign.html"]),
         AppTab(title: "LBS", icon: "suitcase.fill", path: "/cbs.html", matches: ["/cbs.html", "/cbs", "/lbs", "/lbs.html"])
     ]
@@ -347,6 +347,7 @@ struct MUFCTabBar: View {
                         Image(systemName: tab.icon)
                             .font(.system(size: 21, weight: .semibold))
                             .symbolRenderingMode(.hierarchical)
+                            .frame(width: 30, height: 26)
                         Text(tab.title)
                             .font(.system(size: 11, weight: selected ? .semibold : .medium))
                             .lineLimit(1).minimumScaleFactor(0.8)
