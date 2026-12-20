@@ -1004,17 +1004,14 @@ enum NativePage: Hashable {
     init?(path: String) {
         switch path {
         case "/flights.html", "/flights": self = .flights
-        case "/scan.html", "/scan": self = .boarding
+        // Boarding scan stays on the web version until the native camera scan is confirmed on a
+        // device (build 92 reported scanning not working).
+        // case "/scan.html", "/scan": self = .boarding
         case "/m-board.html", "/m-board": self = .bab
         case "/240.html", "/240": self = .transit240
         case "/contact-form.html", "/contact-form": self = .missFlight
         case "/cbs-form.html", "/cbs-form": self = .cbsForm
-        case "/briefing.html", "/briefing": self = .briefing
-        case "/schedule.html", "/schedule": self = .schedule
-        case "/read-sign.html", "/read-sign": self = .readSign
-        case "/cbs.html", "/cbs", "/lbs.html", "/lbs": self = .lbs
-        case "/baggage.html", "/baggage": self = .baggage
-        case "/report.html", "/report", "/reports.html", "/reports": self = .report
+        // Not routed yet (pages in progress): briefing, schedule, readSign, lbs, baggage, report.
         default: return nil
         }
     }
