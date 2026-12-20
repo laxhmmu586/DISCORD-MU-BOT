@@ -293,7 +293,7 @@ final class WebNavigator: ObservableObject {
 
     /// No tab bar before sign-in, on the offline page, on other sites, or while a page pop-up is open.
     var showsTabs: Bool {
-        if nativePath != nil { return true }
+        if nativePath != nil { return !pageHidesTabs }
         return !path.isEmpty && !["/", "/login.html", "/has-login.html"].contains(path) && !pageHidesTabs
     }
 
