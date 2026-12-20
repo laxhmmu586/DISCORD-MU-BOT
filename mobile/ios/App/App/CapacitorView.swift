@@ -847,7 +847,7 @@ enum AppStyle {
     e.days.querySelectorAll('select[data-date]').forEach(function (s) { var v = cto ? 'VAC' : 'X'; if (s.value !== v) { s.value = v; s.dispatchEvent(new Event('change', { bubbles: true })); } });
   }
   function paintRange(dialog) {
-    var e = els(dialog), b = dialog.querySelector('.mufc-off-range span'); if (!e || !b) return;
+    var e = els(dialog), b = dialog.querySelector('.mufc-off-range .mufc-range-button span'); if (!e || !b) return;
     var a = parse(e.date.value), z = e.mode.value === 'range' ? parse(e.end.value) : a;
     b.textContent = a ? (z && ymd(z) !== ymd(a) ? nice(a) + ' – ' + nice(z) : nice(a)) : 'Select dates';
     dialog.querySelectorAll('.mufc-cto button').forEach(function (btn) { btn.classList.toggle('is-on', cto !== null && String(cto) === btn.dataset.cto); });
