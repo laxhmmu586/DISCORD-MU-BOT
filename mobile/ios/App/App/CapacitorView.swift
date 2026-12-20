@@ -777,6 +777,8 @@ enum AppStyle {
         "html.mufc-login .mufc-faceid-button:after{content:'';position:absolute;right:18px;top:50%;width:20px;height:20px;margin-top:-10px;background:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23ffffff%22%20stroke-width%3D%222.2%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M4%2012h15M13%206l6%206-6%206%22%2F%3E%3C%2Fsvg%3E\") center/contain no-repeat}" +
         "html.mufc-login .login-status{margin:4px 0 0!important;color:#cfe6ff!important;font-size:13px!important}" +
         "html.mufc-briefing .briefing-shell{padding-top:6px!important}" +
+        "html.mufc-briefing main.briefing-shell,html.mufc-briefing main.briefing-shell.has-reference-tabs,html.mufc-briefing .employee-sheet-view.briefing-shell{padding-left:14px!important;padding-right:14px!important}" +
+        "html.mufc-briefing .briefing-card.flight-information{padding:12px!important;box-sizing:border-box!important}" +
         "html.mufc-briefing .briefing-datebar{display:block!important;width:100%!important;margin:12px 0 0!important}" +
         "html.mufc-briefing .briefing-actions{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(64px,1fr))!important;gap:8px!important;width:100%!important;margin:0!important}" +
         "html.mufc-briefing .briefing-actions>[hidden]{display:none!important}" +
