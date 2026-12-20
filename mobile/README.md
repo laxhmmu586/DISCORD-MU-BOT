@@ -16,7 +16,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 ## App 里现在有什么
 
 ### 导航
-- **底部玻璃导航条（4 个）**：Flights / Schedule / Read & Sign / LBS。不在排班表里的账号看不到 Schedule。
+- **底部玻璃导航条（5 个）**：Flights / Briefing / Schedule / Read & Sign / LBS。不在排班表里的账号看不到 Schedule。
 - **Flights 页面**：你的背景图，航班卡片下面两排按钮：**BAGGAGE、REPORT、BRIEFING / 240、CBS FORM、MISS FLT**。没有 Refresh flights、Back to login，也没有 Jet Bridge 图标；退出登录在头像菜单里。
 - **侧栏菜单**：Briefing、Schedule、Read & Sign 去掉了顶部菜单行，在屏幕左半边往右滑打开侧栏，往左滑关闭。
 - **状态栏**：时间、电量那一条的颜色跟着页面顶部变，底部导航条下面也跟着页面底部的颜色，不再出现黑条。
@@ -29,10 +29,10 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - **推送通知**：第一次登录时 iOS 询问是否允许通知；之后也可以在 Profile 里的 Notifications 开关打开。用 Firebase Cloud Messaging + APNs，配置文件是 `ios/App/App/GoogleService-Info.plist`。
 
 ### 各功能页面
-- **Briefing**：和设计稿一样的样式（Checklist / Default / Clear / Saved 一排，Membership / Important Info / Price 一排，Flight / Duty / Time 标签，深蓝航班横幅，右对齐的数值，带头像的排班行）。左边缘的蓝色箭头打开 **Today's Team**，长按一个人拖到 assignment 上。Arrival 没有 Gate Lead 标签。
+- **Briefing**：和设计稿一样的样式（Checklist / Default / Clear / Saved 一排，Membership / Important Info / Price 一排，Contact Info / Instructions / Lost and Found 一排（每个按钮左边有图标），Flight / Duty / Time 标签，深蓝航班横幅，右对齐的数值，带头像的排班行）。左边缘的蓝色箭头打开 **Today's Team**，长按一个人拖到 assignment 上。Arrival 没有 Gate Lead 标签。
   - 网站上的 Briefing 在**手机浏览器**里也是同样样式（`has/public/briefing-app.css` / `briefing-app.js`），电脑上不变。**改 App 的 Briefing 样式时，记得同步这两个文件。**
 - **Schedule**：Request Off 先在日历里选日期，再回答「Use CTO?」才能提交；Call Off / Sick 是浅色卡片。
-- **Read & Sign**：直接进 To sign，没有 All memos 按钮。
+- **Read & Sign**：直接进 To sign，没有 All memos 按钮。点一个 memo 就在那张卡片下面展开，一次一个；再点一次收起（手机和窄屏网页都一样，`has/public/read-sign.js` 末尾）。
 - **LBS（行李管理）**：
   - 侧栏（右滑或点左边 ›）里有全部分区；顶部没有导航。
   - 案件是可折叠的票据卡片（行李图标、蓝色行李牌号），点开显示 Case Progress、Resolution、Case Activity（Comments / Emails）、History、Records。
@@ -109,7 +109,7 @@ TestFlight → Internal Testing → 建组、加自己 → iPhone 装 TestFlight
 
 1. **内部员工 App（条款 3.2 / 2.1）**：只给公司员工用、需要公司开通账号的 App，公开上架常被要求改用「非公开发布」。建议：首次提交前申请 **Unlisted App Distribution**（https://developer.apple.com/support/unlisted-app-distribution/ ），获批后 App 不出现在搜索里，只能通过链接安装，审核标准对内部工具友好得多。或者走 Apple Business Manager 的 Custom App。
 2. **不做网页壳（条款 4.2）**：目标是原生 App，不是把网站套一层。现在已经由 App 自己（不靠网站）完成的部分：
-   - 原生玻璃底部导航（Flights / Schedule / Read & Sign / LBS），状态栏颜色跟随页面；
+   - 原生玻璃底部导航（Flights / Briefing / Schedule / Read & Sign / LBS），状态栏颜色跟随页面；
    - Face ID 解锁和 Face ID 登录（账号密码只存在 iPhone 钥匙串，必须通过 Face ID 才能读取）；
    - 原生推送通知（APNs / Firebase），首次登录时询问是否打开；
    - LBS 和 Report 页面打包在 App 里，用 iPhone 自己的设备密钥签名请求（和桌面版同一套保护）；
@@ -130,7 +130,7 @@ Demo account for review (demo data only):
   Password: <REVIEW ACCOUNT PASSWORD>
 
 Native features beyond the website:
-- Native tab bar navigation (Flights, Schedule, Read & Sign, LBS) built in SwiftUI; the status bar follows each screen.
+- Native tab bar navigation (Flights, Briefing, Schedule, Read & Sign, LBS) built in SwiftUI; the status bar follows each screen.
 - Face ID / passcode app lock: content is hidden in the app switcher and Face ID is required on launch and when returning after 30 seconds.
 - Face ID sign-in: after the first email/password sign-in the user can enable Face ID login; credentials are stored only in the iOS Keychain with biometric access control.
 - Native push notifications (APNs) for schedule approvals and new Read & Sign memos; permission is requested on first sign-in.

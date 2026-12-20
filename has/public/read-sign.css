@@ -145,3 +145,4 @@
 .rs-draft-files{list-style:none;padding:0;margin:12px 0}.rs-draft-file{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #7c91bc4d}.rs-draft-file span{min-width:0;overflow-wrap:anywhere}.rs-dialog .rs-draft-file button{flex:none;padding:7px 12px}
 
 .rs-draft-files:empty{display:none}.rs-dialog #memo-account{display:block;box-sizing:border-box;width:100%;margin-top:8px;padding:10px;font:inherit;border:1px solid #7c91bc4d;border-radius:8px}
+@media screen and (max-width:1100px){.rs-layout.rs-inline{display:flex;flex-direction:column;gap:12px}.rs-layout.rs-inline>.rs-list{display:contents}.rs-layout.rs-inline>.rs-list>*{scroll-margin-top:80px}.rs-layout.rs-inline>.rs-detail.rs-collapsed{display:none!important}}

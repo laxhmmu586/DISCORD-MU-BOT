@@ -7,6 +7,8 @@ const colors={K:'#ffff00',D:'#ffff00',C:'#99ff00',CL:'#77933c',FL:'#3333ff',F:'#
 const fail=(message,status=400)=>{throw Object.assign(Error(message),{status});};
 const excluded=row=>[row?.name,row?.nickname].some(value=>['DEMOHAS','HASOPSRAMP'].includes(String(value||'').toUpperCase().replace(/[^A-Z0-9]/g,'')));
 const allowed=row=>Boolean(row&&!row.mergedInto&&(row.isServerOwner||require('./serverOwners').isOwner(row.loginId)||!excluded(row)&&groups.belongs(row,{station:'LAX',account:'MU'})&&!groups.isHeadquarter(row)));
+// @mu.com logins other than the owner accounts (lax@mu.com, lake@mu.com) never see Schedule.
+const externalMu=user=>{const email=String(user?.email||'').trim().toLowerCase();return /^[^@\s]+@mu\.com$/.test(email)&&!['lax@mu.com','lake@mu.com'].includes(email);};
 const canEdit=(user,row)=>require('../public/employee-permissions').allowed(row,'schedule.edit');
 function date(value){if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value)||!Number.isFinite(Date.parse(value))||new Date(value).toISOString().slice(0,10)!==value)fail('Choose a valid date.');return value;}
 function registerStaffSchedule(app,{employees,profiles,authenticate=require('./pbbAuth').authenticate,sync:provided,env=process.env,now=()=>new Date()}){
@@ -32,7 +34,7 @@ function registerStaffSchedule(app,{employees,profiles,authenticate=require('./p
  const decorated=day=>({...calculated(day),period:period(summary.periodStart(day.date))});
  const requireManager=req=>{if(!req.scheduleAccess.canEdit)fail('Only Supervisor and higher can edit schedules and settings.',403);};
  const handler=fn=>async(req,res)=>{try{res.json(await sync.run(()=>fn(req)));}catch(error){res.status(error.status||400).json({error:error.message});}};
- app.use('/staff-schedule-api',async(req,res,next)=>{res.set('Cache-Control','private, no-store');let user;try{user=await authenticate(req);}catch{return res.status(401).json({error:'Sign in required.'});}let row;try{row=require('./workspaceScope').scopeOperationsEmployee(profiles.linked(user),req.get('X-Workspace-Account'));}catch(error){return res.status(error.status||403).json({error:error.message});}if(!allowed(row)&&!(isTestRosterAccount(row)&&groups.same(row,{station:'LAX',account:'MU'})&&!groups.isHeadquarter(row)))return res.status(403).json({error:'Schedule is available only for eligible LAX / MU employees.'});req.scheduleAccess={user,employeeId:row.id,canEdit:canEdit(user,row)};next();});
+ app.use('/staff-schedule-api',async(req,res,next)=>{res.set('Cache-Control','private, no-store');let user;try{user=await authenticate(req);}catch{return res.status(401).json({error:'Sign in required.'});}if(externalMu(user))return res.status(403).json({error:'Schedule is not available for this account.'});let row;try{row=require('./workspaceScope').scopeOperationsEmployee(profiles.linked(user),req.get('X-Workspace-Account'));}catch(error){return res.status(error.status||403).json({error:error.message});}if(!allowed(row)&&!(isTestRosterAccount(row)&&groups.same(row,{station:'LAX',account:'MU'})&&!groups.isHeadquarter(row)))return res.status(403).json({error:'Schedule is available only for eligible LAX / MU employees.'});req.scheduleAccess={user,employeeId:row.id,canEdit:canEdit(user,row)};next();});
  require('./scheduleRules').register(app,{db,profiles,now});
  const liveConnections=new Set();let sharedRevisionAt=-1,sharedRevision='';
  const hash=value=>require('node:crypto').createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -95,4 +97,4 @@ function registerStaffSchedule(app,{employees,profiles,authenticate=require('./p
  app.post('/staff-schedule-api/paste',handler(async req=>{requireManager(req);await sync.refresh();const dates=[...new Set((Array.isArray(req.body?.changes)?req.body.changes:[]).map(change=>date(change?.date)))],result=undo.record(req.scheduleAccess,{kind:'days',dates},'schedule cells',()=>paste(req.body||{}));sync.requestFlush();return {days:result.value.map(d=>decorated(read(d))),undo:result.undo,sync:sync.status()};}));
  return {close:()=>{for(const close of [...liveConnections])close();sync.close();},read,period,sync};
 }
-module.exports={registerStaffSchedule,allowed,canEdit,roles,colors,excluded};
+module.exports={externalMu,registerStaffSchedule,allowed,canEdit,roles,colors,excluded};
