@@ -16,6 +16,12 @@
 		504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC3101FED79650016851F /* LaunchScreen.storyboard */; };
 		50B271D11FEDC1A000F3C39B /* public in Resources */ = {isa = PBXBuildFile; fileRef = 50B271D01FEDC1A000F3C39B /* public */; };
 		9575E845302683A8004C1ED7 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E844302683A6004C1ED7 /* App.swift */; };
+		9575E9013026900000000006 /* NativeBriefing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E9023026900000000006 /* NativeBriefing.swift */; };
+		9575E9013026900000000007 /* NativeSchedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E9023026900000000007 /* NativeSchedule.swift */; };
+		9575E9013026900000000008 /* NativeReadSign.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E9023026900000000008 /* NativeReadSign.swift */; };
+		9575E9013026900000000009 /* NativeLBS.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E9023026900000000009 /* NativeLBS.swift */; };
+		9575E9013026900000000010 /* NativeBaggage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E9023026900000000010 /* NativeBaggage.swift */; };
+		9575E9013026900000000011 /* NativeReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E9023026900000000011 /* NativeReport.swift */; };
 		9575E9013026900000000005 /* NativeCBSForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E9023026900000000005 /* NativeCBSForm.swift */; };
 		9575E9013026900000000004 /* NativeMissFlight.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E9023026900000000004 /* NativeMissFlight.swift */; };
 		9575E9013026900000000003 /* Native240.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E9023026900000000003 /* Native240.swift */; };
@@ -37,6 +43,12 @@
 		504EC3131FED79650016851F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		50B271D01FEDC1A000F3C39B /* public */ = {isa = PBXFileReference; lastKnownFileType = folder; path = public; sourceTree = "<group>"; };
 		9575E844302683A6004C1ED7 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
+		9575E9023026900000000006 /* NativeBriefing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeBriefing.swift; sourceTree = "<group>"; };
+		9575E9023026900000000007 /* NativeSchedule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSchedule.swift; sourceTree = "<group>"; };
+		9575E9023026900000000008 /* NativeReadSign.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeReadSign.swift; sourceTree = "<group>"; };
+		9575E9023026900000000009 /* NativeLBS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeLBS.swift; sourceTree = "<group>"; };
+		9575E9023026900000000010 /* NativeBaggage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeBaggage.swift; sourceTree = "<group>"; };
+		9575E9023026900000000011 /* NativeReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeReport.swift; sourceTree = "<group>"; };
 		9575E9023026900000000005 /* NativeCBSForm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeCBSForm.swift; sourceTree = "<group>"; };
 		9575E9023026900000000004 /* NativeMissFlight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeMissFlight.swift; sourceTree = "<group>"; };
 		9575E9023026900000000003 /* Native240.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Native240.swift; sourceTree = "<group>"; };
@@ -79,6 +91,12 @@
 			children = (
 				9575E846302683BC004C1ED7 /* CapacitorView.swift */,
 				9575E844302683A6004C1ED7 /* App.swift */,
+				9575E9023026900000000006 /* NativeBriefing.swift */,
+				9575E9023026900000000007 /* NativeSchedule.swift */,
+				9575E9023026900000000008 /* NativeReadSign.swift */,
+				9575E9023026900000000009 /* NativeLBS.swift */,
+				9575E9023026900000000010 /* NativeBaggage.swift */,
+				9575E9023026900000000011 /* NativeReport.swift */,
 				9575E9023026900000000005 /* NativeCBSForm.swift */,
 				9575E9023026900000000004 /* NativeMissFlight.swift */,
 				9575E9023026900000000003 /* Native240.swift */,
@@ -180,6 +198,12 @@
 			buildActionMask = 2147483647;
 			files = (
 				9575E845302683A8004C1ED7 /* App.swift in Sources */,
+				9575E9013026900000000006 /* NativeBriefing.swift in Sources */,
+				9575E9013026900000000007 /* NativeSchedule.swift in Sources */,
+				9575E9013026900000000008 /* NativeReadSign.swift in Sources */,
+				9575E9013026900000000009 /* NativeLBS.swift in Sources */,
+				9575E9013026900000000010 /* NativeBaggage.swift in Sources */,
+				9575E9013026900000000011 /* NativeReport.swift in Sources */,
 				9575E9013026900000000005 /* NativeCBSForm.swift in Sources */,
 				9575E9013026900000000004 /* NativeMissFlight.swift in Sources */,
 				9575E9013026900000000003 /* Native240.swift in Sources */,
