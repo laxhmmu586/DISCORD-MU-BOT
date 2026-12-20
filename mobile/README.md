@@ -13,6 +13,17 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 
 主要代码：`ios/App/App/App.swift`（底部导航、Face ID 锁、状态栏颜色）、`ios/App/App/CapacitorView.swift`（各页面的 App 样式和脚本、设备签名、推送）、`pages/`（打包进 App 的 LBS 页面）。
 
+## 原生页面进度（接手前先看这里）
+
+> 换账号或换会话继续时：先 `git fetch` 并切到分支 `claude/project-thread-5ebjxi`，看这一节和 `git log`，不要重做已完成的页面。每做完一页就更新这一节并推送。
+
+- 分支：`claude/project-thread-5ebjxi`（有一个打开的 PR，每次推送 GitHub Actions 会在云端 Mac 自动编译检查，没有 Mac 也能看结果：`gh run list --workflow ios-app.yml`，失败看 `gh run view <id> --log-failed`）。
+- **已完成并接上路由**：Flights、登机扫描 Scan（Vision + AVFoundation 读 PDF417）、BAB、240、Miss FLT、CBS Form、Read & Sign、Report、Baggage。
+- **还没做（仍显示网页版，`NativeBriefing.swift` / `NativeSchedule.swift` / `NativeLBS.swift` 是占位）**：Schedule（下一个）、Briefing、LBS。
+- 已修：LBS 页面左半边右滑会退回 Briefing / Schedule（App 的全局返回手势不再用于 LBS）。
+- 待真机确认：Scan 能否识别登机牌、以上原生页面的样子和功能（用 TestFlight 装）。
+- 规则：原生页面照网页版手机尺寸的 CSS 做，接口和请求内容和网页版一样。
+
 ## App 里现在有什么
 
 ### 导航
