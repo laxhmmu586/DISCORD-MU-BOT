@@ -1,5 +1,44 @@
-/* Phone-size Briefing in the MUFC app's look (same rules the iOS app injects).
-   Inactive on wider screens and inside the iOS app, which brings its own copy. */
+/* Briefing in the MUFC app's look (same rules the iOS app injects), in every browser:
+   - phone width: the page itself takes the app look; the top menu row folds into the side
+     menu (the menu button, or a swipe right on the left half, opens it);
+   - wider screens: the website header and side menu stay, and the Briefing shows in a
+     phone-width column in the app look (the same page, framed with ?embed=1).
+   Inactive inside the iOS app, which brings its own copy. */
+(function () {
+  if (document.getElementById('mufc-app-style')) return;
+  var query = new URLSearchParams(location.search);
+  if (query.get('embed') === '1') {
+    /* The framed copy: no website header or side menu (the page around it has them);
+       links open in the whole window. */
+    document.documentElement.classList.add('mufc-briefing-embed');
+    document.addEventListener('click', function (e) {
+      var a = e.target && e.target.closest && e.target.closest('a[href]');
+      if (!a || a.target || a.hasAttribute('download') || e.defaultPrevented) return;
+      var url = new URL(a.href, location.href);
+      if (url.origin !== location.origin || url.pathname === location.pathname) return;
+      e.preventDefault();
+      window.top.location.href = url.href;
+    });
+    return;
+  }
+  if (window.self !== window.top || query.get('quick')) return;
+  if (window.matchMedia('(max-width: 820px)').matches) return;
+  document.documentElement.classList.add('mufc-briefing-frame');
+  var mount = function () {
+    var main = document.querySelector('main.briefing-shell');
+    if (!main || main.querySelector('.mufc-briefing-frame-wrap')) return;
+    var q = new URLSearchParams(location.search);
+    q.set('embed', '1');
+    var wrap = document.createElement('div');
+    wrap.className = 'mufc-briefing-frame-wrap';
+    var frame = document.createElement('iframe');
+    frame.title = 'Briefing';
+    frame.src = location.pathname + '?' + q.toString() + location.hash;
+    wrap.appendChild(frame);
+    main.appendChild(wrap);
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
+})();
 (function () {
   if (document.getElementById('mufc-app-style')) return;
   var narrow = window.matchMedia('(max-width: 820px)');
@@ -136,4 +175,37 @@
   var go = function () { arrange(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
   new MutationObserver(function () { clearTimeout(go.t); go.t = setTimeout(go, 60); }).observe(document.documentElement, { childList: true, subtree: true });
+})();
+
+/* Phone browsers: the top menu row is folded away (CSS); a swipe right on the left half opens
+   the side menu, a swipe left closes it, as in the app. */
+(function () {
+  if (document.getElementById('mufc-app-style') || !document.documentElement.classList.contains('mufc-briefing-web')) return;
+  if (document.documentElement.classList.contains('mufc-briefing-embed')) return;
+  var x0 = 0, y0 = 0, edge = false, active = false;
+  function blocked(node) {
+    for (var n = node; n && n.nodeType === 1; n = n.parentElement) {
+      if (/^(INPUT|TEXTAREA|SELECT|CANVAS)$/.test(n.tagName) || n.isContentEditable) return true;
+      if (n.scrollWidth > n.clientWidth + 2 && n.scrollLeft > 0) {
+        var o = getComputedStyle(n).overflowX;
+        if (o === 'auto' || o === 'scroll') return true;
+      }
+    }
+    return false;
+  }
+  document.addEventListener('touchstart', function (e) {
+    if (e.touches.length !== 1) { active = false; return; }
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
+    edge = x0 < innerWidth * 0.5 && !blocked(e.target) && !(e.target.closest && e.target.closest('[draggable="true"]'))
+      && !document.documentElement.classList.contains('mufc-roster-open');
+    active = edge || document.body.classList.contains('sidebar-open');
+  }, { passive: true });
+  document.addEventListener('touchend', function (e) {
+    if (!active) return; active = false;
+    var t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
+    if (Math.abs(dy) > 60 || Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 2) return;
+    var menu = document.querySelector('.menu-toggle'), open = document.body.classList.contains('sidebar-open');
+    if (dx > 0 && edge && !open) { if (menu) menu.click(); }
+    else if (dx < 0 && open) { var scrim = document.querySelector('.sidebar-scrim'); if (scrim) scrim.click(); else if (menu) menu.click(); }
+  }, { passive: true });
 })();

@@ -13,18 +13,39 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 
 主要代码：`ios/App/App/App.swift`（底部导航、Face ID 锁、状态栏颜色）、`ios/App/App/CapacitorView.swift`（各页面的 App 样式和脚本、设备签名、推送）、`pages/`（打包进 App 的 LBS 页面）。
 
-## 原生页面进度（接手前先看这里）
+## 原生页面进度 / 交接（换账号或换会话继续时先看这里）
 
-> 换账号或换会话继续时：先 `git fetch` 并切到分支 `claude/project-thread-5ebjxi`，看这一节和 `git log`，不要重做已完成的页面。每做完一页就更新这一节并推送。
+> 先 `git fetch` 并切到分支 `claude/project-thread-5ebjxi`，看这一节和 `git log`，不要重做已完成的页面。每做完一步就更新这一节并推送。
 
-- 分支：`claude/project-thread-5ebjxi`（有一个打开的 PR，每次推送 GitHub Actions 会在云端 Mac 自动编译检查，没有 Mac 也能看结果：`gh run list --workflow ios-app.yml`，失败看 `gh run view <id> --log-failed`）。
-- **已完成并接上路由**：Flights、登机扫描 Scan（Vision + AVFoundation 读 PDF417）、BAB、240、Miss FLT、CBS Form、Read & Sign、Report、Baggage。
-- **暂停（主人说先不做，仍显示网页版；`NativeBriefing.swift` / `NativeSchedule.swift` / `NativeLBS.swift` 是占位）**：Schedule、Briefing、LBS。主人没明确说继续之前不要写。
-  - Schedule 写了一半的代码在 `mobile/wip/NativeSchedule.swift.wip`（不参与编译）：已写完图标/形状、数据结构、`ScheduleModel`（加载、5 秒轮询 revision、申请收件箱、审批/拒绝、Request Off、Report Time、Come Late / Call Off、公告、Notice、Rules）。还没写：所有界面（头部、Quick Access、排班表和缎带、弹窗、日历）。继续时把它改名放回 `ios/App/App/NativeSchedule.swift`，写完界面再在 `App.swift` 的 `NativePage(path:)` 加 `/schedule` 路由。
-- 已修：LBS 页面左半边右滑会退回 Briefing / Schedule（App 的全局返回手势不再用于 LBS）。
-- **TestFlight**：2026-12-20 上传了 1.0.0 build 103（提交 `0e198f06`），包含以上已完成的原生页面。上传方法：GitHub → Actions → iOS app (MUFC) → Run workflow，选这个分支，填版本号，勾 upload（或 `gh workflow run ios-app.yml --ref claude/project-thread-5ebjxi -f version=1.0.0 -f upload=true`）。build 号自动加一。
-- 待真机确认：Scan 能否识别登机牌（如果还不行，问是纸质还是手机屏幕上的登机牌）、以上原生页面的样子和功能。
-- 规则：原生页面照网页版手机尺寸的 CSS 做（颜色、字号、圆角、间距直接取网页样式，不加网页没有的东西），接口和请求内容和网页版一样；切网页版的入口是长按标题。
+### 分支和 PR
+- 工作分支：`claude/project-thread-5ebjxi`。PR #2035、#2037、#2038 已合并到 main。当前的 PR 是 #2039（App: native Schedule, Briefing, LBS）：合并前看它是不是还开着。
+- 每次推送到有 PR 的分支，GitHub Actions「iOS app (MUFC)」都会在云端 Mac 上自动编译检查（不需要自己的 Mac）：`gh run list --workflow ios-app.yml --branch claude/project-thread-5ebjxi`，失败时看 `gh run view <id> --log-failed | grep error:`。
+
+### 原生页面（SwiftUI，代码在 `mobile/ios/App/App/`）
+- **已完成并接上路由**：Flights、登机扫描 Scan（build 103 真机确认能识别登机牌）、BAB、240、Miss FLT、CBS Form、Read & Sign、Report、Baggage。
+- **进行中（还没接路由，app 里仍显示网页版）**：草稿都在 `mobile/wip/`（`.wip` 文件不参与编译）。`ios/App/App/` 里同名的 `NativeSchedule.swift` / `NativeBriefing.swift` / `NativeLBS.swift` 是占位。
+  - Schedule（`mobile/wip/NativeSchedule.swift.wip`）：图标、形状、数据结构和 `ScheduleModel` 已写完（加载、5 秒轮询 revision、申请收件箱、审批/拒绝、Request Off、Report Time、Come Late / Call Off、公告、Notice、Rules）。界面写了一部分。还差：头部、Quick Access、排班表和缎带、弹窗、日历。
+  - Briefing（`mobile/wip/NativeBriefing.swift.wip`）：数据和逻辑部分已写，界面写了一部分。要求：没有 "Saved." 框（只在保存失败时显示红色 Not saved）；Arrival 和 Departure 两套按钮（Contact Info / Instructions / Lost and Found 只在 Arrival）；左边蓝色箭头打开 Today's Team，长按拖人；`/briefing?quick=<id>` 用 `nav.nativeQuery["quick"]`。
+  - LBS（`mobile/wip/NativeLBS.swift.wip`）：写到数据模型。要求：左半边右滑打开分区菜单（不能退回上一个 tab），可折叠的 case 卡片，**每张卡片在行李牌号右边显示 case type（AHL / DPR / OHL）**，名字用 nickname（`/cbs-avatars`）。
+  - 继续时：把 `.wip` 改名放回 `ios/App/App/`（替换占位），写完界面，等编译通过，再在 `App.swift` 的 `NativePage(path:)` 里加路由（Schedule：`/schedule.html` `/schedule`；Briefing：`/briefing.html` `/briefing`；LBS：`/cbs.html` `/cbs` `/lbs.html` `/lbs`）。
+- **其他还不是原生的页面**：BOX、Emergency Boarding、CBS 扫描、PIR 表单、Wrong Baggage、Lounge、Request、Feedback、Home、Profile、Attendance、My Approvals、HR、QA、Info、Contact、Uniform、Admin、HAS Form、PBB、登录页。
+
+### 2026-12-20 最后做的（还没发版的在下面）
+- LBS（app 里现在的网页版）：每张 case 卡片在行李牌号右边显示 case type（`CapacitorView.swift` 的 LBS 脚本和样式）。要发新的 TestFlight 才会在 app 里出现。
+- 网站 Briefing：手机浏览器和电脑上都是 app 风格（`has/public/briefing-app.css` / `briefing-app.js`）。手机上顶部菜单行收进侧栏（☰ 或左半边右滑）。电脑上保留网站页头和侧栏，中间一栏手机宽度的 app 风格 Briefing（同一页面加 `?embed=1` 放在 iframe 里）。
+
+### 设计规则
+- 原生页面照网页版手机尺寸的 CSS 做（加上 `CapacitorView.swift` 里 `AppStyle` 对这个页面的覆盖）：颜色、字号、圆角、间距直接取网页样式，不加网页没有的东西。
+- 原生页面自己取数据（`NativeBridge.swift` 的 `NativeAPI.request`：Bearer token + X-Workspace-Account + 设备签名），接口和请求内容和网页版一样，不在后台加载网页。
+- 长按页面标题切到网页版（`WebVersionTitle`）。
+- Schedule 只有 lake@mu.com 能看到（服务器 `staffSchedule.js` 控制）。
+
+### 发版（TestFlight，不需要 Mac）
+- GitHub → Actions →「iOS app (MUFC)」→ Run workflow，选 main（或分支），填版本号 1.0.0，勾 upload。命令行：`gh workflow run ios-app.yml --ref main -f version=1.0.0 -f upload=true`。build 号自动加一。不要改 bundle id、证书、Firebase 项目名。
+
+### 部署
+- 网站：`has/public` 是源文件，`public/public/has` 是不进 git 的副本。先复制过去，再用 `diff -rq --strip-trailing-cr has/public public/public/has` 检查（只允许 `.has-generated.json` 不同）。然后 `cd public && npx -y firebase-tools@latest deploy --only hosting --project china-eastern`。改了 css/js 记得改 html 里的 `?v=` 版本号。
+- 服务器（Oracle，`ubuntu@167.234.223.52`，SSH 私钥在这台电脑的 `C:\OracleSSH\MUFC\` 里）：源码在 `/home/ubuntu/DISCORD-MU-BOT`，有没提交的改动，**只能原地打补丁，不要覆盖**。改之前把文件备份到 `/tmp/<文件名>.bak-<日期>`。改完 `pm2 restart mu-bot`。测试时不要写真实数据。
 
 ## App 里现在有什么
 

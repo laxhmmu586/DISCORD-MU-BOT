@@ -262,7 +262,7 @@ func schedInitials(_ name: String, max: Int = 2) -> String {
 
 // MARK: - Images (cached; data: URLs too)
 
-@MainActor
+/// Used from views on the main thread only.
 final class SchedImages: ObservableObject {
     static let shared = SchedImages()
     private let cache = NSCache<NSString, UIImage>()
@@ -296,9 +296,9 @@ final class SchedImages: ObservableObject {
             request.cachePolicy = .returnCacheDataElseLoad
             let data = try? await URLSession.shared.data(for: request).0
             let image = data.flatMap { UIImage(data: $0) }
-            await MainActor.run {
-                if let image = image { self.cache.setObject(image, forKey: key as NSString) }
-                self.version += 1
+            DispatchQueue.main.async {
+                if let image = image { SchedImages.shared.cache.setObject(image, forKey: key as NSString) }
+                SchedImages.shared.version += 1
             }
         }
     }
@@ -310,8 +310,19 @@ final class SchedImages: ObservableObject {
         if let hit = tints[hex] { return hit }
         guard let base = image(schedURL("/has/assets/schedule-ribbon-red-3d-v1.webp")),
               let tinted = Self.tint(base, hex: hex) else { return nil }
-        tints[hex] = tinted
-        return tinted
+        // border-image: slices 210 (left) / 70 (right) of the artwork drawn 29 / 10 px wide and 42 px
+        // tall, the middle stretched. Scale the artwork so its caps have those sizes.
+        let source = tinted.size
+        guard source.width > 0, source.height > 0 else { return nil }
+        let size = CGSize(width: max(40, source.width * 29 / 210), height: 42)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3
+        format.opaque = false
+        let scaled = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            tinted.draw(in: CGRect(origin: .zero, size: size))
+        }
+        tints[hex] = scaled
+        return scaled
     }
 
     private static func tint(_ image: UIImage, hex: String) -> UIImage? {
@@ -486,13 +497,13 @@ struct SchedMegaphone: View {
                     p.move(to: CGPoint(x: 8 * s, y: 21 * s)); p.addLine(to: CGPoint(x: 11 * s, y: 29 * s))
                     p.addLine(to: CGPoint(x: 16 * s, y: 29 * s)); p.addLine(to: CGPoint(x: 13 * s, y: 21 * s)); p.closeSubpath()
                 }
-                .fill(Color.primary)
+                .fill(.foreground)
                 Path { p in
                     p.move(to: CGPoint(x: 27 * s, y: 10 * s)); p.addLine(to: CGPoint(x: 30 * s, y: 8 * s))
                     p.move(to: CGPoint(x: 27 * s, y: 16 * s)); p.addLine(to: CGPoint(x: 31 * s, y: 16 * s))
                     p.move(to: CGPoint(x: 27 * s, y: 22 * s)); p.addLine(to: CGPoint(x: 30 * s, y: 24 * s))
                 }
-                .stroke(Color.primary, style: StrokeStyle(lineWidth: 2 * s, lineCap: .round))
+                .stroke(.foreground, style: StrokeStyle(lineWidth: 2 * s, lineCap: .round))
             }
         }
         .aspectRatio(1, contentMode: .fit)
@@ -538,7 +549,7 @@ struct SchedDisclosure: View {
         Path { p in
             p.move(to: CGPoint(x: 0, y: 0)); p.addLine(to: CGPoint(x: 7, y: 4)); p.addLine(to: CGPoint(x: 0, y: 8)); p.closeSubpath()
         }
-        .fill(Color.primary)
+        .fill(.foreground)
         .frame(width: 7, height: 8)
         .rotationEffect(.degrees(open ? 90 : 0))
     }
@@ -937,8 +948,14 @@ struct SchedAttendance {
 
 @MainActor
 final class ScheduleModel: ObservableObject {
+    // Header (profile-api, like the other workspace pages)
+    @Published private(set) var accountName = ""
+    @Published private(set) var avatar: String?
+    @Published private(set) var loadError: String?
+
     // Schedule
     @Published private(set) var data: SchedData?
+    @Published private(set) var dataVersion = 0
     @Published var status = "Checking schedule access…"
     @Published private(set) var loaded = false
     @Published private(set) var historyMonth = ""
@@ -1065,7 +1082,23 @@ final class ScheduleModel: ObservableObject {
         liveTimer = timer
     }
 
+    func retry() {
+        Task { await initial() }
+    }
+
+    private func loadProfile() async {
+        guard let response = try? await NativeAPI.request("/profile-api"), response.ok,
+              let profile = response.object["profile"] as? [String: Any] else { return }
+        let nickname = (profile["nickname"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        let name = profile["name"] as? String ?? ""
+        accountName = !nickname.isEmpty ? nickname : (!name.isEmpty ? name : "Account")
+        let picture = profile["avatar"] as? String ?? ""
+        avatar = picture.isEmpty ? nil : picture
+    }
+
     private func initial() async {
+        loadError = nil
+        if accountName.isEmpty { Task { await loadProfile() } }
         await load(quiet: false)
         guard let data = data else { return }
         liveRevision = data.liveRevision
@@ -1134,11 +1167,27 @@ final class ScheduleModel: ObservableObject {
             status = "Loading schedule…"
             loaded = false
         }
+        var answered = false
         do {
-            let result = try await api(historyMonth.isEmpty
+            let path = "/staff-schedule-api" + (historyMonth.isEmpty
                 ? "?schema=2&start=" + SchedDates.today + "&period=current"
-                : "?schema=2&month=" + historyMonth)
+                : "?schema=2&month=" + historyMonth) + (previewSelf ? "&view=self" : "")
+            let response = try await NativeAPI.request(path)
             guard run == loadRun else { return }
+            answered = true
+            if !response.ok {
+                // The server's own answer (e.g. 403: not on this schedule) is shown like the web page
+                // shows it; anything else is a load failure (error card with Try again).
+                if let message = response.errorMessage, response.status < 500 { throw NativeAPI.Failure.message(message) }
+                if data == nil && !quiet {
+                    loadError = response.errorMessage ?? "\(Self.fallback) (\(response.status))"
+                    status = ""
+                    return
+                }
+                throw NativeAPI.Failure.message(response.errorMessage ?? "\(Self.fallback) (\(response.status))")
+            }
+            let result = ReportJSONParser.parse(response.body) ?? .object([])
+            loadError = nil
             guard result["schemaVersion"]?.int == 2 else {
                 throw NativeAPI.Failure.message("The Schedule service update is pending. Refresh after deployment completes.")
             }
@@ -1146,10 +1195,16 @@ final class ScheduleModel: ObservableObject {
             if quiet, key == sourceKey, data != nil { return }
             sourceKey = key
             data = SchedData(result)
+            dataVersion += 1
             loaded = true
             if !quiet { status = "" }
         } catch {
             guard run == loadRun, !signedOut(error) else { return }
+            if data == nil, !quiet, !answered {
+                loadError = error.localizedDescription
+                status = ""
+                return
+            }
             status = error.localizedDescription
             if quiet { pendingLive = true }
         }
@@ -1226,6 +1281,22 @@ final class ScheduleModel: ObservableObject {
 
     func tapOwnCell(_ date: String, anchor: CGRect) {
         menu = menu?.date == date ? nil : SchedMenuState(date: date, anchor: anchor)
+    }
+
+    /// Pending request markers by "employeeId|date" (schedule-requests.js decorate()).
+    var markers: [String: SchedRequest] {
+        guard let inbox = inbox, data != nil else { return [:] }
+        var out: [String: SchedRequest] = [:]
+        for request in inbox.requests where request.isPending && request.type != "timesheet" {
+            // Shared schedule visibility does not grant access to somebody else's request markers.
+            let ids: [String] = inbox.canManage ? [request.employeeId]
+                : request.employeeId == inbox.employeeId ? [request.employeeId]
+                : request.partnerId == inbox.employeeId ? [inbox.employeeId] : []
+            for date in request.dates {
+                for id in ids where out[id + "|" + date] == nil { out[id + "|" + date] = request }
+            }
+        }
+        return out
     }
 
     func menuChoices(_ date: String) -> [String] {
