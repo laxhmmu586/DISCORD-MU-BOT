@@ -1,7 +1,7 @@
 # MUFC iOS App
 
-把 https://www.mufcapp.net 包成原生 iOS App（Capacitor 9），全程不需要 Mac：
-打包、签名、上传都在 GitHub Actions 的云端 Mac 上完成。
+MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
+打包、签名、上传都在 GitHub Actions 的云端 Mac（Xcode 27.2 / iOS 27 SDK）上完成。
 
 | 项目 | 值 |
 | --- | --- |
@@ -11,23 +11,56 @@
 | 设备 | 仅 iPhone（竖屏） |
 | 最低系统 | iOS 16 |
 
-## App 里有什么（比网页多的原生功能）
+主要代码：`ios/App/App/App.swift`（底部导航、Face ID 锁、状态栏颜色）、`ios/App/App/CapacitorView.swift`（各页面的 App 样式和脚本、设备签名、推送）、`pages/`（打包进 App 的 LBS 页面）。
 
-- **Face ID 解锁**：冷启动、或离开 App 超过 30 秒再回来，要先 Face ID（失败可用手机密码）才显示内容；切到后台时内容会被遮住，多任务界面看不到员工数据。代码在 `ios/App/App/App.swift`。
-- **Face ID 登录**：第一次用邮箱密码登录成功后，App 询问是否启用 Face ID 登录。账号密码存进 iPhone 钥匙串，并设置为「只有 Face ID / Touch ID 通过才能读取」。之后登录页会出现「使用 Face ID 登录」按钮并自动弹出。代码在 `public/public/native-app.js`，由 `login.html` 加载；普通浏览器里这个脚本什么都不做。
-- **断网页面**：打不开网站时显示原生的「无法连接 / 重试」页面，网络恢复自动重连（`www/offline.html`）。
-- **外部链接**用 App 内 Safari 打开，不会把 App 页面替换掉。
-- **原生底部导航栏**：登录后底部是浮动的玻璃质感导航条：Flights / Briefing / Schedule / Read & Sign / LBS。Schedule 和 Read & Sign 页面全屏、不显示导航条。Briefing、Schedule、Read & Sign 等页面去掉了顶部菜单行和 Permissions 按钮，在屏幕左半边任意位置往右滑打开侧栏菜单，往左滑关闭。其它功能从网页里的按钮进入（Flights 页面两排按钮：Baggage、Report、DA / 240、CBS Form、Miss FLT）。代码在 `ios/App/App/App.swift`。
-- **Report 和 LBS（和 MUFC Desktop 同样的授权方式）**：网站本身从不提供这两个页面，App 和桌面版一样把页面文件打包在 App 里（云端打包时从 `public/public` 复制）。它们调用的受保护接口由 App 原生层签名后发出：每台 iPhone 在钥匙串里有自己的设备密钥。**LBS 不需要管理员**：任何员工账号第一次打开 LBS 时，这台 iPhone 会自动登记，只能用 LBS（服务器里记为 scope "lbs"）。**Report 仍需管理员**：管理员账号在这台 iPhone 的 App 里登录并打开一次 Report，这台设备才会被完整批准，之后员工账号也能用 Report。注意：因为任何员工都能登记 iPhone，LBS 数据的保护等于“员工登录”，复制 App 签名方式的人也能用员工账号访问 LBS。撤销方法和撤销电脑一样（服务器 `data/desktop-devices.json` 里把该设备标记 revoked，设备名是 "MUFC iPhone app"）。代码在 `ios/App/App/CapacitorView.swift`。
-- **DA**：在 App 内的 Safari 页面打开 HAS Station。
-- **不在 App 里的页面**：航班准备主控页（Operations Overview，`/index.html`）、Checklist 和桌面版才有的 Notes。
-- App 内**隐藏 Google 登录**：Google 禁止在内嵌网页里登录；同时这样也不触发审核条款 4.8（用第三方登录必须同时提供「通过 Apple 登录」）。只用 Google 登录的同事，需要先在网页上设置一个密码。
+## App 里现在有什么
+
+### 导航
+- **底部玻璃导航条（4 个）**：Flights / Schedule / Read & Sign / LBS。不在排班表里的账号看不到 Schedule。
+- **Flights 页面**：你的背景图，航班卡片下面两排按钮：**BAGGAGE、REPORT、BRIEFING / 240、CBS FORM、MISS FLT**。没有 Refresh flights、Back to login，也没有 Jet Bridge 图标；退出登录在头像菜单里。
+- **侧栏菜单**：Briefing、Schedule、Read & Sign 去掉了顶部菜单行，在屏幕左半边往右滑打开侧栏，往左滑关闭。
+- **状态栏**：时间、电量那一条的颜色跟着页面顶部变，底部导航条下面也跟着页面底部的颜色，不再出现黑条。
+- 页面不能缩放；编辑完一个框，页面会自动回到原位。
+
+### 登录和安全
+- **登录页**：你的背景图和蓝色弧线 + MUFC。**没有 Google 登录**（Google 禁止在内嵌网页登录；这样也不触发审核条款 4.8）。只用 Google 登录的同事，要先在网页上设置一个密码。
+- **Face ID 登录**：第一次用邮箱密码登录成功后，App 询问是否启用。账号密码存进 iPhone 钥匙串，只有 Face ID 通过才能读取。之后登录页有「使用 Face ID 登录」按钮，每次打开 App 自动弹一次。
+- **Face ID 解锁**：冷启动、或离开 App 超过 30 秒再回来，要先 Face ID（失败可用手机密码）；切到后台时内容被遮住。
+- **推送通知**：第一次登录时 iOS 询问是否允许通知；之后也可以在 Profile 里的 Notifications 开关打开。用 Firebase Cloud Messaging + APNs，配置文件是 `ios/App/App/GoogleService-Info.plist`。
+
+### 各功能页面
+- **Briefing**：和设计稿一样的样式（Checklist / Default / Clear / Saved 一排，Membership / Important Info / Price 一排，Flight / Duty / Time 标签，深蓝航班横幅，右对齐的数值，带头像的排班行）。左边缘的蓝色箭头打开 **Today's Team**，长按一个人拖到 assignment 上。Arrival 没有 Gate Lead 标签。
+  - 网站上的 Briefing 在**手机浏览器**里也是同样样式（`has/public/briefing-app.css` / `briefing-app.js`），电脑上不变。**改 App 的 Briefing 样式时，记得同步这两个文件。**
+- **Schedule**：Request Off 先在日历里选日期，再回答「Use CTO?」才能提交；Call Off / Sick 是浅色卡片。
+- **Read & Sign**：直接进 To sign，没有 All memos 按钮。
+- **LBS（行李管理）**：
+  - 侧栏（右滑或点左边 ›）里有全部分区；顶部没有导航。
+  - 案件是可折叠的票据卡片（行李图标、蓝色行李牌号），点开显示 Case Progress、Resolution、Case Activity（Comments / Emails）、History、Records。
+  - 所有显示人名的地方（Updated by、Comment by、邮件记录）显示 **nickname**，没设 nickname 就显示全名（服务器 `/cbs-avatars` 提供）。
+  - 长内容自动换行；History 里每一项单独一行。
+- **Report**：Reissue Report、Sales Report（下载用 iPhone 的分享菜单保存或发送），日期用一个「Date range」日历选开始和结束。
+- **表格**（240、CBS Form、Miss FLT、PIR）：白色背景，深蓝按钮，去掉了 MUFC 那一行。
+- **Boarding Pass Box**：左上角用 App 图标。
+- **Profile**：只显示个人信息（没有 PBB Information 和 Emergency Procedure Notification 框）。
+
+### Report 和 LBS 的授权（和 MUFC Desktop 同一套）
+网站本身不提供这两个页面，App 和桌面版一样把页面打包在 App 里（云端打包时从 `public/public` 和 `mobile/pages` 复制）。它们调用的受保护接口由 App 原生层签名：每台 iPhone 在钥匙串里有自己的设备密钥。
+- **LBS 不需要管理员**：员工第一次打开 LBS 时，这台 iPhone 自动登记，只能用 LBS（服务器记为 scope "lbs"）。因此 LBS 数据的保护等于“员工登录”。
+- **Report 仍需管理员**：管理员账号在这台 iPhone 的 App 里登录并打开一次 Report，设备才被完整批准。
+- 撤销：服务器 `data/desktop-devices.json` 里把该设备标记 revoked（设备名 "MUFC iPhone app"）。
+
+### 其它
+- **断网页面**：打不开网站时显示原生「无法连接 / 重试」页面，网络恢复自动重连（`www/offline.html`）。
+- **外部链接**用 Safari App 打开，不替换 App 页面。
+- **不在 App 里的页面**：航班准备主控页（Operations Overview，`/index.html`）、EPN、Checklist、DA 和桌面版才有的 Notes。
 
 ## 第一次上架：一步步做（只要浏览器）
 
 ### 1. 注册 Bundle ID
 developer.apple.com → Certificates, IDs & Profiles → Identifiers → **+** → App IDs → App
-→ Bundle ID 选 Explicit，填 `net.mufcapp.app`，描述 `MUFC`。不用勾任何 Capability（Face ID 和钥匙串不需要）。
+→ Bundle ID 选 Explicit，填 `net.mufcapp.app`，描述 `MUFC`。Capability 只勾 **Push Notifications**（Face ID 和钥匙串不需要）。
+
+推送还需要：developer.apple.com → Keys → **+** → 勾 Apple Push Notifications service (APNs)（Environment 选 Sandbox & Production），下载 `.p8`；然后在 Firebase 控制台（Project settings → Cloud Messaging → Apple app configuration）上传这个 `.p8`，填 Key ID 和 Team ID。**这个 .p8 不要提交到仓库。**
 
 ### 2. 在 App Store Connect 建 App
 appstoreconnect.apple.com → Apps → **+ New App**
@@ -55,11 +88,13 @@ GitHub → Actions → **iOS app (MUFC)** → Run workflow → 版本号填 `1.0
 约 10–20 分钟后，构建出现在 App Store Connect → TestFlight（Apple 处理还要 5–30 分钟）。
 之后每次更新：改版本号再跑一次，Build 号自动递增。
 
-> 只有网页内容改了（网站重新部署），**不用**重新提交 App，App 打开的就是线上网站。只有改 `mobile/` 里的东西才需要重新打包。
+> 网站页面改了（重新部署网站）App 里马上生效，不用重新打包。但下面这些在 App 里面，改了要重新打包上传：`mobile/` 里的所有东西（导航、各页面的 App 样式和脚本、LBS 页面），以及打包进 App 的 `public/public/report.html` 等 Report 文件。
 
 ### 6. 用 TestFlight 在 iPhone 上试
 TestFlight → Internal Testing → 建组、加自己 → iPhone 装 TestFlight App 安装 MUFC。
-重点试：首次登录 → 启用 Face ID → 杀掉 App 重开（应先 Face ID 解锁）→ 退出登录后用 Face ID 登录 → 开飞行模式看断网页 → 扫码/拍照上传。
+重点试：首次登录（应询问通知和 Face ID）→ 杀掉 App 重开（应先 Face ID 解锁）→ 退出后用 Face ID 登录 → 开飞行模式看断网页 → Briefing 拖人 → LBS 打开案件、写留言 → Report 下载 Sales Report → 扫码/拍照上传。
+
+想重新看到首次登录的询问，要删掉 App 再从 TestFlight 装一次。
 
 ### 7. 提交审核要填的
 - **Privacy Policy URL**：`https://www.mufcapp.net/privacy.html`（本次已加，部署网站后生效）
@@ -74,11 +109,12 @@ TestFlight → Internal Testing → 建组、加自己 → iPhone 装 TestFlight
 
 1. **内部员工 App（条款 3.2 / 2.1）**：只给公司员工用、需要公司开通账号的 App，公开上架常被要求改用「非公开发布」。建议：首次提交前申请 **Unlisted App Distribution**（https://developer.apple.com/support/unlisted-app-distribution/ ），获批后 App 不出现在搜索里，只能通过链接安装，审核标准对内部工具友好得多。或者走 Apple Business Manager 的 Custom App。
 2. **不做网页壳（条款 4.2）**：目标是原生 App，不是把网站套一层。现在已经由 App 自己（不靠网站）完成的部分：
-   - 原生玻璃底部导航（Flights / Briefing / Schedule / Read & Sign / LBS），Schedule、Read & Sign 全屏无导航条；
+   - 原生玻璃底部导航（Flights / Schedule / Read & Sign / LBS），状态栏颜色跟随页面；
    - Face ID 解锁和 Face ID 登录（账号密码只存在 iPhone 钥匙串，必须通过 Face ID 才能读取）；
    - 原生推送通知（APNs / Firebase），首次登录时询问是否打开；
    - LBS 和 Report 页面打包在 App 里，用 iPhone 自己的设备密钥签名请求（和桌面版同一套保护）；
-   - Briefing 右滑拉出 Today's Team，长按拖人到排班；其它页面右滑出侧栏；
+   - Briefing 用箭头拉出 Today's Team，长按拖人到排班；右滑出侧栏菜单；
+   - Report 的 Sales Report 用 iOS 分享菜单下载；
    - 断网页、原生启动页，禁止页面缩放。
    以后的方向：把最常用的页面（Flights、登机扫描/BAB、240、Miss FLT、CBS Form）逐个改成原生 SwiftUI 界面，剩下的再一页页替换。审核备注里要把这些原生功能写清楚（下面英文说明已经写好）。
 3. **商标（条款 5.2）**：App 图标、背景图和页面里的东航（MU / China Eastern）标志都已经去掉，原图里的飞机改成无涂装或换掉了。唯一保留的是两张 Flight Risk 表格（中英文），那是东航自己的旅客表格，原样保留。如果审核问到，说明这是航司提供的旅客表格；你们是东航的地服代理的话，可以把授权证明上传到 Resolution Center。商店截图里避开这两张表格。
@@ -94,13 +130,14 @@ Demo account for review (demo data only):
   Password: <REVIEW ACCOUNT PASSWORD>
 
 Native features beyond the website:
-- Native tab bar navigation (Flights, Briefing, Schedule, Read & Sign, LBS) built in SwiftUI.
+- Native tab bar navigation (Flights, Schedule, Read & Sign, LBS) built in SwiftUI; the status bar follows each screen.
 - Face ID / passcode app lock: content is hidden in the app switcher and Face ID is required on launch and when returning after 30 seconds.
 - Face ID sign-in: after the first email/password sign-in the user can enable Face ID login; credentials are stored only in the iOS Keychain with biometric access control.
 - Native push notifications (APNs) for schedule approvals and new Read & Sign memos; permission is requested on first sign-in.
 - Baggage (LBS) and Report screens are bundled in the app and authenticate with a per-device key held in the iOS Keychain.
-- Briefing: swipe in the Today's Team panel and long-press to drag staff onto assignments.
-- Native offline screen with automatic reconnect, with external links opened in Safari.
+- Briefing: open the Today's Team panel from the edge tab and long-press to drag staff onto assignments.
+- Sales reports are exported through the iOS share sheet.
+- Native offline screen with automatic reconnect; external links open in Safari.
 
 Camera / photo access is used only to scan bag tags and attach photos to reports. Face ID data never leaves the device.
 ```
