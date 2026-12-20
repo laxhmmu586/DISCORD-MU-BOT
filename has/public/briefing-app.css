@@ -9,11 +9,3 @@ html.mufc-briefing .briefing-actions>#briefing-status:not([data-state=error]){di
 /* Phone browsers: no top menu row (the side menu holds it: menu button or swipe right). */
 html.mufc-briefing-web body.workspace-glass .home-topbar .top-nav,html.mufc-briefing-web [data-page-permissions]{display:none!important}
 html.mufc-briefing-web body.workspace-glass .home-topbar{grid-template-rows:auto!important;min-height:0!important;height:auto!important;row-gap:0!important;flex-wrap:nowrap!important}
-/* Framed copy (?embed=1, wider screens): the page around it has the header and side menu. */
-html.mufc-briefing-embed body .home-topbar,html.mufc-briefing-embed body .profile-topbar,html.mufc-briefing-embed body .profile-sidebar,html.mufc-briefing-embed body .workspace-sidebar,html.mufc-briefing-embed body .sidebar-scrim{display:none!important}
-html.mufc-briefing-embed body{grid-template-columns:1fr!important;padding-left:0!important}
-html.mufc-briefing-embed body main.briefing-shell{margin-left:0!important;grid-column:1/-1!important}
-/* Wider screens: the Briefing in a phone-width column in the app look. */
-html.mufc-briefing-frame main.briefing-shell>*:not(.mufc-briefing-frame-wrap){display:none!important}
-html.mufc-briefing-frame .mufc-briefing-frame-wrap{display:flex;justify-content:center;padding:18px 12px 24px}
-html.mufc-briefing-frame .mufc-briefing-frame-wrap>iframe{display:block;width:430px;max-width:100%;height:calc(100vh - 150px);min-height:560px;border:0;border-radius:30px;background:#f4f7fc;box-shadow:0 0 0 1px #d9e2f0,0 22px 60px #0b1e4433}

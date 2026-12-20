@@ -32,7 +32,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 
 ### 2026-12-20 最后做的（还没发版的在下面）
 - LBS（app 里现在的网页版）：每张 case 卡片在行李牌号右边显示 case type（`CapacitorView.swift` 的 LBS 脚本和样式）。要发新的 TestFlight 才会在 app 里出现。
-- 网站 Briefing：手机浏览器和电脑上都是 app 风格（`has/public/briefing-app.css` / `briefing-app.js`）。手机上顶部菜单行收进侧栏（☰ 或左半边右滑）。电脑上保留网站页头和侧栏，中间一栏手机宽度的 app 风格 Briefing（同一页面加 `?embed=1` 放在 iframe 里）。
+- 网站 Briefing：只有手机浏览器（820 宽以下）是 app 风格，顶部菜单行收进侧栏（☰ 或左半边右滑），见 `has/public/briefing-app.css` / `briefing-app.js`。电脑上保持网站原来的样子（主人 2026-12-20 确认）。
 
 ### 设计规则
 - 原生页面照网页版手机尺寸的 CSS 做（加上 `CapacitorView.swift` 里 `AppStyle` 对这个页面的覆盖）：颜色、字号、圆角、间距直接取网页样式，不加网页没有的东西。
