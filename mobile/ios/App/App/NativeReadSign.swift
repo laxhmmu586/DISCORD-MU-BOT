@@ -549,7 +549,7 @@ private final class ReadSignModel: ObservableObject {
         reportRefreshing = true
         Task {
             defer { reportRefreshing = false }
-            do { try await open(memo.id) } catch { report(error) }
+            do { try await open(memo.id) } catch { self.report(error) }
         }
     }
 
