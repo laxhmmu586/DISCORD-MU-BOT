@@ -657,6 +657,8 @@ struct SchedEmployee: Identifiable {
 struct SchedData {
     let raw: ReportJSON
     let days: [SchedDay]
+    /// date → position in days (looked up for every cell).
+    let dayIndex: [String: Int]
     let employees: [SchedEmployee]
     let colors: [String: String]
     let roles: [(String, String)]
@@ -673,6 +675,7 @@ struct SchedData {
     init(_ json: ReportJSON) {
         raw = json
         days = (json["days"]?.list ?? []).map(SchedDay.init)
+        dayIndex = Dictionary(days.enumerated().map { ($1.date, $0) }, uniquingKeysWith: { first, _ in first })
         employees = (json["employees"]?.list ?? []).map(SchedEmployee.init)
         var colorMap: [String: String] = [:]
         for pair in json["colors"]?.pairs ?? [] { colorMap[pair.key] = pair.value.textOrEmpty }
@@ -689,7 +692,7 @@ struct SchedData {
         undoLabel = json["undo"]?["label"]?.textOrEmpty ?? ""
     }
 
-    func day(_ date: String) -> SchedDay? { days.first { $0.date == date } }
+    func day(_ date: String) -> SchedDay? { dayIndex[date].map { days[$0] } }
 
     /// schedule.js contentKey(): the payload without sync, requestPending and liveRevision.
     static func contentKey(_ json: ReportJSON) -> String {
@@ -1217,7 +1220,21 @@ final class ScheduleModel: ObservableObject {
         return ReportJSONParser.parse(response.body) ?? .object([])
     }
 
-    func load(quiet: Bool) async {
+    /// The last current-period answer, per signed-in user, in the app's Caches folder.
+    private static var cacheURL: URL? {
+        guard let uid = NativeAuth.shared.uid, !uid.isEmpty,
+              let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        let safe = uid.filter { $0.isLetter || $0.isNumber }
+        return folder.appendingPathComponent("schedule-" + safe + ".json")
+    }
+    private static func readCache() -> Data? { cacheURL.flatMap { try? Data(contentsOf: $0) } }
+    private static func writeCache(_ body: Data) {
+        guard let url = cacheURL else { return }
+        try? body.write(to: url, options: [.atomic, .completeFileProtection])
+    }
+
+    func load(quiet initialQuiet: Bool) async {
+        var quiet = initialQuiet
         loadRun += 1
         let run = loadRun
         menu = nil
@@ -1226,6 +1243,18 @@ final class ScheduleModel: ObservableObject {
             loaded = false
         }
         var answered = false
+        // The current schedule seen last time is shown at once from the phone; the server's
+        // copy then replaces it (usually the same, as the schedule rarely changes).
+        let cacheable = historyMonth.isEmpty && !previewSelf
+        if !quiet, data == nil, cacheable, let saved = Self.readCache(), let cached = ReportJSONParser.parse(saved),
+           cached["schemaVersion"]?.int == 2 {
+            sourceKey = SchedData.contentKey(cached)
+            data = SchedData(cached)
+            dataVersion += 1
+            loaded = true
+            status = ""
+            quiet = true
+        }
         do {
             let path = "/staff-schedule-api" + (historyMonth.isEmpty
                 ? "?schema=2&start=" + SchedDates.today + "&period=current"
@@ -1249,8 +1278,9 @@ final class ScheduleModel: ObservableObject {
             guard result["schemaVersion"]?.int == 2 else {
                 throw NativeAPI.Failure.message("The Schedule service update is pending. Refresh after deployment completes.")
             }
+            if cacheable { Self.writeCache(response.body) }
             let key = SchedData.contentKey(result)
-            if quiet, key == sourceKey, data != nil { return }
+            if quiet, key == sourceKey, data != nil { status = ""; return }
             sourceKey = key
             data = SchedData(result)
             dataVersion += 1
@@ -2430,22 +2460,22 @@ struct SchedTable: View {
             .padding(.bottom, 6)
             .frame(width: nameWidth, alignment: .leading)
             ScrollView(.horizontal, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 0) {
-                        ForEach(dates, id: \.self) { date in dayHead(date).frame(width: dayWidth, height: headHeight).background(schedMonthTint(date)) }
-                    }
-                    ForEach(items) { row in
-                        switch row {
-                        case .group:
-                            SchedStyle.group.frame(width: CGFloat(dates.count) * dayWidth, height: groupHeight)
-                        case .person(let employee, let own):
-                            HStack(spacing: 0) {
-                                ForEach(dates, id: \.self) { date in
+                // Column by column and lazy: only the days on screen (and a few beside them) are
+                // built, so months of dates no longer make the page slow to open.
+                LazyHStack(alignment: .top, spacing: 0) {
+                    ForEach(dates, id: \.self) { date in
+                        VStack(spacing: 0) {
+                            dayHead(date).frame(width: dayWidth, height: headHeight).background(schedMonthTint(date))
+                            ForEach(items) { row in
+                                switch row {
+                                case .group:
+                                    SchedStyle.group.frame(width: dayWidth, height: groupHeight)
+                                case .person(let employee, let own):
                                     cell(employee, date, own: own, marker: markers[employee.id + "|" + date])
                                         .frame(width: dayWidth, height: rowHeight)
+                                        .background(own ? Color.white.opacity(0.4) : Color.clear)
                                 }
                             }
-                            .background(own ? Color.white.opacity(0.4) : Color.clear)
                         }
                     }
                 }
