@@ -164,146 +164,114 @@ struct NativeLoginView: View {
 
 // MARK: - MUFC login (login.html)
 
+/// The MUFC sign-in page: deep blue with glowing light arcs, the MUFC logo with its swoosh,
+/// rounded glass fields, a light-blue Login pill and an outlined Face ID button.
 private struct MUFCLoginScreen: View {
     @ObservedObject var model: NativeLoginModel
     @FocusState private var focus: Int?
 
     var body: some View {
         ZStack {
-            LinearGradient(stops: [.init(color: .css(0x01050b), location: 0), .init(color: .css(0x061939), location: 0.65),
-                                   .init(color: .css(0x031127), location: 1)], startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea()
+            MUFCLoginBackground().ignoresSafeArea()
             GeometryReader { geo in
-                AsyncImage(url: URL(string: AppScope.site + "/assets/flights-griffith-stone-terrace.webp")) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: { Color.clear }
-                .frame(width: geo.size.width, height: geo.size.height)
-                .clipped()
-                .overlay(LinearGradient(colors: [.css(0x01050b, 0.72), .css(0x061939, 0.45), .css(0x031127, 0.8)],
-                                        startPoint: .top, endPoint: .bottom))
+                ScrollView {
+                    form
+                        .padding(.horizontal, 28)
+                        .frame(maxWidth: 460)
+                        .frame(maxWidth: .infinity)
+                        .frame(minHeight: geo.size.height * 0.92)
+                }
+                .scrollDismissesKeyboard(.interactively)
             }
-            .ignoresSafeArea()
-            ScrollView {
-                card
-                    .padding(.horizontal, 24)
-                    .padding(.top, 80)
-                    .padding(.bottom, 40)
-            }
-            .scrollDismissesKeyboard(.interactively)
         }
         .environment(\.colorScheme, .dark)
     }
 
-    private var card: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                Image(systemName: "airplane")
-                    .font(.system(size: 24, weight: .semibold))
-                    .foregroundColor(.css(0x3e9fff))
-                Text("MUFC")
-                    .font(.system(size: 30, weight: .bold))
-                    .tracking(4)
-                    .foregroundColor(.css(0xf3f7fb))
-            }
+    private var form: some View {
+        VStack(spacing: 0) {
+            MUFCLoginLogo()
+                .padding(.bottom, 14)
             Text("Internal Access Only")
-                .font(.system(size: 12, weight: .heavy))
-                .tracking(1)
-                .foregroundColor(.css(0xa2b9d3))
-                .padding(.top, 12)
-                .padding(.bottom, 30)
+                .font(.system(size: 17, weight: .medium))
+                .tracking(2)
+                .foregroundColor(.css(0x9fd3f5))
+                .padding(.bottom, 40)
             field(placeholder: "Email", text: $model.email, secure: false, tag: 0)
                 .textContentType(.username)
                 .keyboardType(.emailAddress)
-                .padding(.bottom, 14)
+                .padding(.bottom, 16)
             ZStack(alignment: .trailing) {
                 field(placeholder: "Password", text: $model.password, secure: !model.showsPassword, tag: 1)
                     .textContentType(.password)
                 Button { model.showsPassword.toggle() } label: {
                     Image(systemName: model.showsPassword ? "eye.slash" : "eye")
-                        .font(.system(size: 15))
-                        .foregroundColor(.css(0x91a7bd))
-                        .frame(width: 44, height: 46)
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundColor(.css(0xe6f2fb))
+                        .frame(width: 54, height: 54)
                 }
                 .accessibilityLabel(model.showsPassword ? "Hide password" : "Show password")
             }
             .padding(.bottom, 22)
             Button(action: { focus = nil; model.submit() }) {
-                HStack {
-                    Spacer().frame(width: 20)
-                    Spacer()
-                    if model.busy { ProgressView().tint(.white) } else { Text("Login") }
-                    Spacer()
-                    Image(systemName: "arrow.right").font(.system(size: 15, weight: .bold)).frame(width: 20)
+                pillLabel {
+                    if model.busy { ProgressView().tint(.css(0x0b2540)) } else { Text("Login") }
                 }
-                .font(.system(size: 13, weight: .black))
-                .foregroundColor(.white)
-                .padding(.horizontal, 18)
-                .frame(height: 46)
-                .background(LinearGradient(colors: [.css(0x3376ff), .css(0x245fe6)], startPoint: .top, endPoint: .bottom))
-                .clipShape(RoundedRectangle(cornerRadius: 5))
+                .foregroundColor(.css(0x0b2540))
+                .background(LinearGradient(colors: [.css(0xd9f0ff), .css(0x9fd1f4)], startPoint: .top, endPoint: .bottom))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .shadow(color: .css(0x7cc4f2, 0.35), radius: 14)
             }
             .buttonStyle(.plain)
             .disabled(model.busy)
             if let name = model.faceIDName {
                 Button(action: { focus = nil; model.faceID() }) {
-                    HStack(spacing: 10) {
-                        Image(systemName: name == "Touch ID" ? "touchid" : "faceid").font(.system(size: 20))
-                        Text(name == "Touch ID" ? "Sign in with Touch ID" : "Sign in with Face ID")
+                    pillLabel {
+                        HStack(spacing: 14) {
+                            Image(systemName: name == "Touch ID" ? "touchid" : "faceid").font(.system(size: 22, weight: .regular))
+                            Text(name == "Touch ID" ? "Sign in with Touch ID" : "Sign in with Face ID")
+                        }
                     }
-                    .font(.system(size: 13, weight: .black))
                     .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 46)
-                    .background(LinearGradient(colors: [.css(0x3376ff), .css(0x245fe6)], startPoint: .top, endPoint: .bottom))
-                    .clipShape(RoundedRectangle(cornerRadius: 5))
+                    .background(Color.white.opacity(0.06))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.css(0xbfe2f7, 0.35), lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .disabled(model.busy)
-                .padding(.top, 12)
+                .padding(.top, 16)
             }
             Text(model.status)
-                .font(.system(size: 12))
-                .foregroundColor(model.statusIsError ? .css(0xff8a8a) : .css(0x98a8b8))
+                .font(.system(size: 15))
+                .foregroundColor(model.statusIsError ? .css(0xff8a8a) : .css(0xd3e3ef))
+                .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 18)
-            Rectangle().fill(Color.css(0x74b5e7, 0.18)).frame(height: 1).padding(.top, 34)
-            HStack(alignment: .center, spacing: 16) {
-                Text("MUFC").font(.system(size: 28, weight: .bold)).tracking(2).foregroundColor(.css(0x28496c))
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(["OPERATION", "SAFETY", "EFFICIENCY", "TEAMWORK"], id: \.self) {
-                        Text($0).font(.system(size: 8, weight: .semibold)).tracking(1.5).foregroundColor(.css(0x52728f))
-                    }
-                }
+                .padding(.top, 26)
+        }
+    }
+
+    /// A full-width pill with the label centred and an arrow at the right edge.
+    private func pillLabel<Label: View>(@ViewBuilder _ label: () -> Label) -> some View {
+        ZStack {
+            label()
+            HStack {
+                Spacer()
+                Image(systemName: "arrow.right").font(.system(size: 19, weight: .semibold))
             }
-            .padding(.top, 24)
-            .accessibilityHidden(true)
+            .padding(.trailing, 22)
         }
-        .padding(EdgeInsets(top: 48, leading: 28, bottom: 40, trailing: 28))
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            LinearGradient(colors: [.css(0x031127, 0.8), .css(0x05172d, 0.66)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                .background(.ultraThinMaterial)
-        )
-        .overlay(alignment: .leading) {
-            // The glowing accent line down the card's left side.
-            LinearGradient(colors: [.css(0x3e9fff, 0), .css(0x3e9fff), .css(0x3e9fff, 0)], startPoint: .top, endPoint: .bottom)
-                .frame(width: 2)
-                .shadow(color: .css(0x318cff, 0.6), radius: 6)
-                .padding(.vertical, 24)
-                .padding(.leading, 6)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.css(0x74b5e7, 0.27), lineWidth: 1))
-        .shadow(color: .black.opacity(0.4), radius: 45, x: 25, y: 0)
+        .font(.system(size: 19, weight: .bold))
+        .frame(maxWidth: .infinity)
+        .frame(height: 54)
+        .contentShape(Rectangle())
     }
 
     @ViewBuilder
     private func field(placeholder: String, text: Binding<String>, secure: Bool, tag: Int) -> some View {
         Group {
             if secure {
-                SecureField("", text: text, prompt: Text(placeholder).foregroundColor(.css(0x91a7bd)))
+                SecureField("", text: text, prompt: Text(placeholder).foregroundColor(.css(0xc3d4e1)))
             } else {
-                TextField("", text: text, prompt: Text(placeholder).foregroundColor(.css(0x91a7bd)))
+                TextField("", text: text, prompt: Text(placeholder).foregroundColor(.css(0xc3d4e1)))
             }
         }
         .focused($focus, equals: tag)
@@ -311,15 +279,92 @@ private struct MUFCLoginScreen: View {
         .onSubmit { if tag == 0 { focus = 1 } else { focus = nil; model.submit() } }
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
-        .font(.system(size: 12))
-        .foregroundColor(.css(0xf1f8ff))
-        .padding(.leading, 14)
-        .padding(.trailing, tag == 1 ? 44 : 14)
-        .frame(height: 46)
-        .background(LinearGradient(colors: [.css(0x10304c, 0.63), .css(0x142946, 0.63)], startPoint: .topLeading, endPoint: .bottomTrailing))
-        .clipShape(RoundedRectangle(cornerRadius: 5))
-        .overlay(RoundedRectangle(cornerRadius: 5)
-            .stroke(focus == tag ? Color.css(0x4daaff) : Color.css(0x6b9bc4, 0.25), lineWidth: 1))
+        .font(.system(size: 17))
+        .foregroundColor(.white)
+        .padding(.leading, 20)
+        .padding(.trailing, tag == 1 ? 54 : 20)
+        .frame(height: 54)
+        .background(Color.css(0x2a4a62, 0.45))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .strokeBorder(focus == tag ? Color.css(0x9fd3f5, 0.8) : Color.css(0xa9c6db, 0.3), lineWidth: 1))
+    }
+}
+
+/// The italic MUFC word mark with the blue swoosh over it.
+private struct MUFCLoginLogo: View {
+    var body: some View {
+        VStack(spacing: -4) {
+            MUFCSwoosh()
+                .fill(LinearGradient(colors: [.css(0x1f6fd6), .css(0x3fa2ff), .css(0x8fd0ff)], startPoint: .leading, endPoint: .trailing))
+                .frame(width: 210, height: 22)
+                .offset(x: 20)
+                .shadow(color: .css(0x3fa2ff, 0.6), radius: 6)
+            Text("MUFC")
+                .font(.system(size: 66, weight: .black))
+                .italic()
+                .foregroundColor(.white)
+                .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("MUFC")
+    }
+}
+
+/// A thin crescent: thick in the middle, pointed at both ends.
+private struct MUFCSwoosh: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX, y: r.maxY))
+        p.addQuadCurve(to: CGPoint(x: r.maxX, y: r.maxY * 0.55), control: CGPoint(x: r.width * 0.45, y: r.minY - r.height * 0.35))
+        p.addQuadCurve(to: CGPoint(x: r.minX, y: r.maxY), control: CGPoint(x: r.width * 0.45, y: r.minY + r.height * 0.35))
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// Deep blue with glowing light arcs at the top, the right side and the bottom.
+private struct MUFCLoginBackground: View {
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width, h = g.size.height
+            ZStack {
+                LinearGradient(stops: [.init(color: .css(0x0a2135), location: 0), .init(color: .css(0x0c2f47), location: 0.45),
+                                       .init(color: .css(0x0b3550), location: 0.8), .init(color: .css(0x0d4a6c), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                RadialGradient(colors: [.css(0x48c6f5, 0.55), .clear], center: UnitPoint(x: 0.5, y: 1.02), startRadius: 0, endRadius: h * 0.32)
+                // Top arc: dips from the left edge and sweeps up to the top right.
+                glow(Path { p in
+                    p.move(to: CGPoint(x: -w * 0.1, y: h * 0.1))
+                    p.addQuadCurve(to: CGPoint(x: w * 1.05, y: h * 0.13), control: CGPoint(x: w * 0.35, y: h * 0.37))
+                }, width: 2, color: .css(0x7fd6ff))
+                // Faint curve down the right side.
+                glow(Path { p in
+                    p.move(to: CGPoint(x: w * 1.05, y: h * 0.2))
+                    p.addQuadCurve(to: CGPoint(x: w * 0.72, y: h * 0.6), control: CGPoint(x: w * 0.98, y: h * 0.42))
+                }, width: 1.2, color: .css(0x5fb8e8, 0.55))
+                // Bottom: two arcs rising from the lower left to the right.
+                glow(Path { p in
+                    p.move(to: CGPoint(x: -w * 0.05, y: h * 0.93))
+                    p.addQuadCurve(to: CGPoint(x: w * 1.05, y: h * 0.74), control: CGPoint(x: w * 0.45, y: h * 0.78))
+                }, width: 1.6, color: .css(0x8fe0ff))
+                glow(Path { p in
+                    p.move(to: CGPoint(x: -w * 0.05, y: h * 0.97))
+                    p.addQuadCurve(to: CGPoint(x: w * 1.05, y: h * 0.87), control: CGPoint(x: w * 0.5, y: h * 0.8))
+                }, width: 1.2, color: .css(0x6fcff7, 0.8))
+            }
+            .frame(width: w, height: h)
+            .clipped()
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func glow(_ path: Path, width: CGFloat, color: Color) -> some View {
+        ZStack {
+            path.stroke(color.opacity(0.35), lineWidth: width * 14).blur(radius: 18)
+            path.stroke(color.opacity(0.6), lineWidth: width * 4).blur(radius: 5)
+            path.stroke(color, lineWidth: width)
+        }
     }
 }
 
