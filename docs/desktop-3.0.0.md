@@ -1,0 +1,24 @@
+# MUFC 3.0.0: A1 look, glass timeline back, new MUFC logo
+
+3.0.0 is MUFC 2.3.0 plus its active signed hotfix (2.3.0-10), with a new look. Business logic is unchanged.
+
+## What changes
+
+- **Flight Control dashboard.** The "Operations Overview" grid of square cards (2.1.10's `desktop-glass-v2`) is no longer loaded, so the original glass buttons on a timeline are back. `desktop-a1.js` lays them out: the bottom row on one luminous rail, MEAL ORDER above GD CHECK, INF TKT between FSC and NEXTDAY INFO, TKT above NET. Hidden cards (NBRD, INITIAL FLIGHT, BDT CHG, …) close up automatically when they appear or disappear.
+- **Cards** follow the supplied A1 SVGs (`MUFC-A1-Glass-Card`, `MUFC-A1-Timeline-Node`, `MUFC-A1-Glass-Timeline`): teal glass, light rim, mint underglow, mint check when done, mint number with underline for counts (CHD LIST, NBRD, …), amber for issues, dotted ring while pending.
+- **Background** everywhere the Shanghai photo was: `MUFC-A1-Optical-Lake-Background.svg`.
+- **Login** and **Select Your Flight** follow the supplied mock-up: glass login card with the MUFC wordmark, wide flight card (number and date | GATE | BDT | ETD, Enter Dashboard), glass REPORT / DA / NOTES / LBS buttons.
+- **Logo.** Window bar and top bars show the current MUFC wordmark (white version of `has/public/assets/mufc-logo-v1.png`). Window, taskbar, `MUFC.exe` and installer icon use the current MUFC app icon (same as the iOS app).
+- **Version** 3.0.0 (package.json and MUFC.exe file/product version). The client reads its own update feed, `/desktop-updates/stable/3.0.0/`.
+
+All styles live in `web/desktop-a1.css`, loaded last on every page by `src/desktop-html.js`, so removing that one line returns the old look.
+
+## Building
+
+```
+node scripts/prepare-desktop-3.0.0.cjs "C:\Program Files\MUFC" <new output dir> 3.0.0 <path to @electron/asar> "%APPDATA%\MUFC\updates\2.3.0\releases\2.3.0-10-cbs-preferred-names" <path to rcedit>
+```
+
+The base must be an installed 2.3.0. The hotfix files are checked against the SHA-256 in that release's signed receipt before they are copied. The script asserts every 2.3.0 text it replaces and that only the expected files change; it writes `release-app` and `verification.json`. `release-app\MUFC.exe --smoke-test` starts it with a throwaway profile and saves screenshots to `verification\`.
+
+Then sign `release-app\MUFC.exe` and build the installer with the existing release steps (`sign-core.ps1`, electron-builder `--prepackaged`), and publish a signed 3.0.0 feed with `scripts/desktop-updates/publish.cjs` before 2.3.0 clients are offered the Core update.

@@ -1,0 +1,61 @@
+'use strict';
+// Turns an extracted MUFC 2.3.0 app (plus its active 2.3.0 hotfix) into 3.0.0:
+// A1 look (optical lake background, glass cards on the timeline, MUFC wordmark),
+// the "Operations Overview" grid removed so the original glass timeline is back,
+// and the new MUFC icon. Every text replacement asserts the exact 2.3.0 text.
+const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict'), crypto = require('node:crypto');
+
+function replaceOnce(text, from, to, label) {
+  const at = text.indexOf(from); assert(at >= 0, label + ': 2.3.0 text not found');
+  assert.equal(text.indexOf(from, at + from.length), -1, label + ': 2.3.0 text is not unique');
+  return text.slice(0, at) + to + text.slice(at + from.length);
+}
+const sha256 = buffer => crypto.createHash('sha256').update(buffer).digest('hex');
+
+// Files of the active signed 2.3.0 hotfix, checked against the hashes in its receipt.
+function hotfixFiles(releaseDir) {
+  const receipt = JSON.parse(fs.readFileSync(path.join(releaseDir, 'receipt.json'), 'utf8'));
+  const manifest = JSON.parse(Buffer.from(receipt.envelope.payload, 'base64').toString('utf8'));
+  assert.equal(manifest.coreVersion, '2.3.0', 'Hotfix must belong to Core 2.3.0');
+  return manifest.hotfix.files.map(file => {
+    assert(/^[a-z0-9][a-z0-9._/-]*$/i.test(file.path) && !file.path.includes('..'), 'Unexpected hotfix path ' + file.path);
+    const data = fs.readFileSync(path.join(releaseDir, 'web', file.path));
+    assert.equal(sha256(data), file.sha256, 'Hotfix file changed on disk: ' + file.path);
+    return { path: 'web/' + file.path, data };
+  });
+}
+
+const EDITS = {
+  'web/index.html': [
+    ['glass-v2', '<link rel="stylesheet" href="/desktop-glass-v2.css"><script defer src="/desktop-glass-v2.js"></script>', ''],
+  ],
+  'src/desktop-html.js': [
+    ['a1-look', '  return html.replace(/<head\\b[^>]*>/i, head => head + bootstrap);',
+      "  html = html.replace(/<head\\b[^>]*>/i, head => head + bootstrap);\n"
+      + "  // 3.0.0 look, last in <head> so it follows each page's own styles.\n"
+      + "  const look = '<link rel=\"stylesheet\" href=\"/desktop-a1.css\"><script defer src=\"/desktop-a1.js\"></script>';\n"
+      + "  return /<\\/head>/i.test(html) ? html.replace(/<\\/head>/i, look + '</head>') : html + look;"],
+  ],
+};
+const ADDED = ['web/desktop-a1.css', 'web/desktop-a1.js', 'web/assets/a1/lake-background.svg', 'web/assets/a1/mufc-logo-light.png'];
+const REPLACED = { 'assets/MUFC.png': 'assets/MUFC.png', 'assets/MUFC-clean-v3.ico': 'assets/MUFC.ico' };
+
+function apply(source, hotfixDir) {
+  const file = name => path.join(source, name);
+  assert.equal(JSON.parse(fs.readFileSync(file('package.json'), 'utf8')).version, '2.3.0', 'Base must be MUFC 2.3.0');
+  const changed = new Set();
+  if (hotfixDir) for (const item of hotfixFiles(hotfixDir)) { fs.writeFileSync(file(item.path), item.data); changed.add(item.path); }
+  for (const [name, list] of Object.entries(EDITS)) {
+    let text = fs.readFileSync(file(name), 'utf8');
+    for (const [label, from, to] of list) text = replaceOnce(text, from, to, name + ' ' + label);
+    fs.writeFileSync(file(name), text); changed.add(name);
+  }
+  for (const name of ADDED) {
+    assert(!fs.existsSync(file(name)), name + ' already exists in 2.3.0');
+    fs.mkdirSync(path.dirname(file(name)), { recursive: true });
+    fs.copyFileSync(path.join(__dirname, name), file(name));
+  }
+  for (const [target, from] of Object.entries(REPLACED)) { assert(fs.existsSync(file(target))); fs.copyFileSync(path.join(__dirname, from), file(target)); changed.add(target); }
+  return { changed: [...changed], added: ADDED.slice() };
+}
+module.exports = { apply, hotfixFiles };
