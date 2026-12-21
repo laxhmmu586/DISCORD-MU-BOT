@@ -1,0 +1,15 @@
+{
+  "channel": "stable",
+  "keys": {
+    "mufc-2026": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAlyLOpOc7VuiQbZ+CdktDYv/woKpxeVOlrtc9OOqf+Qc=\n-----END PUBLIC KEY-----\n",
+    "mufc-lax-20261108": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA9dLxwIQxzMi9yWRC5cgDHFvSWurSfJtAk5So2697P7Q=\n-----END PUBLIC KEY-----\n",
+    "mufc-lax-20261210": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAycuMLku4g4IWxfhJUXET4ejKWi0UeWF3e0P+9SHKvkM=\n-----END PUBLIC KEY-----\n"
+  },
+  "sources": [
+    "https://api.mufcapp.net/desktop-updates/stable/2.3.0/"
+  ],
+  "coreCertificateThumbprints": [
+    "877C05BF6EA092C78B8C5A3F081BF25855EFB390",
+    "0CD6CA0573BCC9CC94B13ECFDCD3581BCC92A341"
+  ]
+}

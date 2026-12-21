@@ -1,0 +1,196 @@
+/* MUFC 3.0.0 "A1" look: optical lake background, teal glass cards on a luminous
+   timeline, MUFC wordmark. Loaded last on every desktop page by desktop-html.js. */
+:root{
+ --a1-ink:#eefaff;--a1-muted:#9cc3cc;--a1-mint:#47f4a6;--a1-mint-ink:#073d32;
+ --a1-rail:#bafdf9;--a1-rail-glow:#39e6d9;--a1-cyan:#4de5f3;
+ --a1-fill:linear-gradient(162deg,#315e6ef0 0%,#193f4beb 16%,#0c2935eb 45%,#071e29ed 81%,#0b414ae6 100%);
+ --a1-rim:linear-gradient(162deg,#defafff0 0%,#94c8d5c4 13%,#4b7d8bb8 33%,#35606dc9 62%,#73abaebd 88%,#4eecdfe0 100%);
+ --a1-sheen:radial-gradient(ellipse 80% 60% at 12% 3%,#e1faff47,#9cdeed1f 26%,transparent 70%);
+}
+
+/* ---------- Background: optical lake everywhere the Shanghai photo used to be ---------- */
+body.login-orbit::before,body:not(.profile-page):has(.timeline)::before,body.airport-scene::before{
+ background-image:url('/assets/a1/lake-background.webp')!important;background-size:cover!important;background-position:center!important;background-repeat:no-repeat!important;filter:none!important;transform:none!important;animation:none!important}
+body.airport-scene::after,body.airport-scene.is-loading::after{background:linear-gradient(180deg,#020c1a66,transparent 30%)!important;mask-image:none!important;-webkit-mask-image:none!important}
+body:has(.flight-cards){background:#051323 url('/assets/a1/lake-background.webp') center/cover no-repeat fixed!important}
+body:has(.flight-cards)::before,body:has(.flight-cards)::after{background-image:none!important;background:none!important}
+
+/* ---------- Window bar and top navigation ---------- */
+.mufc-window-bar{background:linear-gradient(180deg,#071b2cf2,#06182af0)!important;border-bottom:1px solid #8be3f41f!important;color:#cfe6ee!important}
+.mufc-window-drag span{visibility:visible;display:block;width:62px;height:24px;padding:0!important;margin-left:14px;font-size:0!important;background:url('/assets/a1/mufc-logo-light.png') left center/contain no-repeat}
+.topbar,.flight-topbar{background:linear-gradient(180deg,#06182ad9,#06182a8c)!important;border-bottom:1px solid #8be3f424!important;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:none!important}
+.topbar .brand span,.flight-topbar .flight-brand{display:inline-block;width:86px;height:34px;font-size:0!important;color:transparent!important;background:url('/assets/a1/mufc-logo-light.png') left center/contain no-repeat;text-shadow:none!important}
+.topbar .brand{background:none!important}
+.topbar .brand::before,.topbar .brand::after,.flight-topbar .flight-brand::before,.flight-topbar .flight-brand::after{content:none!important;display:none!important}
+.topbar .nav-links a,.topbar .nav-links button{color:#e3f3f8!important;letter-spacing:.6px}
+
+body:has(.topbar,.flight-topbar) .mufc-window-drag span{visibility:hidden}
+
+/* ---------- Login (Internal Access Only) ---------- */
+body.login-orbit .login-card{position:absolute!important;inset:auto!important;margin:0!important;left:clamp(40px,14vw,280px)!important;top:calc(50% + 16px)!important;transform:translateY(-50%)!important;height:auto!important;min-height:0!important;max-height:calc(100dvh - 72px);overflow:auto;width:min(440px,calc(100vw - 48px))!important;max-width:none!important;padding:34px 38px 26px!important;border:1.5px solid transparent!important;border-radius:22px!important;background:var(--a1-sheen) padding-box,linear-gradient(170deg,#173f50e8,#0a2634ed 50%,#08202cf0) padding-box,var(--a1-rim) border-box!important;box-shadow:0 0 0 3px #31a9b012,0 30px 60px -20px #000c,0 18px 40px -26px #4cffe766!important;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);color:var(--a1-ink)!important;text-align:center}
+body.login-orbit .login-card::before,body.login-orbit .login-card::after{content:none!important;display:none!important}
+body.login-orbit .login-card>.brand{all:unset;display:block;width:190px;height:74px;margin:0 auto 4px;background:url('/assets/a1/mufc-logo-light.png') center/contain no-repeat;font-size:0!important;color:transparent!important}
+body.login-orbit .login-card>.brand *{display:none!important}
+body.login-orbit .login-card .subhead{margin-top:2px!important;display:block;margin:0 0 22px!important;color:#e5f5fa!important;font:500 17px/1.3 'Segoe UI',sans-serif!important;letter-spacing:.2px!important;text-transform:none!important}
+body.login-orbit .login-card input{height:46px!important;border-radius:10px!important;border:1px solid #8bd8e64d!important;background:#041722cc!important;color:var(--a1-ink)!important;box-shadow:inset 0 1px 0 #ffffff0d!important}
+body.login-orbit .login-card input::placeholder{color:#a9c4cc!important}
+body.login-orbit .login-card input:focus{border-color:#7ae9ff!important;outline:none!important;box-shadow:0 0 0 3px #4de5f324!important}
+body.login-orbit .login-card .login-button{height:46px!important;border-radius:10px!important;border:1px solid #c5f8ff!important;background:linear-gradient(180deg,#8ff0f7,#4fd5e6 55%,#3cc4da)!important;color:#05202b!important;font:700 17px/1 'Segoe UI',sans-serif!important;box-shadow:inset 0 1px 0 #fff9,0 0 18px #4de5f355!important}
+body.login-orbit .login-card .login-button::after{display:none!important}
+body.login-orbit .login-card #google-login{background:#06202dcc!important;color:#eaf7fb!important;border:1px solid #8bd8e659!important;box-shadow:none!important;font-weight:500!important}
+body.login-orbit .login-card .login-status{color:#cfe6ee!important;text-align:center}
+body.login-orbit .login-signature{display:none!important}
+
+/* ---------- Select Your Flight ---------- */
+body:has(.flight-cards) .flight-welcome p{display:none!important}
+body:has(.flight-cards) .flight-welcome h1{color:#f3fbff!important;font:700 34px/1.2 'Segoe UI',sans-serif!important;letter-spacing:.2px!important;text-shadow:0 2px 18px #0009}
+body:has(.flight-cards) .flight-card,body:has(.flight-cards) .flight-card.is-active,body:has(.flight-cards) .flight-card:hover,body:has(.flight-cards) .flight-card:focus-within{border:1.5px solid transparent!important;border-radius:22px!important;background:var(--a1-sheen) padding-box,linear-gradient(170deg,#173f50eb,#0a2634ef 50%,#08202cf2) padding-box,var(--a1-rim) border-box!important;box-shadow:0 0 0 3px #31a9b012,0 26px 50px -24px #000d,0 20px 36px -28px #4cffe788!important;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+body:has(.flight-cards) .flight-card::before,body:has(.flight-cards) .flight-card::after{content:none!important;display:none!important}
+body:has(.flight-cards) .flight-card:hover{transform:translateY(-2px)}
+body:has(.flight-cards) .flight-card h2{color:#f6fdff!important;font-style:italic;text-shadow:none!important}
+body:has(.flight-cards) .flight-card .flight-date,body:has(.flight-cards) .flight-equipment{color:#cfe8ef!important}
+body:has(.flight-cards) .flight-card .flight-plane{color:#8be3f4!important;fill:#8be3f4!important}
+body:has(.flight-cards) .flight-stats span,body:has(.flight-cards) .flight-route small{color:#a9cdd5!important}
+body:has(.flight-cards) .flight-stats strong,body:has(.flight-cards) .flight-route strong{color:#f3fbff!important}
+body:has(.flight-cards) .flight-stats{border-color:#8be3f42e!important}
+body:has(.flight-cards) .flight-card .flight-enter,body:has(.flight-cards) .flight-card .flight-card-actions .flight-enter{border:1px solid #c5f8ff!important;border-radius:10px!important;background:linear-gradient(180deg,#8ff0f7,#4fd5e6 55%,#3cc4da)!important;color:#05202b!important;font-weight:700!important;box-shadow:inset 0 1px 0 #fff9,0 0 18px #4de5f355!important}
+body:has(.flight-cards) .flight-card .flight-pbb-link{color:#bdeff7!important;border-color:#8be3f455!important;background:#06202d99!important}
+body:has(.flight-cards) .flight-services{gap:18px!important;border:0!important;background:none!important}
+body:has(.flight-cards) .flight-services a{min-width:118px;min-height:84px!important;padding:12px 16px!important;border:1.5px solid transparent!important;border-radius:14px!important;background:var(--a1-sheen) padding-box,var(--a1-fill) padding-box,var(--a1-rim) border-box!important;box-shadow:0 14px 24px -18px #4cffe799,0 10px 22px #0006!important;color:var(--a1-ink)!important}
+body:has(.flight-cards) .flight-services a::before,body:has(.flight-cards) .flight-services a::after{display:none!important}
+body:has(.flight-cards) .flight-services a:hover{filter:brightness(1.12)}
+body:has(.flight-cards) .flight-services b{font-size:15px!important;color:var(--a1-ink)!important;font-weight:600!important;letter-spacing:.5px}
+body:has(.flight-cards) .flight-services svg{stroke:#f1fbff!important;width:30px!important;height:30px!important}body:has(.flight-cards) .flight-services span{width:32px!important;height:32px!important}
+body:has(.flight-cards) .flight-actions,body:has(.flight-cards) .flight-actions a,body:has(.flight-cards) .flight-actions button{color:#d8eef3!important}
+
+/* Flight card as in the A1 mock-up: number, spaced date, GATE | BDT | ETD, glowing outline button. */
+body:has(.flight-cards) .flight-cards{padding-top:22px!important;gap:24px!important}
+body:has(.flight-cards) .flight-card,body:has(.flight-cards) .flight-card.is-active,body:has(.flight-cards) .flight-card:hover,body:has(.flight-cards) .flight-card:focus-within{display:block!important;width:min(420px,calc(100vw - 48px))!important;max-width:none!important;min-height:0!important;padding:30px 34px 28px!important;text-align:left!important;border:1.5px solid #7fd6f2b0!important;border-radius:24px!important;background:radial-gradient(ellipse 70% 55% at 10% 0,#3d8fb033,transparent 70%),linear-gradient(165deg,#0d2c40e6,#07192af0 55%,#061626f2)!important;box-shadow:inset 0 1px 0 #d8f6ff40,inset 0 0 18px #2fb6e81f,0 0 14px #2fb6e855,0 0 34px #1a8fd033,0 22px 44px -20px #000c!important}
+body:has(.flight-cards) .flight-card:hover{border-color:#a6e6fa!important}
+body:has(.flight-cards) .flight-card>h2{margin:0!important;font:700 64px/1 'Segoe UI',sans-serif!important;font-style:normal!important;letter-spacing:.5px!important;color:#f6fbff!important;text-align:left!important}
+body:has(.flight-cards) .flight-card>.flight-date{margin:10px 0 0!important;font:400 17px/1 'Segoe UI',sans-serif!important;letter-spacing:4px!important;color:#c9dbe6!important;text-align:left!important}
+body:has(.flight-cards) .flight-card>.flight-equipment,body:has(.flight-cards) .flight-card>.flight-plane,body:has(.flight-cards) .flight-card>.flight-route{display:none!important}
+body:has(.flight-cards) .flight-card>.flight-stats{display:grid!important;grid-template-columns:repeat(3,1fr)!important;margin:22px 0 0!important;padding:18px 0 0!important;border:0!important;border-top:1px solid #8fd8ef33!important}
+body:has(.flight-cards) .flight-card>.flight-stats>div{display:flex;flex-direction:column;align-items:flex-start;gap:8px;border:0;padding:0}
+body:has(.flight-cards) .flight-card>.flight-stats span{margin:0!important;font:500 15px/1 'Segoe UI',sans-serif!important;letter-spacing:.5px!important;color:#d7e6ee!important}
+body:has(.flight-cards) .flight-card>.flight-stats strong{font:600 27px/1 'Segoe UI',sans-serif!important;color:#f6fbff!important}
+body:has(.flight-cards) .flight-card>.flight-card-actions,body:has(.flight-cards) .flight-card>.flight-enter{margin:24px 0 0!important}
+body:has(.flight-cards) .flight-card>.flight-card-actions{display:block!important}
+body:has(.flight-cards) .flight-card .flight-enter,body:has(.flight-cards) .flight-card .flight-card-actions .flight-enter{width:100%!important;min-height:52px!important;justify-content:center!important;border:1.5px solid #6fdcff!important;border-radius:14px!important;background:linear-gradient(180deg,#0f4a68,#0a3550 60%,#0c3f5c)!important;color:#f2fbff!important;font:600 20px/1 'Segoe UI',sans-serif!important;box-shadow:inset 0 0 12px #3ccaff55,0 0 10px #29c3ff99,0 0 24px #1aa8f055!important}
+body:has(.flight-cards) .flight-card .flight-enter:hover{border-color:#a8ecff!important;box-shadow:inset 0 0 14px #3ccaff77,0 0 14px #29c3ffcc,0 0 30px #1aa8f077!important}
+body:has(.flight-cards) .flight-card .flight-enter b{display:none!important}
+body:has(.flight-cards) main{justify-content:center!important;padding-bottom:6vh!important}
+/* REPORT / DA / NOTES / LBS are already in the top bar. */
+body:has(.flight-cards) .flight-services{display:none!important}
+
+/* ---------- Dashboard header ---------- */
+body:has(.timeline) .flight-telex{border-radius:18px!important;border:1.5px solid transparent!important;background:var(--a1-sheen) padding-box,linear-gradient(170deg,#173f50e6,#0a2634eb) padding-box,var(--a1-rim) border-box!important;box-shadow:0 18px 34px -24px #4cffe777,0 10px 24px #0005!important}
+
+/* ---------- Timeline: glass cards on a luminous rail ---------- */
+body:has(.timeline) .mission-stage{zoom:1!important}
+body:has(.timeline) .timeline-shell::before,body:has(.timeline) .timeline-shell::after,body:has(.timeline) .timeline>svg,body:has(.timeline) .rail-scanner,body:has(.timeline) #node-time{display:none!important}
+body:has(.timeline) .timeline-shell{width:100%!important;transform:none!important;padding:0!important;overflow:visible!important}
+body:has(.timeline) .timeline.a1-timeline{
+ --a1-card-h:150px;--a1-gap:clamp(6px,.7vw,12px);
+ position:relative!important;display:grid!important;grid-template-columns:repeat(var(--a1-sub,26),minmax(0,1fr))!important;grid-template-rows:var(--a1-card-h) 58px var(--a1-card-h)!important;grid-auto-flow:row!important;
+ column-gap:var(--a1-gap)!important;row-gap:0!important;width:min(1700px,calc(100vw - 48px))!important;max-width:none!important;height:auto!important;min-height:0!important;margin:0 auto!important;padding:0 0 26px!important;
+ overflow:visible!important;mask:none!important;-webkit-mask:none!important;transform:none!important;touch-action:auto!important}
+.timeline.a1-timeline .a1-rail{grid-row:2;grid-column:1/-1;position:relative;pointer-events:none;align-self:center;height:2px;margin:0 -24px;background:linear-gradient(90deg,transparent,var(--a1-rail) 3%,var(--a1-rail) 97%,transparent);box-shadow:0 0 6px var(--a1-rail-glow),0 0 14px #39e6d988}
+.timeline.a1-timeline .node{
+ grid-row:3!important;grid-column:var(--a1-col,span 2)!important;position:relative!important;inset:auto!important;left:auto!important;top:auto!important;
+ width:auto!important;min-width:0!important;max-width:none!important;height:var(--a1-card-h)!important;flex:none!important;margin:0!important;padding:16px 6px 18px!important;
+ display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:flex-start!important;gap:8px!important;
+ transform:none!important;opacity:1!important;overflow:visible!important;animation:none!important;-webkit-box-reflect:unset!important;
+ border:1.5px solid transparent!important;border-radius:16px!important;
+ background:var(--a1-sheen) padding-box,var(--a1-fill) padding-box,var(--a1-rim) border-box!important;
+ box-shadow:0 0 0 3px #31a9b014,inset 0 1px 0 #e0f6ff26,0 16px 22px -14px #4cffe7b3,0 10px 22px #0007!important;
+ color:var(--a1-ink)!important;outline:none!important;cursor:pointer!important;transition:transform .16s ease,filter .16s ease!important}
+.timeline.a1-timeline .node[data-timeline-side="top"]{grid-row:1!important;grid-column:var(--a1-col,auto)!important}
+.timeline.a1-timeline .node[hidden]{display:none!important}
+.timeline.a1-timeline .node:hover,.timeline.a1-timeline .node:focus-visible{transform:translateY(-3px)!important;filter:brightness(1.12)}
+.timeline.a1-timeline .node:focus-visible{box-shadow:0 0 0 2px #9cf5ff,0 16px 22px -14px #4cffe7b3!important}
+/* Old pseudo-element dots, connectors and glass layers are replaced by .a1-dot. */
+.timeline.a1-timeline .node::before,.timeline.a1-timeline .node::after,.timeline.a1-timeline .node .node-icon::before,.timeline.a1-timeline .node .node-glass,.timeline.a1-timeline .node .rail-pulse{content:none!important;display:none!important}
+.timeline.a1-timeline .node .a1-dot{position:absolute;left:50%;width:2px;height:31px;transform:translateX(-50%);background:linear-gradient(#b3fcf1,#b3fcf1);box-shadow:0 0 5px #70e2d7;pointer-events:none}
+.timeline.a1-timeline .node .a1-dot{top:-31px}
+.timeline.a1-timeline .node[data-timeline-side="top"] .a1-dot{top:auto;bottom:-31px}
+.timeline.a1-timeline .node .a1-dot::after{content:"";position:absolute;left:50%;width:13px;height:13px;transform:translate(-50%,-50%);border-radius:50%;background:#194f51;border:1.6px solid #dbffff;box-shadow:0 0 0 2px #43e4d2,0 0 10px 2px #27e2cabb}
+.timeline.a1-timeline .node .a1-dot::after{top:2px}
+.timeline.a1-timeline .node[data-timeline-side="top"] .a1-dot::after{top:auto;bottom:-15px}
+.timeline.a1-timeline .node .node-icon{position:static!important;display:block!important;width:32px!important;height:32px!important;flex:none!important;margin:0!important;transform:none!important;color:#f1fbff!important}
+.timeline.a1-timeline .node .node-icon svg{width:100%!important;height:100%!important;fill:none!important;stroke:#f1fbff!important;stroke-width:1.7!important;stroke-linecap:round;stroke-linejoin:round;filter:none!important}
+.timeline.a1-timeline .node .node-label{position:static!important;display:flex!important;align-items:center;justify-content:center;min-height:36px!important;margin:0!important;padding:0 2px!important;color:var(--a1-ink)!important;font:600 clamp(11px,.82vw,15px)/1.15 'Segoe UI',Arial,sans-serif!important;letter-spacing:0!important;text-align:center;text-transform:uppercase;text-shadow:none!important;white-space:normal!important;word-break:normal}
+/* Status: mint check, mint count, dotted ring while pending. */
+.timeline.a1-timeline .node .node-value{position:relative!important;inset:auto!important;transform:none!important;margin:auto 0 0!important;flex:none!important}
+.timeline.a1-timeline .node[data-status="pending"] .node-value{width:26px!important;height:26px!important;min-width:0!important;padding:0!important;border:3px dotted #bfe9f0aa!important;border-radius:50%!important;background:none!important;box-shadow:none!important}
+.timeline.a1-timeline .node[data-status="done"] .node-value{width:29px!important;height:29px!important;min-width:0!important;padding:0!important;border:0!important;border-radius:50%!important;background:var(--a1-mint)!important;box-shadow:0 0 12px #47f4a666!important;color:var(--a1-mint-ink)!important}
+.timeline.a1-timeline .node[data-status="done"] .node-value{display:grid!important;place-items:center!important}
+.timeline.a1-timeline .node[data-status="done"] .node-value::after{content:""!important;display:block!important;width:17px!important;height:17px!important;background:var(--a1-mint-ink)!important;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat!important;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat!important}
+.timeline.a1-timeline .node[data-status="issue"] .node-value,.timeline.a1-timeline .node:is([data-status="error"],[data-status="fail"]) .node-value{width:29px!important;height:29px!important;min-width:0!important;padding:0!important;border:0!important;border-radius:50%!important;background:#ffc94a!important;color:#3a2600!important;box-shadow:0 0 12px #ffc94a66!important}
+.timeline.a1-timeline .node:is([data-key="CHD"],[data-key="NBRD"],[data-key="DUP_BAG"],[data-key="DUP_NAME"],[data-key="WCH"],[data-key="PSM"],[data-key="GOV"]:not([data-time="0"],[data-time="----"],[data-time=""]),[data-key="WEBEDI"]:not([data-time="0"],[data-time="----"],[data-time=""]),[data-key="CCL"]:not([data-time="0"],[data-time="----"],[data-time=""]),[data-key="CC"]:not([data-time="0"],[data-time="----"],[data-time=""]),[data-key="INITIAL_FLIGHT"]:not([data-time="0"],[data-time="----"],[data-time=""])):not([data-status="pending"]) .node-value{width:auto!important;min-width:54px!important;height:31px!important;padding:0 6px!important;border:0!important;border-radius:0!important;background:none!important;box-shadow:none!important;color:var(--a1-mint)!important}
+.timeline.a1-timeline .node:is([data-key="CHD"],[data-key="NBRD"],[data-key="DUP_BAG"],[data-key="DUP_NAME"],[data-key="WCH"],[data-key="PSM"],[data-key="GOV"]:not([data-time="0"],[data-time="----"],[data-time=""]),[data-key="WEBEDI"]:not([data-time="0"],[data-time="----"],[data-time=""]),[data-key="CCL"]:not([data-time="0"],[data-time="----"],[data-time=""]),[data-key="CC"]:not([data-time="0"],[data-time="----"],[data-time=""]),[data-key="INITIAL_FLIGHT"]:not([data-time="0"],[data-time="----"],[data-time=""])):not([data-status="pending"]) .node-value::after{content:attr(data-value)!important;display:block!important;width:auto!important;height:auto!important;mask:none!important;-webkit-mask:none!important;background:none!important;color:var(--a1-mint)!important;font:650 25px/1 'Segoe UI',Arial,sans-serif!important}
+.timeline.a1-timeline .node:is([data-key="CHD"],[data-key="NBRD"],[data-key="DUP_BAG"],[data-key="DUP_NAME"],[data-key="WCH"],[data-key="PSM"],[data-key="GOV"]:not([data-time="0"],[data-time="----"],[data-time=""]),[data-key="WEBEDI"]:not([data-time="0"],[data-time="----"],[data-time=""]),[data-key="CCL"]:not([data-time="0"],[data-time="----"],[data-time=""]),[data-key="CC"]:not([data-time="0"],[data-time="----"],[data-time=""]),[data-key="INITIAL_FLIGHT"]:not([data-time="0"],[data-time="----"],[data-time=""]))[data-status="issue"] .node-value{box-shadow:none!important}
+.timeline.a1-timeline .node:is([data-key="CHD"],[data-key="NBRD"],[data-key="DUP_BAG"],[data-key="DUP_NAME"],[data-key="WCH"],[data-key="PSM"],[data-key="GOV"]:not([data-time="0"],[data-time="----"],[data-time=""]),[data-key="WEBEDI"]:not([data-time="0"],[data-time="----"],[data-time=""]),[data-key="CCL"]:not([data-time="0"],[data-time="----"],[data-time=""]),[data-key="CC"]:not([data-time="0"],[data-time="----"],[data-time=""]),[data-key="INITIAL_FLIGHT"]:not([data-time="0"],[data-time="----"],[data-time=""]))[data-status="issue"] .node-value::after{color:#ffc94a!important}
+.timeline.a1-timeline .node[data-web-only] .node-value{box-shadow:none!important;background:none!important;border:0!important}
+/* INF TKT: infant count inside the mint circle. */
+.timeline.a1-timeline .node[data-key="INF_TKT"]:not([data-status="pending"]) .node-value::after{content:attr(data-value)!important;display:block!important;width:auto!important;height:auto!important;mask:none!important;-webkit-mask:none!important;background:none!important;color:inherit!important;font:700 19px/1 'Segoe UI',Arial,sans-serif!important}
+.timeline.a1-timeline .node[data-key="INF_TKT"]:is([data-time="0"],[data-time="----"],[data-time=""])[data-status="done"] .node-value::after{content:""!important;width:16px!important;height:16px!important;background:var(--a1-mint-ink)!important;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat!important;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat!important}
+.timeline.a1-timeline .node[data-key="INF_TKT"]:not([data-status="pending"]) .node-value{display:grid!important;place-items:center!important}
+/* Base glint under each card. */
+.timeline.a1-timeline .node .node-led{display:block!important;position:absolute!important;inset:auto auto -1px 18%!important;width:64%!important;height:3px!important;border-radius:3px!important;transform:none!important;background:linear-gradient(90deg,transparent,#69e9e1 22%,#e2ffff 50%,#64fce7 78%,transparent)!important;box-shadow:0 0 8px #4cffe7,0 6px 16px #4cffe799!important;animation:none!important}
+.timeline.a1-timeline .node[data-status="pending"] .node-led{opacity:.45}
+.timeline.a1-timeline .node .node-led::before,.timeline.a1-timeline .node .node-led::after{display:none!important}
+@media(max-height:820px){body:has(.timeline) .timeline.a1-timeline{--a1-card-h:128px}.timeline.a1-timeline .node{padding:12px 4px 14px!important;gap:5px!important}.timeline.a1-timeline .node .node-icon{width:28px!important;height:28px!important}}
+.timeline.a1-timeline .node .node-value::before{content:none!important;display:none!important}
+
+/* Times (CCL / CC / INITIAL FLIGHT) are longer than counts: smaller digits so they fit the card. */
+body .timeline.a1-timeline.a1-timeline .node.node:is([data-key="CCL"],[data-key="CC"],[data-key="INITIAL_FLIGHT"]):not([data-status="pending"],[data-time="0"],[data-time="----"],[data-time=""]) .node-value::after{font-size:clamp(13px,1.05vw,17px)!important;font-weight:600!important;letter-spacing:0!important;white-space:nowrap}
+/* Softer base light under each card. */
+.timeline.a1-timeline .node .node-led{inset:auto auto 0 26%!important;width:48%!important;height:2px!important;opacity:.7;background:linear-gradient(90deg,transparent,#69e9e199 25%,#c9fff8cc 50%,#64fce799 75%,transparent)!important;box-shadow:0 0 5px #4cffe777,0 3px 10px #4cffe744!important}
+.timeline.a1-timeline .node[data-status="pending"] .node-led{opacity:.3}
+.timeline.a1-timeline .node{box-shadow:0 0 0 3px #31a9b014,inset 0 1px 0 #e0f6ff26,0 12px 18px -14px #4cffe766,0 10px 22px #0007!important}
+/* Header block (flight, GATE/BDT/ETD, Telex) a little further right. */
+body:has(.timeline) .mission-head{padding-left:clamp(24px,3.5vw,64px)!important;box-sizing:border-box}
+
+/* Fixed-size cards like the old timeline: when they do not fit the window the rail scrolls and can be
+   dragged left/right (index.html's drag handler moves .timeline.scrollLeft). desktop-a1.js centres
+   the row through --a1-inset when it fits (justify-content:safe center stops scrolling in Chromium). */
+body:has(.timeline) .timeline.a1-timeline{--a1-card-w:clamp(104px,7.4vw,140px);grid-template-columns:repeat(var(--a1-sub,26),calc((var(--a1-card-w) - var(--a1-gap)) / 2))!important;justify-content:start!important;width:100%!important;overflow-x:auto!important;overflow-y:hidden!important;scrollbar-width:none;padding:8px var(--a1-inset,24px) 26px!important;box-sizing:border-box!important;cursor:grab;-webkit-user-select:none;user-select:none}
+body:has(.timeline) .timeline.a1-timeline::-webkit-scrollbar{display:none}
+body:has(.timeline) .timeline.a1-timeline.is-dragging{cursor:grabbing}
+body:has(.timeline) .timeline.a1-timeline.is-dragging .node{transition:none!important}
+.timeline.a1-timeline .a1-rail{margin:0 -24px!important}
+.timeline.a1-timeline .node[data-status="pending"] .node-value::after{content:none!important;display:none!important}
+/* WARNING sits in the open space on the right, between the Telex card and the timeline. */
+body:has(.timeline) .hero>#warning-action{position:absolute!important;left:auto!important;right:clamp(56px,8vw,170px)!important;top:clamp(140px,21vh,250px)!important;margin:0!important;z-index:5}
+/* Timeline cards use the supplied A1 glass frames: green when done or waiting, yellow for issues, red for errors.
+   The frame SVG is 148x169 with the card face at 6,5 136x151, so ::before overhangs the card by that much; the
+   lower part of the SVG is its own reflection glow. -webkit-box-reflect mirrors the bottom-row cards on the floor. */
+.timeline.a1-timeline .node{isolation:isolate;border:0!important;background:none!important;box-shadow:none!important}
+.timeline.a1-timeline .node.node::before{content:""!important;display:block!important;position:absolute!important;z-index:-1;left:-4.41%;top:-3.31%;width:108.82%;height:111.92%;background:url("/assets/a1/frame-green.svg") center/100% 100% no-repeat!important;pointer-events:none;border:0!important;border-radius:0!important;box-shadow:none!important;opacity:1!important;transform:none!important;animation:none!important;clip-path:none!important;mask:none!important;-webkit-mask:none!important;inset:auto!important;left:-4.41%!important;top:-3.31%!important;width:108.82%!important;height:111.92%!important}
+.timeline.a1-timeline .node.node:is([data-status="issue"],[data-status="locked"])::before{background-image:url("/assets/a1/frame-yellow.svg")!important}
+.timeline.a1-timeline .node.node:is([data-status="error"],[data-status="fail"])::before{background-image:url("/assets/a1/frame-red.svg")!important}
+.timeline.a1-timeline .node.node[data-status="pending"]::before{filter:saturate(.55) brightness(.9)}
+.timeline.a1-timeline .node .node-led{display:none!important}
+.timeline.a1-timeline .node:not([data-timeline-side="top"]){-webkit-box-reflect:below 10px linear-gradient(transparent 52%,#ffffff40)!important}
+.timeline.a1-timeline .node:focus-visible{box-shadow:0 0 0 2px #9cf5ff!important;border-radius:16px!important}
+body:has(.timeline) .timeline.a1-timeline{padding-bottom:clamp(60px,8vh,96px)!important}
+.timeline.a1-timeline .node.node{clip-path:none!important;-webkit-clip-path:none!important;mask:none!important;-webkit-mask:none!important;border-radius:16px!important}
+.timeline.a1-timeline .a1-rail{margin:0 calc(-1 * var(--a1-inset,24px))!important}
+.timeline.a1-timeline .node:is([data-status="error"],[data-status="fail"]) .node-value{background:#ff4d6d!important;box-shadow:0 0 12px #ff365d88!important}
+/* App-style icons (desktop-a1.js): 24-unit white lines, 2px, soft glow, like the iOS Flights tiles. */
+svg.a1-icon{display:block;width:100%;height:100%;fill:none!important;stroke:#fff!important;stroke-width:2!important;stroke-linecap:round!important;stroke-linejoin:round!important;filter:drop-shadow(0 0 5px #c1d0ed55)!important}
+svg.a1-icon path{fill:none!important;stroke:inherit!important}
+.timeline.a1-timeline .node .node-icon{width:34px!important;height:34px!important}
+.flight-telex svg.a1-icon{width:26px;height:26px;flex:none}
+/* Sign in with email and password only. */
+body.login-orbit #google-login{display:none!important}
+/* Card spacing: the icon sits clear of the frame top and the status mark clear of the frame's LED strip. */
+body:has(.timeline) .timeline.a1-timeline{--a1-card-h:156px}
+.timeline.a1-timeline .node.node{padding:18px 6px 26px!important;gap:6px!important}
+@media(max-height:820px){body:has(.timeline) .timeline.a1-timeline{--a1-card-h:140px}.timeline.a1-timeline .node.node{padding:16px 4px 22px!important;gap:4px!important}.timeline.a1-timeline .node .node-icon{width:28px!important;height:28px!important}.timeline.a1-timeline .node .node-label{min-height:34px!important}}
+/* Connector length is measured by desktop-a1.js (--a1-stem), so card and rail always meet. */
+.timeline.a1-timeline .node .a1-dot{height:var(--a1-stem,31px)!important;top:calc(-1 * var(--a1-stem,31px))!important;bottom:auto!important}
+.timeline.a1-timeline .node[data-timeline-side="top"] .a1-dot{top:auto!important;bottom:calc(-1 * var(--a1-stem,31px))!important}
+.timeline.a1-timeline .node .a1-dot::after{top:0!important;bottom:auto!important;transform:translate(-50%,-50%)!important}
+.timeline.a1-timeline .node[data-timeline-side="top"] .a1-dot::after{top:auto!important;bottom:0!important;transform:translate(-50%,50%)!important}

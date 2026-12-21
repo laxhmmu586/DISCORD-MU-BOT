@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="148" height="169" viewBox="0 0 148 169" preserveAspectRatio="none">
+<title>MUFC A1 Green glass frame</title><desc>Transparent rounded vector glass card with permanent colored bottom status strip; no text, icon or status symbol. Identical geometry across green, yellow and red.</desc>
+<defs>
+    <linearGradient id="face" x1="0" y1="0" x2=".90" y2="1">
+      <stop offset="0" stop-color="#254c5b" stop-opacity=".92"/>
+      <stop offset=".18" stop-color="#0d3440" stop-opacity=".96"/>
+      <stop offset=".66" stop-color="#071e2b" stop-opacity=".96"/>
+      <stop offset="1" stop-color="#0b4650" stop-opacity=".94"/>
+    </linearGradient>
+    <linearGradient id="rim" x1=".05" y1="0" x2=".84" y2="1">
+      <stop offset="0" stop-color="#e1fbff" stop-opacity=".94"/>
+      <stop offset=".20" stop-color="#87c4cd" stop-opacity=".82"/>
+      <stop offset=".55" stop-color="#376775" stop-opacity=".84"/>
+      <stop offset=".80" stop-color="#87c4cd" stop-opacity=".58"/>
+      <stop offset="1" stop-color="#49d9cb" stop-opacity=".91"/>
+    </linearGradient>
+    <radialGradient id="corner" cx=".055" cy=".02" r=".94" gradientTransform="matrix(1 0 0 .60 0 .01)">
+      <stop offset="0" stop-color="#e1fbff" stop-opacity=".54"/>
+      <stop offset=".18" stop-color="#baf9ff" stop-opacity=".26"/>
+      <stop offset=".43" stop-color="#1e5361" stop-opacity=".10"/>
+      <stop offset="1" stop-color="#071e2b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="inner" x1="0" y1="0" x2=".86" y2="1">
+      <stop offset="0" stop-color="#e1fbff" stop-opacity=".43"/>
+      <stop offset=".39" stop-color="#87c4cd" stop-opacity=".10"/>
+      <stop offset=".78" stop-color="#376775" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#49d9cb" stop-opacity=".40"/>
+    </linearGradient>
+    <radialGradient id="bottom" cx=".5" cy=".96" r=".58" gradientTransform="matrix(1 0 0 .34 0 .64)">
+      <stop offset="0" stop-color="#2af5bb" stop-opacity=".36"/>
+      <stop offset=".40" stop-color="#2af5bb" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#2af5bb" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="reflection">
+      <stop offset="0" stop-color="#95ffe0" stop-opacity=".96"/>
+      <stop offset=".22" stop-color="#2af5bb" stop-opacity=".76"/>
+      <stop offset=".55" stop-color="#2af5bb" stop-opacity=".28"/>
+      <stop offset="1" stop-color="#2af5bb" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bar" gradientUnits="userSpaceOnUse" x1="30" y1="0" x2="118" y2="0">
+      <stop offset="0" stop-color="#38f5b5" stop-opacity=".73"/>
+      <stop offset=".5" stop-color="#95ffe0" stop-opacity=".96"/>
+      <stop offset="1" stop-color="#38f5b5" stop-opacity=".78"/>
+    </linearGradient>
+    <filter id="glow1" x="-28%" y="-90%" width="156%" height="280%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="2.0"/></filter>
+    <filter id="glow2" x="-40%" y="-100%" width="180%" height="300%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="5.5"/></filter>
+    
+    <g id="glassFrame">
+      <ellipse cx="74" cy="159" rx="57" ry="8.5" fill="url(#reflection)" opacity=".65" filter="url(#glow2)"/>
+      <rect x="6" y="5" width="136" height="151" rx="17.5" fill="url(#face)" stroke="url(#rim)" stroke-width="1.75"/>
+      <rect x="7.85" y="6.85" width="132.3" height="147.3" rx="16" fill="url(#corner)" stroke="url(#inner)" stroke-width=".80"/>
+      <rect x="8.5" y="7.5" width="131" height="147.5" rx="15.5" fill="url(#bottom)"/>
+      <!-- Short, physical status strip, identical geometry across states. -->
+      <path d="M42 149.2H106" stroke="#2af5bb" stroke-width="4.6" opacity=".6" stroke-linecap="round" filter="url(#glow1)"/>
+      <path d="M42 149.2H106" stroke="url(#bar)" stroke-width="2.5" stroke-linecap="round"/>
+      <ellipse cx="74" cy="154.6" rx="26" ry="2.3" fill="url(#reflection)" opacity=".65" filter="url(#glow1)"/>
+    </g>
+    </defs>
+<use xlink:href="#glassFrame"/>
+</svg>

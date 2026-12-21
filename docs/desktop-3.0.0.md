@@ -1,0 +1,52 @@
+# MUFC 3.0.0: A1 look, glass timeline back, new MUFC logo
+
+3.0.0 is MUFC 2.3.0 plus its active signed hotfix (2.3.0-10), with a new look. Business logic is unchanged.
+
+## What changes
+
+- **Flight Control dashboard.** The "Operations Overview" grid of square cards (2.1.10's `desktop-glass-v2`) is no longer loaded, so the original glass buttons on a timeline are back. `desktop-a1.js` lays them out: the bottom row on one luminous rail, MEAL ORDER above GD CHECK, INF TKT between FSC and NEXTDAY INFO, TKT above NET. Hidden cards (NBRD, INITIAL FLIGHT, BDT CHG, …) close up automatically when they appear or disappear. Each card sits in the supplied A1 glass frame, coloured by status (green done or waiting, yellow issue, red error), with a mirror reflection under the bottom row. Card frames have no corner highlight or line under the LED. All timeline, WARNING and Telex icons are redrawn in the iOS app style (24-unit white 2px lines). Google sign-in is hidden; email and password only. The WARNING button sits on the right between the Telex card and the timeline. Cards keep a fixed size like the old timeline: centred when they fit, otherwise the row can be dragged left and right with the mouse.
+- **Cards** follow the supplied A1 SVGs (`MUFC-A1-Glass-Card`, `MUFC-A1-Timeline-Node`, `MUFC-A1-Glass-Timeline`): teal glass, light rim, mint underglow, mint check when done, mint number for counts (CHD LIST, NBRD, …) and smaller times for CCL / CC / INITIAL FLIGHT, amber for issues, dotted ring while pending.
+- **Background** everywhere the Shanghai photo was: the supplied lake/light-wave image (`web/assets/a1/lake-background.webp`).
+- **Login** and **Select Your Flight** follow the supplied mock-ups: glass login card with the MUFC wordmark; flight card with number, spaced date, GATE / BDT / ETD and a glowing Enter Dashboard button. The REPORT / DA / NOTES / LBS buttons under it are hidden (they are in the top bar).
+- **Logo.** Window bar and top bars show the current MUFC wordmark (white version of `has/public/assets/mufc-logo-v1.png`). Window, taskbar, `MUFC.exe` and installer icon use the current MUFC app icon (same as the iOS app).
+- **Version** 3.0.0 (package.json and MUFC.exe file/product version). The client reads its own update feed, `/desktop-updates/stable/3.0.0/`.
+
+All styles live in `web/desktop-a1.css`, loaded last on every page by `src/desktop-html.js`, so removing that one line returns the old look.
+
+## Building
+
+```
+node scripts/prepare-desktop-3.0.0.cjs "C:\Program Files\MUFC" <new output dir> 3.0.0 <path to @electron/asar> "%APPDATA%\MUFC\updates\2.3.0\releases\2.3.0-10-cbs-preferred-names" <path to rcedit>
+```
+
+The base must be an installed 2.3.0. The hotfix files are checked against the SHA-256 in that release's signed receipt before they are copied. The script asserts every 2.3.0 text it replaces and that only the expected files change; it writes `release-app` and `verification.json`. `release-app\MUFC.exe --smoke-test` starts it with a throwaway profile and saves screenshots to `verification\`.
+
+Build the installer with electron-builder `--prepackaged release-app` (appId `net.mufcapp.desktop`, NSIS guid `5a6c7831-3468-5ffd-9b41-c0363ea00568`, per-machine). No Windows code signing.
+
+## Update trust from 3.0.0
+
+The 2.3.0 signing material (Windows certificate `0CD6CA05…` and Ed25519 keys up to `mufc-lax-20261210`) is not on the current release computer, so 2.3.0 clients cannot be offered 3.0.0 automatically: **each computer installs 3.0.0 by hand once**. From 3.0.0 on:
+
+- `update-config.json` trusts one Ed25519 key, `mufc-lax-20261221` (public half in `scripts/desktop-3.0.0/release-key-20261221.pub.pem`). The private key is on the release computer in `Documents\MUFC-Release-Key-20261221\hotfix-private.pem`; keep an offline backup — losing it means another manual install round.
+- No Windows certificate pin. A Core installer is accepted when its SHA-256 matches the Ed25519-signed manifest, checked before MUFC closes and again by the helper right before it runs the EXE.
+- `relax-update-limits.cjs` is applied: manifests may stay valid 93 days, hotfix health check 90 s per page / 5 min total, three tries before a release is blocked.
+- Publish with `node scripts/desktop-updates/publish.cjs PLAN hotfix-private.pem OUTPUT` (`keyId` `mufc-lax-20261221`, `coreVersion` `3.0.0`, `bundledRoot` = `app-source/web`), upload to `/desktop-updates/stable/3.0.0/` (files first, then `manifest.json`). Renew the manifest before it expires.
+
+## Hotfixes (3.0.0)
+
+Every hotfix is applied to the bundled 3.0.0 web files, so `scripts/desktop-3.0.0/hotfix.cjs` keeps the edits of all earlier ones. A new Core version must include them too.
+
+| Sequence | ID | Signed | Manifest expires | Uploaded | Changes |
+| --- | --- | --- | --- | --- | --- |
+| 2 | `3.0.0-1-flight-card-standby-columns` | 2026-12-21 | 2027-03-24 | 2026-12-21 22:32 UTC | Select Your Flight: "Arrival Time Record" and "Gate Lead Control Sheet" buttons removed (`flights.html` no longer loads `flight-briefing.js`). Forms, STANDBY LIST: Name 35 %, Ticket number 25 %, Class 8 %, Time 9 %, Remarks the rest; still one A4 page. |
+
+Sequence 1 was only signed locally as a test and never uploaded; the next one is 3.
+
+Next hotfix: extract the installed 3.0.0 `resources/app.asar`, add the edit to `hotfix.cjs` and give it a new `ID`, then
+
+```
+node scripts/desktop-3.0.0/hotfix.cjs <app-source>/web <new output dir>
+node scripts/desktop-updates/publish.cjs PLAN "%USERPROFILE%\Documents\MUFC-Release-Key-20261221\hotfix-private.pem" <feed dir>
+```
+
+with `hotfix: {id, root: <output dir>/web, files}` as printed by `hotfix.cjs`. Clients check at startup and every 15 minutes, and switch only on the login or flight-selection page after 30 idle seconds.
