@@ -23,12 +23,12 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 
 ### 原生页面（SwiftUI，代码在 `mobile/ios/App/App/`）
 - **已完成并接上路由**：Flights、登机扫描 Scan（build 103 真机确认能识别登机牌）、BAB、240、Miss FLT、CBS Form、Read & Sign、Report、Baggage、Schedule（`NativeSchedule.swift`，还没在真机上试过）、Briefing（`NativeBriefing.swift`，还没在真机上试过；不能编辑的员工看到的表是服务器给的 HTML，用小网页视图显示）。
-- **LBS**（`NativeLBS.swift`，已接路由，还没在真机上试过）：Open / Closed Case 的 AHL/DPR、OHL、Unload 三组卡片、Case Progress、Current Stage / Resolution、Case Activity、Records、改旅客资料都是原生。Rush Bag、Add Baggage、Missing Bag Report、Email、Baggage Chart、Shipment、改行李资料、Logout 会打开网页版（Rush Bag 和 Missing Bag Report 直接到该分区，其他要在网页版菜单里再选一次）。
+- **LBS**（`NativeLBS.swift`，已接路由，还没在真机上试过）：Open / Closed Case 的 AHL/DPR、OHL、Unload 三组卡片、Case Progress、Current Stage / Resolution、Case Activity、Records、改旅客资料都是原生。Rush Bag、Add Baggage、Missing Bag Report、Email、Baggage Chart、Shipment 和改行李资料也是原生（`LBSTool`，build 122 之后，还没在真机上试过）；只有 Logout 打开网页版。Shipment 里来自 On-hand 的记录只能看，要在 On-hand 列表里改。
 - **其他还不是原生的页面**：BOX、Emergency Boarding、CBS 扫描、PIR 表单、Wrong Baggage、Lounge、Request、Feedback、Home、Profile、Attendance、My Approvals、HR、QA、Info、Contact、Uniform、Admin、HAS Form、PBB、登录页。
 
 ### 下一步
 - **TestFlight build 122（2026-12-20，main `04f4f4da`）** 包含下面全部内容。先在真机上试 Schedule（只有 lake@mu.com）、Briefing、LBS 和 Flights 的两个新按钮：这些只通过了云端编译，没有在真机上运行过。有问题先修这些。
-- 没做：LBS 的 Rush Bag、Add Baggage、Missing Bag Report、Email、Baggage Chart、Shipment 和行李资料编辑还是网页版；下面「其他还不是原生的页面」。
+- 没做：下面「其他还不是原生的页面」。
 - 发版：`gh workflow run ios-app.yml --ref main -f version=1.0.0 -f upload=true`（构建号自动加 1）。
 - 网站（`has/public`）的 Schedule 改动已经部署。
 
@@ -46,7 +46,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - 原生页面照网页版手机尺寸的 CSS 做（加上 `CapacitorView.swift` 里 `AppStyle` 对这个页面的覆盖）：颜色、字号、圆角、间距直接取网页样式，不加网页没有的东西。
 - 原生页面自己取数据（`NativeBridge.swift` 的 `NativeAPI.request`：Bearer token + X-Workspace-Account + 设备签名），接口和请求内容和网页版一样，不在后台加载网页。
 - **例外：Schedule 用玻璃设计**（用户给的设计图，代替「和网页一样」的规则；Briefing 和 LBS 仍照网页版）。app 在 `NativeSchedule.swift` 的 `SchedStyle` / `schedGlass`，手机网页（600 宽以下）在 `has/public/schedule-glass.css`（没有顶部菜单行，左半边右滑打开侧栏：`schedule-glass.js`），两边要同步；电脑网页不变。每个人的工号在头像和名字上方；月份标题和申请图标 / Rules / History 在同一行（经理按钮多，分两行）；排班表左右滑动，姓名列固定。改班、改日期、通知和账号菜单会切到网页版。
-- 原生页面不再能切到网页版（用户 2026-12-20 要求，长按标题和出错时的 Web version 按钮都去掉了）。只有原生还没做的功能会打开网页版（`nav.showWebVersion()`：LBS 的几个分区、经理编辑排班、Briefing 的 Checklist / Express、新建 Read & Sign、头像菜单等）；这些做成原生后再删对应的入口。
+- 原生页面不再能切到网页版（用户 2026-12-20 要求，长按标题和出错时的 Web version 按钮都去掉了）。只有原生还没做的功能会打开网页版（`nav.showWebVersion()`：LBS 的 Logout、经理编辑排班、Briefing 的 Checklist / Express、新建 Read & Sign、头像菜单等）；这些做成原生后再删对应的入口。
 - Schedule 的 Requests → Completed 按年归档（按处理日期、洛杉矶时间）：默认显示今年，上面的年份按钮看旧年份；网页和 app 都有。服务器只返回最近 2 年处理的申请（`scheduleRequests.js` 的 `historyCutoff`）。
 - Schedule 只有 lake@mu.com 能看到（服务器 `staffSchedule.js` 控制）。
 
