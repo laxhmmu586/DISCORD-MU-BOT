@@ -1,7 +1,3467 @@
 import SwiftUI
+import UIKit
+import WebKit
 
-/// Placeholder: shows the web version until the native page is written.
+// MARK: - Native Schedule
+//
+// The Schedule page as it looks in the app at phone width (has/public/schedule.html with
+// schedule.css, schedule-grid-layout.css, schedule-requests.css, schedule-rules.css,
+// schedule-quick-access.css, workspace-glass / operations-glass, plus the app's own Request Off
+// calendar from CapacitorView), drawn natively. Same calls as schedule.js, schedule-requests.js,
+// schedule-quick-access.js, schedule-notices.js, schedule-rules.js and request.js:
+//   GET  /staff-schedule-api?schema=2&start=…&period=current | ?schema=2&month=YYYY-MM (+ view=self)
+//   GET  /staff-schedule-api/revision                      (live updates, polled)
+//   POST /staff-schedule-api/undo                          (managers)
+//   GET  /staff-schedule-api/requests (+ view=self), POST …/requests, POST …/requests/:id,
+//        GET …/requests/trade-options?date=, GET …/requests/settings, POST …/requests/notifications/read
+//   GET  /staff-schedule-api/announcements, POST …/announcements/read
+//   GET  /staff-schedule-api/notice, POST …/notice        GET /staff-schedule-api/rules
+//   GET  /attendance-api/employees, POST /attendance-api/requests  (Come Late, Call Off / Sick)
+// Editing duties, dates, budgets, skills, months and announcements (managers) opens the web version.
 struct NativeScheduleView: View {
     @ObservedObject var nav: WebNavigator
-    var body: some View { Color.clear.onAppear { nav.showWebVersion() } }
+    @StateObject private var model = ScheduleModel()
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .top) {
+                SchedBackdrop().ignoresSafeArea()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        SchedHeader(model: model, nav: nav)
+                        SchedContent(model: model, nav: nav)
+                            .padding(.horizontal, 12)
+                            .padding(.top, 10)
+                            .padding(.bottom, 28 + 90)
+                    }
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .refreshable { await model.refreshAll() }
+                if model.menu != nil {
+                    SchedRequestMenu(model: model, size: proxy.size)
+                }
+                if model.dialog != nil {
+                    SchedDialogHost(model: model, nav: nav, size: proxy.size)
+                }
+                if model.calendar != nil {
+                    SchedRangeCalendar(model: model)
+                }
+            }
+            .coordinateSpace(name: "sched-root")
+        }
+        .environment(\.colorScheme, .light)
+        .onAppear { model.start(query: nav.nativeQuery) }
+        .onDisappear {
+            model.stop()
+            nav.setPageHidesTabs(false)
+        }
+        .onChange(of: model.coversTabs) { covers in nav.setPageHidesTabs(covers) }
+    }
+}
+
+// MARK: - Look (the glass design)
+
+enum SchedStyle {
+    static let text = Color.css(0x1b2a4e)
+    static let heading = Color.css(0x14254a)
+    static let muted = Color.css(0x5d6c8a)
+    static let blue = Color.css(0x2f63d8)
+    static let today = Color.css(0x2f63d8)
+    static let group = Color.css(0xdce6f6, 0.75)
+    static let chipText = Color.css(0x1d2b57)
+    static let line = Color.white.opacity(0.9)
+
+    static func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight) }
+    static func helvetica(_ size: CGFloat, bold: Bool = false) -> Font { .system(size: size, weight: bold ? .bold : .regular) }
+    static func system(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight) }
+}
+
+/// The soft blue page behind the glass cards.
+struct SchedBackdrop: View {
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [.css(0xf1f5fc), .css(0xe2eaf7), .css(0xd8e2f2)], startPoint: .top, endPoint: .bottom)
+            Circle().fill(Color.white.opacity(0.7)).frame(width: 320, height: 320).blur(radius: 70).offset(x: -120, y: -260)
+            Circle().fill(Color.css(0xc9d8f3, 0.7)).frame(width: 300, height: 300).blur(radius: 80).offset(x: 150, y: 220)
+        }
+    }
+}
+
+extension View {
+    /// A frosted glass card: white translucent fill, white rim, soft blue shadow.
+    func schedGlass(radius: CGFloat = 20, opacity: Double = 0.55) -> some View {
+        background(
+            ZStack {
+                RoundedRectangle(cornerRadius: radius, style: .continuous).fill(.ultraThinMaterial)
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .fill(LinearGradient(colors: [Color.white.opacity(opacity + 0.2), Color.white.opacity(opacity - 0.2)],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+            }
+            .shadow(color: Color.css(0x3c578d, 0.12), radius: 14, x: 0, y: 6)
+        )
+        .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.white.opacity(0.95), lineWidth: 1))
+    }
+
+    /// A glass pill button face.
+    func schedPill(height: CGFloat = 34) -> some View {
+        font(SchedStyle.font(14, .semibold))
+            .foregroundColor(SchedStyle.heading)
+            .padding(.horizontal, 14)
+            .frame(height: height)
+            .schedGlass(radius: height / 2, opacity: 0.7)
+    }
+
+    /// CSS line-height on a SwiftUI Text (Arial's own line is about 1.15 em).
+    func schedLine(_ size: CGFloat, _ height: CGFloat) -> some View {
+        let extra = max(0, size * height - size * 1.15)
+        return lineSpacing(extra).padding(.vertical, extra / 2)
+    }
+}
+
+// MARK: - Small helpers
+
+enum SchedDates {
+    static let zone = TimeZone(identifier: "America/Los_Angeles") ?? .current
+    static let utc = TimeZone(identifier: "UTC") ?? .current
+    static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    static let monthNames = ["January", "February", "March", "April", "May", "June", "July", "August",
+                             "September", "October", "November", "December"]
+
+    static var gregorian: Calendar {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = utc
+        return cal
+    }
+
+    /// Today in Los Angeles, YYYY-MM-DD (schedule.js today()).
+    static var today: String { ymd(Date(), zone: zone) }
+
+    static func ymd(_ date: Date, zone: TimeZone = utc) -> String {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = zone
+        let c = cal.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+
+    /// Noon UTC of a YYYY-MM-DD date, like `new Date(date + "T12:00:00Z")`.
+    static func noon(_ text: String) -> Date? {
+        let parts = text.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        return gregorian.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12))
+    }
+
+    static func weekday(_ text: String) -> Int { noon(text).map { gregorian.component(.weekday, from: $0) - 1 } ?? 0 }
+
+    static func addDays(_ text: String, _ n: Int) -> String {
+        guard let date = noon(text), let next = gregorian.date(byAdding: .day, value: n, to: date) else { return text }
+        return ymd(next)
+    }
+
+    static func day(_ text: String) -> Int { Int(text.suffix(2)) ?? 0 }
+    static func month(_ text: String) -> Int { text.count >= 7 ? Int(text.dropFirst(5).prefix(2)) ?? 1 : 1 }
+    static func year(_ text: String) -> Int { Int(text.prefix(4)) ?? 0 }
+
+    /// "December 2026"
+    static func monthYear(_ text: String) -> String { monthNames[max(0, min(11, month(text) - 1))] + " " + String(year(text)) }
+
+    /// "Dec 20" (friendly)
+    static func friendly(_ text: String) -> String { months[max(0, min(11, month(text) - 1))] + " " + String(day(text)) }
+
+    /// "Dec 20, 2026" (the app's range button)
+    static func nice(_ text: String) -> String { friendly(text) + ", " + String(year(text)) }
+
+    static let weekdayShort = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    static let weekdayNarrow = ["S", "M", "T", "W", "T", "F", "S"]
+
+    /// "Sun, Dec 20" (request cards)
+    static func card(_ text: String) -> String { weekdayShort[weekday(text)] + ", " + friendly(text) }
+
+    /// "Sun, Dec 20, 2026" (attendance dateLabel)
+    static func long(_ text: String) -> String { weekdayShort[weekday(text)] + ", " + nice(text) }
+
+    /// "10:00 AM" from "10:00"
+    static func time(_ value: String) -> String {
+        let parts = value.split(separator: ":").compactMap { Int($0) }
+        guard parts.count >= 2 else { return value }
+        let hour = parts[0] % 12 == 0 ? 12 : parts[0] % 12
+        return "\(hour):" + String(format: "%02d", parts[1]) + (parts[0] < 12 ? " AM" : " PM")
+    }
+
+    /// Los Angeles clock HH:mm
+    static func clock(_ date: Date) -> String {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = zone
+        let c = cal.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
+    }
+
+    static func isoDate(_ text: String) -> Date? {
+        let full = ISO8601DateFormatter()
+        full.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = full.date(from: text) { return date }
+        return ISO8601DateFormatter().date(from: text)
+    }
+
+    /// "Dec 20, 2026, 3:15 PM PT"
+    static func submitted(_ text: String) -> String {
+        guard let date = isoDate(text) else { return text }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US")
+        f.timeZone = zone
+        f.dateStyle = .medium
+        f.timeStyle = .short
+        return f.string(from: date) + " PT"
+    }
+
+    static func expires(_ text: String) -> String {
+        guard let date = isoDate(text) else { return text }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US")
+        f.timeZone = zone
+        f.dateFormat = "M/d/yyyy, h:mm:ss a"
+        return f.string(from: date) + " PT"
+    }
+}
+
+/// A CSS hex colour (#rgb, #rrggbb, #rrggbbaa).
+func schedColor(_ hex: String?, _ fallback: Color = .clear) -> Color {
+    guard let rgb = schedRGB(hex) else { return fallback }
+    return Color(red: rgb.0, green: rgb.1, blue: rgb.2, opacity: rgb.3)
+}
+
+func schedRGB(_ hex: String?) -> (Double, Double, Double, Double)? {
+    guard var text = hex?.trimmingCharacters(in: .whitespaces), text.hasPrefix("#") else { return nil }
+    text.removeFirst()
+    if text.count == 3 || text.count == 4 { text = text.map { "\($0)\($0)" }.joined() }
+    guard text.count == 6 || text.count == 8, let value = UInt64(text, radix: 16) else { return nil }
+    if text.count == 8 {
+        return (Double((value >> 24) & 0xff) / 255, Double((value >> 16) & 0xff) / 255,
+                Double((value >> 8) & 0xff) / 255, Double(value & 0xff) / 255)
+    }
+    return (Double((value >> 16) & 0xff) / 255, Double((value >> 8) & 0xff) / 255, Double(value & 0xff) / 255, 1)
+}
+
+/// schedule.js ink(): dark text on light duty colours, white on dark ones.
+func schedInk(_ hex: String?) -> Color {
+    guard let rgb = schedRGB(hex) else { return .css(0x17202d) }
+    let brightness = (rgb.0 * 255 * 299 + rgb.1 * 255 * 587 + rgb.2 * 255 * 114) / 1000
+    return brightness > 145 ? .css(0x17202d) : .white
+}
+
+func schedURL(_ path: String?) -> URL? {
+    guard let path = path, !path.isEmpty else { return nil }
+    if path.hasPrefix("http") || path.hasPrefix("data:") { return URL(string: path) }
+    return URL(string: AppScope.site + (path.hasPrefix("/") ? path : "/" + path))
+}
+
+func schedInitials(_ name: String, max: Int = 2) -> String {
+    name.split(whereSeparator: { $0 == " " || $0 == "," }).prefix(max).compactMap { $0.first.map(String.init) }.joined().uppercased()
+}
+
+// MARK: - Images (cached; data: URLs too)
+
+/// Used from views on the main thread only.
+final class SchedImages: ObservableObject {
+    static let shared = SchedImages()
+    private let cache = NSCache<NSString, UIImage>()
+    private var loading: Set<String> = []
+    @Published private(set) var version = 0
+
+    func image(_ url: URL?) -> UIImage? {
+        guard let url = url else { return nil }
+        let key = url.absoluteString as NSString
+        if let hit = cache.object(forKey: key) { return hit }
+        if url.scheme == "data" {
+            let text = url.absoluteString
+            if let comma = text.firstIndex(of: ","),
+               let data = Data(base64Encoded: String(text[text.index(after: comma)...])),
+               let image = UIImage(data: data) {
+                cache.setObject(image, forKey: key)
+                return image
+            }
+            return nil
+        }
+        load(url)
+        return nil
+    }
+
+    private func load(_ url: URL) {
+        let key = url.absoluteString
+        guard !loading.contains(key) else { return }
+        loading.insert(key)
+        Task.detached(priority: .utility) {
+            var request = URLRequest(url: url)
+            request.cachePolicy = .returnCacheDataElseLoad
+            let data = try? await URLSession.shared.data(for: request).0
+            let image = data.flatMap { UIImage(data: $0) }
+            DispatchQueue.main.async {
+                if let image = image { SchedImages.shared.cache.setObject(image, forKey: key as NSString) }
+                SchedImages.shared.version += 1
+            }
+        }
+    }
+
+    // The custom-label ribbon: the red 3D ribbon recoloured to the label's colour (schedule.js tintRibbon).
+    private var tints: [String: UIImage] = [:]
+
+    func ribbon(tint hex: String) -> UIImage? {
+        if let hit = tints[hex] { return hit }
+        guard let base = image(schedURL("/has/assets/schedule-ribbon-red-3d-v1.webp")),
+              let tinted = Self.tint(base, hex: hex) else { return nil }
+        // border-image: slices 210 (left) / 70 (right) of the artwork drawn 29 / 10 px wide and 42 px
+        // tall, the middle stretched. Scale the artwork so its caps have those sizes.
+        let source = tinted.size
+        guard source.width > 0, source.height > 0 else { return nil }
+        let size = CGSize(width: max(40, source.width * 29 / 210), height: 42)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3
+        format.opaque = false
+        let scaled = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            tinted.draw(in: CGRect(origin: .zero, size: size))
+        }
+        tints[hex] = scaled
+        return scaled
+    }
+
+    private static func tint(_ image: UIImage, hex: String) -> UIImage? {
+        guard let cg = image.cgImage, let rgb = schedRGB(hex) else { return nil }
+        let width = cg.width, height = cg.height
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let raw = context.data else { return nil }
+        context.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let bytes = context.bytesPerRow * height
+        let pixels = raw.bindMemory(to: UInt8.self, capacity: bytes)
+        let total = bytes - (bytes % 4)
+        // Un-premultiply, measure the mean lightness of the opaque pixels.
+        var sum = 0.0, count = 0.0
+        for i in stride(from: 0, to: total, by: 4) where pixels[i + 3] > 200 {
+            let a = Double(pixels[i + 3]) / 255
+            let r = Double(pixels[i]) / a, g = Double(pixels[i + 1]) / a, b = Double(pixels[i + 2]) / a
+            sum += (max(r, g, b) + min(r, g, b)) / 510
+            count += 1
+        }
+        let base = count > 0 ? sum / count : 0.5
+        let target = [rgb.0 * 255, rgb.1 * 255, rgb.2 * 255]
+        for i in stride(from: 0, to: total, by: 4) {
+            let alpha = Double(pixels[i + 3])
+            guard alpha > 0 else { continue }
+            let a = alpha / 255
+            let r = Double(pixels[i]) / a, g = Double(pixels[i + 1]) / a, b = Double(pixels[i + 2]) / a
+            let ratio = (max(r, g, b) + min(r, g, b)) / 510 / base
+            for c in 0..<3 {
+                let value = ratio <= 1 ? target[c] * ratio
+                    : target[c] + (255 - target[c]) * min(1, (ratio - 1) / (1 / base - 1))
+                pixels[i + c] = UInt8(max(0, min(255, value * a)))
+            }
+        }
+        guard let out = context.makeImage() else { return nil }
+        return UIImage(cgImage: out, scale: image.scale, orientation: .up)
+    }
+}
+
+/// A remote picture (cover or fit), empty until it loads.
+struct SchedImage: View {
+    let url: URL?
+    var fill = false
+    @ObservedObject private var images = SchedImages.shared
+
+    init(url: URL?, fill: Bool = false) {
+        self.url = url
+        self.fill = fill
+    }
+
+    var body: some View {
+        let _ = images.version
+        if let image = images.image(url) {
+            if fill {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Image(uiImage: image).resizable().scaledToFit()
+            }
+        } else {
+            Color.clear
+        }
+    }
+}
+
+// MARK: - Shapes drawn from the page's SVGs
+
+/// The blue remark badge (assets/schedule-message-blue-badge-v2.svg, 32 × 32).
+struct SchedRemarkBadge: View {
+    var body: some View {
+        GeometryReader { g in
+            let s = min(g.size.width, g.size.height) / 32
+            ZStack {
+                Circle()
+                    .fill(LinearGradient(colors: [.css(0x0869ff), .css(0x149bff)], startPoint: .top, endPoint: .bottom))
+                    .overlay(Circle().strokeBorder(Color.white, lineWidth: 2 * s))
+                Path { p in
+                    p.move(to: CGPoint(x: 11 * s, y: 10 * s))
+                    p.addLine(to: CGPoint(x: 21 * s, y: 10 * s))
+                    p.addArc(tangent1End: CGPoint(x: 24 * s, y: 10 * s), tangent2End: CGPoint(x: 24 * s, y: 13 * s), radius: 3 * s)
+                    p.addLine(to: CGPoint(x: 24 * s, y: 18 * s))
+                    p.addArc(tangent1End: CGPoint(x: 24 * s, y: 21 * s), tangent2End: CGPoint(x: 21 * s, y: 21 * s), radius: 3 * s)
+                    p.addLine(to: CGPoint(x: 13 * s, y: 21 * s))
+                    p.addLine(to: CGPoint(x: 8 * s, y: 24 * s))
+                    p.addLine(to: CGPoint(x: 8 * s, y: 13 * s))
+                    p.addArc(tangent1End: CGPoint(x: 8 * s, y: 10 * s), tangent2End: CGPoint(x: 11 * s, y: 10 * s), radius: 3 * s)
+                    p.closeSubpath()
+                }
+                .fill(Color.white)
+                ForEach([12.0, 16.0, 20.0], id: \.self) { x in
+                    Circle().fill(Color.css(0x1485ff))
+                        .frame(width: 2.5 * s, height: 2.5 * s)
+                        .position(x: x * s, y: 15.5 * s)
+                }
+            }
+            .frame(width: 32 * s, height: 32 * s)
+        }
+        .aspectRatio(1, contentMode: .fit)
+    }
+}
+
+/// request-action-approve.svg / request-action-decline.svg (64 × 64 glossy tick and cross).
+struct SchedActionMark: View {
+    let approve: Bool
+
+    var body: some View {
+        GeometryReader { g in
+            let s = min(g.size.width, g.size.height) / 64
+            let path = Path { p in
+                if approve {
+                    p.move(to: CGPoint(x: 15 * s, y: 32 * s)); p.addLine(to: CGPoint(x: 26 * s, y: 43 * s)); p.addLine(to: CGPoint(x: 49 * s, y: 18 * s))
+                } else {
+                    p.move(to: CGPoint(x: 21 * s, y: 20 * s)); p.addLine(to: CGPoint(x: 44 * s, y: 43 * s))
+                    p.move(to: CGPoint(x: 44 * s, y: 20 * s)); p.addLine(to: CGPoint(x: 21 * s, y: 43 * s))
+                }
+            }
+            let dark: Color = approve ? .css(0x07844f) : .css(0xbc1c40)
+            let face = LinearGradient(colors: approve ? [.css(0xc2ffe7), .css(0x22d998), .css(0x07844f)]
+                                                     : [.css(0xffe1e8), .css(0xff6378), .css(0xbc1c40)],
+                                      startPoint: .topLeading, endPoint: .bottomTrailing)
+            ZStack {
+                path.stroke(dark, style: StrokeStyle(lineWidth: 12 * s, lineCap: .round, lineJoin: .round)).offset(x: s, y: 3 * s)
+                path.stroke(face, style: StrokeStyle(lineWidth: 11 * s, lineCap: .round, lineJoin: .round))
+                path.stroke(Color.white.opacity(0.55), style: StrokeStyle(lineWidth: 2 * s, lineCap: .round, lineJoin: .round)).offset(x: -s, y: -2 * s)
+            }
+            .shadow(color: dark.opacity(0.3), radius: 3 * s, x: 0, y: 4 * s)
+        }
+        .aspectRatio(1, contentMode: .fit)
+    }
+}
+
+/// The request type icons of schedule-requests.js typeIcon() (24 × 24, stroke 1.8).
+struct SchedTypeIcon: Shape {
+    let type: String
+
+    func path(in rect: CGRect) -> Path {
+        let s = min(rect.width, rect.height) / 24
+        let ox = rect.minX + (rect.width - 24 * s) / 2, oy = rect.minY + (rect.height - 24 * s) / 2
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: ox + x * s, y: oy + y * s) }
+        var path = Path()
+        switch type {
+        case "timesheet":
+            path.addRoundedRect(in: CGRect(x: ox + 6 * s, y: oy + 5 * s, width: 14 * s, height: 16 * s), cornerSize: CGSize(width: 2 * s, height: 2 * s))
+            path.addRect(CGRect(x: ox + 10 * s, y: oy + 3 * s, width: 6 * s, height: 4 * s))
+            path.move(to: p(9, 12)); path.addLine(to: p(17, 12))
+            path.move(to: p(9, 16)); path.addLine(to: p(17, 16))
+            path.move(to: p(3, 8)); path.addLine(to: p(3, 17))
+        case "off":
+            path.addEllipse(in: CGRect(x: ox + 3 * s, y: oy + 3 * s, width: 18 * s, height: 18 * s))
+            path.move(to: p(7, 12)); path.addLine(to: p(17, 12))
+        case "trade":
+            path.move(to: p(4, 7)); path.addLine(to: p(19, 7))
+            path.move(to: p(15, 3)); path.addLine(to: p(19, 7)); path.addLine(to: p(15, 11))
+            path.move(to: p(20, 17)); path.addLine(to: p(5, 17))
+            path.move(to: p(9, 13)); path.addLine(to: p(5, 17)); path.addLine(to: p(9, 21))
+        default:
+            path.addRoundedRect(in: CGRect(x: ox + 4 * s, y: oy + 5 * s, width: 16 * s, height: 16 * s), cornerSize: CGSize(width: 3 * s, height: 3 * s))
+            path.move(to: p(8, 3)); path.addLine(to: p(8, 7))
+            path.move(to: p(16, 3)); path.addLine(to: p(16, 7))
+            path.move(to: p(4, 11)); path.addLine(to: p(20, 11))
+            path.move(to: p(8, 16)); path.addLine(to: p(11, 19)); path.addLine(to: p(16, 14))
+        }
+        return path
+    }
+}
+
+/// The megaphone of the announcement banner (32 × 32).
+struct SchedMegaphone: View {
+    var body: some View {
+        GeometryReader { g in
+            let s = min(g.size.width, g.size.height) / 32
+            ZStack {
+                Path { p in
+                    p.move(to: CGPoint(x: 5 * s, y: 12 * s)); p.addLine(to: CGPoint(x: 11 * s, y: 12 * s))
+                    p.addLine(to: CGPoint(x: 24 * s, y: 6 * s)); p.addLine(to: CGPoint(x: 24 * s, y: 26 * s))
+                    p.addLine(to: CGPoint(x: 11 * s, y: 20 * s)); p.addLine(to: CGPoint(x: 5 * s, y: 20 * s)); p.closeSubpath()
+                    p.move(to: CGPoint(x: 8 * s, y: 21 * s)); p.addLine(to: CGPoint(x: 11 * s, y: 29 * s))
+                    p.addLine(to: CGPoint(x: 16 * s, y: 29 * s)); p.addLine(to: CGPoint(x: 13 * s, y: 21 * s)); p.closeSubpath()
+                }
+                .fill(.foreground)
+                Path { p in
+                    p.move(to: CGPoint(x: 27 * s, y: 10 * s)); p.addLine(to: CGPoint(x: 30 * s, y: 8 * s))
+                    p.move(to: CGPoint(x: 27 * s, y: 16 * s)); p.addLine(to: CGPoint(x: 31 * s, y: 16 * s))
+                    p.move(to: CGPoint(x: 27 * s, y: 22 * s)); p.addLine(to: CGPoint(x: 30 * s, y: 24 * s))
+                }
+                .stroke(.foreground, style: StrokeStyle(lineWidth: 2 * s, lineCap: .round))
+            }
+        }
+        .aspectRatio(1, contentMode: .fit)
+    }
+}
+
+/// The calendar icon of the app's range button.
+struct SchedCalendarIcon: Shape {
+    func path(in rect: CGRect) -> Path {
+        let s = min(rect.width, rect.height) / 24
+        let ox = rect.minX + (rect.width - 24 * s) / 2, oy = rect.minY + (rect.height - 24 * s) / 2
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: ox + x * s, y: oy + y * s) }
+        var path = Path()
+        path.addRoundedRect(in: CGRect(x: ox + 3.5 * s, y: oy + 5 * s, width: 17 * s, height: 15 * s), cornerSize: CGSize(width: 2.5 * s, height: 2.5 * s))
+        path.move(to: p(3.5, 10)); path.addLine(to: p(20.5, 10))
+        path.move(to: p(8, 3)); path.addLine(to: p(8, 7))
+        path.move(to: p(16, 3)); path.addLine(to: p(16, 7))
+        return path
+    }
+}
+
+/// A rectangle with only the top corners rounded (iOS 16 has no UnevenRoundedRectangle).
+struct SchedTopRounded: Shape {
+    let radius: CGFloat
+    func path(in rect: CGRect) -> Path {
+        let r = min(radius, rect.width / 2, rect.height)
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + r))
+        path.addArc(center: CGPoint(x: rect.minX + r, y: rect.minY + r), radius: r, startAngle: .degrees(180), endAngle: .degrees(270), clockwise: false)
+        path.addLine(to: CGPoint(x: rect.maxX - r, y: rect.minY))
+        path.addArc(center: CGPoint(x: rect.maxX - r, y: rect.minY + r), radius: r, startAngle: .degrees(270), endAngle: .degrees(0), clockwise: false)
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// The disclosure triangle of a <details> summary (list-style-position: inside).
+struct SchedDisclosure: View {
+    let open: Bool
+    var body: some View {
+        Path { p in
+            p.move(to: CGPoint(x: 0, y: 0)); p.addLine(to: CGPoint(x: 7, y: 4)); p.addLine(to: CGPoint(x: 0, y: 8)); p.closeSubpath()
+        }
+        .fill(.foreground)
+        .frame(width: 7, height: 8)
+        .rotationEffect(.degrees(open ? 90 : 0))
+    }
+}
+
+// MARK: - Data (schema 2 of /staff-schedule-api)
+
+struct SchedAssignment {
+    let code: String
+    let color: String
+    let displayLabel: String
+    let remark: String
+    let approvedOff: Bool
+
+    init(_ json: ReportJSON) {
+        code = json["code"]?.textOrEmpty ?? ""
+        color = json["color"]?.textOrEmpty ?? ""
+        displayLabel = json["displayLabel"]?.textOrEmpty ?? ""
+        remark = json["remark"]?.textOrEmpty ?? ""
+        approvedOff = json["approvedOff"]?.truthy ?? false
+    }
+}
+
+struct SchedDay {
+    let date: String
+    let labels: [String]
+    let dateColor: String
+    let assignments: [String: SchedAssignment]
+    let planned: Double?
+    let budget: Double?
+
+    init(_ json: ReportJSON) {
+        date = json["date"]?.textOrEmpty ?? ""
+        labels = (json["labels"]?.list ?? []).map { $0.textOrEmpty }.filter { !$0.isEmpty }
+        dateColor = json["dateColor"]?.textOrEmpty ?? ""
+        var map: [String: SchedAssignment] = [:]
+        for pair in json["assignments"]?.pairs ?? [] where pair.value != .null { map[pair.key] = SchedAssignment(pair.value) }
+        assignments = map
+        planned = json["planned"]?.number
+        budget = json["budget"]?.number
+    }
+}
+
+struct SchedEmployee: Identifiable {
+    let id: String
+    let name: String
+    let nickname: String
+    let code: String
+    let avatar: String
+    let group: String
+
+    init(_ json: ReportJSON) {
+        id = json["id"]?.textOrEmpty ?? ""
+        name = json["name"]?.textOrEmpty ?? ""
+        nickname = json["nickname"]?.textOrEmpty ?? ""
+        code = json["code"]?.textOrEmpty ?? ""
+        avatar = json["avatar"]?.textOrEmpty ?? ""
+        let groupName = json["scheduleGroup"]?.textOrEmpty ?? ""
+        let position = json["position"]?.textOrEmpty ?? ""
+        group = !groupName.isEmpty ? groupName : (!position.isEmpty ? position : "Staff")
+    }
+
+    /// schedule.js displayName(): the nickname, else the name.
+    var display: String {
+        let nick = nickname.trimmingCharacters(in: .whitespaces)
+        return nick.isEmpty ? name : nick
+    }
+}
+
+struct SchedData {
+    let raw: ReportJSON
+    let days: [SchedDay]
+    let employees: [SchedEmployee]
+    let colors: [String: String]
+    let roles: [(String, String)]
+    let canEdit: Bool
+    let canViewAll: Bool
+    let employeeId: String
+    let start: String
+    let liveRevision: String
+    let dailyBudget: Double
+    let periods: [ReportJSON]
+    var undoToken: String
+    var undoLabel: String
+
+    init(_ json: ReportJSON) {
+        raw = json
+        days = (json["days"]?.list ?? []).map(SchedDay.init)
+        employees = (json["employees"]?.list ?? []).map(SchedEmployee.init)
+        var colorMap: [String: String] = [:]
+        for pair in json["colors"]?.pairs ?? [] { colorMap[pair.key] = pair.value.textOrEmpty }
+        colors = colorMap
+        roles = (json["roles"]?.pairs ?? []).map { ($0.key, $0.value.textOrEmpty) }
+        canEdit = json["canEdit"]?.truthy ?? false
+        canViewAll = json["canViewAll"]?.truthy ?? false
+        employeeId = json["employeeId"]?.textOrEmpty ?? ""
+        start = json["start"]?.textOrEmpty ?? ""
+        liveRevision = json["liveRevision"]?.textOrEmpty ?? ""
+        dailyBudget = json["dailyBudget"]?.number ?? 61
+        periods = json["periods"]?.list ?? []
+        undoToken = json["undo"]?["token"]?.textOrEmpty ?? ""
+        undoLabel = json["undo"]?["label"]?.textOrEmpty ?? ""
+    }
+
+    func day(_ date: String) -> SchedDay? { days.first { $0.date == date } }
+
+    /// schedule.js contentKey(): the payload without sync, requestPending and liveRevision.
+    static func contentKey(_ json: ReportJSON) -> String {
+        ReportJSON.object(json.pairs.filter { !["sync", "requestPending", "liveRevision"].contains($0.key) }).stringified
+    }
+}
+
+extension ReportJSON {
+    /// String(value) for strings and numbers; "" for null / missing.
+    var textOrEmpty: String {
+        switch self {
+        case .null: return ""
+        case .string(let text): return text
+        case .number(let raw): return raw
+        case .bool(let value): return value ? "true" : "false"
+        default: return text
+        }
+    }
+
+    var number: Double? {
+        switch self {
+        case .number(let raw): return Double(raw)
+        case .string(let text): return Double(text)
+        default: return nil
+        }
+    }
+
+    var int: Int? { number.map { Int($0) } }
+}
+
+// MARK: Requests
+
+struct SchedRequest: Identifiable {
+    let raw: ReportJSON
+    var id: String { raw["id"]?.textOrEmpty ?? "" }
+    var type: String { raw["type"]?.textOrEmpty ?? "" }
+    var status: String { raw["status"]?.textOrEmpty ?? "" }
+    var category: String { raw["category"]?.textOrEmpty ?? "" }
+    var date: String { raw["date"]?.textOrEmpty ?? "" }
+    var endDate: String { raw["endDate"]?.textOrEmpty ?? "" }
+    var employeeId: String { raw["employeeId"]?.textOrEmpty ?? "" }
+    var employeeName: String { raw["employeeName"]?.textOrEmpty ?? "" }
+    var partnerId: String { raw["partnerId"]?.textOrEmpty ?? "" }
+    var partnerName: String { raw["partnerName"]?.textOrEmpty ?? "" }
+    var note: String { raw["note"]?.textOrEmpty ?? "" }
+    var canApprove: Bool { raw["canApprove"]?.truthy ?? false }
+    var canConfirm: Bool { raw["canConfirm"]?.truthy ?? false }
+    var canDecline: Bool { raw["canDecline"]?.truthy ?? false }
+    var canCancel: Bool { raw["canCancel"]?.truthy ?? false }
+    var completedByName: String { raw["completedByName"]?.textOrEmpty ?? "" }
+    var automaticApproval: Bool { raw["automaticApproval"]?.truthy ?? false }
+    var rejectionReason: String { raw["rejectionReason"]?.textOrEmpty ?? "" }
+    var approvalReasons: [String] { (raw["approvalReasons"]?.list ?? []).map { $0.textOrEmpty } }
+    var requestedDays: [ReportPair] { raw["requestedDays"]?.pairs ?? [] }
+    var shownDays: [ReportPair] {
+        if let approved = raw["approvedDays"], approved.truthy { return approved.pairs }
+        return requestedDays
+    }
+    var hasRequestedDays: Bool { raw["requestedDays"]?.truthy ?? false }
+    var isPending: Bool { ["awaiting_partner", "awaiting_supervisor"].contains(status) }
+
+    var decidedAt: Double {
+        for key in ["completedAt", "updatedAt", "createdAt"] {
+            if let text = raw[key]?.textOrEmpty, !text.isEmpty, let date = SchedDates.isoDate(text) { return date.timeIntervalSince1970 }
+        }
+        return 0
+    }
+
+    func shift(_ key: String) -> (String, String) {
+        (raw[key]?["code"]?.textOrEmpty ?? "", raw[key]?["color"]?.textOrEmpty ?? "")
+    }
+
+    /// The dates this request covers.
+    var dates: [String] {
+        var out: [String] = []
+        var day = date
+        let last = endDate.isEmpty ? date : endDate
+        while !day.isEmpty, day <= last, out.count < 400 {
+            out.append(day)
+            day = SchedDates.addDays(day, 1)
+        }
+        return out
+    }
+}
+
+struct SchedNotice: Identifiable {
+    let raw: ReportJSON
+    var id: String { raw["id"]?.textOrEmpty ?? "" }
+    var requestId: String { raw["requestId"]?.textOrEmpty ?? "" }
+    var seen: Bool { raw["seenAt"]?.truthy ?? false }
+}
+
+struct SchedInbox {
+    let raw: ReportJSON
+    let requests: [SchedRequest]
+    let notifications: [SchedNotice]
+    let pending: Int
+    let unread: Int
+    let canManage: Bool
+    let employeeId: String
+
+    init(_ json: ReportJSON) {
+        raw = json
+        requests = (json["requests"]?.list ?? []).map(SchedRequest.init)
+        notifications = (json["notifications"]?.list ?? []).map(SchedNotice.init)
+        pending = json["pending"]?.int ?? 0
+        unread = json["unread"]?.int ?? 0
+        canManage = json["canManage"]?.truthy ?? false
+        employeeId = json["employeeId"]?.textOrEmpty ?? ""
+    }
+}
+
+struct SchedAnnouncement: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let body: String
+    let expiresAt: String
+}
+
+struct SchedRule: Identifiable {
+    let id: String
+    let title: String
+    let body: String
+    let emphasis: String
+}
+
+let schedTitles = ["timesheet": "Report Time", "off": "Request Off", "trade": "Trade Shift", "work": "I Can Work"]
+let schedMarkerLabels = ["off": "Off Req", "trade": "Trade Req", "work": "Work Req"]
+let schedTimesheetCategories: [(String, String)] = [
+    ("report_time", "Report Time"), ("forgot_punch", "Forgot Punch"), ("forgot_punch_meal", "Forgot Punch Meal"),
+    ("request_fix_time", "Request Fix Time"), ("cross_account_call_in", "Cross-Account Call-In"),
+]
+let schedCompletedCategories: [(String, String)] = schedTimesheetCategories + [("off", "Request Off"), ("trade", "Trade Shift"), ("work", "I Can Work")]
+
+func schedCategory(_ request: SchedRequest) -> String {
+    if request.type == "timesheet" {
+        return schedTimesheetCategories.contains { $0.0 == request.category } ? request.category : "report_time"
+    }
+    return request.type
+}
+
+func schedRequestTitle(_ request: SchedRequest) -> String {
+    schedCompletedCategories.first { $0.0 == schedCategory(request) }?.1 ?? (schedTitles[request.type] ?? request.type)
+}
+
+// MARK: - Staff schedule summary (schedule-summary.js)
+
+enum SchedSummary {
+    struct Row { let label: String; let codes: [String]; let hours: Double; let color: String }
+    static let rows: [Row] = [
+        Row(label: "Management", codes: ["D"], hours: 8, color: "#ffff00"),
+        Row(label: "Check-in", codes: ["C", "EC"], hours: 4, color: "#99ff00"),
+        Row(label: "Check-in + LL", codes: ["CL"], hours: 8, color: "#77933c"),
+        Row(label: "Arrival", codes: ["A"], hours: 4, color: "#c96a68"),
+        Row(label: "Gate Specialist", codes: ["G"], hours: 4, color: "#9371c7"),
+        Row(label: "Bag room + LL", codes: ["BL"], hours: 8, color: "#66b3c2"),
+        Row(label: "Bag room", codes: ["B"], hours: 4, color: "#66b3c2"),
+        Row(label: "Flight Control + LL", codes: ["FL"], hours: 8, color: "#3333ff"),
+        Row(label: "Flight Control", codes: ["F"], hours: 6, color: "#7777ee"),
+        Row(label: "Arrival Card Assistant", codes: ["Q"], hours: 0, color: "#4b183c"),
+    ]
+
+    static func coverageColor(_ code: String, _ count: Int) -> String? {
+        let red = "#ff0000", green = "#93c47d", teal = "#46bdc6", yellow = "#ffd966"
+        switch code {
+        case "C": return count <= 4 ? red : count == 5 ? "#45818e" : nil
+        case "A": return count <= 1 ? red : count == 2 ? green : count >= 4 ? "#9900ff" : nil
+        case "G", "GS": return count == 0 ? "#ffffff" : count == 1 ? green : count == 2 ? red : nil
+        case "BL": return count == 1 ? teal : count >= 2 ? yellow : nil
+        case "B": return count < 1 ? red : count == 1 ? teal : yellow
+        case "FL": return count < 1 ? "#ffffff" : count == 1 ? teal : red
+        case "F", "Q": return count == 1 ? teal : nil
+        default: return nil
+        }
+    }
+
+    static func dailyHourColor(_ value: Double?) -> String? {
+        guard let value = value, value.isFinite, value >= 0 else { return nil }
+        if value <= 50 { return "#9ed7f2" }
+        if value >= 64 { return "#ff0000" }
+        let channel = String(format: "%02x", Int((255 * (64 - value) / 14).rounded()))
+        return "#ff" + channel + channel
+    }
+
+    static let clockInDuties: [(String, String)] = [
+        ("F", "06:30-13:00 🍴 / 06:30-12:30"), ("D", "06:00-14:30 🍴"), ("CL", "06:45-11:45 🍴 12:15-15:15"),
+        ("EC", "07:30-11:30"), ("C", "07:45-11:45"), ("B", "08:00-12:00"), ("BL", "07:00-12:00 🍴 12:30-15:00"),
+        ("G", "07:45-11:45"), ("Q", "07:45-11:45"), ("FL", "06:00-14:30"),
+    ]
+
+    static func counts(_ days: [SchedDay], _ employees: [SchedEmployee]) -> [(Row, [Int])] {
+        let ids = Set(employees.map(\.id))
+        return rows.map { row in
+            (row, days.map { day in
+                day.assignments.filter { id, a in
+                    ids.contains(id) && (a.displayLabel.isEmpty || a.displayLabel == a.code)
+                        && row.codes.contains(a.code == "GS" ? "G" : a.code)
+                }.count
+            })
+        }
+    }
+
+    static func periodStart(_ date: String) -> String {
+        SchedDates.addDays(date, -((SchedDates.weekday(date) + 2) % 7))
+    }
+
+    static func round2(_ value: Double) -> Double { (value * 100).rounded() / 100 }
+
+    static func format(_ value: Double) -> String {
+        value == value.rounded() ? String(Int(value)) : String(round2(value))
+    }
+
+    struct Period {
+        let start: String
+        let count: Int
+        let total: String
+        let budget: String
+        let variance: Double?
+    }
+
+    /// The Friday–Thursday groups of the visible days, with the server's or a computed summary.
+    static func periods(_ data: SchedData) -> [Period] {
+        var groups: [(String, [SchedDay])] = []
+        for day in data.days {
+            let start = periodStart(day.date)
+            if groups.last?.0 == start { groups[groups.count - 1].1.append(day) } else { groups.append((start, [day])) }
+        }
+        var out: [Period] = []
+        for (start, visible) in groups {
+            if let server = data.periods.first(where: { $0["start"]?.textOrEmpty == start }) {
+                let total: Double? = server["total"].flatMap { $0 == .null ? nil : $0.number }
+                let budget: Double? = server["budget"].flatMap { $0 == .null ? nil : $0.number }
+                let variance: Double? = server["variance"].flatMap { $0 == .null ? nil : $0.number }
+                out.append(Period(start: start, count: visible.count, total: total.map(format) ?? "—",
+                                  budget: budget.map(format) ?? "—", variance: variance))
+                continue
+            }
+            let complete = visible.count == 7 && visible.allSatisfy { ($0.planned ?? -1) >= 0 }
+            var budgetSum = 0.0, plannedSum = 0.0
+            for day in visible {
+                if let b = day.budget, b >= 0 { budgetSum += b } else { budgetSum += data.dailyBudget }
+                plannedSum += day.planned ?? 0
+            }
+            let budget = round2(budgetSum)
+            let total: Double? = complete ? round2(plannedSum + 40) : nil
+            out.append(Period(start: start, count: visible.count, total: total.map(format) ?? "—",
+                              budget: format(budget), variance: total.map { round2($0 - budget) }))
+        }
+        return out
+    }
+}
+
+// MARK: - Model
+
+enum SchedDialog: Equatable {
+    case requests, compose, requestOff, timesheet, attendance, rejection, offApproval, remark, rules, announcement, noticeEdit, reminder
+}
+
+struct SchedMenuState: Equatable {
+    let date: String
+    let anchor: CGRect
+}
+
+struct SchedRangeState {
+    var start: String
+    var end: String
+    var picking = false
+    var view: String
+    let min: String
+}
+
+/// The attendance request (request.js, embedded: Come Late / Call Off / Sick).
+struct SchedAttendance {
+    var type = "late"
+    var screen = "details"
+    var employeeId = ""
+    var employeeName = "Loading your profile…"
+    var employeeFailed = false
+    var date = SchedDates.today
+    var arrival = "10:00"
+    var reason = ""
+    var note = ""
+    var status = ""
+    var busy = false
+    var requestId = UUID().uuidString.lowercased()
+    var pending: [String: Any]?
+    var receipt: [(String, String)] = []
+    var notification = ""
+    var reasonMissing = false
+}
+
+@MainActor
+final class ScheduleModel: ObservableObject {
+    // Header (profile-api, like the other workspace pages)
+    @Published private(set) var accountName = ""
+    @Published private(set) var avatar: String?
+    @Published private(set) var loadError: String?
+
+    // Schedule
+    @Published private(set) var data: SchedData?
+    @Published private(set) var dataVersion = 0
+    @Published var status = "Checking schedule access…"
+    @Published private(set) var loaded = false
+    @Published private(set) var historyMonth = ""
+    @Published private(set) var previewSelf = false
+    @Published private(set) var undoing = false
+    @Published var busy = false
+
+    // Requests (schedule-requests.js)
+    @Published private(set) var inbox: SchedInbox?
+    @Published private(set) var config: ReportJSON?
+    @Published var requestTab = "pending"
+    @Published var completedCategory = "all"
+    @Published var focusRequest: String?
+    @Published var requestsMessage = ""
+    @Published var actionBusy: Set<String> = []
+
+    // Notices
+    @Published private(set) var announcements: [SchedAnnouncement] = []
+    @Published var activeAnnouncement: SchedAnnouncement?
+    @Published var announcementError = ""
+    @Published var announcementBusy = false
+    @Published private(set) var noticeBody: String?
+    @Published private(set) var noticeRevision: ReportJSON = .null
+    @Published var noticeStatus = ""
+    @Published var noticeDraft = ""
+    @Published var noticeError = ""
+    @Published var noticeSaving = false
+
+    // Rules
+    @Published private(set) var rules: [SchedRule] = []
+    @Published var rulesStatus = ""
+
+    // Dialogs and pop-ups
+    @Published var dialog: SchedDialog?
+    @Published var menu: SchedMenuState?
+    @Published var calendar: SchedRangeState?
+    @Published var remark: (String, String) = ("", "")
+    @Published var reminderText = ""
+
+    // New request (compose)
+    @Published var composeType = "off"
+    @Published var composeChoices = false
+    @Published var composeDate = SchedDates.today
+    @Published var composeNote = ""
+    @Published var composeError = ""
+    @Published var composeOffCode = ""
+    @Published var composeBusy = false
+    @Published var tradeOptions: [(String, String)] = []
+    @Published var tradeRequiresSupervisor: Set<String> = []
+    @Published var tradePartner = ""
+    @Published var tradeNote = ""
+    @Published var tradeLoading = false
+    private var composeRequestId = UUID().uuidString.lowercased()
+    private var partnerRun = 0
+
+    // Request Off (Quick Access, the app's range field + Use CTO?)
+    @Published var offStart = SchedDates.today
+    @Published var offEnd = SchedDates.today
+    @Published var offCTO: Bool?
+    @Published var offNote = ""
+    @Published var offError = ""
+    @Published var offBusy = false
+    private var offPending: [String: Any]?
+    private var offReference = UUID().uuidString.lowercased()
+
+    // Report Time
+    @Published var tsDate = SchedDates.today
+    @Published var tsCategory = "report_time"
+    @Published var tsNote = ""
+    @Published var tsError = ""
+    @Published var tsBusy = false
+    @Published private(set) var tsLocked = false
+    private var tsPending: [String: Any]?
+    private var tsReference = UUID().uuidString.lowercased()
+
+    // Attendance
+    @Published var attendance = SchedAttendance()
+
+    // Reject / approve off
+    @Published var rejecting: SchedRequest?
+    @Published var rejectionReason = ""
+    @Published var rejectionError = ""
+    @Published var rejectionBusy = false
+    @Published var approvingOff: SchedRequest?
+    @Published var approvalDays: [(String, String)] = []
+    @Published var approvalError = ""
+    @Published var approvalBusy = false
+
+    private var sourceKey = ""
+    private var loadRun = 0
+    private var started = false
+    private var liveRevision = ""
+    private var liveTimer: Timer?
+    private var liveDay = SchedDates.today
+    private var pendingLive = false
+    private var promptedPending = false
+    private var linkedRequest: String?
+    private var refreshRun = 0
+    private static let fallback = "Unable to reach the service. Please retry."
+
+    var coversTabs: Bool { dialog != nil || calendar != nil }
+
+    // MARK: Lifecycle
+
+    func start(query: [String: String]) {
+        if let request = query["request"], !request.isEmpty { linkedRequest = request }
+        startTimer()
+        guard !started else { return }
+        started = true
+        Task { await initial() }
+    }
+
+    func stop() {
+        liveTimer?.invalidate()
+        liveTimer = nil
+    }
+
+    private func startTimer() {
+        guard liveTimer == nil else { return }
+        let timer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
+            Task { @MainActor in await self?.tick() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        liveTimer = timer
+    }
+
+    func retry() {
+        Task { await initial() }
+    }
+
+    private func loadProfile() async {
+        guard let response = try? await NativeAPI.request("/profile-api"), response.ok,
+              let profile = response.object["profile"] as? [String: Any] else { return }
+        let nickname = (profile["nickname"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        let name = profile["name"] as? String ?? ""
+        accountName = !nickname.isEmpty ? nickname : (!name.isEmpty ? name : "Account")
+        let picture = profile["avatar"] as? String ?? ""
+        avatar = picture.isEmpty ? nil : picture
+    }
+
+    private func initial() async {
+        loadError = nil
+        if accountName.isEmpty { Task { await loadProfile() } }
+        await load(quiet: false)
+        guard let data = data else { return }
+        liveRevision = data.liveRevision
+        if !data.employeeId.isEmpty {
+            await refreshInbox()
+            await refreshAnnouncements()
+        }
+        await refreshNotice()
+    }
+
+    /// Live updates: the revision every 5 s (watchSchedule's polling fallback), the day change,
+    /// expired announcements.
+    private func tick() async {
+        let now = Date()
+        let remaining = announcements.filter { $0.expiresAt.isEmpty || (SchedDates.isoDate($0.expiresAt) ?? .distantFuture) > now }
+        if remaining.count != announcements.count {
+            announcements = remaining
+            if let active = activeAnnouncement, !remaining.contains(active) {
+                activeAnnouncement = nil
+                if dialog == .announcement { dialog = nil }
+            }
+        }
+        guard let data = data, UIApplication.shared.applicationState == .active else { return }
+        if liveDay != SchedDates.today {
+            liveDay = SchedDates.today
+            if historyMonth.isEmpty, dialog == nil, menu == nil { await load(quiet: false) }
+        }
+        if !data.employeeId.isEmpty,
+           let response = try? await NativeAPI.request("/staff-schedule-api/revision"), response.ok {
+            let revision = response.object["revision"] as? String ?? ""
+            if !revision.isEmpty, revision != liveRevision {
+                liveRevision = revision
+                pendingLive = true
+                await refreshInbox()
+                await refreshAnnouncements()
+                await refreshNotice()
+            }
+        }
+        if pendingLive, dialog == nil, menu == nil, calendar == nil, !busy {
+            pendingLive = false
+            await load(quiet: true)
+        }
+    }
+
+    private func signedOut(_ error: Error) -> Bool {
+        if case NativeAPI.Failure.signedOut = error {
+            WebNavigator.shared.nativeSignedOutLocally()
+            return true
+        }
+        return false
+    }
+
+    // MARK: Schedule
+
+    private func api(_ path: String = "", body: Any? = nil) async throws -> ReportJSON {
+        let full = "/staff-schedule-api" + path + (body == nil && previewSelf ? (path.contains("?") ? "&" : "?") + "view=self" : "")
+        let response = try await NativeAPI.request(full, method: body == nil ? "GET" : "POST", json: body).check(Self.fallback)
+        return ReportJSONParser.parse(response.body) ?? .object([])
+    }
+
+    func load(quiet: Bool) async {
+        loadRun += 1
+        let run = loadRun
+        menu = nil
+        if !quiet {
+            status = "Loading schedule…"
+            loaded = false
+        }
+        var answered = false
+        do {
+            let path = "/staff-schedule-api" + (historyMonth.isEmpty
+                ? "?schema=2&start=" + SchedDates.today + "&period=current"
+                : "?schema=2&month=" + historyMonth) + (previewSelf ? "&view=self" : "")
+            let response = try await NativeAPI.request(path)
+            guard run == loadRun else { return }
+            answered = true
+            if !response.ok {
+                // The server's own answer (e.g. 403: not on this schedule) is shown like the web page
+                // shows it; anything else is a load failure (error card with Try again).
+                if let message = response.errorMessage, response.status < 500 { throw NativeAPI.Failure.message(message) }
+                if data == nil && !quiet {
+                    loadError = response.errorMessage ?? "\(Self.fallback) (\(response.status))"
+                    status = ""
+                    return
+                }
+                throw NativeAPI.Failure.message(response.errorMessage ?? "\(Self.fallback) (\(response.status))")
+            }
+            let result = ReportJSONParser.parse(response.body) ?? .object([])
+            loadError = nil
+            guard result["schemaVersion"]?.int == 2 else {
+                throw NativeAPI.Failure.message("The Schedule service update is pending. Refresh after deployment completes.")
+            }
+            let key = SchedData.contentKey(result)
+            if quiet, key == sourceKey, data != nil { return }
+            sourceKey = key
+            data = SchedData(result)
+            dataVersion += 1
+            loaded = true
+            if !quiet { status = "" }
+        } catch {
+            guard run == loadRun, !signedOut(error) else { return }
+            if data == nil, !quiet, !answered {
+                loadError = error.localizedDescription
+                status = ""
+                return
+            }
+            status = error.localizedDescription
+            if quiet { pendingLive = true }
+        }
+    }
+
+    func refreshAll() async {
+        await load(quiet: false)
+        await refreshInbox()
+        await refreshAnnouncements()
+        await refreshNotice()
+    }
+
+    func refresh() {
+        Task {
+            await load(quiet: false)
+            await refreshInbox()
+            await refreshAnnouncements()
+            await refreshNotice()
+        }
+    }
+
+    func toggleHistory() {
+        historyMonth = historyMonth.isEmpty ? String(SchedDates.today.prefix(7)) : ""
+        Task { await load(quiet: false) }
+    }
+
+    func stepHistory(_ step: Int) {
+        guard !historyMonth.isEmpty, let date = SchedDates.noon(historyMonth + "-01"),
+              let next = SchedDates.gregorian.date(byAdding: .month, value: step, to: date) else { return }
+        historyMonth = String(SchedDates.ymd(next).prefix(7))
+        Task { await load(quiet: false) }
+    }
+
+    func toggleEmployeeView() {
+        previewSelf.toggle()
+        Task { await load(quiet: false) }
+    }
+
+    func undo() {
+        guard let data = data, data.canEdit, !data.undoToken.isEmpty, !busy, !undoing else { return }
+        undoing = true
+        Task {
+            defer { undoing = false }
+            do {
+                _ = try await api("/undo", body: ["token": data.undoToken])
+                await load(quiet: true)
+                status = "Last change undone."
+            } catch {
+                await load(quiet: true)
+                if !signedOut(error) { status = error.localizedDescription }
+            }
+        }
+    }
+
+    /// The days shown in the phone table: from the start (or the history month) on.
+    var dates: [String] {
+        guard let data = data else { return [] }
+        let start = historyMonth.isEmpty ? data.start : historyMonth + "-01"
+        return data.days.map(\.date).filter { $0 >= start }
+    }
+
+    /// Employees in phone order: your own row first when you are not an editor.
+    var orderedEmployees: [SchedEmployee] {
+        guard let data = data else { return [] }
+        guard !data.canEdit else { return data.employees }
+        return data.employees.filter { $0.id == data.employeeId } + data.employees.filter { $0.id != data.employeeId }
+    }
+
+    // MARK: Own cell → request menu (schedule-requests.js showMenu)
+
+    func canTrade(_ date: String) -> Bool {
+        guard let data = data, let a = data.day(date)?.assignments[data.employeeId] else { return false }
+        return !["X", "VAC", "N", "CS", "CO"].contains(a.code)
+    }
+
+    func canWork(_ date: String) -> Bool {
+        guard let data = data else { return false }
+        guard let a = data.day(date)?.assignments[data.employeeId] else { return true }
+        return a.code == "X"
+    }
+
+    func tapOwnCell(_ date: String, anchor: CGRect) {
+        menu = menu?.date == date ? nil : SchedMenuState(date: date, anchor: anchor)
+    }
+
+    /// Pending request markers by "employeeId|date" (schedule-requests.js decorate()).
+    var markers: [String: SchedRequest] {
+        guard let inbox = inbox, data != nil else { return [:] }
+        var out: [String: SchedRequest] = [:]
+        for request in inbox.requests where request.isPending && request.type != "timesheet" {
+            // Shared schedule visibility does not grant access to somebody else's request markers.
+            let ids: [String] = inbox.canManage ? [request.employeeId]
+                : request.employeeId == inbox.employeeId ? [request.employeeId]
+                : request.partnerId == inbox.employeeId ? [inbox.employeeId] : []
+            for date in request.dates {
+                for id in ids where out[id + "|" + date] == nil { out[id + "|" + date] = request }
+            }
+        }
+        return out
+    }
+
+    func menuChoices(_ date: String) -> [String] {
+        ["off", "trade", "work"].filter { $0 == "work" ? canWork(date) : canTrade(date) }
+    }
+
+    // MARK: Inbox
+
+    private func requestsAPI(_ path: String = "", body: Any? = nil) async throws -> ReportJSON {
+        let selfView = body == nil && !(data?.canEdit ?? false)
+        let full = "/staff-schedule-api/requests" + path + (selfView ? (path.contains("?") ? "&" : "?") + "view=self" : "")
+        let response = try await NativeAPI.request(full, method: body == nil ? "GET" : "POST", json: body).check(Self.fallback)
+        return ReportJSONParser.parse(response.body) ?? .object([])
+    }
+
+    @discardableResult
+    func refreshInbox() async -> Bool {
+        guard let data = data, !data.employeeId.isEmpty else { return false }
+        refreshRun += 1
+        let run = refreshRun
+        do {
+            let result = try await requestsAPI()
+            guard run == refreshRun else { return false }
+            if inbox?.raw.stringified != result.stringified { inbox = SchedInbox(result) }
+            remindPending()
+            if let id = linkedRequest {
+                linkedRequest = nil
+                showInbox(id)
+            }
+            return true
+        } catch {
+            if signedOut(error) { return false }
+            if dialog == .requests { requestsMessage = error.localizedDescription }
+            return false
+        }
+    }
+
+    private func remindPending() {
+        guard !promptedPending else { return }
+        promptedPending = true
+        guard linkedRequest == nil, dialog == nil else { return }
+        let count = (inbox?.requests ?? []).filter { $0.canApprove || $0.canConfirm || $0.canDecline }.count
+        guard count > 0 else { return }
+        reminderText = "\(count) request" + (count == 1 ? " is" : "s are") + " waiting for your review."
+        dialog = .reminder
+    }
+
+    func showInbox(_ id: String? = nil) {
+        focusRequest = id
+        if id != nil { completedCategory = "all" }
+        dialog = .requests
+        menu = nil
+        requestsMessage = "Loading requests…"
+        Task {
+            let ok = await refreshInbox()
+            guard dialog == .requests else { return }
+            if !ok {
+                if requestsMessage == "Loading requests…" { requestsMessage = "" }
+                return
+            }
+            var message = ""
+            if let id = id {
+                if let request = inbox?.requests.first(where: { $0.id == id }) {
+                    requestTab = request.isPending ? "pending" : "completed"
+                } else {
+                    message = "This request is not available for your current account."
+                }
+            }
+            if inbox?.canManage == true {
+                do { config = try await requestsAPI("/settings") } catch { message = error.localizedDescription }
+            }
+            requestsMessage = message
+            markVisibleRead()
+        }
+    }
+
+    /// Results seen in the list are marked read (the web page does it as cards scroll into view).
+    func markVisibleRead() {
+        guard dialog == .requests, let inbox = inbox else { return }
+        let shown = Set(visibleRequests.map(\.id))
+        let ids = inbox.notifications.filter { !$0.seen && shown.contains($0.requestId) }.map(\.id)
+        guard !ids.isEmpty else { return }
+        Task {
+            if let result = try? await requestsAPI("/notifications/read", body: ["ids": ids]) { self.inbox = SchedInbox(result) }
+        }
+    }
+
+    func markRead(_ notice: SchedNotice) {
+        Task {
+            do {
+                inbox = SchedInbox(try await requestsAPI("/notifications/read", body: ["ids": [notice.id]]))
+            } catch {
+                if !signedOut(error) { status = error.localizedDescription }
+            }
+        }
+    }
+
+    var visibleRequests: [SchedRequest] {
+        let all = inbox?.requests ?? []
+        var filtered = all.filter { $0.isPending == (requestTab == "pending") }
+        if requestTab == "completed" {
+            filtered = filtered.filter { completedCategory == "all" || schedCategory($0) == completedCategory }
+                .sorted { $0.decidedAt > $1.decidedAt }
+            let sorted = filtered
+            filtered = schedCompletedCategories.flatMap { category in sorted.filter { schedCategory($0) == category.0 } }
+        }
+        return filtered
+    }
+
+    func takeAction(_ request: SchedRequest, _ action: String, shift: String? = nil, reason: String? = nil) async -> Bool {
+        actionBusy.insert(request.id)
+        defer { actionBusy.remove(request.id) }
+        var body: [String: Any] = ["action": action]
+        if let reason = reason { body["reason"] = reason }
+        if let shift = shift { body["shift"] = shift }
+        do {
+            _ = try await requestsAPI("/" + request.id, body: body)
+            requestsMessage = action == "decline" ? "Request denied." : "Request updated."
+            await refreshInbox()
+            pendingLive = true
+            return true
+        } catch {
+            if !signedOut(error) { requestsMessage = error.localizedDescription }
+            return false
+        }
+    }
+
+    func act(_ request: SchedRequest, _ action: String, shift: String? = nil) {
+        if action == "decline" {
+            rejecting = request
+            rejectionReason = ""
+            rejectionError = ""
+            dialog = .rejection
+        } else if request.type == "off" && action == "approve" {
+            approvingOff = request
+            approvalDays = request.dates.map { date in
+                (date, request.requestedDays.first { $0.key == date }?.value.textOrEmpty ?? "")
+            }
+            approvalError = ""
+            dialog = .offApproval
+        } else {
+            Task { _ = await takeAction(request, action, shift: shift) }
+        }
+    }
+
+    func submitRejection() {
+        guard let request = rejecting else { return }
+        let reason = rejectionReason.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !reason.isEmpty else {
+            rejectionError = "Enter a rejection reason."
+            return
+        }
+        rejectionBusy = true
+        Task {
+            defer { rejectionBusy = false }
+            if await takeAction(request, "decline", reason: reason) {
+                dialog = .requests
+            } else {
+                rejectionError = requestsMessage
+            }
+        }
+    }
+
+    func submitOffApproval() {
+        guard let request = approvingOff else { return }
+        approvalBusy = true
+        Task {
+            defer { approvalBusy = false }
+            do {
+                guard approvalDays.allSatisfy({ ["X", "VAC"].contains($0.1) }) else {
+                    throw NativeAPI.Failure.message("Choose X or Vacation for every date.")
+                }
+                var days: [String: Any] = [:]
+                for (date, code) in approvalDays { days[date] = code }
+                _ = try await requestsAPI("/" + request.id, body: ["action": "approve", "days": days])
+                dialog = .requests
+                await refreshInbox()
+                pendingLive = true
+            } catch {
+                if !signedOut(error) { approvalError = error.localizedDescription }
+            }
+        }
+    }
+
+    func shiftOptions(for request: SchedRequest) -> [(String, String)] {
+        guard let config = config else { return [] }
+        let capabilities = (config["people"]?[request.employeeId]?["capabilities"]?.list ?? []).map { $0.textOrEmpty }
+        return (config["shifts"]?.list ?? []).compactMap { shift -> (String, String)? in
+            let key = shift["key"]?.textOrEmpty ?? ""
+            guard capabilities.contains(key) else { return nil }
+            let hoursValue = shift["hours"] ?? .null
+            let hours = hoursValue == .null ? "?" : hoursValue.textOrEmpty
+            return (key, (shift["code"]?.textOrEmpty ?? "") + " · " + (shift["label"]?.textOrEmpty ?? "") + " · " + hours + " h")
+        }
+    }
+
+    // MARK: Compose (Request Off / Trade Shift / I Can Work)
+
+    func showCompose(_ type: String? = nil, date: String = SchedDates.today) {
+        composeRequestId = UUID().uuidString.lowercased()
+        composeChoices = type == nil
+        composeType = type ?? (canTrade(date) ? "off" : "work")
+        composeDate = date
+        composeNote = ""
+        composeError = ""
+        composeOffCode = ""
+        menu = nil
+        dialog = .compose
+        updatePartners()
+    }
+
+    func chooseComposeType(_ type: String) {
+        composeType = type
+        updatePartners()
+    }
+
+    func setComposeDate(_ date: String) {
+        composeDate = date
+        updatePartners()
+    }
+
+    var composeAllowed: Bool { composeType == "work" ? canWork(composeDate) : canTrade(composeDate) }
+
+    func updatePartners() {
+        partnerRun += 1
+        let run = partnerRun, type = composeType, date = composeDate
+        composeError = composeAllowed ? "" : (type == "work" ? "Choose an unassigned or rest day." : "Choose a date with a scheduled working shift.")
+        tradeOptions = []
+        tradePartner = ""
+        tradeNote = ""
+        guard type == "trade", composeAllowed else { return }
+        tradeLoading = true
+        tradeNote = "Finding eligible colleagues…"
+        Task {
+            do {
+                let result = try await requestsAPI("/trade-options?date=" + date)
+                guard run == partnerRun, type == composeType else { return }
+                let eligible = (result["employees"]?.list ?? []).filter { $0["eligible"]?.truthy ?? false }
+                tradeOptions = eligible.map { p -> (String, String) in
+                    let supervisor = p["requiresSupervisorApproval"]?.truthy ?? false
+                    return (p["id"]?.textOrEmpty ?? "",
+                            (p["name"]?.textOrEmpty ?? "") + " · " + (p["assignment"]?["code"]?.textOrEmpty ?? "") + (supervisor ? " · Supervisor approval" : ""))
+                }
+                tradeRequiresSupervisor = Set(eligible.filter { $0["requiresSupervisorApproval"]?.truthy ?? false }.map { $0["id"]?.textOrEmpty ?? "" })
+                tradeLoading = false
+                updateTradeHint()
+            } catch {
+                guard run == partnerRun else { return }
+                tradeLoading = false
+                if !signedOut(error) {
+                    composeError = error.localizedDescription
+                    tradeNote = ""
+                }
+            }
+        }
+    }
+
+    func updateTradeHint() {
+        tradeNote = tradeOptions.isEmpty ? "No eligible colleagues for this date. Try another date."
+            : tradeRequiresSupervisor.contains(tradePartner) ? "Your colleague must confirm, then any Supervisor or above can approve."
+            : "Your colleague must confirm. Both employees’ skills and weekly limits are checked."
+    }
+
+    var composeSubmitDisabled: Bool {
+        composeBusy || !composeAllowed || (composeType == "trade" && (tradeLoading || tradeOptions.isEmpty))
+    }
+
+    func submitCompose() {
+        guard !composeSubmitDisabled else { return }
+        if composeType == "trade" && tradePartner.isEmpty {
+            composeError = "Choose a colleague."
+            return
+        }
+        composeBusy = true
+        Task {
+            defer { composeBusy = false }
+            do {
+                if composeType == "off", !["X", "VAC"].contains(composeOffCode) {
+                    throw NativeAPI.Failure.message("Choose X or Vacation for the requested day.")
+                }
+                var body: [String: Any] = ["requestId": composeRequestId, "type": composeType, "date": composeDate, "note": composeNote]
+                if composeType == "off" { body["days"] = [composeDate: composeOffCode] }
+                if composeType == "trade" { body["partnerId"] = tradePartner }
+                _ = try await requestsAPI("", body: body)
+                await refreshInbox()
+                pendingLive = true
+                showInbox()
+            } catch {
+                if !signedOut(error) { composeError = error.localizedDescription }
+            }
+        }
+    }
+
+    // MARK: Request Off (Quick Access)
+
+    func showRequestOff(date: String? = nil) {
+        if offPending == nil {
+            offReference = UUID().uuidString.lowercased()
+            offStart = date ?? SchedDates.today
+            offEnd = offStart
+            offCTO = nil
+            offNote = ""
+        }
+        offError = ""
+        menu = nil
+        dialog = .requestOff
+    }
+
+    var offRangeLabel: String {
+        offStart.isEmpty ? "Select dates" : (offEnd != offStart ? SchedDates.nice(offStart) + " – " + SchedDates.nice(offEnd) : SchedDates.nice(offStart))
+    }
+
+    func openOffCalendar() {
+        guard offPending == nil else { return }
+        let start = offStart.isEmpty ? SchedDates.today : offStart
+        calendar = SchedRangeState(start: start, end: offEnd.isEmpty ? start : offEnd, view: String(start.prefix(7)) + "-01", min: SchedDates.today)
+    }
+
+    func confirmCalendar() {
+        guard let state = calendar else { return }
+        offStart = state.start
+        offEnd = state.end
+        calendar = nil
+    }
+
+    var offLocked: Bool { offPending != nil }
+
+    func submitRequestOff() {
+        guard !offBusy else { return }
+        guard let cto = offCTO else {
+            offError = "Choose whether to use CTO."
+            return
+        }
+        if offPending == nil, offNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            offError = "Please add details for your request."
+            return
+        }
+        if offPending == nil {
+            var days: [String: Any] = [:]
+            var day = offStart
+            while day <= offEnd, days.count < 366 {
+                days[day] = cto ? "VAC" : "X"
+                day = SchedDates.addDays(day, 1)
+            }
+            offPending = ["requestId": offReference, "type": "off", "date": offStart, "endDate": offEnd,
+                          "note": offNote.trimmingCharacters(in: .whitespacesAndNewlines), "days": days]
+        }
+        guard let payload = offPending else { return }
+        offBusy = true
+        offError = "Submitting…"
+        Task {
+            defer { offBusy = false }
+            do {
+                let response = try await NativeAPI.request("/staff-schedule-api/requests", method: "POST", json: payload)
+                if !response.ok {
+                    if [400, 409].contains(response.status) {
+                        offPending = nil
+                        offReference = UUID().uuidString.lowercased()
+                    }
+                    throw NativeAPI.Failure.message(response.errorMessage ?? Self.fallback)
+                }
+                offPending = nil
+                offError = ""
+                let id = response.object["id"] as? String
+                await refreshInbox()
+                pendingLive = true
+                showInbox(id)
+            } catch {
+                if !signedOut(error) { offError = error.localizedDescription }
+            }
+        }
+    }
+
+    // MARK: Report Time (Quick Access)
+
+    func showTimesheet() {
+        if tsPending == nil {
+            tsReference = UUID().uuidString.lowercased()
+            tsDate = SchedDates.today
+            tsCategory = "report_time"
+            tsNote = ""
+        }
+        tsError = ""
+        dialog = .timesheet
+    }
+
+    func submitTimesheet() {
+        guard !tsBusy else { return }
+        if tsPending == nil {
+            guard !tsNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                tsError = "Please describe the correction."
+                return
+            }
+            tsPending = ["requestId": tsReference, "type": "timesheet", "date": tsDate, "category": tsCategory, "note": tsNote]
+        }
+        guard let payload = tsPending else { return }
+        tsBusy = true
+        tsLocked = true
+        tsError = "Submitting…"
+        Task {
+            defer {
+                tsBusy = false
+                tsLocked = tsPending != nil
+            }
+            do {
+                let response = try await NativeAPI.request("/staff-schedule-api/requests", method: "POST", json: payload)
+                if !response.ok {
+                    if [400, 409].contains(response.status) {
+                        tsPending = nil
+                        tsReference = UUID().uuidString.lowercased()
+                    }
+                    throw NativeAPI.Failure.message(response.errorMessage ?? Self.fallback)
+                }
+                tsPending = nil
+                tsError = ""
+                let id = response.object["id"] as? String
+                await refreshInbox()
+                showInbox(id)
+            } catch {
+                if !signedOut(error) { tsError = error.localizedDescription }
+            }
+        }
+    }
+
+    // MARK: Come Late / Call Off (request.js)
+
+    func showAttendance(_ type: String) {
+        let keepEmployee = attendance.employeeId, keepName = attendance.employeeName
+        attendance = SchedAttendance()
+        attendance.type = type
+        attendance.employeeId = keepEmployee
+        attendance.employeeName = keepEmployee.isEmpty ? "Loading your profile…" : keepName
+        if type == "late" { refreshPastArrival() }
+        dialog = .attendance
+        if keepEmployee.isEmpty { loadAttendanceEmployees() }
+    }
+
+    func loadAttendanceEmployees() {
+        attendance.employeeFailed = false
+        attendance.employeeName = "Loading your profile…"
+        Task {
+            do {
+                let response = try await NativeAPI.request("/attendance-api/employees")
+                if [502, 503, 504].contains(response.status) {
+                    throw NativeAPI.Failure.message("The employee service is temporarily unavailable. Please try again shortly.")
+                }
+                try response.check("Could not complete your request. Please try again.")
+                let list = (response.object["employees"] as? [[String: Any]] ?? []).map { item -> (String, String) in
+                    let id = item["id"].map { "\($0)" } ?? ""
+                    return (id, item["name"] as? String ?? "")
+                }
+                guard let first = list.first else {
+                    throw NativeAPI.Failure.message("No employees are available. Please contact your supervisor.")
+                }
+                attendance.employeeId = first.0
+                attendance.employeeName = first.1
+                attendance.status = ""
+            } catch {
+                if signedOut(error) { return }
+                attendance.employeeId = ""
+                attendance.employeeName = "Profile unavailable"
+                attendance.status = error.localizedDescription
+                attendance.employeeFailed = true
+            }
+        }
+    }
+
+    func refreshPastArrival() {
+        let current = SchedDates.clock(Date())
+        if attendance.arrival.isEmpty || attendance.arrival <= current {
+            attendance.arrival = SchedDates.clock(Date().addingTimeInterval(15 * 60))
+        }
+    }
+
+    func attendanceContinue() {
+        let reason = attendance.reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !reason.isEmpty else {
+            attendance.reasonMissing = true
+            return
+        }
+        guard !attendance.employeeId.isEmpty else { return }
+        attendance.reasonMissing = false
+        attendance.status = ""
+        attendance.screen = "review"
+    }
+
+    var attendanceReview: [(String, String)] {
+        var fields = [("Employee", attendance.employeeName),
+                      ("Date", SchedDates.long(attendance.type == "late" ? SchedDates.today : attendance.date))]
+        if attendance.type == "late" { fields.append(("Arrival", SchedDates.time(attendance.arrival))) }
+        let reason = attendance.reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        fields.append(("Reason", reason.isEmpty ? "No reason provided" : reason))
+        return fields
+    }
+
+    func attendanceBack() {
+        if attendance.busy { return }
+        if attendance.pending != nil {
+            attendance.status = "Please retry this submission before changing the request. Its save status is not yet confirmed."
+            return
+        }
+        attendance.status = ""
+        attendance.screen = "details"
+    }
+
+    func closeAttendance() {
+        guard !attendance.busy else { return }
+        dialog = nil
+    }
+
+    func submitAttendance() {
+        guard !attendance.busy else { return }
+        attendance.busy = true
+        if attendance.pending == nil {
+            let late = attendance.type == "late"
+            attendance.pending = ["requestId": attendance.requestId, "employeeId": attendance.employeeId, "type": attendance.type,
+                                  "date": late ? SchedDates.today : attendance.date, "arrivalTime": late ? attendance.arrival : "",
+                                  "reason": attendance.reason.trimmingCharacters(in: .whitespacesAndNewlines),
+                                  "note": attendance.note.trimmingCharacters(in: .whitespacesAndNewlines)]
+        }
+        attendance.status = ""
+        let payload = attendance.pending ?? [:]
+        Task {
+            defer { attendance.busy = false }
+            do {
+                let response = try await NativeAPI.request("/attendance-api/requests", method: "POST", json: payload)
+                if [502, 503, 504].contains(response.status) {
+                    throw NativeAPI.Failure.message("Could not confirm your request was saved. Please retry with this page open.")
+                }
+                if !response.ok {
+                    if response.status == 400 { attendance.pending = nil }
+                    throw NativeAPI.Failure.message(response.errorMessage ?? "Could not complete your request. Please try again.")
+                }
+                let record = response.object["record"] as? [String: Any] ?? [:]
+                let type = record["type"] as? String ?? attendance.type
+                var fields: [(String, String)] = [
+                    ("Reference", record["reference"] as? String ?? ""),
+                    ("Type", type == "late" ? "Coming Late" : "Call Off / Sick"),
+                    ("Employee", record["employeeName"] as? String ?? ""),
+                    ("Date", SchedDates.long(record["date"] as? String ?? "")),
+                ]
+                if let arrival = record["arrivalTime"] as? String, !arrival.isEmpty { fields.append(("Arrival", SchedDates.time(arrival))) }
+                fields.append(("Submitted", SchedDates.submitted(record["submittedAt"] as? String ?? "")))
+                attendance.receipt = fields
+                attendance.notification = (response.object["notificationPending"] as? Bool ?? false)
+                    ? "Request saved. Your Discord notification is pending delivery." : "Request saved and sent to your team."
+                attendance.pending = nil
+                attendance.screen = "success"
+            } catch {
+                if !signedOut(error) { attendance.status = error.localizedDescription }
+            }
+        }
+    }
+
+    // MARK: Announcements and Notice (schedule-notices.js)
+
+    func refreshAnnouncements() async {
+        guard let data = data, !data.canEdit, !data.employeeId.isEmpty else {
+            announcements = []
+            return
+        }
+        guard let result = try? await api("/announcements") else { return }
+        let items = (result["announcements"]?.list ?? []).map {
+            SchedAnnouncement(id: $0["id"]?.textOrEmpty ?? "", title: $0["title"]?.textOrEmpty ?? "",
+                              body: $0["body"]?.textOrEmpty ?? "", expiresAt: $0["expiresAt"]?.textOrEmpty ?? "")
+        }
+        if items != announcements { announcements = items }
+    }
+
+    func openAnnouncement() {
+        guard let first = announcements.first else { return }
+        activeAnnouncement = first
+        announcementError = ""
+        dialog = .announcement
+    }
+
+    func readAnnouncement() {
+        guard let item = activeAnnouncement else { return }
+        announcementBusy = true
+        Task {
+            defer { announcementBusy = false }
+            do {
+                _ = try await api("/announcements/read", body: ["id": item.id])
+                announcements.removeAll { $0.id == item.id }
+                dialog = nil
+            } catch {
+                if !signedOut(error) { announcementError = error.localizedDescription }
+            }
+        }
+    }
+
+    func refreshNotice() async {
+        guard data != nil else { return }
+        do {
+            let result = try await api("/notice")
+            noticeBody = result["notice"]?["body"]?.textOrEmpty ?? ""
+            noticeRevision = result["notice"]?["revision"] ?? .null
+            noticeStatus = ""
+        } catch {
+            if !signedOut(error) { noticeStatus = "Unable to load Notice. " + error.localizedDescription }
+        }
+    }
+
+    func editNotice() {
+        guard data?.canEdit == true, let body = noticeBody else { return }
+        noticeDraft = body
+        noticeError = ""
+        dialog = .noticeEdit
+    }
+
+    func saveNotice() {
+        noticeSaving = true
+        noticeError = ""
+        let revision: Any
+        switch noticeRevision {
+        case .number(let raw): revision = Double(raw) ?? 0
+        case .null: revision = NSNull()
+        default: revision = noticeRevision.textOrEmpty
+        }
+        Task {
+            defer { noticeSaving = false }
+            do {
+                let result = try await api("/notice", body: ["body": noticeDraft, "revision": revision])
+                noticeBody = result["notice"]?["body"]?.textOrEmpty ?? noticeDraft
+                noticeRevision = result["notice"]?["revision"] ?? .null
+                dialog = nil
+                noticeStatus = "Notice saved."
+            } catch {
+                if !signedOut(error) { noticeError = error.localizedDescription }
+            }
+        }
+    }
+
+    // MARK: Rules (schedule-rules.js)
+
+    func openRules() {
+        rules = []
+        rulesStatus = "Loading rules…"
+        dialog = .rules
+        Task {
+            do {
+                let result = try await api("/rules")
+                rules = (result["rules"]?.list ?? []).enumerated().map { index, rule in
+                    SchedRule(id: rule["id"]?.textOrEmpty ?? String(index), title: rule["title"]?.textOrEmpty ?? "",
+                              body: rule["body"]?.textOrEmpty ?? "", emphasis: rule["emphasis"]?.textOrEmpty ?? "")
+                }
+                rulesStatus = ""
+            } catch {
+                if !signedOut(error) { rulesStatus = error.localizedDescription }
+            }
+        }
+    }
+
+    func showRemark(_ employee: SchedEmployee, _ date: String, _ text: String) {
+        menu = nil
+        remark = (employee.display + " · " + SchedDates.friendly(date), text)
+        dialog = .remark
+    }
+}
+
+// MARK: - Colours of duties (pastel chips of the glass design)
+
+/// The duty colour mixed with white, so codes read on a light chip.
+func schedPastel(_ hex: String?, code: String) -> Color {
+    if code == "X" { return .css(0xf2efff) }
+    guard let rgb = schedRGB(hex) else { return .css(0xf3f5fa) }
+    let mix = 0.55
+    return Color(red: rgb.0 * mix + (1 - mix), green: rgb.1 * mix + (1 - mix), blue: rgb.2 * mix + (1 - mix))
+}
+
+func schedChipInk(_ code: String) -> Color {
+    code == "X" ? .css(0x3d3fb8) : SchedStyle.chipText
+}
+
+// MARK: - Header (MUFC logo, bell, account)
+
+struct SchedHeader: View {
+    @ObservedObject var model: ScheduleModel
+    @ObservedObject var nav: WebNavigator
+
+    var body: some View {
+        HStack(spacing: 0) {
+            SchedImage(url: schedURL("/has/assets/mufc-logo-v1.png"))
+                .frame(width: 110, height: 40, alignment: .leading)
+            Spacer(minLength: 8)
+            HStack(spacing: 12) {
+                // The notification panel and the account menu are the web page's.
+                Button { nav.showWebVersion() } label: {
+                    SchedImage(url: schedURL("/has/assets/notification-bell-blue-v1.webp"))
+                        .frame(width: 26, height: 29)
+                        .frame(width: 44, height: 44)
+                        .schedGlass(radius: 22, opacity: 0.6)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Notifications")
+                Button { nav.showWebVersion() } label: { avatar }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Open account menu")
+            }
+        }
+        .frame(height: 60)
+        .padding(.horizontal, 14)
+        .padding(.top, 4)
+    }
+
+    private var avatar: some View {
+        ZStack {
+            Circle().fill(LinearGradient(colors: [.css(0xfafbfe), .css(0xcbd7f0)], startPoint: .topLeading, endPoint: .bottomTrailing))
+            if let picture = model.avatar, let url = schedURL(picture) {
+                SchedImage(url: url, fill: true)
+            } else {
+                Text(schedInitials(model.accountName))
+                    .font(SchedStyle.font(14, .bold))
+                    .foregroundColor(.css(0x2c477d))
+            }
+        }
+        .frame(width: 40, height: 40)
+        .clipShape(Circle())
+        .overlay(Circle().strokeBorder(Color.white, lineWidth: 2))
+        .padding(2)
+        .schedGlass(radius: 23, opacity: 0.6)
+    }
+}
+
+// MARK: - Page content
+
+struct SchedContent: View {
+    @ObservedObject var model: ScheduleModel
+    @ObservedObject var nav: WebNavigator
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if let first = model.announcements.first {
+                Button { model.openAnnouncement() } label: {
+                    HStack(spacing: 12) {
+                        SchedMegaphone().foregroundColor(.white).frame(width: 26, height: 26)
+                            .frame(width: 40, height: 40).background(Circle().fill(Color.white.opacity(0.18)))
+                        Text(first.title.isEmpty ? "Announcement" : first.title)
+                            .font(SchedStyle.font(15, .bold)).foregroundColor(.white)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 4)
+                        Text("›").font(SchedStyle.font(26, .bold)).foregroundColor(.white)
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(LinearGradient(colors: [.css(0xff1744), .css(0xff493c)], startPoint: .leading, endPoint: .trailing))
+                        .shadow(color: Color.css(0xff1744, 0.3), radius: 10, x: 0, y: 5))
+                }
+                .buttonStyle(.plain)
+            }
+            if let error = model.loadError {
+                NativeErrorCard(title: "Schedule unavailable", message: error, dark: false,
+                                retry: { model.retry() }, webVersion: { nav.showWebVersion() })
+            } else if !model.loaded && model.data == nil {
+                titleRow
+                Text(model.status)
+                    .font(SchedStyle.font(14)).foregroundColor(SchedStyle.muted)
+            } else {
+                if model.data?.employeeId.isEmpty == false { SchedQuickAccess(model: model) }
+                titleRow
+                actionRow
+                if !model.status.isEmpty {
+                    Text(model.status)
+                        .font(SchedStyle.font(13)).foregroundColor(SchedStyle.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if model.data != nil {
+                    SchedTable(model: model)
+                    SchedNoticeCard(model: model)
+                    SchedFolding(title: "Clock-in Time") { SchedClockIn() }
+                    SchedFolding(title: "Duty legend") { SchedLegend(model: model) }
+                }
+            }
+        }
+    }
+
+    private var monthTitle: String {
+        if !model.historyMonth.isEmpty { return SchedDates.monthYear(model.historyMonth + "-01") }
+        return SchedDates.monthYear(model.dates.first ?? SchedDates.today)
+    }
+
+    private var titleRow: some View {
+        HStack(spacing: 8) {
+            WebVersionTitle(nav: nav) {
+                Text(model.data == nil ? "Schedule" : monthTitle)
+                    .font(SchedStyle.font(25, .bold))
+                    .foregroundColor(SchedStyle.heading)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            if !model.historyMonth.isEmpty {
+                Button { model.stepHistory(-1) } label: { Image(systemName: "chevron.left").schedPill(height: 32) }
+                    .buttonStyle(.plain).accessibilityLabel("Previous history month")
+                Button { model.stepHistory(1) } label: { Image(systemName: "chevron.right").schedPill(height: 32) }
+                    .buttonStyle(.plain).accessibilityLabel("Next history month")
+            }
+            Spacer(minLength: 4)
+            if let data = model.data, data.canEdit {
+                Button { model.undo() } label: {
+                    SchedImage(url: schedURL("/has/assets/schedule-undo-blue-3d-v1.webp"))
+                        .frame(width: 34, height: 34)
+                        .opacity(data.undoToken.isEmpty || model.undoing ? 0.4 : 1)
+                }
+                .buttonStyle(.plain)
+                .disabled(data.undoToken.isEmpty || model.undoing)
+                .accessibilityLabel("Undo last change")
+                // Editing duties, dates and months stays on the web page.
+                Button { nav.showWebVersion() } label: {
+                    HStack(spacing: 6) {
+                        Text("Add/Edit")
+                        Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
+                    }
+                    .schedPill()
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var actionRow: some View {
+        HStack(spacing: 8) {
+            Spacer(minLength: 0)
+            if let inbox = model.inbox {
+                Button { model.showInbox() } label: {
+                    SchedImage(url: schedURL("/assets/home-icon-status-" + (inbox.pending > 0 ? "pending" : "ok") + "-v1.webp"))
+                        .frame(width: 34, height: 34)
+                        .overlay(alignment: .topTrailing) {
+                            if inbox.unread > 0 {
+                                Text(String(inbox.unread))
+                                    .font(SchedStyle.font(10, .bold)).foregroundColor(.white)
+                                    .padding(.horizontal, 5).frame(minWidth: 17, minHeight: 17)
+                                    .background(Capsule().fill(Color.css(0xff304b)))
+                                    .overlay(Capsule().strokeBorder(Color.white, lineWidth: 1.5))
+                                    .offset(x: 6, y: -5)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Requests" + (inbox.pending > 0 ? " · \(inbox.pending) pending" : ""))
+            }
+            if let data = model.data, data.canEdit || model.previewSelf {
+                Button { model.toggleEmployeeView() } label: {
+                    Text(model.previewSelf ? "Manager view" : "Employee view").schedPill()
+                }
+                .buttonStyle(.plain)
+            }
+            Button { model.openRules() } label: { Text("Rules").schedPill() }
+                .buttonStyle(.plain)
+            Button { model.toggleHistory() } label: {
+                Text(model.historyMonth.isEmpty ? "History" : "Current").schedPill()
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+// MARK: - Quick Access
+
+struct SchedQuickAccess: View {
+    @ObservedObject var model: ScheduleModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Quick Access")
+                .font(SchedStyle.font(17, .bold))
+                .foregroundColor(SchedStyle.heading)
+            HStack(spacing: 8) {
+                tile("Come Late", "/assets/attendance/coming-late.png") { model.showAttendance("late") }
+                tile("Call Off / Sick", "/assets/attendance/call-off-sick.png") { model.showAttendance("sick") }
+                tile("Report Time", "/assets/report-timesheet-person-v3.png") { model.showTimesheet() }
+                tile("Request Off", "/assets/request-off-calendar-v1.png") { model.showRequestOff() }
+            }
+        }
+        .padding(12)
+        .schedGlass(radius: 22)
+    }
+
+    private func tile(_ title: String, _ image: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                SchedImage(url: schedURL(image)).frame(width: 46, height: 46)
+                Text(title)
+                    .font(SchedStyle.font(12.5, .medium))
+                    .foregroundColor(SchedStyle.text)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+            }
+            .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity)
+            .frame(height: 98)
+            .schedGlass(radius: 16, opacity: 0.65)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - The schedule table
+
+private enum SchedRow: Identifiable {
+    case group(String)
+    case person(SchedEmployee, own: Bool)
+
+    var id: String {
+        switch self {
+        case .group(let name): return "g-" + name
+        case .person(let employee, _): return "p-" + employee.id
+        }
+    }
+}
+
+struct SchedTable: View {
+    @ObservedObject var model: ScheduleModel
+    let nameWidth: CGFloat = 100
+    let dayWidth: CGFloat = 41
+    let headHeight: CGFloat = 62
+    let groupHeight: CGFloat = 26
+    let rowHeight: CGFloat = 54
+
+    private var rows: [SchedRow] {
+        guard let data = model.data else { return [] }
+        var out: [SchedRow] = []
+        var group: String?
+        for employee in model.orderedEmployees {
+            let own = !data.canEdit && employee.id == data.employeeId
+            if !own, employee.group != group {
+                out.append(.group(employee.group))
+                group = employee.group
+            }
+            out.append(.person(employee, own: own))
+        }
+        return out
+    }
+
+    var body: some View {
+        let dates = model.dates, items = rows, markers = model.markers
+        let todayIndex = dates.firstIndex(of: SchedDates.today)
+        HStack(alignment: .top, spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                Color.clear.frame(height: headHeight)
+                ForEach(items) { row in
+                    switch row {
+                    case .group(let name):
+                        Text(name)
+                            .font(SchedStyle.font(13, .bold))
+                            .foregroundColor(SchedStyle.heading)
+                            .lineLimit(1)
+                            .padding(.leading, 10)
+                            .frame(width: nameWidth, height: groupHeight, alignment: .leading)
+                            .background(SchedStyle.group)
+                    case .person(let employee, let own):
+                        nameCell(employee)
+                            .frame(width: nameWidth, height: rowHeight, alignment: .leading)
+                            .background(own ? Color.white.opacity(0.4) : Color.clear)
+                    }
+                }
+            }
+            .padding(.bottom, 6)
+            ScrollView(.horizontal, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 0) {
+                        ForEach(dates, id: \.self) { date in dayHead(date).frame(width: dayWidth, height: headHeight) }
+                    }
+                    ForEach(items) { row in
+                        switch row {
+                        case .group:
+                            SchedStyle.group.frame(width: CGFloat(dates.count) * dayWidth, height: groupHeight)
+                        case .person(let employee, let own):
+                            HStack(spacing: 0) {
+                                ForEach(dates, id: \.self) { date in
+                                    cell(employee, date, own: own, marker: markers[employee.id + "|" + date])
+                                        .frame(width: dayWidth, height: rowHeight)
+                                }
+                            }
+                            .background(own ? Color.white.opacity(0.4) : Color.clear)
+                        }
+                    }
+                }
+                .padding(.bottom, 6)
+                .overlay(alignment: .topLeading) {
+                    if let index = todayIndex {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(SchedStyle.today, lineWidth: 2)
+                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(SchedStyle.today.opacity(0.05)))
+                            .frame(width: dayWidth - 2)
+                            .padding(.top, 4)
+                            .padding(.bottom, 2)
+                            .offset(x: CGFloat(index) * dayWidth + 1)
+                            .allowsHitTesting(false)
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 4)
+        .schedGlass(radius: 20)
+        .id(model.dataVersion)
+    }
+
+    private func nameCell(_ employee: SchedEmployee) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if !employee.code.isEmpty {
+                Text(employee.code)
+                    .font(SchedStyle.font(10, .medium))
+                    .foregroundColor(SchedStyle.muted)
+                    .lineLimit(1)
+            }
+            HStack(spacing: 6) {
+                ZStack {
+                    Circle().fill(LinearGradient(colors: [.css(0xf4f7fd), .css(0xc9d6ef)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    Text(schedInitials(employee.name.isEmpty ? employee.display : employee.name))
+                        .font(SchedStyle.font(10, .bold)).foregroundColor(.css(0x2c477d))
+                    if let url = schedURL(employee.avatar) { SchedImage(url: url, fill: true) }
+                }
+                .frame(width: 28, height: 28)
+                .clipShape(Circle())
+                .overlay(Circle().strokeBorder(Color.white, lineWidth: 1.5))
+                Text(employee.display)
+                    .font(SchedStyle.font(14, .semibold))
+                    .foregroundColor(SchedStyle.text)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+        }
+        .padding(.leading, 8)
+        .padding(.trailing, 2)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func dayHead(_ date: String) -> some View {
+        let isToday = date == SchedDates.today
+        let labels = model.data?.day(date)?.labels.filter { $0.lowercased() != "today" } ?? []
+        let tint: Color = isToday ? SchedStyle.today : SchedStyle.text
+        return VStack(spacing: 2) {
+            Group {
+                if isToday {
+                    Text("Today").font(SchedStyle.font(10, .bold)).foregroundColor(SchedStyle.today)
+                } else if let label = labels.first {
+                    Text(labels.count > 1 ? label + " +" : label)
+                        .font(SchedStyle.font(8, .bold)).foregroundColor(.white)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .padding(.horizontal, 3).padding(.vertical, 1)
+                        .background(Capsule().fill(schedLabelColor(label)))
+                } else {
+                    Color.clear
+                }
+            }
+            .frame(width: dayWidth - 2, height: 14)
+            Text(SchedDates.weekdayNarrow[SchedDates.weekday(date)])
+                .font(SchedStyle.font(13, .medium))
+                .foregroundColor(isToday ? SchedStyle.today : SchedStyle.muted)
+            Text(String(SchedDates.day(date)))
+                .font(SchedStyle.font(17, .bold))
+                .foregroundColor(tint)
+        }
+        .padding(.top, 6)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(SchedDates.long(date) + (labels.isEmpty ? "" : ", " + labels.joined(separator: ", ")))
+    }
+
+    @ViewBuilder
+    private func cell(_ employee: SchedEmployee, _ date: String, own: Bool, marker: SchedRequest?) -> some View {
+        let assignment = model.data?.day(date)?.assignments[employee.id]
+        GeometryReader { g in
+            Button {
+                if own {
+                    model.tapOwnCell(date, anchor: g.frame(in: .named("sched-root")))
+                } else if let a = assignment, !a.remark.trimmingCharacters(in: .whitespaces).isEmpty {
+                    model.showRemark(employee, date, a.remark)
+                }
+            } label: {
+                SchedChip(assignment: assignment, marker: marker != nil)
+                    .frame(width: g.size.width, height: g.size.height)
+            }
+            .buttonStyle(.plain)
+        }
+        .accessibilityLabel(employee.display + " · " + SchedDates.friendly(date) + " · "
+                            + roleName(assignment))
+    }
+}
+
+extension SchedTable {
+    func roleName(_ assignment: SchedAssignment?) -> String {
+        guard let a = assignment else { return "Not scheduled" }
+        return model.data?.roles.first { pair in pair.0 == a.code }?.1 ?? a.code
+    }
+}
+
+func schedLabelColor(_ label: String) -> Color {
+    let text = label.lowercased()
+    if text.contains("double pay") { return .css(0x6740a1) }
+    if text.contains("holiday") || text.contains("new year") { return .css(0x237244) }
+    if text.contains("delay") { return .css(0xea7a12) }
+    if text.contains("short") || text.contains("typhoon") { return .css(0xdc263f) }
+    return .css(0x264278)
+}
+
+/// One duty: a pastel rounded chip with the code, "—" when not scheduled.
+struct SchedChip: View {
+    let assignment: SchedAssignment?
+    var marker = false
+
+    var body: some View {
+        ZStack {
+            if let a = assignment {
+                let label = a.displayLabel.isEmpty ? a.code : a.displayLabel
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(a.approvedOff ? schedColor(a.color, .css(0x7a86a0)) : schedPastel(a.color, code: a.code))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.white.opacity(0.85), lineWidth: 1))
+                    .shadow(color: Color.css(0x19294b, 0.12), radius: 2, x: 0, y: 1.5)
+                    .frame(width: 33, height: 30)
+                Text(label)
+                    .font(SchedStyle.font(label.count > 2 ? 10 : 14, .bold))
+                    .foregroundColor(a.approvedOff ? .white : schedChipInk(a.code))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .frame(width: 31)
+                if !a.remark.trimmingCharacters(in: .whitespaces).isEmpty {
+                    SchedRemarkBadge().frame(width: 13, height: 13).offset(x: -15, y: -14)
+                }
+            } else {
+                Text("—").font(SchedStyle.font(15, .medium)).foregroundColor(.css(0x8a96ad))
+            }
+            if marker {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(Color.css(0xf08a17), style: StrokeStyle(lineWidth: 1.5, dash: [3, 2]))
+                    .frame(width: 37, height: 34)
+            }
+        }
+    }
+}
+
+// MARK: - Notice, clock-in, legend
+
+struct SchedNoticeCard: View {
+    @ObservedObject var model: ScheduleModel
+
+    var body: some View {
+        let lines = (model.noticeBody ?? "").split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        if !lines.isEmpty || model.data?.canEdit == true || !model.noticeStatus.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("Notice").font(SchedStyle.font(17, .bold)).foregroundColor(SchedStyle.heading)
+                    Spacer()
+                    if model.data?.canEdit == true && model.noticeBody != nil {
+                        Button { model.editNotice() } label: { Text("Edit").schedPill(height: 30) }.buttonStyle(.plain)
+                    }
+                }
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Circle().fill(SchedStyle.blue).frame(width: 5, height: 5).offset(y: -2)
+                        Text(line).font(SchedStyle.font(13)).foregroundColor(SchedStyle.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                if !model.noticeStatus.isEmpty {
+                    Text(model.noticeStatus).font(SchedStyle.font(12)).foregroundColor(SchedStyle.muted)
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .schedGlass(radius: 20)
+        }
+    }
+}
+
+struct SchedFolding<Content: View>: View {
+    let title: String
+    var content: () -> Content
+    @State private var open = false
+
+    init(title: String, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.content = content
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button { withAnimation(.easeInOut(duration: 0.2)) { open.toggle() } } label: {
+                HStack {
+                    Text(title).font(SchedStyle.font(15, .bold)).foregroundColor(SchedStyle.heading)
+                    Spacer()
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(SchedStyle.muted)
+                        .rotationEffect(.degrees(open ? 180 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if open { content() }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .schedGlass(radius: 18)
+    }
+}
+
+struct SchedClockIn: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(SchedSummary.clockInDuties, id: \.0) { duty in
+                let code = duty.0, hours = duty.1
+                HStack(spacing: 10) {
+                    let color = SchedSummary.rows.first { $0.codes.contains(code) }?.color
+                    Text(code)
+                        .font(SchedStyle.font(11, .bold))
+                        .foregroundColor(SchedStyle.chipText)
+                        .frame(width: 28, height: 26)
+                        .background(RoundedRectangle(cornerRadius: 7).fill(schedPastel(color, code: code)))
+                    Text(hours).font(SchedStyle.font(13)).foregroundColor(SchedStyle.text).monospacedDigit()
+                }
+            }
+        }
+    }
+}
+
+struct SchedLegend: View {
+    @ObservedObject var model: ScheduleModel
+
+    var body: some View {
+        let roles = model.data?.roles ?? []
+        VStack(alignment: .leading, spacing: 10) {
+            LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], spacing: 8) {
+                ForEach(roles, id: \.0) { role in
+                    let code = role.0, name = role.1
+                    HStack(spacing: 7) {
+                        Text(code)
+                            .font(SchedStyle.font(11, .bold))
+                            .foregroundColor(schedChipInk(code))
+                            .lineLimit(1).minimumScaleFactor(0.6)
+                            .frame(width: 30, height: 24)
+                            .background(RoundedRectangle(cornerRadius: 7).fill(schedPastel(model.data?.colors[code], code: code)))
+                        Text(name).font(SchedStyle.font(12)).foregroundColor(SchedStyle.text).lineLimit(2)
+                    }
+                }
+            }
+            Text("Colors can vary by assignment. X = Rest · VAC = Vacation · — = Not scheduled")
+                .font(SchedStyle.font(11)).foregroundColor(SchedStyle.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+// MARK: - Own cell menu (Request Off / Trade Shift / I Can Work)
+
+struct SchedRequestMenu: View {
+    @ObservedObject var model: ScheduleModel
+    let size: CGSize
+
+    var body: some View {
+        if let menu = model.menu {
+            let me = model.data?.employeeId ?? ""
+            let choices = model.menuChoices(menu.date)
+            let marker = model.markers[me + "|" + menu.date]
+            let remark = (model.data?.day(menu.date)?.assignments[me]?.remark ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let width: CGFloat = 210
+            let rowsCount = choices.count + (marker == nil ? 0 : 1) + (remark.isEmpty ? 0 : 1)
+            let height = CGFloat(rowsCount) * 44 + 40
+            let below = menu.anchor.maxY + 6 + height < size.height - 90
+            let x = min(max(12, menu.anchor.midX - width / 2), size.width - width - 12)
+            let y = below ? menu.anchor.maxY + 6 : max(12, menu.anchor.minY - height - 6)
+            ZStack(alignment: .topLeading) {
+                Color.black.opacity(0.001)
+                    .contentShape(Rectangle())
+                    .onTapGesture { model.menu = nil }
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(SchedDates.card(menu.date))
+                        .font(SchedStyle.font(12, .semibold)).foregroundColor(SchedStyle.muted)
+                        .padding(.horizontal, 14).frame(height: 36)
+                    if let marker = marker {
+                        row("Pending: " + (schedMarkerLabels[marker.type] ?? schedRequestTitle(marker)), "clock") { model.showInbox(marker.id) }
+                    }
+                    ForEach(choices, id: \.self) { type in
+                        row(schedTitles[type] ?? type, type == "off" ? "minus.circle" : type == "trade" ? "arrow.left.arrow.right" : "calendar.badge.plus") {
+                            if type == "off" { model.showRequestOff(date: menu.date) } else { model.showCompose(type, date: menu.date) }
+                        }
+                    }
+                    if !remark.isEmpty, let employee = model.data?.employees.first(where: { $0.id == me }) {
+                        row("View remark", "text.bubble") { model.showRemark(employee, menu.date, remark) }
+                    }
+                }
+                .padding(.bottom, 4)
+                .frame(width: width, alignment: .leading)
+                .schedGlass(radius: 16, opacity: 0.85)
+                .offset(x: x, y: y)
+            }
+        }
+    }
+
+    private func row(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: icon).font(.system(size: 15, weight: .semibold)).foregroundColor(SchedStyle.blue).frame(width: 22)
+                Text(title).font(SchedStyle.font(15, .medium)).foregroundColor(SchedStyle.text)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Dialogs
+
+struct SchedDialogHost: View {
+    @ObservedObject var model: ScheduleModel
+    @ObservedObject var nav: WebNavigator
+    let size: CGSize
+
+    var body: some View {
+        ZStack {
+            Color.css(0x0c162a, 0.35).ignoresSafeArea()
+                .onTapGesture { dismissOnScrim() }
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) { content }
+                    .padding(20)
+                    .frame(width: min(size.width - 28, 420), alignment: .leading)
+                    .schedGlass(radius: 24, opacity: 0.85)
+                    .padding(.vertical, 24)
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: max(0, size.height - 48))
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+    }
+
+    private func dismissOnScrim() {
+        switch model.dialog {
+        case .remark, .rules, .reminder, .requests: model.dialog = nil
+        default: break
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch model.dialog {
+        case .requests: SchedRequestsDialog(model: model)
+        case .compose: SchedComposeDialog(model: model)
+        case .requestOff: SchedRequestOffDialog(model: model)
+        case .timesheet: SchedTimesheetDialog(model: model)
+        case .attendance: SchedAttendanceDialog(model: model)
+        case .rejection: SchedRejectionDialog(model: model)
+        case .offApproval: SchedOffApprovalDialog(model: model)
+        case .remark:
+            SchedDialogTitle(title: "Remark") { model.dialog = nil }
+            Text(model.remark.0).font(SchedStyle.font(13)).foregroundColor(SchedStyle.muted).padding(.top, 4)
+            Text(model.remark.1).font(SchedStyle.font(15)).foregroundColor(SchedStyle.text)
+                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled).padding(.top, 10)
+            SchedButtons(primary: "Close") { model.dialog = nil }
+        case .rules: SchedRulesDialog(model: model)
+        case .announcement: SchedAnnouncementDialog(model: model)
+        case .noticeEdit: SchedNoticeDialog(model: model)
+        case .reminder:
+            SchedDialogTitle(title: "Requests waiting") { model.dialog = nil }
+            Text(model.reminderText).font(SchedStyle.font(15)).foregroundColor(SchedStyle.text).padding(.top, 8)
+            SchedButtons(secondary: "Later", secondaryAction: { model.dialog = nil }, primary: "Review") { model.showInbox() }
+        case .none: EmptyView()
+        }
+    }
+}
+
+struct SchedDialogTitle: View {
+    let title: String
+    var close: (() -> Void)?
+
+    var body: some View {
+        HStack(alignment: .center) {
+            Text(title).font(SchedStyle.font(21, .bold)).foregroundColor(SchedStyle.heading)
+            Spacer()
+            if let close = close {
+                Button(action: close) {
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundColor(SchedStyle.muted)
+                        .frame(width: 32, height: 32).schedGlass(radius: 16, opacity: 0.7)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close")
+            }
+        }
+    }
+}
+
+/// Cancel / primary buttons at the foot of a dialog.
+struct SchedButtons: View {
+    var secondary: String?
+    var secondaryAction: (() -> Void)?
+    let primary: String
+    var busy = false
+    var disabled = false
+    var destructive = false
+    let action: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Spacer(minLength: 0)
+            if let secondary = secondary {
+                Button { secondaryAction?() } label: { Text(secondary).schedPill(height: 42) }
+                    .buttonStyle(.plain).disabled(busy)
+            }
+            Button(action: action) {
+                HStack(spacing: 6) {
+                    if busy { ProgressView().tint(.white) }
+                    Text(primary)
+                }
+                .font(SchedStyle.font(15, .bold))
+                .foregroundColor(.white)
+                .padding(.horizontal, 20)
+                .frame(height: 42)
+                .background(Capsule().fill(LinearGradient(colors: destructive ? [.css(0xff4a62), .css(0xd8203d)] : [.css(0x4f86f0), .css(0x2456c6)],
+                                                          startPoint: .top, endPoint: .bottom)))
+                .shadow(color: (destructive ? Color.css(0xd8203d) : SchedStyle.blue).opacity(0.3), radius: 8, x: 0, y: 4)
+                .opacity(disabled ? 0.5 : 1)
+            }
+            .buttonStyle(.plain)
+            .disabled(busy || disabled)
+        }
+        .padding(.top, 18)
+    }
+}
+
+struct SchedFieldLabel: View {
+    let text: String
+    var body: some View {
+        Text(text).font(SchedStyle.font(13, .semibold)).foregroundColor(.css(0x33425c)).padding(.top, 14).padding(.bottom, 6)
+    }
+}
+
+extension View {
+    /// A white input box.
+    func schedInput(minHeight: CGFloat = 46) -> some View {
+        padding(.horizontal, 12)
+            .frame(minHeight: minHeight, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.92)))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.css(0xdbe3ef)))
+    }
+}
+
+struct SchedTextArea: View {
+    let placeholder: String
+    @Binding var text: String
+    var disabled = false
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if text.isEmpty {
+                Text(placeholder).font(SchedStyle.font(15)).foregroundColor(.css(0x8a97ab)).padding(.top, 12)
+            }
+            TextEditor(text: $text)
+                .font(SchedStyle.font(15))
+                .foregroundColor(SchedStyle.text)
+                .scrollContentBackground(.hidden)
+                .padding(.horizontal, -4)
+                .padding(.vertical, 4)
+                .frame(minHeight: 88)
+                .disabled(disabled)
+        }
+        .schedInput(minHeight: 96)
+    }
+}
+
+/// A YYYY-MM-DD string as a Date for DatePicker (UTC noon).
+func schedDateBinding(_ text: Binding<String>) -> Binding<Date> {
+    Binding(get: { SchedDates.noon(text.wrappedValue) ?? Date() },
+            set: { text.wrappedValue = SchedDates.ymd($0) })
+}
+
+struct SchedDateField: View {
+    @Binding var date: String
+    var minimum: String?
+    var disabled = false
+
+    var body: some View {
+        HStack {
+            Text(SchedDates.long(date)).font(SchedStyle.font(16, .semibold)).foregroundColor(SchedStyle.text)
+            Spacer()
+            if let minimum = minimum, let low = SchedDates.noon(minimum) {
+                DatePicker("", selection: schedDateBinding($date), in: low..., displayedComponents: .date).labelsHidden()
+            } else {
+                DatePicker("", selection: schedDateBinding($date), displayedComponents: .date).labelsHidden()
+            }
+        }
+        .environment(\.timeZone, SchedDates.utc)
+        .disabled(disabled)
+        .schedInput()
+    }
+}
+
+struct SchedError: View {
+    let text: String
+    var body: some View {
+        if !text.isEmpty {
+            Text(text)
+                .font(SchedStyle.font(13, .medium))
+                .foregroundColor(text == "Submitting…" ? SchedStyle.muted : .css(0xc0213d))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 12)
+        }
+    }
+}
+
+/// Two or more choices as glass toggles (Use CTO / No CTO, X / Vacation …).
+struct SchedChoice: View {
+    let options: [(String, String)]
+    let selected: String?
+    var disabled = false
+    let pick: (String) -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(options, id: \.0) { option in
+                let on = selected == option.0
+                Button { pick(option.0) } label: {
+                    Text(option.1)
+                        .font(SchedStyle.font(15, .semibold))
+                        .foregroundColor(on ? .white : .css(0x2b3950))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(on ? Color.css(0x1d5fb4) : Color.white.opacity(0.92)))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(on ? Color.css(0x1d5fb4) : Color.css(0xdbe3ef)))
+                }
+                .buttonStyle(.plain)
+                .disabled(disabled)
+            }
+        }
+    }
+}
+
+// MARK: Requests inbox
+
+struct SchedRequestsDialog: View {
+    @ObservedObject var model: ScheduleModel
+
+    var body: some View {
+        let list = model.visibleRequests
+        VStack(alignment: .leading, spacing: 0) {
+            SchedDialogTitle(title: "Requests") { model.dialog = nil }
+            SchedChoice(options: [("pending", "Pending"), ("completed", "Completed")], selected: model.requestTab) { tab in
+                model.requestTab = tab
+                model.markVisibleRead()
+            }
+            .padding(.top, 14)
+            if model.requestTab == "completed" {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach([("all", "All")] + schedCompletedCategories, id: \.0) { option in
+                            let on = model.completedCategory == option.0
+                            Button {
+                                model.completedCategory = option.0
+                                model.markVisibleRead()
+                            } label: {
+                                Text(option.1)
+                                    .font(SchedStyle.font(12, .semibold))
+                                    .foregroundColor(on ? .white : SchedStyle.heading)
+                                    .padding(.horizontal, 11).frame(height: 30)
+                                    .background(Capsule().fill(on ? Color.css(0x1d5fb4) : Color.white.opacity(0.85)))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(.top, 10)
+            }
+            if !model.requestsMessage.isEmpty {
+                Text(model.requestsMessage).font(SchedStyle.font(13)).foregroundColor(SchedStyle.muted).padding(.top, 12)
+            }
+            if list.isEmpty && model.requestsMessage != "Loading requests…" {
+                Text(model.requestTab == "pending" ? "No pending requests." : "No completed requests.")
+                    .font(SchedStyle.font(14)).foregroundColor(SchedStyle.muted).padding(.top, 18)
+            }
+            ForEach(list) { request in
+                SchedRequestCard(model: model, request: request).padding(.top, 10)
+            }
+            Button { model.showCompose() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "plus")
+                    Text("New request")
+                }
+                .frame(maxWidth: .infinity)
+                .schedPill(height: 42)
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 16)
+        }
+    }
+}
+
+struct SchedRequestCard: View {
+    @ObservedObject var model: ScheduleModel
+    let request: SchedRequest
+    private static let statusLabels = ["awaiting_partner": "Awaiting colleague", "awaiting_supervisor": "Pending",
+                                       "notified": "Notified · No approval required", "approved": "Approved",
+                                       "declined": "Denied", "cancelled": "Cancelled"]
+
+    var body: some View {
+        let busy = model.actionBusy.contains(request.id)
+        let focused = model.focusRequest == request.id
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                SchedTypeIcon(type: request.type)
+                    .stroke(SchedStyle.blue, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                    .frame(width: 22, height: 22)
+                    .frame(width: 36, height: 36)
+                    .background(Circle().fill(Color.css(0xeaf1fd)))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(schedRequestTitle(request)).font(SchedStyle.font(15, .bold)).foregroundColor(SchedStyle.heading)
+                    Text(dateText).font(SchedStyle.font(12)).foregroundColor(SchedStyle.muted)
+                }
+                Spacer(minLength: 4)
+                Text(Self.statusLabels[request.status] ?? request.status)
+                    .font(SchedStyle.font(11, .bold))
+                    .foregroundColor(statusColor)
+                    .lineLimit(1)
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(Capsule().fill(statusColor.opacity(0.12)))
+            }
+            if model.inbox?.canManage == true || request.employeeId != model.inbox?.employeeId {
+                Text(request.employeeName).font(SchedStyle.font(13, .semibold)).foregroundColor(SchedStyle.text)
+            }
+            if request.type == "trade" {
+                Text(tradeText).font(SchedStyle.font(13)).foregroundColor(SchedStyle.text)
+            }
+            if request.type == "off" && !request.shownDays.isEmpty {
+                Text(offText).font(SchedStyle.font(12)).foregroundColor(SchedStyle.muted)
+            }
+            if !request.note.isEmpty {
+                Text(request.note).font(SchedStyle.font(13)).foregroundColor(SchedStyle.text).fixedSize(horizontal: false, vertical: true)
+            }
+            if !request.rejectionReason.isEmpty {
+                Text("Reason: " + request.rejectionReason).font(SchedStyle.font(13)).foregroundColor(.css(0xc0213d))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !request.completedByName.isEmpty && !request.isPending {
+                Text((request.status == "declined" ? "Denied by " : "Completed by ") + request.completedByName)
+                    .font(SchedStyle.font(12)).foregroundColor(SchedStyle.muted)
+            } else if request.automaticApproval {
+                Text("Approved automatically").font(SchedStyle.font(12)).foregroundColor(SchedStyle.muted)
+            }
+            actions(busy: busy)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(focused ? 0.98 : 0.8)))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(focused ? SchedStyle.blue : Color.white, lineWidth: focused ? 2 : 1))
+    }
+
+    private var dateText: String {
+        let end = request.endDate.isEmpty || request.endDate == request.date ? "" : " – " + SchedDates.card(request.endDate)
+        return SchedDates.card(request.date) + end
+    }
+
+    private var tradeText: String {
+        let mine = request.shift("from").0, theirs = request.shift("to").0
+        return "With " + request.partnerName + (mine.isEmpty ? "" : " · " + mine + " ⇄ " + (theirs.isEmpty ? "—" : theirs))
+    }
+
+    private var offText: String {
+        request.shownDays.map { pair -> String in
+            let code = pair.value.textOrEmpty
+            return SchedDates.friendly(pair.key) + " " + (code == "VAC" ? "Vacation" : code)
+        }.joined(separator: " · ")
+    }
+
+    private var statusColor: Color {
+        switch request.status {
+        case "approved", "notified": return .css(0x16834a)
+        case "declined": return .css(0xc0213d)
+        case "cancelled": return .css(0x6b7690)
+        default: return .css(0xc76a00)
+        }
+    }
+
+    @ViewBuilder private func actions(busy: Bool) -> some View {
+        if request.canApprove || request.canConfirm || request.canDecline || request.canCancel {
+            HStack(spacing: 10) {
+                if request.type == "work" && request.canApprove {
+                    let shifts = model.shiftOptions(for: request)
+                    Menu {
+                        ForEach(shifts, id: \.0) { shift in
+                            Button(shift.1) { model.act(request, "approve", shift: shift.0) }
+                        }
+                    } label: {
+                        Text(shifts.isEmpty ? "Set skills first" : "Approve shift…").schedPill(height: 36)
+                    }
+                    .disabled(shifts.isEmpty || busy)
+                } else if request.canApprove {
+                    mark(true, "Approve request") { model.act(request, "approve") }
+                }
+                if request.canConfirm { mark(true, "Confirm trade") { model.act(request, "confirm") } }
+                if request.canDecline { mark(false, "Deny request") { model.act(request, "decline") } }
+                Spacer(minLength: 0)
+                if request.canCancel {
+                    Button { model.act(request, "cancel") } label: {
+                        Text("Cancel request").font(SchedStyle.font(13, .semibold)).foregroundColor(.css(0xc0213d))
+                            .padding(.horizontal, 12).frame(height: 34)
+                            .background(Capsule().strokeBorder(Color.css(0xedbdc6)))
+                    }
+                    .buttonStyle(.plain)
+                }
+                if busy { ProgressView() }
+            }
+            .disabled(busy)
+            .padding(.top, 4)
+        }
+    }
+
+    private func mark(_ approve: Bool, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { SchedActionMark(approve: approve).frame(width: 40, height: 40) }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
+    }
+}
+
+// MARK: New request
+
+struct SchedComposeDialog: View {
+    @ObservedObject var model: ScheduleModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SchedDialogTitle(title: model.composeChoices ? "New request" : (schedTitles[model.composeType] ?? "Request")) { model.dialog = nil }
+            if model.composeChoices {
+                SchedChoice(options: [("off", "Off"), ("trade", "Trade"), ("work", "I Can Work")], selected: model.composeType) { type in
+                    if type == "off" { model.showRequestOff(date: model.composeDate) } else { model.chooseComposeType(type) }
+                }
+                .padding(.top, 14)
+            }
+            SchedFieldLabel(text: "Date")
+            SchedDateField(date: Binding(get: { model.composeDate }, set: { model.setComposeDate($0) }), minimum: SchedDates.today)
+            if model.composeType == "off" {
+                SchedFieldLabel(text: "Day")
+                SchedChoice(options: [("X", "X · Rest"), ("VAC", "Vacation")], selected: model.composeOffCode) { model.composeOffCode = $0 }
+            }
+            if model.composeType == "trade" {
+                SchedFieldLabel(text: "Colleague")
+                Menu {
+                    ForEach(model.tradeOptions, id: \.0) { option in
+                        Button(option.1) {
+                            model.tradePartner = option.0
+                            model.updateTradeHint()
+                        }
+                    }
+                } label: {
+                    HStack {
+                        Text(partnerTitle).font(SchedStyle.font(15)).foregroundColor(SchedStyle.text).lineLimit(1)
+                        Spacer()
+                        Image(systemName: "chevron.up.chevron.down").foregroundColor(SchedStyle.muted)
+                    }
+                    .schedInput()
+                }
+                .disabled(model.tradeOptions.isEmpty)
+                if !model.tradeNote.isEmpty {
+                    Text(model.tradeNote).font(SchedStyle.font(12)).foregroundColor(SchedStyle.muted).padding(.top, 6)
+                }
+            }
+            SchedFieldLabel(text: "Note")
+            SchedTextArea(placeholder: "Add a note (optional)", text: $model.composeNote)
+            SchedError(text: model.composeError)
+            SchedButtons(secondary: "Cancel", secondaryAction: { model.dialog = nil }, primary: "Submit request",
+                         busy: model.composeBusy, disabled: model.composeSubmitDisabled) { model.submitCompose() }
+        }
+    }
+
+    private var partnerTitle: String {
+        if let pick = model.tradeOptions.first(where: { $0.0 == model.tradePartner }) { return pick.1 }
+        return model.tradeLoading ? "Loading…" : "Choose a colleague"
+    }
+}
+
+// MARK: Request Off (date range + Use CTO?)
+
+struct SchedRequestOffDialog: View {
+    @ObservedObject var model: ScheduleModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SchedDialogTitle(title: "Request Off") { if !model.offBusy { model.dialog = nil } }
+            SchedFieldLabel(text: "Dates")
+            Button { model.openOffCalendar() } label: {
+                HStack {
+                    Text(model.offRangeLabel).font(SchedStyle.font(16, .semibold)).foregroundColor(SchedStyle.text)
+                    Spacer()
+                    SchedCalendarIcon()
+                        .stroke(Color.css(0x2563c9), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                        .frame(width: 20, height: 20)
+                }
+                .schedInput(minHeight: 48)
+            }
+            .buttonStyle(.plain)
+            .disabled(model.offLocked)
+            SchedFieldLabel(text: "Use CTO?")
+            SchedChoice(options: [("true", "Use CTO"), ("false", "No CTO")], selected: model.offCTO.map { $0 ? "true" : "false" },
+                        disabled: model.offLocked) { value in
+                model.offCTO = value == "true"
+                if model.offError.contains("CTO") { model.offError = "" }
+            }
+            SchedFieldLabel(text: "Details")
+            SchedTextArea(placeholder: "Please add details for your request", text: $model.offNote, disabled: model.offLocked)
+            SchedError(text: model.offError)
+            SchedButtons(secondary: "Cancel", secondaryAction: { model.dialog = nil }, primary: "Submit", busy: model.offBusy) { model.submitRequestOff() }
+        }
+    }
+}
+
+// MARK: Report Time
+
+struct SchedTimesheetDialog: View {
+    @ObservedObject var model: ScheduleModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SchedDialogTitle(title: "Report Time") { if !model.tsBusy { model.dialog = nil } }
+            SchedFieldLabel(text: "Date")
+            SchedDateField(date: $model.tsDate, disabled: model.tsLocked)
+            SchedFieldLabel(text: "Type")
+            Menu {
+                ForEach(schedTimesheetCategories, id: \.0) { option in
+                    Button(option.1) { model.tsCategory = option.0 }
+                }
+            } label: {
+                HStack {
+                    Text(schedTimesheetCategories.first(where: { $0.0 == model.tsCategory })?.1 ?? "Report Time")
+                        .font(SchedStyle.font(15)).foregroundColor(SchedStyle.text)
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down").foregroundColor(SchedStyle.muted)
+                }
+                .schedInput()
+            }
+            .disabled(model.tsLocked)
+            SchedFieldLabel(text: "Details")
+            SchedTextArea(placeholder: "Describe the correction", text: $model.tsNote, disabled: model.tsLocked)
+            SchedError(text: model.tsError)
+            SchedButtons(secondary: "Cancel", secondaryAction: { model.dialog = nil }, primary: "Submit", busy: model.tsBusy) { model.submitTimesheet() }
+        }
+    }
+}
+
+// MARK: Come Late / Call Off
+
+struct SchedAttendanceDialog: View {
+    @ObservedObject var model: ScheduleModel
+
+    private var arrivalBinding: Binding<Date> {
+        Binding(get: {
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = SchedDates.zone
+            let parts = model.attendance.arrival.split(separator: ":").compactMap { Int($0) }
+            return cal.date(bySettingHour: parts.first ?? 10, minute: parts.count > 1 ? parts[1] : 0, second: 0, of: Date()) ?? Date()
+        }, set: { model.attendance.arrival = SchedDates.clock($0) })
+    }
+
+    var body: some View {
+        let a = model.attendance
+        VStack(alignment: .leading, spacing: 0) {
+            SchedDialogTitle(title: a.type == "late" ? "Coming Late" : "Call Off / Sick") { model.closeAttendance() }
+            if a.screen == "review" {
+                SchedFieldLabel(text: "Review your request")
+                fields(model.attendanceReview)
+                SchedError(text: a.status)
+                SchedButtons(secondary: "Back", secondaryAction: { model.attendanceBack() }, primary: "Submit", busy: a.busy) { model.submitAttendance() }
+            } else if a.screen == "success" {
+                HStack(spacing: 10) {
+                    SchedActionMark(approve: true).frame(width: 40, height: 40)
+                    Text(a.notification).font(SchedStyle.font(15, .semibold)).foregroundColor(SchedStyle.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.top, 14)
+                fields(a.receipt).padding(.top, 14)
+                SchedButtons(primary: "Done") { model.closeAttendance() }
+            } else {
+                details(a)
+            }
+        }
+    }
+
+    @ViewBuilder private func details(_ a: SchedAttendance) -> some View {
+        SchedFieldLabel(text: "Employee")
+        HStack {
+            Text(a.employeeName).font(SchedStyle.font(15, .semibold)).foregroundColor(SchedStyle.text)
+            Spacer()
+            if a.employeeFailed {
+                Button("Retry") { model.loadAttendanceEmployees() }.font(SchedStyle.font(14, .semibold))
+            }
+        }
+        .schedInput()
+        SchedFieldLabel(text: "Date")
+        if a.type == "late" {
+            Text(SchedDates.long(SchedDates.today)).font(SchedStyle.font(16, .semibold)).foregroundColor(SchedStyle.text).schedInput()
+            SchedFieldLabel(text: "Arrival time")
+            HStack {
+                Text(SchedDates.time(a.arrival)).font(SchedStyle.font(16, .semibold)).foregroundColor(SchedStyle.text)
+                Spacer()
+                DatePicker("", selection: arrivalBinding, displayedComponents: .hourAndMinute)
+                    .labelsHidden()
+                    .environment(\.timeZone, SchedDates.zone)
+            }
+            .schedInput()
+        } else {
+            SchedDateField(date: $model.attendance.date, minimum: SchedDates.today)
+        }
+        SchedFieldLabel(text: "Reason")
+        SchedTextArea(placeholder: "Reason (required)", text: $model.attendance.reason)
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(a.reasonMissing ? Color.css(0xc0213d) : Color.clear, lineWidth: 1.5))
+        if a.reasonMissing {
+            Text("Please enter a reason.").font(SchedStyle.font(12, .medium)).foregroundColor(.css(0xc0213d)).padding(.top, 6)
+        }
+        SchedFieldLabel(text: "Note")
+        SchedTextArea(placeholder: "Anything else (optional)", text: $model.attendance.note)
+        SchedError(text: a.status)
+        SchedButtons(secondary: "Cancel", secondaryAction: { model.closeAttendance() }, primary: "Continue",
+                     disabled: a.employeeId.isEmpty) { model.attendanceContinue() }
+    }
+
+    private func fields(_ list: [(String, String)]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Array(list.enumerated()), id: \.offset) { _, pair in
+                HStack(alignment: .top) {
+                    Text(pair.0).font(SchedStyle.font(13)).foregroundColor(SchedStyle.muted).frame(width: 90, alignment: .leading)
+                    Text(pair.1).font(SchedStyle.font(14, .semibold)).foregroundColor(SchedStyle.text).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.9)))
+    }
+}
+
+// MARK: Reject / approve off
+
+struct SchedRejectionDialog: View {
+    @ObservedObject var model: ScheduleModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SchedDialogTitle(title: "Deny request") { model.dialog = .requests }
+            if let request = model.rejecting {
+                Text(schedRequestTitle(request) + " · " + request.employeeName + " · " + SchedDates.card(request.date))
+                    .font(SchedStyle.font(13)).foregroundColor(SchedStyle.muted).padding(.top, 6)
+            }
+            SchedFieldLabel(text: "Rejection reason")
+            SchedTextArea(placeholder: "Tell the employee why", text: $model.rejectionReason)
+            SchedError(text: model.rejectionError)
+            SchedButtons(secondary: "Cancel", secondaryAction: { model.dialog = .requests }, primary: "Deny",
+                         busy: model.rejectionBusy, destructive: true) { model.submitRejection() }
+        }
+    }
+}
+
+struct SchedOffApprovalDialog: View {
+    @ObservedObject var model: ScheduleModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SchedDialogTitle(title: "Approve Request Off") { model.dialog = .requests }
+            if let request = model.approvingOff {
+                Text(request.employeeName).font(SchedStyle.font(14, .semibold)).foregroundColor(SchedStyle.text).padding(.top, 6)
+            }
+            ForEach(Array(model.approvalDays.enumerated()), id: \.offset) { index, pair in
+                SchedFieldLabel(text: SchedDates.card(pair.0))
+                SchedChoice(options: [("X", "X · Rest"), ("VAC", "Vacation")], selected: pair.1) { code in
+                    if index < model.approvalDays.count { model.approvalDays[index].1 = code }
+                }
+            }
+            SchedError(text: model.approvalError)
+            SchedButtons(secondary: "Cancel", secondaryAction: { model.dialog = .requests }, primary: "Approve",
+                         busy: model.approvalBusy) { model.submitOffApproval() }
+        }
+    }
+}
+
+// MARK: Rules, announcement, notice
+
+struct SchedRulesDialog: View {
+    @ObservedObject var model: ScheduleModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SchedDialogTitle(title: "Rules") { model.dialog = nil }
+            if !model.rulesStatus.isEmpty {
+                Text(model.rulesStatus).font(SchedStyle.font(13)).foregroundColor(SchedStyle.muted)
+            }
+            ForEach(model.rules) { rule in
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Text(rule.title).font(SchedStyle.font(15, .bold)).foregroundColor(SchedStyle.heading)
+                        if !rule.emphasis.isEmpty {
+                            Text(rule.emphasis).font(SchedStyle.font(11, .bold)).foregroundColor(.css(0xc0213d))
+                                .padding(.horizontal, 8).padding(.vertical, 3)
+                                .background(Capsule().fill(Color.css(0xffe8ec)))
+                        }
+                    }
+                    Text(rule.body).font(SchedStyle.font(14)).foregroundColor(SchedStyle.text).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.8)))
+            }
+        }
+    }
+}
+
+struct SchedAnnouncementDialog: View {
+    @ObservedObject var model: ScheduleModel
+
+    var body: some View {
+        VStack(spacing: 12) {
+            SchedMegaphone().foregroundColor(.css(0xff304e)).frame(width: 32, height: 32)
+                .frame(width: 56, height: 56).background(Circle().fill(Color.css(0xfff0f1)))
+            Text(model.activeAnnouncement?.title ?? "").font(SchedStyle.font(20, .bold)).foregroundColor(.css(0x192b4d))
+                .multilineTextAlignment(.center)
+            Text(model.activeAnnouncement?.body ?? "").font(SchedStyle.font(14)).foregroundColor(.css(0x192b4d))
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            SchedError(text: model.announcementError)
+            Button { model.readAnnouncement() } label: {
+                HStack(spacing: 6) {
+                    if model.announcementBusy { ProgressView().tint(.white) }
+                    Text("Got it")
+                }
+                .font(SchedStyle.font(15, .bold)).foregroundColor(.white)
+                .frame(maxWidth: .infinity).frame(height: 46)
+                .background(Capsule().fill(LinearGradient(colors: [.css(0xff1744), .css(0xff443e)], startPoint: .leading, endPoint: .trailing)))
+            }
+            .buttonStyle(.plain)
+            .disabled(model.announcementBusy)
+        }
+        .frame(maxWidth: .infinity)
+        .overlay(alignment: .topTrailing) {
+            Button { model.dialog = nil } label: {
+                Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundColor(SchedStyle.muted)
+                    .frame(width: 32, height: 32).schedGlass(radius: 16, opacity: 0.7)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close")
+        }
+    }
+}
+
+struct SchedNoticeDialog: View {
+    @ObservedObject var model: ScheduleModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SchedDialogTitle(title: "Edit Notice") { if !model.noticeSaving { model.dialog = nil } }
+            Text("One point per line.").font(SchedStyle.font(12)).foregroundColor(SchedStyle.muted).padding(.top, 6)
+            SchedTextArea(placeholder: "Notice", text: $model.noticeDraft).padding(.top, 10)
+            SchedError(text: model.noticeError)
+            SchedButtons(secondary: "Cancel", secondaryAction: { model.dialog = nil }, primary: "Save", busy: model.noticeSaving) { model.saveNotice() }
+        }
+    }
+}
+
+// MARK: - Date range calendar (Request Off)
+
+struct SchedRangeCalendar: View {
+    @ObservedObject var model: ScheduleModel
+    let weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+    var body: some View {
+        if let state = model.calendar {
+            let first = state.view
+            let lead = (SchedDates.weekday(first) + 6) % 7
+            let keys = (1...daysIn(first)).map { String(first.prefix(8)) + String(format: "%02d", $0) }
+            ZStack {
+                Color.css(0x0c162a, 0.35).ignoresSafeArea().onTapGesture { model.calendar = nil }
+                VStack(spacing: 12) {
+                    HStack {
+                        navButton("chevron.left", -1)
+                        Spacer()
+                        Text(String(SchedDates.year(first)) + " / " + SchedDates.months[max(0, SchedDates.month(first) - 1)])
+                            .font(SchedStyle.font(17, .bold)).foregroundColor(SchedStyle.heading)
+                        Spacer()
+                        navButton("chevron.right", 1)
+                    }
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 4) {
+                        ForEach(weekdays, id: \.self) { name in
+                            Text(name).font(SchedStyle.font(11, .semibold)).foregroundColor(SchedStyle.muted)
+                        }
+                        ForEach(0..<lead, id: \.self) { index in
+                            Color.clear.frame(height: 40).id("lead-\(index)")
+                        }
+                        ForEach(keys, id: \.self) { key in dayButton(key, state: state) }
+                    }
+                    Text(state.picking ? "Tap the last day" : "Tap the first day, then the last day")
+                        .font(SchedStyle.font(12)).foregroundColor(SchedStyle.muted)
+                    HStack(spacing: 10) {
+                        Spacer()
+                        Button { model.calendar = nil } label: { Text("Cancel").schedPill(height: 40) }.buttonStyle(.plain)
+                        Button { model.confirmCalendar() } label: {
+                            Text("Confirm").font(SchedStyle.font(15, .bold)).foregroundColor(.white)
+                                .padding(.horizontal, 20).frame(height: 40)
+                                .background(Capsule().fill(Color.css(0x1d5fb4)))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: 380)
+                .schedGlass(radius: 24, opacity: 0.9)
+                .padding(.horizontal, 14)
+            }
+        }
+    }
+
+    private func daysIn(_ first: String) -> Int {
+        guard let date = SchedDates.noon(first),
+              let range = SchedDates.gregorian.range(of: .day, in: .month, for: date) else { return 30 }
+        return range.count
+    }
+
+    private func navButton(_ icon: String, _ step: Int) -> some View {
+        Button {
+            guard var state = model.calendar, let date = SchedDates.noon(state.view),
+                  let next = SchedDates.gregorian.date(byAdding: .month, value: step, to: date) else { return }
+            state.view = String(SchedDates.ymd(next).prefix(7)) + "-01"
+            model.calendar = state
+        } label: {
+            Image(systemName: icon).font(.system(size: 15, weight: .bold)).foregroundColor(SchedStyle.blue)
+                .frame(width: 38, height: 38).schedGlass(radius: 19, opacity: 0.7)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func dayButton(_ key: String, state: SchedRangeState) -> some View {
+        let disabled = key < state.min
+        let ends = key == state.start || key == state.end
+        let inside = key > state.start && key < state.end
+        let ink: Color = ends ? .white : disabled ? .css(0xb7c0d0) : key == SchedDates.today ? SchedStyle.blue : SchedStyle.text
+        let fill: Color = ends ? .css(0x1d5fb4) : inside ? .css(0xdbe7fb) : .clear
+        return Button {
+            guard var next = model.calendar else { return }
+            if next.picking {
+                if key < next.start {
+                    next.end = next.start
+                    next.start = key
+                } else {
+                    next.end = key
+                }
+                next.picking = false
+            } else {
+                next.start = key
+                next.end = key
+                next.picking = true
+            }
+            model.calendar = next
+        } label: {
+            Text(String(SchedDates.day(key)))
+                .font(SchedStyle.font(15, ends ? .bold : .medium))
+                .foregroundColor(ink)
+                .frame(maxWidth: .infinity).frame(height: 40)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(fill))
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+    }
 }
