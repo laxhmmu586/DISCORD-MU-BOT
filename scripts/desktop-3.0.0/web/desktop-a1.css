@@ -185,3 +185,12 @@ svg.a1-icon path{fill:none!important;stroke:inherit!important}
 .flight-telex svg.a1-icon{width:26px;height:26px;flex:none}
 /* Sign in with email and password only. */
 body.login-orbit #google-login{display:none!important}
+/* Card spacing: the icon sits clear of the frame top and the status mark clear of the frame's LED strip. */
+body:has(.timeline) .timeline.a1-timeline{--a1-card-h:156px}
+.timeline.a1-timeline .node.node{padding:18px 6px 26px!important;gap:6px!important}
+@media(max-height:820px){body:has(.timeline) .timeline.a1-timeline{--a1-card-h:140px}.timeline.a1-timeline .node.node{padding:16px 4px 22px!important;gap:4px!important}.timeline.a1-timeline .node .node-icon{width:28px!important;height:28px!important}.timeline.a1-timeline .node .node-label{min-height:34px!important}}
+/* Connector length is measured by desktop-a1.js (--a1-stem), so card and rail always meet. */
+.timeline.a1-timeline .node .a1-dot{height:var(--a1-stem,31px)!important;top:calc(-1 * var(--a1-stem,31px))!important;bottom:auto!important}
+.timeline.a1-timeline .node[data-timeline-side="top"] .a1-dot{top:auto!important;bottom:calc(-1 * var(--a1-stem,31px))!important}
+.timeline.a1-timeline .node .a1-dot::after{top:0!important;bottom:auto!important;transform:translate(-50%,-50%)!important}
+.timeline.a1-timeline .node[data-timeline-side="top"] .a1-dot::after{top:auto!important;bottom:0!important;transform:translate(-50%,50%)!important}

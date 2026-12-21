@@ -49,6 +49,16 @@
     const width = last.offsetLeft + last.offsetWidth - first.offsetLeft;
     const inset = Math.max(24, Math.floor((rail.clientWidth - width) / 2));
     if (rail.style.getPropertyValue('--a1-inset') !== inset + 'px') rail.style.setProperty('--a1-inset', inset + 'px');
+    // Stems from each card to the rail, measured so they meet at any window size.
+    const lineBox = line.getBoundingClientRect();
+    const railY = lineBox.top + lineBox.height / 2;
+    for (const node of nodes) {
+      if (node.hidden || node.matches(':hover')) continue;
+      const top = node.dataset.timelineSide === 'top';
+      const box = node.getBoundingClientRect();
+      const stem = Math.max(8, Math.round(top ? railY - box.bottom : box.top - railY));
+      if (node.style.getPropertyValue('--a1-stem') !== stem + 'px') node.style.setProperty('--a1-stem', stem + 'px');
+    }
   }
   const schedule = () => { if (!frame) frame = requestAnimationFrame(() => { layout(); centre(); }); };
   new ResizeObserver(schedule).observe(rail);
