@@ -2312,13 +2312,16 @@ struct NativeLBSView: View {
             }
             .padding(.leading, 22)
             Spacer(minLength: 4)
-            headerButton("doc.text", "Form") { nav.load(path: "/cbs-form.html") }
             headerButton("arrow.triangle.2.circlepath", "Refresh") { Task { await model.refresh() } }
                 .disabled(model.refreshing)
-            headerButton("rectangle.portrait.and.arrow.right", "Logout") { openWeb() }
+            // The account photo sits where Schedule, Briefing and Read & Sign have it.
+            AccountAvatarButton(nav: nav)
+                .padding(.leading, 6)
+                .padding(.trailing, 2)
         }
         .padding(.leading, 4)
-        .frame(height: 61)
+        .frame(height: 60)
+        .padding(.top, 4)
     }
 
     private func headerButton(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {

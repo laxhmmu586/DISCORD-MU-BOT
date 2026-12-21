@@ -522,3 +522,61 @@ private struct ProfileCropDialog: View {
         }
     }
 }
+
+// MARK: - Account photo button (top right of Flights and LBS, same place as Schedule's)
+
+@MainActor
+final class AccountAvatarStore: ObservableObject {
+    static let shared = AccountAvatarStore()
+    @Published var avatar: String?
+    @Published var name = ""
+    private var loadedAt: Date?
+    private var observer: NSObjectProtocol?
+
+    private init() {
+        observer = NotificationCenter.default.addObserver(forName: .profileUpdated, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in await self?.load(force: true) }
+        }
+    }
+
+    func load(force: Bool = false) async {
+        if !force, let at = loadedAt, Date().timeIntervalSince(at) < 300 { return }
+        guard let response = try? await NativeAPI.request("/profile-api"), response.ok,
+              let profile = response.object["profile"] as? [String: Any] else { return }
+        loadedAt = Date()
+        let nickname = (profile["nickname"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        let full = profile["name"] as? String ?? ""
+        name = nickname.isEmpty ? full : nickname
+        let picture = profile["avatar"] as? String ?? ""
+        avatar = picture.isEmpty ? nil : picture
+    }
+}
+
+/// The round account photo in a glass ring (SchedHeader's), 60 pt tall row, 14 pt from the right.
+struct AccountAvatarButton: View {
+    @ObservedObject var nav: WebNavigator
+    @ObservedObject private var store = AccountAvatarStore.shared
+
+    var body: some View {
+        Button { nav.load(path: "/profile") } label: {
+            ZStack {
+                Circle().fill(LinearGradient(colors: [.css(0xfafbfe), .css(0xcbd7f0)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                if let picture = store.avatar, let url = schedURL(picture) {
+                    SchedImage(url: url, fill: true)
+                } else {
+                    Text(schedInitials(store.name))
+                        .font(SchedStyle.font(14, .bold))
+                        .foregroundColor(.css(0x2c477d))
+                }
+            }
+            .frame(width: 40, height: 40)
+            .clipShape(Circle())
+            .overlay(Circle().strokeBorder(Color.white, lineWidth: 2))
+            .padding(2)
+            .schedGlass(radius: 23, opacity: 0.6)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Open profile")
+        .task { await store.load() }
+    }
+}
