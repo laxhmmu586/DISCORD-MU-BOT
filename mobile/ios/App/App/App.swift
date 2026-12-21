@@ -1056,13 +1056,14 @@ struct FlightServiceIcon: Shape {
 /// Pages of the site that have a native SwiftUI version in the app.
 enum NativePage: Hashable {
     case flights, boarding, bab, transit240, missFlight, cbsForm
-    case briefing, schedule, readSign, lbs, baggage, report
+    case briefing, schedule, readSign, lbs, baggage, report, box
 
     init?(path: String) {
         switch path {
         case "/flights.html", "/flights": self = .flights
         case "/scan.html", "/scan": self = .boarding
         case "/m-board.html", "/m-board": self = .bab
+        case "/box.html", "/box": self = .box
         case "/240.html", "/240": self = .transit240
         case "/contact-form.html", "/contact-form": self = .missFlight
         case "/cbs-form.html", "/cbs-form": self = .cbsForm
@@ -1079,7 +1080,7 @@ enum NativePage: Hashable {
     /// Light pages (the pearl-white boarding and form pages) get dark status bar text.
     var isLight: Bool {
         switch self {
-        case .flights: return false
+        case .flights, .box: return false
         default: return true
         }
     }
@@ -1103,6 +1104,7 @@ struct NativePageView: View {
         case .lbs: NativeLBSView(nav: nav)
         case .baggage: NativeBaggageView(nav: nav)
         case .report: NativeReportView(nav: nav)
+        case .box: NativeBoxView(nav: nav)
         }
     }
 }
