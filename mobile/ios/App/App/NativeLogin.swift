@@ -295,11 +295,11 @@ private struct MUFCLoginScreen: View {
 private struct MUFCLoginLogo: View {
     var body: some View {
         VStack(spacing: -4) {
-            MUFCSwoosh()
-                .fill(LinearGradient(colors: [.css(0x1f6fd6), .css(0x3fa2ff), .css(0x8fd0ff)], startPoint: .leading, endPoint: .trailing))
-                .frame(width: 210, height: 22)
-                .offset(x: 20)
-                .shadow(color: .css(0x3fa2ff, 0.6), radius: 6)
+            Image("LoginSwoosh")
+                .resizable()
+                .aspectRatio(1626.0 / 221.0, contentMode: .fit)
+                .frame(width: 170)
+                .offset(x: 18)
             Text("MUFC")
                 .font(.system(size: 66, weight: .black))
                 .italic()
@@ -308,18 +308,6 @@ private struct MUFCLoginLogo: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("MUFC")
-    }
-}
-
-/// A thin crescent: thick in the middle, pointed at both ends.
-private struct MUFCSwoosh: Shape {
-    func path(in r: CGRect) -> Path {
-        var p = Path()
-        p.move(to: CGPoint(x: r.minX, y: r.maxY))
-        p.addQuadCurve(to: CGPoint(x: r.maxX, y: r.maxY * 0.55), control: CGPoint(x: r.width * 0.45, y: r.minY - r.height * 0.35))
-        p.addQuadCurve(to: CGPoint(x: r.minX, y: r.maxY), control: CGPoint(x: r.width * 0.45, y: r.minY + r.height * 0.35))
-        p.closeSubpath()
-        return p
     }
 }
 
