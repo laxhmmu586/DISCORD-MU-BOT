@@ -90,6 +90,7 @@ const {
   appendCbsUnresolvedBaggageCase,
   updateCbsUnresolvedBaggageWorldTracer,
   updateCbsUnresolvedBaggageDetails,
+  findCbsPnrRecordsByBagTag,
   updateCbsUnresolvedBaggageRush,
   deleteCbsUnresolvedBaggageComment,
   changeCbsUnresolvedBaggageType,
@@ -3591,7 +3592,52 @@ function bestCbsPnrRecord(records = []) {
 
 let cbsPnrSyncPending = null;
 let cbsPnrSyncRecent = { at:0, result:null };
-async function syncMissingCbsPnrRecords() { return {checked:0,updated:0,updates:[],errors:[],disabled:true,source:'local-client'}; }
+async function syncMissingCbsPnrRecords(passengerCases = [], unresolvedCases = [], updatedBy = 'System') {
+  const candidates = [
+    ...passengerCases.filter(caseNeedsArrivalPnrSync).map((row) => ({ source:'passenger', row })),
+    ...unresolvedCases.filter((row) => {
+      const isBagRoom = [row.status, row.bagType].some((value) => String(value || '').trim().toLowerCase() === 'not load bags');
+      return isBagRoom ? !row.resolvedAt && caseNeedsPnrSync(row) : caseNeedsArrivalPnrSync(row);
+    }).map((row) => ({ source:'unresolved', row }))
+  ];
+  const lookupCache = new Map();
+  const updates = [];
+  const errors = [];
+  for (const candidate of candidates) {
+    const bagTags = String(candidate.row.bagTag || '').match(/\b\d{10}\b|\b[A-Z][A-Z0-9]\d{6}\b|\b\d{6}\b/gi) || [];
+    const tags = bagTags.map(normalizeRecordCheckBagTag).filter(Boolean);
+    const isBagRoom = candidate.source === 'unresolved' && [candidate.row.status, candidate.row.bagType].some((value) => String(value || '').trim().toLowerCase() === 'not load bags');
+    const { date, flightNumbers } = isBagRoom ? { date:cbsRecordLookupDate(candidate.row), flightNumbers:[] } : cbsArrivalRecordScope(candidate.row);
+    if (!tags.length || !date) continue;
+    try {
+      const records = [];
+      for (const tag of tags) {
+        const cacheKey = `${date}:${tag.serial}:${flightNumbers.join(',')}`;
+        if (!lookupCache.has(cacheKey)) lookupCache.set(cacheKey, findCbsPnrRecordsByBagTag(tag.serial, date, flightNumbers));
+        const lookup = await lookupCache.get(cacheKey);
+        records.push(...lookup.records);
+      }
+      const selectedRecord = bestCbsPnrRecord(records);
+      const record = String(selectedRecord?.content || '').slice(0, 5000);
+      const ticketRecord = String(selectedRecord?.ticketContent || '').slice(0, 5000);
+      // Do not cache a miss: record files may be uploaded after the case first
+      // loads, and Refresh must be able to discover them immediately.
+      if (!record) continue;
+      const result = candidate.source === 'unresolved'
+        ? await updateCbsUnresolvedBaggageDetails(candidate.row.rowNumber, { record, recordType:'pnr', updatedBy })
+        : await updateCbsCase(candidate.row.rowNumber, { status:candidate.row.status, replaceEventKey:'record-pnr', updateEvent:{ key:'record-pnr', title:'Update Record - PNR', fields:[['Record - PNR', record]], by:updatedBy } });
+      if (ticketRecord) {
+        if (candidate.source === 'unresolved') await updateCbsUnresolvedBaggageDetails(candidate.row.rowNumber, { record:ticketRecord, recordType:'tkt', updatedBy });
+        else await updateCbsCase(candidate.row.rowNumber, { status:candidate.row.status, replaceEventKey:'record-tkt', updateEvent:{ key:'record-tkt', title:'Update Record - TKT', fields:[['Record - TKT', ticketRecord]], by:updatedBy } });
+      }
+      if (!result.notFound) updates.push({ source:candidate.source, rowNumber:candidate.row.rowNumber, bagTag:candidate.row.bagTag });
+    } catch (err) {
+      errors.push({ source:candidate.source, rowNumber:candidate.row.rowNumber, bagTag:candidate.row.bagTag, error:err?.message || 'Record lookup failed' });
+      console.error(`CBS automatic PNR sync skipped ${candidate.source} row ${candidate.row.rowNumber}:`, err);
+    }
+  }
+  return { checked:candidates.length, updated:updates.length, updates, errors };
+}
 
 function startCbsPnrRecordSync(passengerCases, unresolvedCases, updatedBy = 'System') {
   if (cbsPnrSyncPending) return cbsPnrSyncPending;
