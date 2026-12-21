@@ -208,6 +208,7 @@ TestFlight → Internal Testing → 建组、加自己 → iPhone 装 TestFlight
 - **Age rating**：全部选 None
 - **截图**：6.9 寸 iPhone（1320×2868）至少 3 张。没有大屏 iPhone 的话，用 TestFlight 装好后手机截图，再按尺寸缩放即可。截图不能出现真实旅客姓名、票号等个人信息。
 - **App Review Information → Sign-in required**：务必给一个**审核专用账号**（只有演示数据、不能看到真实旅客信息），否则必被拒（2.1）。注意现有的 DEMO HAS 类账号打不开 Briefing（服务器只给 LAX / MU 员工账号），审核员点到会看到报错，也可能被拒（2.1 功能不完整）。审核账号要能打开全部 5 个标签：Flights、Briefing、Schedule、Read & Sign、LBS，而且 LBS 里不能出现真实旅客姓名、电话、行李牌号。
+- **审核账号已准备（2026-12-21）**：test@hm.com（LAX / MU Agent，密码只填在 App Store Connect，不写进仓库）。服务器 `reviewAccount.js` 只对这个账号生效：旅客姓名、电话、邮箱、票号、护照、地址、备注打码；除登录、通知注册、读通知、LBS 设备登记外，所有提交都返回 403「read-only demo account」。排班、Read & Sign、Profile 不打码；Briefing 只打旅客相关字段。别的账号不受影响。审核备注里要写明这是只读演示账号。
 - **Export Compliance**：Info.plist 已写 `ITSAppUsesNonExemptEncryption = false`（只用 HTTPS），提交时不会再问。
 - **Content Rights**：选「不包含第三方内容」，或者说明航班数据来自公司自己的系统。
 - **Notes**：贴下面的英文说明。
@@ -232,7 +233,7 @@ TestFlight → Internal Testing → 建组、加自己 → iPhone 装 TestFlight
 ```
 MUFC is an internal operations tool for authorised ground-handling staff at our airport station (flight, baggage, rostering and incident reporting). Accounts are issued and removed by station administrators; there is no public sign-up and no in-app purchase.
 
-Demo account for review (demo data only):
+Demo account for review (read-only; passenger details are masked, and submitting forms, sending emails or editing cases shows "read-only demo account"):
   Email: <REVIEW ACCOUNT EMAIL>
   Password: <REVIEW ACCOUNT PASSWORD>
 

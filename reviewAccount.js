@@ -1,0 +1,52 @@
+// App Store review account (test@hm.com): read-only, with passenger details masked.
+// The account is spotted from the sign-in token's email without checking the signature;
+// that is safe because being spotted only takes rights away (no writes, masked data).
+const REVIEW_EMAILS=new Set(String(process.env.REVIEW_ACCOUNT_EMAILS||'test@hm.com').split(',').map(v=>v.trim().toLowerCase()).filter(Boolean));
+// Writes the review account may still make: signing a device in, push registration, reading notices, picking a workspace.
+const ALLOWED_WRITES=[/^\/desktop-device-enroll\/?$/,/^\/notification-api\/device\/?$/,/^\/notification-api\/messages\/read\/?$/,/^\/profile-api\/select-account\/?$/];
+// Staff-only data (rosters, memos, own profile): nothing about passengers, left as is.
+const STAFF_ONLY=/^\/(?:staff-schedule-api|read-sign-api|profile-api|attendance-api|notification-api|notification-admin-api|workspace)(?:\/|$)/;
+// Briefing shows staff by name, so there only passenger-specific fields are masked.
+const BRIEFING=/^\/briefing-api(?:\/|$)/;
+const PASSENGER_WORDS=new Set(['passenger','passengers','pax','pnr','locator','ticket','tkt','passport','phone','phones','tel','telephone','mobile','cell','email','emails','mail','address','street','zip','postal','birth','dob','nationality','contact','contacts']);
+const ALL_WORDS=new Set([...PASSENGER_WORDS,'name','names','surname','firstname','lastname','given','comment','comments','remark','remarks','note','notes','description']);
+// Counts and ids are numbers or codes, never personal details.
+const SAFE_WORDS=new Set(['count','counts','total','number','no','id','ids','type','status','sent','at','flag','flags','enabled']);
+const EMAIL=/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+
+function words(key){return String(key).replace(/([a-z0-9])([A-Z])/g,'$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);}
+function sensitive(key,set){const w=words(key);if(!w.some(x=>set.has(x)))return false;const last=w[w.length-1];return !SAFE_WORDS.has(last)||w.length===1;}
+function maskText(value){
+ if(typeof value!=='string'||!value.trim())return value;
+ if(/^[\d\s+()./-]+$/.test(value))return value.replace(/\d(?=[\d\s+()./-]{4})/g,'•');
+ return value.split(/(\s+)/).map(part=>/\s/.test(part)||!part?part:part[0]+'•'.repeat(Math.min(Math.max(part.length-1,2),6))).join('');
+}
+function mask(value,set,inside=false){
+ if(Array.isArray(value))return value.map(item=>mask(item,set,inside));
+ if(value&&typeof value==='object'){const out={};for(const [k,v] of Object.entries(value)){const hide=inside||sensitive(k,set);out[k]=typeof v==='string'?(hide?maskText(v):v.replace(EMAIL,'•••@•••')):mask(v,set,hide);}return out;}
+ if(typeof value==='string'&&inside)return maskText(value);
+ return value;
+}
+function reviewer(req){
+ const token=String(req.headers.authorization||'').replace(/^Bearer\s+/i,'');
+ const part=token.split('.')[1];if(!part)return false;
+ try{const claims=JSON.parse(Buffer.from(part.replace(/-/g,'+').replace(/_/g,'/'),'base64').toString('utf8'));return REVIEW_EMAILS.has(String(claims.email||'').toLowerCase());}catch{return false;}
+}
+function middleware(req,res,next){
+ if(!reviewer(req))return next();
+ req.reviewAccount=true;
+ res.set('X-MUFC-Review','read-only');
+ if(!['GET','HEAD','OPTIONS'].includes(req.method)&&!ALLOWED_WRITES.some(re=>re.test(req.path)))
+  return res.status(403).json({error:'This is a read-only demo account. Changes are not saved.',code:'review-read-only'});
+ if(STAFF_ONLY.test(req.path))return next();
+ const set=BRIEFING.test(req.path)?PASSENGER_WORDS:ALL_WORDS;
+ const json=res.json.bind(res);res.json=value=>json(mask(value,set));
+ const write=res.write.bind(res);
+ res.write=(chunk,...rest)=>{
+  if(!String(res.getHeader('Content-Type')||'').includes('text/event-stream'))return write(chunk,...rest);
+  const text=Buffer.isBuffer(chunk)?chunk.toString('utf8'):String(chunk);
+  return write(text.replace(/^data: (.*)$/gm,(line,data)=>{try{return 'data: '+JSON.stringify(mask(JSON.parse(data),set));}catch{return line;}}),...rest);
+ };
+ next();
+}
+module.exports={middleware,mask,maskText,reviewer,PASSENGER_WORDS,ALL_WORDS};

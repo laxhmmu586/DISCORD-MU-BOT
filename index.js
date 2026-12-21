@@ -942,6 +942,7 @@ const app =
 const desktopProtection = require('./desktopProtection');
 app.use(desktopProtection.staticGuard);
 app.use(require('./employeeDataProtection').middleware);
+app.use(require('./reviewAccount').middleware);
 app.use(require('./has/static').router());
 
 const allowedOrigins = [
