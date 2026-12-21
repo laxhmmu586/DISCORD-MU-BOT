@@ -18,7 +18,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 > 先 `git fetch` 并切到分支 `claude/project-thread-5ebjxi`，看这一节和 `git log`，不要重做已完成的页面。每做完一步就更新这一节并推送。
 
 ### 分支和 PR
-- 工作分支：`claude/project-thread-5ebjxi`。PR #2035–#2043 已合并到 main。Schedule、Briefing、LBS 在 #2044。继续前用 `gh pr list` 看有没有开着的 PR。
+- 工作分支：`claude/project-thread-5ebjxi`。PR #2035–#2044 已合并到 main（#2044：Schedule、Briefing、LBS）。继续前用 `gh pr list` 看有没有开着的 PR。
 - 每次推送到有 PR 的分支，GitHub Actions「iOS app (MUFC)」都会在云端 Mac 上自动编译检查（不需要自己的 Mac）：`gh run list --workflow ios-app.yml --branch claude/project-thread-5ebjxi`，失败时看 `gh run view <id> --log-failed | grep error:`。
 
 ### 原生页面（SwiftUI，代码在 `mobile/ios/App/App/`）
@@ -26,10 +26,16 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - **LBS**（`NativeLBS.swift`，已接路由，还没在真机上试过）：Open / Closed Case 的 AHL/DPR、OHL、Unload 三组卡片、Case Progress、Current Stage / Resolution、Case Activity、Records、改旅客资料都是原生。左上角长按标题切网页版；Rush Bag、Add Baggage、Missing Bag Report、Email、Baggage Chart、Shipment、改行李资料、Logout 会打开网页版（Rush Bag 和 Missing Bag Report 直接到该分区，其他要在网页版菜单里再选一次）。
 - **其他还不是原生的页面**：BOX、Emergency Boarding、CBS 扫描、PIR 表单、Wrong Baggage、Lounge、Request、Feedback、Home、Profile、Attendance、My Approvals、HR、QA、Info、Contact、Uniform、Admin、HAS Form、PBB、登录页。
 
-### 2026-12-20 最后做的（还没发版的在下面）
+### 下一步
+- **TestFlight build 122（2026-12-20，main `04f4f4da`）** 包含下面全部内容。先在真机上试 Schedule（只有 lake@mu.com）、Briefing、LBS 和 Flights 的两个新按钮：这些只通过了云端编译，没有在真机上运行过。有问题先修这些。
+- 没做：网站 flights.html 的两个按钮还是旧样子；LBS 的 Rush Bag、Add Baggage、Missing Bag Report、Email、Baggage Chart、Shipment 和行李资料编辑还是网页版；下面「其他还不是原生的页面」。
+- 发版：`gh workflow run ios-app.yml --ref main -f version=1.0.0 -f upload=true`（构建号自动加 1）。
+- 网站（`has/public`）的 Schedule 改动已经部署。
+
+### 2026-12-20 最后做的（都在 build 122 里）
 - LBS：三个数字卡片的标签都是一行（Unload Bag 改叫 Unload），数字对齐；OHL 卡片先显示行李牌号，下面是绿色 Match 标签和蓝色 Link 按钮；换过牌的大字显示新牌号，下面小字「Exchanged from 旧牌号」。网页版样式（`CapacitorView.swift`）和原生页一致。
 - Flights（原生）：Arrival Time Record 和 Gate Lead Control Sheet 按钮换成用户给的 SVG 底图样子（`App.swift` 的 `QuickTaskBackground`）。**网站的 flights.html 还是旧样子**，需要的话再改。
-- LBS（app 里现在的网页版）：每张 case 卡片在行李牌号右边显示 case type（`CapacitorView.swift` 的 LBS 脚本和样式）。要发新的 TestFlight 才会在 app 里出现。
+- LBS（app 里现在的网页版）：每张 case 卡片在行李牌号右边显示 case type（`CapacitorView.swift` 的 LBS 脚本和样式）。
 - 网站 Briefing：手机浏览器（820 宽以下）是 app 的样子，顶部菜单行收进侧栏（☰ 或左半边右滑）。电脑上保持网站原来的排版，但颜色、卡片、按钮、字体用 app 的（`html.mufc-briefing-desk` 规则，是 app 规则里只管外观的部分）。代码在 `has/public/briefing-app.css` / `briefing-app.js`。
 
 ### 设计规则
