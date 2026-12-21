@@ -4,7 +4,7 @@
 
 ## What changes
 
-- **Flight Control dashboard.** The "Operations Overview" grid of square cards (2.1.10's `desktop-glass-v2`) is no longer loaded, so the original glass buttons on a timeline are back. `desktop-a1.js` lays them out: the bottom row on one luminous rail, MEAL ORDER above GD CHECK, INF TKT between FSC and NEXTDAY INFO, TKT above NET. Hidden cards (NBRD, INITIAL FLIGHT, BDT CHG, …) close up automatically when they appear or disappear.
+- **Flight Control dashboard.** The "Operations Overview" grid of square cards (2.1.10's `desktop-glass-v2`) is no longer loaded, so the original glass buttons on a timeline are back. `desktop-a1.js` lays them out: the bottom row on one luminous rail, MEAL ORDER above GD CHECK, INF TKT between FSC and NEXTDAY INFO, TKT above NET. Hidden cards (NBRD, INITIAL FLIGHT, BDT CHG, …) close up automatically when they appear or disappear. Cards keep a fixed size like the old timeline: centred when they fit, otherwise the row can be dragged left and right with the mouse.
 - **Cards** follow the supplied A1 SVGs (`MUFC-A1-Glass-Card`, `MUFC-A1-Timeline-Node`, `MUFC-A1-Glass-Timeline`): teal glass, light rim, mint underglow, mint check when done, mint number for counts (CHD LIST, NBRD, …) and smaller times for CCL / CC / INITIAL FLIGHT, amber for issues, dotted ring while pending.
 - **Background** everywhere the Shanghai photo was: the supplied lake/light-wave image (`web/assets/a1/lake-background.webp`).
 - **Login** and **Select Your Flight** follow the supplied mock-ups: glass login card with the MUFC wordmark; flight card with number, spaced date, GATE / BDT / ETD and a glowing Enter Dashboard button. The REPORT / DA / NOTES / LBS buttons under it are hidden (they are in the top bar).

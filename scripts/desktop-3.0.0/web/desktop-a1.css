@@ -151,3 +151,13 @@ body .timeline.a1-timeline.a1-timeline .node.node:is([data-key="CCL"],[data-key=
 .timeline.a1-timeline .node{box-shadow:0 0 0 3px #31a9b014,inset 0 1px 0 #e0f6ff26,0 12px 18px -14px #4cffe766,0 10px 22px #0007!important}
 /* Header block (flight, GATE/BDT/ETD, Telex) a little further right. */
 body:has(.timeline) .mission-head{padding-left:clamp(24px,3.5vw,64px)!important;box-sizing:border-box}
+
+/* Fixed-size cards like the old timeline: when they do not fit the window the rail scrolls and can be
+   dragged left/right (index.html's drag handler moves .timeline.scrollLeft). desktop-a1.js centres
+   the row through --a1-inset when it fits (justify-content:safe center stops scrolling in Chromium). */
+body:has(.timeline) .timeline.a1-timeline{--a1-card-w:clamp(104px,7.4vw,140px);grid-template-columns:repeat(var(--a1-sub,26),calc((var(--a1-card-w) - var(--a1-gap)) / 2))!important;justify-content:start!important;width:100%!important;overflow-x:auto!important;overflow-y:hidden!important;scrollbar-width:none;padding:8px var(--a1-inset,24px) 26px!important;box-sizing:border-box!important;cursor:grab;-webkit-user-select:none;user-select:none}
+body:has(.timeline) .timeline.a1-timeline::-webkit-scrollbar{display:none}
+body:has(.timeline) .timeline.a1-timeline.is-dragging{cursor:grabbing}
+body:has(.timeline) .timeline.a1-timeline.is-dragging .node{transition:none!important}
+.timeline.a1-timeline .a1-rail{margin:0 -24px!important}
+.timeline.a1-timeline .node[data-status="pending"] .node-value::after{content:none!important;display:none!important}

@@ -41,7 +41,18 @@
       node.style.setProperty('--a1-col', `${start} / span 2`);
     }
   }
-  const schedule = () => { if (!frame) frame = requestAnimationFrame(layout); };
+  // Centre the row when it fits the window; otherwise start at the left edge so it can be dragged.
+  function centre() {
+    const bottom = nodes.filter(node => !node.hidden && node.dataset.timelineSide !== 'top');
+    if (!bottom.length) return;
+    const first = bottom[0], last = bottom[bottom.length - 1];
+    const width = last.offsetLeft + last.offsetWidth - first.offsetLeft;
+    const inset = Math.max(24, Math.floor((rail.clientWidth - width) / 2));
+    if (rail.style.getPropertyValue('--a1-inset') !== inset + 'px') rail.style.setProperty('--a1-inset', inset + 'px');
+  }
+  const schedule = () => { if (!frame) frame = requestAnimationFrame(() => { layout(); centre(); }); };
+  new ResizeObserver(schedule).observe(rail);
   new MutationObserver(schedule).observe(rail, { subtree: true, attributes: true, attributeFilter: ['hidden', 'data-timeline-side'] });
   layout();
+  centre();
 })();
