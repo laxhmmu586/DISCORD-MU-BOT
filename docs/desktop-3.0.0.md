@@ -21,4 +21,13 @@ node scripts/prepare-desktop-3.0.0.cjs "C:\Program Files\MUFC" <new output dir> 
 
 The base must be an installed 2.3.0. The hotfix files are checked against the SHA-256 in that release's signed receipt before they are copied. The script asserts every 2.3.0 text it replaces and that only the expected files change; it writes `release-app` and `verification.json`. `release-app\MUFC.exe --smoke-test` starts it with a throwaway profile and saves screenshots to `verification\`.
 
-Then sign `release-app\MUFC.exe` and build the installer with the existing release steps (`sign-core.ps1`, electron-builder `--prepackaged`), and publish a signed 3.0.0 feed with `scripts/desktop-updates/publish.cjs` before 2.3.0 clients are offered the Core update.
+Build the installer with electron-builder `--prepackaged release-app` (appId `net.mufcapp.desktop`, NSIS guid `5a6c7831-3468-5ffd-9b41-c0363ea00568`, per-machine). No Windows code signing.
+
+## Update trust from 3.0.0
+
+The 2.3.0 signing material (Windows certificate `0CD6CA05…` and Ed25519 keys up to `mufc-lax-20261210`) is not on the current release computer, so 2.3.0 clients cannot be offered 3.0.0 automatically: **each computer installs 3.0.0 by hand once**. From 3.0.0 on:
+
+- `update-config.json` trusts one Ed25519 key, `mufc-lax-20261221` (public half in `scripts/desktop-3.0.0/release-key-20261221.pub.pem`). The private key is on the release computer in `Documents\MUFC-Release-Key-20261221\hotfix-private.pem`; keep an offline backup — losing it means another manual install round.
+- No Windows certificate pin. A Core installer is accepted when its SHA-256 matches the Ed25519-signed manifest, checked before MUFC closes and again by the helper right before it runs the EXE.
+- `relax-update-limits.cjs` is applied: manifests may stay valid 93 days, hotfix health check 90 s per page / 5 min total, three tries before a release is blocked.
+- Publish with `node scripts/desktop-updates/publish.cjs PLAN hotfix-private.pem OUTPUT` (`keyId` `mufc-lax-20261221`, `coreVersion` `3.0.0`, `bundledRoot` = `app-source/web`), upload to `/desktop-updates/stable/3.0.0/` (files first, then `manifest.json`). Renew the manifest before it expires.

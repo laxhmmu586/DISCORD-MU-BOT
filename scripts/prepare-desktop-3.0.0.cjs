@@ -16,7 +16,11 @@ const fs = require('node:fs'), path = require('node:path'), assert = require('no
   // Each Core version reads its own signed update feed.
   const feed = path.join(source, 'update-config.json'), feedText = fs.readFileSync(feed, 'utf8');
   assert.equal(feedText.split('/desktop-updates/stable/2.3.0/').length, 2, '2.3.0 update feed not found');
-  fs.writeFileSync(feed, feedText.replace('/desktop-updates/stable/2.3.0/', '/desktop-updates/stable/' + version + '/')); result.changed.push('update-config.json');
+  fs.writeFileSync(feed, feedText.replace('/desktop-updates/stable/2.3.0/', '/desktop-updates/stable/' + version + '/')); if (!result.changed.includes('update-config.json')) result.changed.push('update-config.json');
+  // First Core after 2.3.0: 93-day signed manifests and a more patient hotfix health check.
+  require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, 'desktop-updates/relax-update-limits.cjs'),
+    path.join(source, 'src/updates/integration.cjs'), path.join(source, 'web/desktop-update.js'), path.join(source, 'src/updates/updater.cjs')], { stdio: 'inherit' });
+  result.changed.push('src/updates/integration.cjs', 'web/desktop-update.js', 'src/updates/updater.cjs');
   const pkg = path.join(source, 'package.json');
   fs.writeFileSync(pkg, JSON.stringify({ ...JSON.parse(fs.readFileSync(pkg, 'utf8')), version }, null, 2) + '\n'); result.changed.push('package.json');
   const target = path.join(release, 'resources/app.asar'); await asar.createPackage(source, target);
