@@ -1336,7 +1336,10 @@ const client =
       GatewayIntentBits.GuildMessages,
 
       GatewayIntentBits.MessageContent
-    ]
+    ],
+
+    // Drop cached Discord messages older than 30 minutes every hour so memory stays flat.
+    sweepers: { messages: { interval: 3600, lifetime: 1800 } }
   });
 
 // ===============================
