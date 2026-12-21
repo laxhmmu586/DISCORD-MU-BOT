@@ -994,6 +994,8 @@ final class ScheduleModel: ObservableObject {
     @Published var status = "Checking schedule access…"
     @Published private(set) var loaded = false
     @Published private(set) var historyMonth = ""
+    /// "2027-01" while the grid is scrolled into another month (the title follows it, as on the web).
+    @Published var visibleMonth = ""
     @Published private(set) var previewSelf = false
     @Published private(set) var undoing = false
     @Published var busy = false
@@ -2159,6 +2161,7 @@ struct SchedContent: View {
 
     private var monthTitle: String {
         if !model.historyMonth.isEmpty { return SchedDates.monthYear(model.historyMonth + "-01") }
+        if !model.visibleMonth.isEmpty { return SchedDates.monthYear(model.visibleMonth + "-01") }
         return SchedDates.monthYear(model.dates.first ?? SchedDates.today)
     }
 
@@ -2297,6 +2300,11 @@ private enum SchedRow: Identifiable {
     }
 }
 
+private struct SchedGridOffsetKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
 struct SchedTable: View {
     @ObservedObject var model: ScheduleModel
     let nameWidth: CGFloat = 100
@@ -2371,6 +2379,9 @@ struct SchedTable: View {
                     }
                 }
                 .padding(.bottom, 6)
+                .background(GeometryReader { proxy in
+                    Color.clear.preference(key: SchedGridOffsetKey.self, value: -proxy.frame(in: .named("schedGrid")).minX)
+                })
                 .overlay(alignment: .topLeading) {
                     if let index = todayIndex {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -2383,6 +2394,14 @@ struct SchedTable: View {
                             .allowsHitTesting(false)
                     }
                 }
+            }
+            .coordinateSpace(name: "schedGrid")
+            .onPreferenceChange(SchedGridOffsetKey.self) { offset in
+                // The first column in view decides the month, like the web's phone view.
+                guard !dates.isEmpty else { return }
+                let index = min(dates.count - 1, max(0, Int((offset + 0.5) / dayWidth)))
+                let month = String(dates[index].prefix(7))
+                if model.visibleMonth != month { model.visibleMonth = month }
             }
         }
         .padding(.vertical, 4)
