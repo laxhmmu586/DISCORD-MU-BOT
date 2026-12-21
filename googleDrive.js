@@ -1,5 +1,5 @@
 const { boardingState, boardingSheetGid, boardingFlight, normalizeBoardingFlight, assertBoardingFlight, emergencyNbrdFlight, emergencyNbrdDetail, tagEmergencyNbrd, serializeEmergencyNbrd, bindBoardingOperation } = require('./boardingContext');
-const { google } = require('googleapis');
+const { google } = require('./googleLite');
 const { Readable } = require('stream');
 const fs = require('fs/promises');
 const path = require('path');

@@ -4,7 +4,7 @@ function driveError(error){
  if(/insufficient.*permission|insufficient.*scope|ACCESS_TOKEN_SCOPE_INSUFFICIENT/i.test(message)||error?.response?.data?.error?.errors?.some(e=>e.reason==='insufficientPermissions'))return 'Google Drive permission is missing. Authorize the archive upload account for Drive, then retry.';
  return message;
 }
-function createPbbDrive({env=process.env,google=require('googleapis').google}={}){
+function createPbbDrive({env=process.env,google=require('../../googleLite').google}={}){
  let client,authMode;
  function getClient(){
   if(client)return client;
