@@ -1053,7 +1053,7 @@ private final class ReportModel: ObservableObject {
 // MARK: - Look (report-admin.css + services.css at 390 px, with the app's overrides)
 
 private func reportArial(_ size: CGFloat, bold: Bool = false) -> Font {
-    .custom(bold ? "Arial-BoldMT" : "ArialMT", size: size)
+    .custom(bold ? "Arial-BoldMT" : "ArialMT", fixedSize: size)
 }
 
 private func reportAlpha(_ byte: UInt8) -> Double { Double(byte) / 255 }
@@ -1081,7 +1081,7 @@ private struct ReportTable<Extra: View>: View {
         var natural = headers.indices.map { column -> CGFloat in
             let head = ReportMeasure.width(headers[column].uppercased(), size: 11, bold: true, tracking: 0.8)
             let cells = rows.map { ReportMeasure.width($0[column], size: 12, bold: false) }.max() ?? 0
-            return min(200, max(head, cells)) + 20
+            return min(200, max(head, cells)) + 24
         }
         if extraHeader != nil { natural.append(extraWidth) }
         let total = natural.reduce(0, +)

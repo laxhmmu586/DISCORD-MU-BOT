@@ -2113,7 +2113,7 @@ private final class LBSModel: ObservableObject {
 // MARK: - Look (cbs.html + cbs-report.css + the app's mufc-lbs rules at 390 px)
 
 private enum LBSStyle {
-    static func arial(_ size: CGFloat) -> Font { .custom("Arial-BoldMT", size: size) }
+    static func arial(_ size: CGFloat) -> Font { .custom("Arial-BoldMT", fixedSize: size) }
     static func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight) }
     static let ink = Color.css(0x0f1f44)
     static let blue = Color.css(0x1d5fb4)
@@ -2129,7 +2129,8 @@ private struct LBSArt: View {
     var size: CGFloat
 
     var body: some View {
-        AsyncImage(url: LBSStyle.icon(name)) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
+        // Cached (SchedImages), so the icons are already there while the menu slides in.
+        SchedImage(url: LBSStyle.icon(name))
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }
@@ -2546,11 +2547,13 @@ struct NativeLBSView: View {
         .offset(y: height * 0.46)
     }
 
+    /// The menu stays in place off screen and slides in as a whole (icons included).
     @ViewBuilder private func drawer(_ proxy: GeometryProxy) -> some View {
         let width = min(proxy.size.width * 0.78, 300)
         if menuOpen {
             Color.css(0x0a1e44, 0.3).ignoresSafeArea().onTapGesture { setMenu(false) }.transition(.opacity)
-            VStack(alignment: .leading, spacing: 6) {
+        }
+        VStack(alignment: .leading, spacing: 6) {
                 Text("LAKE").font(.system(size: 28, weight: .black)).tracking(2).foregroundColor(.css(0x0f2b55)).padding(.leading, 16).padding(.top, 20)
                 Text("BAGGAGE OPERATIONS").font(.system(size: 12, weight: .heavy)).tracking(2).foregroundColor(.css(0x56688a)).padding(.leading, 16).padding(.bottom, 14)
                 section("Open Case", "open-cases-tab", on: model.tool == nil && model.section == .open) { model.show(.open) }
@@ -2570,8 +2573,9 @@ struct NativeLBSView: View {
                 .fill(LinearGradient(colors: [Color.css(0xf7faff), Color.css(0xeaf1fc)], startPoint: .top, endPoint: .bottom))
                 .shadow(color: Color.css(0x0a1e44, 0.22), radius: 20, x: 14, y: 0).ignoresSafeArea())
             .gesture(DragGesture(minimumDistance: 30).onEnded { if $0.translation.width < -60 { setMenu(false) } })
-            .transition(.move(edge: .leading))
-        }
+            .offset(x: menuOpen ? 0 : -(width + 40))
+            .allowsHitTesting(menuOpen)
+            .accessibilityHidden(!menuOpen)
     }
 
     private func section(_ title: String, _ art: String, on: Bool = false, action: @escaping () -> Void) -> some View {
@@ -3627,7 +3631,7 @@ private struct LBSRecordsCard: View {
         return VStack(alignment: .leading, spacing: 8) {
             ScrollView(.horizontal, showsIndicators: false) {
                 Text(record.text.isEmpty ? "No saved record yet." : record.text)
-                    .font(.custom("Courier New", size: 12)).foregroundColor(.css(0x32e65c)).textSelection(.enabled)
+                    .font(.custom("Courier New", fixedSize: 12)).foregroundColor(.css(0x32e65c)).textSelection(.enabled)
                     .fixedSize().padding(14)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

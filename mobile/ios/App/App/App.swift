@@ -739,7 +739,7 @@ struct NativeFlightsView: View {
         let shape = RoundedRectangle(cornerRadius: 27, style: .continuous)
         return VStack(alignment: .leading, spacing: 0) {
             Text(flight.flightNo)
-                .font(.custom("Arial-BoldMT", size: min(max(width * 0.135, 46), 68)).weight(.heavy))
+                .font(.custom("Arial-BoldMT", fixedSize: min(max(width * 0.135, 46), 68)).weight(.heavy))
                 .tracking(-1.5)
                 .foregroundColor(.white)
                 .lineLimit(1)
