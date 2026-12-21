@@ -18,7 +18,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 > 先 `git fetch`，切到 main 并更新到最新，从 main 开新分支，看这一节和 `git log`，不要重做已完成的页面。每做完一步就更新这一节并推送。
 
 ### 分支和 PR
-- 每项工作从最新的 main 开一个新分支（最近的：`claude/lbs-native-rest`、`claude/native-next`）。PR #2035–#2061 已合并到 main。继续前用 `gh pr list` 看有没有开着的 PR。
+- 每项工作从最新的 main 开一个新分支（最近的：`claude/lbs-native-rest`、`claude/native-next`）。PR #2035–#2063 已合并到 main。继续前用 `gh pr list` 看有没有开着的 PR。
 - 每次推送到有 PR 的分支，GitHub Actions「iOS app (MUFC)」都会在云端 Mac 上自动编译检查（不需要自己的 Mac）：`gh run list --workflow ios-app.yml --branch <分支>`，失败时看 `gh run view <id> --log-failed | grep error:`。
 
 ### 原生页面（SwiftUI，代码在 `mobile/ios/App/App/`）
@@ -27,7 +27,8 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - **其他还不是原生的页面**：Emergency Boarding、CBS 扫描、Wrong Baggage、Lounge、Request、Feedback、Home、Attendance、My Approvals、HR、QA、Info、Contact、Uniform、Admin、HAS Form、PBB。
 
 ### 下一步
-- **TestFlight build 149（2026-12-21，main `54e2b095`，PR #2061）**：原生登录页和 Profile、Schedule 点格子直接选班次字母、Briefing 三个弹窗玻璃风格，加上 build 142 及之前的全部内容。都还没在真机上试过。
+- **TestFlight build 152（2026-12-21，main `c35c2f4b`，PR #2063）**：Face ID 锁屏改成 Lake Horizon 样式，加上 build 149 的全部内容。还没在真机上试过。
+- TestFlight build 149（2026-12-21，main `54e2b095`，PR #2061）：原生登录页和 Profile、Schedule 点格子直接选班次字母、Briefing 三个弹窗玻璃风格，加上 build 142 及之前的全部内容。都还没在真机上试过。
 - TestFlight build 142（2026-12-21，main `d542d6a8`，PR #2053）：原生 PIR 表单（AHL 和 DPR）、Schedule 标题跟着滑到的月份变、日期表头每月不同底色。
 - TestFlight build 136（2026-12-21，main `2531f6e0`）：Briefing 玻璃按钮、Report 表格不折行、LBS 侧栏图标。
 - TestFlight build 134（2026-12-21，main `c26ecc28`）：原生 BOX。
@@ -36,6 +37,9 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - 没做：下面「其他还不是原生的页面」。
 - 发版：`gh workflow run ios-app.yml --ref main -f version=1.0.0 -f upload=true`（构建号自动加 1）。
 - 网站（`has/public`）的 Schedule 改动已经部署。
+
+### build 152（2026-12-21，main `c35c2f4b`，PR #2063）
+- Face ID 锁屏（`AppLockView`，App.swift）照用户给的 Lake Horizon 设计：夜空、玻璃盾牌和湖面是从设计 SVG 用 Chrome 渲染成的图片（`Assets.xcassets/LockHorizon`，1290×2700）；MUFC、Internal Access Only 和「Unlock with Face ID」胶囊按钮是原生画的，按设计 430×900 的坐标放（铺满屏幕时按比例缩放）。
 
 ### build 149（2026-12-21，main `54e2b095`，PR #2061）
 - 登录页（`login.html` MUFC 和 `has-login.html` HAS）是原生的（`NativeLogin.swift`）：外观照网页；登录仍在后面的网页里完成（填网页的输入框再提交），所以网页的登录状态和 Face ID 提示照旧。网页上的 Face ID 按钮去掉了，改成原生按钮。
