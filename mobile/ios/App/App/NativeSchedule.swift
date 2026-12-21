@@ -994,6 +994,8 @@ final class ScheduleModel: ObservableObject {
     @Published var status = "Checking schedule access…"
     @Published private(set) var loaded = false
     @Published private(set) var historyMonth = ""
+    /// "2027-01" while the grid is scrolled into another month (the title follows it, as on the web).
+    @Published var visibleMonth = ""
     @Published private(set) var previewSelf = false
     @Published private(set) var undoing = false
     @Published var busy = false
@@ -2159,6 +2161,7 @@ struct SchedContent: View {
 
     private var monthTitle: String {
         if !model.historyMonth.isEmpty { return SchedDates.monthYear(model.historyMonth + "-01") }
+        if !model.visibleMonth.isEmpty { return SchedDates.monthYear(model.visibleMonth + "-01") }
         return SchedDates.monthYear(model.dates.first ?? SchedDates.today)
     }
 
@@ -2297,6 +2300,17 @@ private enum SchedRow: Identifiable {
     }
 }
 
+/// Each month's date headings get their own tint (schedule-glass.css has the same colors).
+func schedMonthTint(_ date: String) -> Color {
+    let tints: [UInt32] = [0xe8f1ff, 0xfde8ef, 0xe6f7ee, 0xfff4dc, 0xefe9ff, 0xe3f6f8, 0xffece3, 0xeef6e0, 0xe9eefc, 0xfff0e0, 0xf3ece6, 0xfbe9e9]
+    return Color.css(tints[max(0, min(11, SchedDates.month(date) - 1))])
+}
+
+private struct SchedGridOffsetKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
 struct SchedTable: View {
     @ObservedObject var model: ScheduleModel
     let nameWidth: CGFloat = 100
@@ -2353,7 +2367,7 @@ struct SchedTable: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 0) {
-                        ForEach(dates, id: \.self) { date in dayHead(date).frame(width: dayWidth, height: headHeight) }
+                        ForEach(dates, id: \.self) { date in dayHead(date).frame(width: dayWidth, height: headHeight).background(schedMonthTint(date)) }
                     }
                     ForEach(items) { row in
                         switch row {
@@ -2371,6 +2385,9 @@ struct SchedTable: View {
                     }
                 }
                 .padding(.bottom, 6)
+                .background(GeometryReader { proxy in
+                    Color.clear.preference(key: SchedGridOffsetKey.self, value: -proxy.frame(in: .named("schedGrid")).minX)
+                })
                 .overlay(alignment: .topLeading) {
                     if let index = todayIndex {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -2383,6 +2400,14 @@ struct SchedTable: View {
                             .allowsHitTesting(false)
                     }
                 }
+            }
+            .coordinateSpace(name: "schedGrid")
+            .onPreferenceChange(SchedGridOffsetKey.self) { offset in
+                // The first column in view decides the month, like the web's phone view.
+                guard !dates.isEmpty else { return }
+                let index = min(dates.count - 1, max(0, Int((offset + 0.5) / dayWidth)))
+                let month = String(dates[index].prefix(7))
+                if model.visibleMonth != month { model.visibleMonth = month }
             }
         }
         .padding(.vertical, 4)

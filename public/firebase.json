@@ -220,7 +220,7 @@
         ]
       },
       {
-        "source": "/{240.html,contact-form.html,cbs-form.html,pir-form.html,aviation-glass.css,transit-240.css,transit-240-restore.css}",
+        "source": "/{240.html,contact-form.html,cbs-form.html,pir-form.html,pir-damage.html,aviation-glass.css,transit-240.css,transit-240-restore.css}",
         "headers": [
           {
             "key": "Cache-Control",
