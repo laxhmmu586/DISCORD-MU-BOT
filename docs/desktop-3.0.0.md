@@ -31,3 +31,22 @@ The 2.3.0 signing material (Windows certificate `0CD6CA05…` and Ed25519 keys u
 - No Windows certificate pin. A Core installer is accepted when its SHA-256 matches the Ed25519-signed manifest, checked before MUFC closes and again by the helper right before it runs the EXE.
 - `relax-update-limits.cjs` is applied: manifests may stay valid 93 days, hotfix health check 90 s per page / 5 min total, three tries before a release is blocked.
 - Publish with `node scripts/desktop-updates/publish.cjs PLAN hotfix-private.pem OUTPUT` (`keyId` `mufc-lax-20261221`, `coreVersion` `3.0.0`, `bundledRoot` = `app-source/web`), upload to `/desktop-updates/stable/3.0.0/` (files first, then `manifest.json`). Renew the manifest before it expires.
+
+## Hotfixes (3.0.0)
+
+Every hotfix is applied to the bundled 3.0.0 web files, so `scripts/desktop-3.0.0/hotfix.cjs` keeps the edits of all earlier ones. A new Core version must include them too.
+
+| Sequence | ID | Signed | Manifest expires | Uploaded | Changes |
+| --- | --- | --- | --- | --- | --- |
+| 2 | `3.0.0-1-flight-card-standby-columns` | 2026-12-21 | 2027-03-24 | not yet (2026-12-21) | Select Your Flight: "Arrival Time Record" and "Gate Lead Control Sheet" buttons removed (`flights.html` no longer loads `flight-briefing.js`). Forms, STANDBY LIST: Name 35 %, Ticket number 25 %, Class 8 %, Time 9 %, Remarks the rest; still one A4 page. |
+
+Until the upload, /desktop-updates/stable/3.0.0/manifest.json returns 404 and clients stay on the bundled 3.0.0. Sequence 1 was only signed locally as a test; after sequence 2 is uploaded the next one is 3.
+
+Next hotfix: extract the installed 3.0.0 `resources/app.asar`, add the edit to `hotfix.cjs` and give it a new `ID`, then
+
+```
+node scripts/desktop-3.0.0/hotfix.cjs <app-source>/web <new output dir>
+node scripts/desktop-updates/publish.cjs PLAN "%USERPROFILE%\Documents\MUFC-Release-Key-20261221\hotfix-private.pem" <feed dir>
+```
+
+with `hotfix: {id, root: <output dir>/web, files}` as printed by `hotfix.cjs`. Clients check at startup and every 15 minutes, and switch only on the login or flight-selection page after 30 idle seconds.
