@@ -49,3 +49,11 @@ body[data-workspace-page=schedule].workspace-glass{background:linear-gradient(18
 .schedule-shell .schedule-mobile-ribbon-frame .team-week-table thead th>span:not([class]){display:block;line-height:20px}
 .team-week-table tbody th .team-week-nickname{font-size:12px;max-width:55px}
 }
+/* Month title and its buttons share one row (managers have more buttons, so theirs may wrap). */
+@media(max-width:600px){
+.team-week-heading:has(#schedule-add-edit-tab){flex-wrap:wrap}
+.team-week-heading:not(:has(#schedule-add-edit-tab)){flex-wrap:nowrap;gap:6px}
+.team-week-heading:not(:has(#schedule-add-edit-tab))>strong{flex:1 1 auto;min-width:0;width:auto;font-size:clamp(18px,5.7vw,23px)!important;white-space:nowrap}
+.team-week-heading:not(:has(#schedule-add-edit-tab)) .schedule-header-actions{flex:none;flex-wrap:nowrap;width:auto;gap:6px}
+.schedule-shell .team-week-heading:not(:has(#schedule-add-edit-tab)) .schedule-rules-button{padding:0 11px}
+}

@@ -2069,8 +2069,12 @@ struct SchedContent: View {
             } else {
                 if model.data?.employeeId.isEmpty == false { SchedQuickAccess(model: model) }
                 notices
-                titleRow
-                actionRow
+                if oneRow {
+                    HStack(spacing: 6) { titleRow; actionButtons }
+                } else {
+                    titleRow
+                    HStack(spacing: 8) { Spacer(minLength: 0); actionButtons }
+                }
                 if !model.status.isEmpty {
                     Text(model.status)
                         .font(SchedStyle.font(13)).foregroundColor(SchedStyle.muted)
@@ -2117,11 +2121,16 @@ struct SchedContent: View {
         return SchedDates.monthYear(model.dates.first ?? SchedDates.today)
     }
 
+    /// Title and buttons share one row; managers and history months have more buttons.
+    private var oneRow: Bool {
+        model.data?.canEdit != true && !model.previewSelf && model.historyMonth.isEmpty
+    }
+
     private var titleRow: some View {
         HStack(spacing: 8) {
             WebVersionTitle(nav: nav) {
                 Text(model.data == nil ? "Schedule" : monthTitle)
-                    .font(SchedStyle.font(25, .bold))
+                    .font(SchedStyle.font(oneRow ? 22 : 25, .bold))
                     .foregroundColor(SchedStyle.heading)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -2155,9 +2164,8 @@ struct SchedContent: View {
         }
     }
 
-    private var actionRow: some View {
-        HStack(spacing: 8) {
-            Spacer(minLength: 0)
+    private var actionButtons: some View {
+        HStack(spacing: oneRow ? 6 : 8) {
             if let inbox = model.inbox {
                 Button { model.showInbox() } label: {
                     SchedImage(url: schedURL("/assets/home-icon-status-" + (inbox.pending > 0 ? "pending" : "ok") + "-v1.webp"))
@@ -2189,6 +2197,7 @@ struct SchedContent: View {
             }
             .buttonStyle(.plain)
         }
+        .fixedSize()
     }
 }
 
