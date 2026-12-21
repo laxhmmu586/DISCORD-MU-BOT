@@ -161,3 +161,20 @@ body:has(.timeline) .timeline.a1-timeline.is-dragging{cursor:grabbing}
 body:has(.timeline) .timeline.a1-timeline.is-dragging .node{transition:none!important}
 .timeline.a1-timeline .a1-rail{margin:0 -24px!important}
 .timeline.a1-timeline .node[data-status="pending"] .node-value::after{content:none!important;display:none!important}
+/* WARNING sits in the open space on the right, between the Telex card and the timeline. */
+body:has(.timeline) .hero>#warning-action{position:absolute!important;left:auto!important;right:clamp(56px,8vw,170px)!important;top:clamp(140px,21vh,250px)!important;margin:0!important;z-index:5}
+/* Timeline cards use the supplied A1 glass frames: green when done or waiting, yellow for issues, red for errors.
+   The frame SVG is 148x169 with the card face at 6,5 136x151, so ::before overhangs the card by that much; the
+   lower part of the SVG is its own reflection glow. -webkit-box-reflect mirrors the bottom-row cards on the floor. */
+.timeline.a1-timeline .node{isolation:isolate;border:0!important;background:none!important;box-shadow:none!important}
+.timeline.a1-timeline .node.node::before{content:""!important;display:block!important;position:absolute!important;z-index:-1;left:-4.41%;top:-3.31%;width:108.82%;height:111.92%;background:url("/assets/a1/frame-green.svg") center/100% 100% no-repeat!important;pointer-events:none;border:0!important;border-radius:0!important;box-shadow:none!important;opacity:1!important;transform:none!important;animation:none!important;clip-path:none!important;mask:none!important;-webkit-mask:none!important;inset:auto!important;left:-4.41%!important;top:-3.31%!important;width:108.82%!important;height:111.92%!important}
+.timeline.a1-timeline .node.node:is([data-status="issue"],[data-status="locked"])::before{background-image:url("/assets/a1/frame-yellow.svg")!important}
+.timeline.a1-timeline .node.node:is([data-status="error"],[data-status="fail"])::before{background-image:url("/assets/a1/frame-red.svg")!important}
+.timeline.a1-timeline .node.node[data-status="pending"]::before{filter:saturate(.55) brightness(.9)}
+.timeline.a1-timeline .node .node-led{display:none!important}
+.timeline.a1-timeline .node:not([data-timeline-side="top"]){-webkit-box-reflect:below 10px linear-gradient(transparent 52%,#ffffff40)!important}
+.timeline.a1-timeline .node:focus-visible{box-shadow:0 0 0 2px #9cf5ff!important;border-radius:16px!important}
+body:has(.timeline) .timeline.a1-timeline{padding-bottom:clamp(60px,8vh,96px)!important}
+.timeline.a1-timeline .node.node{clip-path:none!important;-webkit-clip-path:none!important;mask:none!important;-webkit-mask:none!important;border-radius:16px!important}
+.timeline.a1-timeline .a1-rail{margin:0 calc(-1 * var(--a1-inset,24px))!important}
+.timeline.a1-timeline .node:is([data-status="error"],[data-status="fail"]) .node-value{background:#ff4d6d!important;box-shadow:0 0 12px #ff365d88!important}

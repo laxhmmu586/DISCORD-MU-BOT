@@ -37,7 +37,7 @@ const EDITS = {
       + "  return /<\\/head>/i.test(html) ? html.replace(/<\\/head>/i, look + '</head>') : html + look;"],
   ],
 };
-const ADDED = ['web/desktop-a1.css', 'web/desktop-a1.js', 'web/assets/a1/lake-background.webp', 'web/assets/a1/mufc-logo-light.png'];
+const ADDED = ['web/desktop-a1.css', 'web/desktop-a1.js', 'web/assets/a1/lake-background.webp', 'web/assets/a1/mufc-logo-light.png', 'web/assets/a1/frame-green.svg', 'web/assets/a1/frame-yellow.svg', 'web/assets/a1/frame-red.svg'];
 const REPLACED = { 'assets/MUFC.png': 'assets/MUFC.png', 'assets/MUFC-clean-v3.ico': 'assets/MUFC.ico' };
 
 function apply(source, hotfixDir) {
