@@ -35,7 +35,7 @@ struct CapacitorApp: App {
                     }
                     if nav.showsTabs {
                         MUFCTabBar(nav: nav)
-                            .padding(.horizontal, 16)
+                            .padding(.horizontal, 12)
                             .padding(.bottom, 6)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
@@ -352,6 +352,36 @@ final class WebNavigator: ObservableObject {
         load(path: tab.path)
     }
 
+    /// Today's flights to choose from when SCAN is tapped before a flight was picked.
+    @Published var scanFlights: [[String: Any]] = []
+    private var openingScan = false
+
+    /// The SCAN button: Boarding for the picked flight. With none picked yet, today's only
+    /// flight is taken; with several the person chooses; with none Flights opens.
+    func openScan() {
+        webVersionPath = nil
+        if NativeSession.flight != nil || !NativeAuth.shared.hasSession {
+            load(path: "/scan.html")
+            return
+        }
+        guard !openingScan else { return }
+        openingScan = true
+        Task { @MainActor in
+            let response = try? await NativeAPI.request("/flights")
+            openingScan = false
+            let flights = (response?.object["flights"] as? [[String: Any]] ?? []).filter {
+                NativeSession.flightNumbers.contains($0["flightNo"] as? String ?? "") && $0["flightDate"] as? String == NativeSession.today
+            }
+            if flights.count > 1 { scanFlights = flights } else if let only = flights.first { scan(only) } else { load(path: "/flights.html") }
+        }
+    }
+
+    func scan(_ flight: [String: Any]) {
+        scanFlights = []
+        NativeSession.select(flight)
+        load(path: "/scan.html")
+    }
+
     // MARK: Native pages
 
     /// The native page being shown (its site path, e.g. /flights.html). The web view is not
@@ -481,50 +511,124 @@ final class WebNavigator: ObservableObject {
 
 struct AppTab: Identifiable {
     let title: String
-    let icon: String
+    let icon: TabIcon.Kind
     let path: String
     let matches: [String]
     var id: String { path }
 
     static let all = [
-        AppTab(title: "Flights", icon: "airplane", path: "/flights.html", matches: ["/flights.html", "/flights"]),
-        AppTab(title: "Briefing", icon: "list.clipboard", path: "/briefing", matches: ["/briefing", "/briefing.html"]),
-        AppTab(title: "Schedule", icon: "calendar.day.timeline.left", path: "/schedule.html", matches: ["/schedule.html", "/schedule"]),
-        AppTab(title: "Read & Sign", icon: "signature", path: "/read-sign", matches: ["/read-sign", "/read-sign.html"]),
-        AppTab(title: "LBS", icon: "suitcase.fill", path: "/cbs.html", matches: ["/cbs.html", "/cbs", "/lbs", "/lbs.html"])
+        AppTab(title: "Flights", icon: .flights, path: "/flights.html", matches: ["/flights.html", "/flights", "/index.html", "/index"]),
+        AppTab(title: "Briefing", icon: .briefing, path: "/briefing", matches: ["/briefing", "/briefing.html"]),
+        AppTab(title: "Schedule", icon: .schedule, path: "/schedule.html", matches: ["/schedule.html", "/schedule"]),
+        AppTab(title: "LBS", icon: .lbs, path: "/cbs.html", matches: ["/cbs.html", "/cbs", "/lbs", "/lbs.html"])
     ]
+    static let scanPaths = ["/scan.html", "/scan", "/m-board.html", "/m-board"]
 }
 
-/// Floating glass tab bar.
+/// The line icons of the owner's tab bar design (MUFC-B-Glass-Tab-Bar.svg), centred on 0,0.
+struct TabIcon: Shape {
+    enum Kind { case flights, briefing, scan, schedule, lbs }
+    let kind: Kind
+
+    func path(in rect: CGRect) -> Path {
+        // 52 design points across, the widest icon (SCAN) with its line.
+        let s = min(rect.width, rect.height) / 52
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.midX + x * s, y: rect.midY + y * s) }
+        var path = Path()
+        func line(_ points: [(CGFloat, CGFloat)]) {
+            path.move(to: p(points[0].0, points[0].1))
+            for point in points.dropFirst() { path.addLine(to: p(point.0, point.1)) }
+        }
+        func box(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) {
+            path.addRoundedRect(in: CGRect(origin: p(x, y), size: CGSize(width: w * s, height: h * s)), cornerSize: CGSize(width: 4 * s, height: 4 * s))
+        }
+        switch kind {
+        case .flights:
+            line([(-21, 2), (-5, -3), (2, -21)])
+            path.addQuadCurve(to: p(7, -22), control: p(4, -24))
+            path.addLine(to: p(9, -5)); path.addLine(to: p(22, 1))
+            path.addQuadCurve(to: p(22, 5), control: p(25, 3))
+            for point in [(9, 7), (6, 22), (1, 22), (-4, 8), (-13, 11), (-19, 19), (-23, 17), (-19, 6)] as [(CGFloat, CGFloat)] {
+                path.addLine(to: p(point.0, point.1))
+            }
+            path.closeSubpath()
+        case .briefing:
+            box(-16, -19, 32, 40)
+            line([(-7, -19), (-7, -23), (7, -23), (7, -19)])
+            line([(-8, -9), (8, -9)]); line([(-8, 0), (8, 0)]); line([(-8, 9), (3, 9)])
+        case .scan:
+            line([(-25, -10), (-25, -22), (-13, -22)]); line([(13, -22), (25, -22), (25, -10)])
+            line([(25, 10), (25, 22), (13, 22)]); line([(-13, 22), (-25, 22), (-25, 10)])
+            line([(-14, -10), (-14, 10)]); line([(-7, -14), (-7, 14)]); line([(0, -8), (0, 8)])
+            line([(7, -14), (7, 14)]); line([(14, -10), (14, 10)])
+        case .schedule:
+            box(-19, -17, 38, 38)
+            line([(-9, -23), (-9, -11)]); line([(9, -23), (9, -11)]); line([(-19, -6), (19, -6)])
+            line([(-10, 5), (-4, 5)]); line([(4, 5), (10, 5)]); line([(-10, 13), (-4, 13)])
+        case .lbs:
+            box(-20, -15, 40, 34)
+            line([(-8, -15), (-8, -22), (8, -22), (8, -15)])
+            line([(-10, -14), (-10, 18)]); line([(10, -14), (10, 18)])
+        }
+        return path
+    }
+}
+
+/// Floating glass tab bar with the raised SCAN button in the middle (the owner's
+/// MUFC-B-Glass-Tab-Bar.svg: colours, icons and proportions). Without Schedule, LBS has the
+/// right half to itself, so SCAN stays in the middle.
 struct MUFCTabBar: View {
     @ObservedObject var nav: WebNavigator
 
-    private let selectedBlue = Color(red: 0.18, green: 0.45, blue: 0.78)
-    private let idleGray = Color(red: 0.36, green: 0.40, blue: 0.46)
+    private let ink = Color.css(0x182331)
+    private let blue = Color.css(0x1553a1)
+    private let height: CGFloat = 62
+    private let orb: CGFloat = 76
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(nav.visibleTabs) { tab in
+        let tabs = nav.visibleTabs
+        HStack(spacing: 0) {
+            half(Array(tabs.prefix(2)))
+            Color.clear.frame(width: orb + 2)
+            half(Array(tabs.dropFirst(2)))
+        }
+        .padding(.horizontal, 8)
+        .frame(height: height)
+        .background(glass)
+        // The design's orb sits 16 of 128 points above the bar's middle.
+        .overlay(scanButton.offset(y: -height * 16 / 128))
+        .environment(\.colorScheme, .light)
+        .animation(.easeOut(duration: 0.18), value: nav.currentPath)
+        .confirmationDialog("Scan which flight?", isPresented: Binding(get: { !nav.scanFlights.isEmpty }, set: { if !$0 { nav.scanFlights = [] } }),
+                            titleVisibility: .visible) {
+            ForEach(nav.scanFlights.indices, id: \.self) { index in
+                let flight = nav.scanFlights[index]
+                Button("\(flight["flightNo"] as? String ?? "") · \(flight["flightDate"] as? String ?? "")") { nav.scan(flight) }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    private func half(_ tabs: [AppTab]) -> some View {
+        HStack(spacing: 0) {
+            ForEach(tabs) { tab in
                 let selected = nav.isCurrent(tab)
                 Button { nav.open(tab) } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: tab.icon)
-                            .font(.system(size: 21, weight: .semibold))
-                            .symbolRenderingMode(.hierarchical)
-                            .frame(width: 30, height: 26)
+                    VStack(spacing: 3) {
+                        TabIcon(kind: tab.icon)
+                            .stroke(style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
+                            .frame(width: 27, height: 27)
                         Text(tab.title)
-                            .font(.system(size: 11, weight: selected ? .semibold : .medium))
+                            .font(.system(size: 11, weight: selected ? .bold : .semibold))
                             .lineLimit(1).minimumScaleFactor(0.8)
                     }
-                    .foregroundColor(selected ? selectedBlue : idleGray)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 9)
+                    .foregroundColor(selected ? blue : ink)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(
                         RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .fill(LinearGradient(colors: [Color(red: 0.89, green: 0.94, blue: 1.0),
-                                                          Color(red: 0.84, green: 0.91, blue: 0.99)],
-                                                 startPoint: .top, endPoint: .bottom))
-                            .shadow(color: Color.white.opacity(0.9), radius: 0, x: 0, y: 1)
+                            .fill(Color.css(0xb7dcff, 0.55))
+                            .padding(.vertical, 5)
+                            .padding(.horizontal, 2)
                             .opacity(selected ? 1 : 0)
                     )
                     .contentShape(Rectangle())
@@ -534,19 +638,55 @@ struct MUFCTabBar: View {
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
-        .padding(8)
-        .background(
-            ZStack {
-                RoundedRectangle(cornerRadius: 28, style: .continuous).fill(.ultraThinMaterial)
-                RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Color.white.opacity(0.72))
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .strokeBorder(LinearGradient(colors: [Color.white, Color.white.opacity(0.35)],
-                                                 startPoint: .top, endPoint: .bottom), lineWidth: 1)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var glass: some View {
+        ZStack {
+            Capsule().fill(.ultraThinMaterial)
+            Capsule().fill(Color.css(0xedf4ff, 0.5))
+            Capsule().fill(LinearGradient(stops: [
+                .init(color: .css(0xffffff, 0.79), location: 0), .init(color: .css(0xf2f8ff, 0.64), location: 0.22),
+                .init(color: .css(0xdce5f2, 0.77), location: 0.62), .init(color: .css(0xf4faff, 0.87), location: 1)
+            ], startPoint: .top, endPoint: .bottom))
+            Capsule().strokeBorder(LinearGradient(stops: [
+                .init(color: .css(0xffffff, 0.99), location: 0), .init(color: .css(0xffffff, 0.52), location: 0.43), .init(color: .css(0xe4f4ff, 0.92), location: 1)
+            ], startPoint: .top, endPoint: .bottom), lineWidth: 1.4)
+        }
+        .shadow(color: Color.css(0x1e3555, 0.24), radius: 11, x: 0, y: 7)
+    }
+
+    private var scanButton: some View {
+        let selected = AppTab.scanPaths.contains(nav.currentPath)
+        return Button { nav.openScan() } label: {
+            VStack(spacing: 2) {
+                TabIcon(kind: .scan)
+                    .stroke(style: StrokeStyle(lineWidth: 2.1, lineCap: .round, lineJoin: .round))
+                    .frame(width: 32, height: 32)
+                Text("SCAN").font(.system(size: 11.5, weight: .heavy))
             }
-        )
-        .shadow(color: Color(red: 0.10, green: 0.20, blue: 0.40).opacity(0.22), radius: 18, x: 0, y: 8)
-        .environment(\.colorScheme, .light)
-        .animation(.easeOut(duration: 0.18), value: nav.path)
+            .foregroundColor(blue)
+            .frame(width: orb, height: orb)
+            .background(
+                Circle().fill(RadialGradient(stops: [
+                    .init(color: .css(0xf3faff), location: 0), .init(color: .css(0xd7edff), location: 0.43), .init(color: .css(0xa7d8ff), location: 0.77),
+                    .init(color: .css(0xbcefff), location: 0.94), .init(color: .css(0xecffff), location: 1)
+                ], center: UnitPoint(x: 0.36, y: 0.23), startRadius: 0, endRadius: orb * 0.82))
+                .shadow(color: Color.css(0xd9faff, 0.7), radius: 4)
+                .shadow(color: Color.css(0x245b96, selected ? 0.5 : 0.26), radius: 8, x: 0, y: 4)
+            )
+            .overlay(Circle().strokeBorder(LinearGradient(stops: [
+                .init(color: .css(0xffffff), location: 0), .init(color: .css(0xeefcff, 0.9), location: 0.36),
+                .init(color: .css(0xa8e7ff, 0.93), location: 0.68), .init(color: .css(0xe5ffff), location: 1)
+            ], startPoint: .top, endPoint: .bottom), lineWidth: 1.8))
+            .overlay(Circle().inset(by: 3).stroke(LinearGradient(colors: [Color.white.opacity(0.65), Color.white.opacity(0), Color.white.opacity(0.75)],
+                                                                 startPoint: .top, endPoint: .bottom), lineWidth: 0.9))
+            .overlay(Circle().strokeBorder(blue.opacity(selected ? 0.55 : 0), lineWidth: 1.8))
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Scan boarding passes")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -659,10 +799,10 @@ final class NativeFlightsModel: ObservableObject {
         }
     }
 
-    /// Same as the web page: remember the flight for Boarding, then open the scanner.
-    func enterBoarding(_ flight: Flight) {
+    /// Remembers the flight (SCAN uses it too), then opens its Flight Control page.
+    func openDashboard(_ flight: Flight) {
         NativeSession.select(flight.raw)
-        WebNavigator.shared.load(path: "/scan.html")
+        WebNavigator.shared.load(path: "/index.html")
     }
 }
 
@@ -816,17 +956,17 @@ struct NativeFlightsView: View {
                 .tracking(3.4)
                 .foregroundColor(Self.hex(0xc1dcfc))
                 .padding(.top, 12)
-            Button { model.enterBoarding(flight) } label: {
-                Text("Enter Boarding")
+            Button { model.openDashboard(flight) } label: {
+                Text("Flight Control Dashboard")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(.white)
                     .shadow(color: Self.hex(0xb4e8ff, Self.a(0x47)), radius: 4.5)
                     .frame(maxWidth: .infinity, minHeight: 43)
-                    .background(EnterBoardingBackground())
+                    .background(FlightButtonBackground())
             }
             .buttonStyle(.plain)
             .padding(.top, 31)
-            .accessibilityLabel("Enter \(flight.flightNo) boarding")
+            .accessibilityLabel("\(flight.flightNo) Flight Control Dashboard")
             if showsTasks && !model.tasks.isEmpty {
                 HStack(spacing: 12) {
                     ForEach(model.tasks) { task in
@@ -1013,8 +1153,8 @@ private struct QuickTaskWave: Shape {
     }
 }
 
-/// Enter Boarding: dark glass capsule with a blue glowing rim (flights-glass.css).
-private struct EnterBoardingBackground: View {
+/// Flight Control Dashboard: dark glass capsule with a blue glowing rim (flights-glass.css).
+private struct FlightButtonBackground: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         shape.fill(LinearGradient(stops: [
@@ -1121,12 +1261,13 @@ struct FlightServiceIcon: Shape {
 
 /// Pages of the site that have a native SwiftUI version in the app.
 enum NativePage: Hashable {
-    case flights, boarding, bab, transit240, missFlight, cbsForm
+    case flights, dashboard, boarding, bab, transit240, missFlight, cbsForm
     case briefing, schedule, readSign, lbs, baggage, report, box, pirForm, profile
 
     init?(path: String) {
         switch path {
         case "/flights.html", "/flights": self = .flights
+        case "/index.html", "/index": self = .dashboard
         case "/scan.html", "/scan": self = .boarding
         case "/m-board.html", "/m-board": self = .bab
         case "/box.html", "/box": self = .box
@@ -1148,7 +1289,7 @@ enum NativePage: Hashable {
     /// Light pages (the pearl-white boarding and form pages) get dark status bar text.
     var isLight: Bool {
         switch self {
-        case .flights, .box: return false
+        case .flights, .dashboard, .box: return false
         default: return true
         }
     }
@@ -1161,6 +1302,7 @@ struct NativePageView: View {
     var body: some View {
         switch page {
         case .flights: NativeFlightsView(nav: nav)
+        case .dashboard: NativeDashboardView(nav: nav)
         case .boarding: NativeBoardingView(nav: nav)
         case .bab: NativeBABView(nav: nav)
         case .transit240: NativeTransit240View(nav: nav)

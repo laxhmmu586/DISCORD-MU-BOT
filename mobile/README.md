@@ -27,6 +27,15 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - **不在 App 里的页面（2026-12-21 用户要求去掉）**：Emergency Boarding（scan2 / m-board2）、Wrong Baggage、Lounge、Request、Feedback、Home、Attendance、My Approvals、HR、QA、Info、Contact、Uniform、Admin、HAS Form、PBB。`CapacitorView.swift` 的 `AppScope.excludedNames`：App 里打开这些地址会回到 Flights，网页里指向它们的链接也藏起来；点通知原来会去 Home / HAS Form 的，现在去 Flights。以后哪个页面做成原生了，再从这个列表里拿掉。
 
 ### 下一步
+- **SCAN 底部条和原生 Flight Control（2026-12-21，用户要求，还没合并、没发 TestFlight、没在真机上试过）**：
+  - 底部条（`MUFCTabBar`、`TabIcon`，App.swift）照用户的 `MUFC-B-Glass-Tab-Bar.svg`：Flights / Briefing / 中间凸起的 SCAN / Schedule / LBS，Read & Sign 去掉了。看不到 Schedule 的账号右半边只有 LBS，SCAN 仍在正中。SCAN 打开原生登机扫描；还没选航班时，今天只有一班就直接用，有几班先问，没有就去 Flights（`WebNavigator.openScan`）。
+  - 头像菜单（`AccountMenu`）：Read & Sign 在 Notifications 上面。iOS 16.4 起是 app 自己画的列表（popover），每一项都是一行；更旧的系统仍用系统菜单。
+  - Flights 卡片的 Enter Boarding 改成 Flight Control Dashboard，选中航班并打开原生 Flight Control（`/index.html`，`NativeDashboard.swift`；`index` 已从 `AppScope.excludedNames` 拿掉）。
+  - Flight Control：样式照用户的「4×4 Glass Matrix」图，背景图是 `Assets.xcassets/DashboardBackground`。**不要**那张图的底部条和 Telex Checklist（用户说没有这个 checklist）。右边只有在有没确认的告警时出现红色 WARNING。CKIN/NBRD、DUP BAG、DUP NAME 有记录时才多出方块。
+  - 数据和网页一样：`/dashboard-snapshot`、`/search?q=SY <航班>`（30 秒一次，加 `/sy-live-stream` 实时）、`/cbs-missing-bags`、`/warning-acknowledgements`、`/cbs-scan/nbrd-bns`、`/nextday-info/send`。判断规则是 `dashboard-core.js`：从 `public/public/index.html` 原样复制的函数，在 JavaScriptCore 里算，不加载网页。**改 index.html 的这些规则时要同步**，`test/nativeDashboardCore.test.js` 会检查两边是否一致。
+  - 点 NEXTDAY INFO 先看状态，再按 Send，确认后才发邮件。MISSING BAG 打开 LBS 的 Missing Bag Report。
+  - 这些接口要求 iPhone 是批准过的设备；只批准了 LBS 的 iPhone 会看到服务器的提示，要管理员在那台手机上登录一次。
+  - 没做：网页顶部的 Form（打印用的表格模板）和 Today Team（Briefing 里有 Today's Team）；Sales Report 在 Report 页面里。
 - **TestFlight build 162（2026-12-21，main `885062b`，PR #2068）**：Briefing Today's Team 长按拖人修好了（名字行的点按手势原来在拖动手势里面，SwiftUI 让里面的点按优先）。
 - **App 清理和原生化（2026-12-21，本 PR，还没在真机上试过）**：
   - 头像菜单是原生的（`AccountMenu`，NativeProfile.swift）：Logged in as、Profile、Change Password（原生弹窗，Firebase `accounts:update`，改完自动登出，和网页一样）、Notifications（打开 iPhone 设置 → MUFC）、Log Out（确认后 `WebNavigator.signOut()`：关掉这台 iPhone 的通知、Firebase 登出、回登录页，在一个站点地址的小页面里做）。Flights、LBS、Briefing、Schedule、Read & Sign、Profile 的头像和 Baggage、Report 的账号菜单都用它。
@@ -108,10 +117,10 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 ## App 里现在有什么
 
 ### 导航
-- **底部玻璃导航条（5 个）**：Flights / Briefing / Schedule / Read & Sign / LBS。不在排班表里的账号看不到 Schedule。
-- **原生页面（SwiftUI）**：Flights、登机扫描（/scan.html）、BAB（/m-board.html）、240、Miss FLT（/contact-form.html）、CBS Form、Read & Sign（/read-sign.html）、Report（/report.html）、Baggage（/baggage.html）。样子照各自网页版的手机尺寸 CSS 做（加上 app 的样式覆盖），功能、接口、请求内容和网页版一样。打开这些页面时 app **不加载网页**（`CapacitorView.swift` 的 `AppScopePlugin` 拦下，`WebNavigator.nativePath`）；**长按页面标题**切到网页版，离开再回来又是原生。代码：`App.swift`（Flights、路由 `NativePage`）、`NativeBoarding.swift`、`Native240.swift`、`NativeMissFlight.swift`、`NativeCBSForm.swift`、`NativeReadSign.swift`、`NativeReport.swift`、`NativeBaggage.swift`。
+- **底部玻璃导航条**：Flights / Briefing / SCAN（中间凸起）/ Schedule / LBS。不在排班表里的账号看不到 Schedule。Read & Sign 在头像菜单里。
+- **原生页面（SwiftUI）**：Flights、Flight Control（/index.html）、登机扫描（/scan.html）、BAB（/m-board.html）、240、Miss FLT（/contact-form.html）、CBS Form、Read & Sign（/read-sign.html）、Report（/report.html）、Baggage（/baggage.html）。样子照各自网页版的手机尺寸 CSS 做（加上 app 的样式覆盖），功能、接口、请求内容和网页版一样。打开这些页面时 app **不加载网页**（`CapacitorView.swift` 的 `AppScopePlugin` 拦下，`WebNavigator.nativePath`）；**长按页面标题**切到网页版，离开再回来又是原生。代码：`App.swift`（Flights、路由 `NativePage`）、`NativeBoarding.swift`、`Native240.swift`、`NativeMissFlight.swift`、`NativeCBSForm.swift`、`NativeReadSign.swift`、`NativeReport.swift`、`NativeBaggage.swift`。
   - **登录和取数据（`NativeBridge.swift`）**：登录还是在网站登录页。每个网站页面加载后把 Firebase 登录（uid + refresh token + 当前 workspace 账号）报给 app，refresh token 存在这台 iPhone 的钥匙串（不同步、不备份）。原生页面用它向 Firebase 换 ID token，再用 `NativeAPI.request` 直接请求 api.mufcapp.net，带同样的 Authorization / X-Workspace-Account，并用设备密钥签名（和 MUFC Desktop 一样）。退出登录或 token 失效就回登录页。新版第一次打开时 app 还没有登录，会先显示一次网页版 Flights 拿到登录。
-  - **选中的航班**：Flights 的 Enter Boarding 记住航班（`NativeSession`），登机扫描/BAB 的接口带 flightNo / flightDate；同时写进网页的 sessionStorage，切到网页版也知道航班。
+  - **选中的航班**：Flights 的 Flight Control Dashboard 记住航班（`NativeSession`），登机扫描/BAB 的接口带 flightNo / flightDate；同时写进网页的 sessionStorage，切到网页版也知道航班。
   - Flights：GET /flights（每 10 秒，下拉 = refresh=1），GET /briefing-api/quick-tasks（每 20 秒），没有 Jet Bridge 图标。
   - 登机扫描：相机读登机牌 PDF417（AVFoundation 和 Vision 两个识别器同时读，谁先读到用谁；相机自动放大，登机牌拿近也能对焦），NBRD 蜂窝、Check Total Nbrd、NBRD 表单、扫描失败排队重发（存在手机里，重启 app 也在）、实时状态（/cbs-scan/live-stream）。BOX 和 Emergency 还是网页。
   - BAB：Boarding / Infant、点 BN 标记登机、Refresh、清空当前航班（要确认）。
@@ -196,7 +205,8 @@ TestFlight → Internal Testing → 建组、加自己 → iPhone 装 TestFlight
 想重新看到首次登录的询问，要删掉 App 再从 TestFlight 装一次。
 
 ### 7. 提交审核要填的
-- **Privacy Policy URL**：`https://www.mufcapp.net/privacy.html`（本次已加，部署网站后生效）
+- **Support URL**：`https://www.mufcapp.net/support.html`（`public/public/support.html`，2026-12-21 已上线）
+- **Privacy Policy URL**：`https://www.mufcapp.net/privacy.html`（已上线，2026-12-21 加了旅客信息和数据存放位置；App Privacy 标签要和它一致）
 - **App Privacy（隐私标签）**：收集 → Contact Info（Name, Email）、Identifiers（User ID）、User Content（Photos, Other User Content）；全部「Linked to user」，用途「App Functionality」；**不用于追踪**。
 - **Category**：Business
 - **Age rating**：全部选 None
@@ -229,7 +239,7 @@ Demo account for review (demo data only):
   Password: <REVIEW ACCOUNT PASSWORD>
 
 Native features beyond the website:
-- Native tab bar navigation (Flights, Briefing, Schedule, Read & Sign, LBS) built in SwiftUI; the status bar follows each screen.
+- Native tab bar navigation (Flights, Briefing, Scan, Schedule, LBS) built in SwiftUI; the status bar follows each screen.
 - Face ID / passcode app lock: content is hidden in the app switcher and Face ID is required on launch and when returning after 30 seconds.
 - Face ID sign-in: after the first email/password sign-in the user can enable Face ID login; credentials are stored only in the iOS Keychain with biometric access control.
 - Native push notifications (APNs) for schedule approvals and new Read & Sign memos; permission is requested on first sign-in.
