@@ -205,8 +205,8 @@ TestFlight → Internal Testing → 建组、加自己 → iPhone 装 TestFlight
 想重新看到首次登录的询问，要删掉 App 再从 TestFlight 装一次。
 
 ### 7. 提交审核要填的
-- **Support URL**：`https://www.mufcapp.net/support.html`（`public/public/support.html`；部署网站后生效）
-- **Privacy Policy URL**：`https://www.mufcapp.net/privacy.html`（本次已加，部署网站后生效）
+- **Support URL**：`https://www.mufcapp.net/support.html`（`public/public/support.html`，2026-12-21 已上线）
+- **Privacy Policy URL**：`https://www.mufcapp.net/privacy.html`（已上线，2026-12-21 加了旅客信息和数据存放位置；App Privacy 标签要和它一致）
 - **App Privacy（隐私标签）**：收集 → Contact Info（Name, Email）、Identifiers（User ID）、User Content（Photos, Other User Content）；全部「Linked to user」，用途「App Functionality」；**不用于追踪**。
 - **Category**：Business
 - **Age rating**：全部选 None
