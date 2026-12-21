@@ -5,9 +5,9 @@
 ## What changes
 
 - **Flight Control dashboard.** The "Operations Overview" grid of square cards (2.1.10's `desktop-glass-v2`) is no longer loaded, so the original glass buttons on a timeline are back. `desktop-a1.js` lays them out: the bottom row on one luminous rail, MEAL ORDER above GD CHECK, INF TKT between FSC and NEXTDAY INFO, TKT above NET. Hidden cards (NBRD, INITIAL FLIGHT, BDT CHG, …) close up automatically when they appear or disappear.
-- **Cards** follow the supplied A1 SVGs (`MUFC-A1-Glass-Card`, `MUFC-A1-Timeline-Node`, `MUFC-A1-Glass-Timeline`): teal glass, light rim, mint underglow, mint check when done, mint number with underline for counts (CHD LIST, NBRD, …), amber for issues, dotted ring while pending.
-- **Background** everywhere the Shanghai photo was: `MUFC-A1-Optical-Lake-Background.svg`.
-- **Login** and **Select Your Flight** follow the supplied mock-up: glass login card with the MUFC wordmark, wide flight card (number and date | GATE | BDT | ETD, Enter Dashboard), glass REPORT / DA / NOTES / LBS buttons.
+- **Cards** follow the supplied A1 SVGs (`MUFC-A1-Glass-Card`, `MUFC-A1-Timeline-Node`, `MUFC-A1-Glass-Timeline`): teal glass, light rim, mint underglow, mint check when done, mint number for counts (CHD LIST, NBRD, …) and smaller times for CCL / CC / INITIAL FLIGHT, amber for issues, dotted ring while pending.
+- **Background** everywhere the Shanghai photo was: the supplied lake/light-wave image (`web/assets/a1/lake-background.webp`).
+- **Login** and **Select Your Flight** follow the supplied mock-ups: glass login card with the MUFC wordmark; flight card with number, spaced date, GATE / BDT / ETD and a glowing Enter Dashboard button. The REPORT / DA / NOTES / LBS buttons under it are hidden (they are in the top bar).
 - **Logo.** Window bar and top bars show the current MUFC wordmark (white version of `has/public/assets/mufc-logo-v1.png`). Window, taskbar, `MUFC.exe` and installer icon use the current MUFC app icon (same as the iOS app).
 - **Version** 3.0.0 (package.json and MUFC.exe file/product version). The client reads its own update feed, `/desktop-updates/stable/3.0.0/`.
 
