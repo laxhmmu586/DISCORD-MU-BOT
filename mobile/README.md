@@ -36,7 +36,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 ### 设计规则
 - 原生页面照网页版手机尺寸的 CSS 做（加上 `CapacitorView.swift` 里 `AppStyle` 对这个页面的覆盖）：颜色、字号、圆角、间距直接取网页样式，不加网页没有的东西。
 - 原生页面自己取数据（`NativeBridge.swift` 的 `NativeAPI.request`：Bearer token + X-Workspace-Account + 设备签名），接口和请求内容和网页版一样，不在后台加载网页。
-- **例外：Schedule 用玻璃设计**（用户给的设计图，代替「和网页一样」的规则；Briefing 和 LBS 仍照网页版）。app 在 `NativeSchedule.swift` 的 `SchedStyle` / `schedGlass`，手机网页（600 宽以下）在 `has/public/schedule-glass.css`，两边要同步；电脑网页不变。每个人的工号在头像和名字上方；月份标题和申请图标 / Rules / History 在同一行（经理按钮多，分两行）；排班表左右滑动，姓名列固定。改班、改日期、通知和账号菜单会切到网页版。
+- **例外：Schedule 用玻璃设计**（用户给的设计图，代替「和网页一样」的规则；Briefing 和 LBS 仍照网页版）。app 在 `NativeSchedule.swift` 的 `SchedStyle` / `schedGlass`，手机网页（600 宽以下）在 `has/public/schedule-glass.css`（没有顶部菜单行，左半边右滑打开侧栏：`schedule-glass.js`），两边要同步；电脑网页不变。每个人的工号在头像和名字上方；月份标题和申请图标 / Rules / History 在同一行（经理按钮多，分两行）；排班表左右滑动，姓名列固定。改班、改日期、通知和账号菜单会切到网页版。
 - 长按页面标题切到网页版（`WebVersionTitle`）。
 - Schedule 只有 lake@mu.com 能看到（服务器 `staffSchedule.js` 控制）。
 

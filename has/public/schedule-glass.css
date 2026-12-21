@@ -57,3 +57,10 @@ body[data-workspace-page=schedule].workspace-glass{background:linear-gradient(18
 .team-week-heading:not(:has(#schedule-add-edit-tab)) .schedule-header-actions{flex:none;flex-wrap:nowrap;width:auto;gap:6px}
 .schedule-shell .team-week-heading:not(:has(#schedule-add-edit-tab)) .schedule-rules-button{padding:0 11px}
 }
+/* No top menu row on phones: logo, bell and avatar only; the side menu opens with a swipe right. */
+@media(max-width:600px){
+body.workspace-glass.profile-page[data-workspace-page=schedule] .profile-topbar>.top-nav{display:none!important}
+body.workspace-glass.profile-page[data-workspace-page=schedule] .profile-topbar{grid-template-rows:auto!important;row-gap:0!important}
+body.workspace-glass.profile-page[data-workspace-page=schedule] .profile-sidebar{display:flex!important}
+body.workspace-glass.profile-page[data-workspace-page=schedule] .sidebar-scrim:not([hidden]){display:block!important}
+}
