@@ -1220,7 +1220,21 @@ final class ScheduleModel: ObservableObject {
         return ReportJSONParser.parse(response.body) ?? .object([])
     }
 
-    func load(quiet: Bool) async {
+    /// The last current-period answer, per signed-in user, in the app's Caches folder.
+    private static var cacheURL: URL? {
+        guard let uid = NativeAuth.shared.uid, !uid.isEmpty,
+              let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        let safe = uid.filter { $0.isLetter || $0.isNumber }
+        return folder.appendingPathComponent("schedule-" + safe + ".json")
+    }
+    private static func readCache() -> Data? { cacheURL.flatMap { try? Data(contentsOf: $0) } }
+    private static func writeCache(_ body: Data) {
+        guard let url = cacheURL else { return }
+        try? body.write(to: url, options: [.atomic, .completeFileProtection])
+    }
+
+    func load(quiet initialQuiet: Bool) async {
+        var quiet = initialQuiet
         loadRun += 1
         let run = loadRun
         menu = nil
@@ -1229,6 +1243,18 @@ final class ScheduleModel: ObservableObject {
             loaded = false
         }
         var answered = false
+        // The current schedule seen last time is shown at once from the phone; the server's
+        // copy then replaces it (usually the same, as the schedule rarely changes).
+        let cacheable = historyMonth.isEmpty && !previewSelf
+        if !quiet, data == nil, cacheable, let saved = Self.readCache(), let cached = ReportJSONParser.parse(saved),
+           cached["schemaVersion"]?.int == 2 {
+            sourceKey = SchedData.contentKey(cached)
+            data = SchedData(cached)
+            dataVersion += 1
+            loaded = true
+            status = ""
+            quiet = true
+        }
         do {
             let path = "/staff-schedule-api" + (historyMonth.isEmpty
                 ? "?schema=2&start=" + SchedDates.today + "&period=current"
@@ -1252,8 +1278,9 @@ final class ScheduleModel: ObservableObject {
             guard result["schemaVersion"]?.int == 2 else {
                 throw NativeAPI.Failure.message("The Schedule service update is pending. Refresh after deployment completes.")
             }
+            if cacheable { Self.writeCache(response.body) }
             let key = SchedData.contentKey(result)
-            if quiet, key == sourceKey, data != nil { return }
+            if quiet, key == sourceKey, data != nil { status = ""; return }
             sourceKey = key
             data = SchedData(result)
             dataVersion += 1
