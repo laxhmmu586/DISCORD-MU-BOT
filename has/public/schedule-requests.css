@@ -121,3 +121,4 @@
 .request-card-note .request-rejection-reason{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 0;color:#b53d4c}
 
 .team-week-table tbody th .team-week-code{display:block;margin:0 0 1px;font-size:9px;line-height:1.1;font-weight:500;color:#5c6a85;letter-spacing:.2px;white-space:nowrap}
+.request-year-picker{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.request-year-picker button{min-width:64px;padding:8px 14px;border:1px solid #dfe3ea;border-radius:9px;background:#fff;color:#4a4f59;font-size:13px;font-weight:600}.request-year-picker button[aria-pressed=true]{background:#262626;border-color:#262626;color:#fff}

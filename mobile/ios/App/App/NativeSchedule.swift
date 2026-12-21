@@ -726,6 +726,16 @@ struct SchedRequest: Identifiable {
         return 0
     }
 
+    /// The year it was decided in (Los Angeles): completed requests are archived by it.
+    var archiveYear: Int {
+        decidedAt > 0 ? SchedRequest.laYear(Date(timeIntervalSince1970: decidedAt)) : SchedRequest.laYear(Date())
+    }
+    static func laYear(_ date: Date) -> Int {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Los_Angeles") ?? .current
+        return calendar.component(.year, from: date)
+    }
+
     func shift(_ key: String) -> (String, String) {
         (raw[key]?["code"]?.textOrEmpty ?? "", raw[key]?["color"]?.textOrEmpty ?? "")
     }
@@ -973,6 +983,8 @@ final class ScheduleModel: ObservableObject {
     @Published private(set) var config: ReportJSON?
     @Published var requestTab = "pending"
     @Published var completedCategory = "all"
+    /// An older year opened in the completed archive; nil shows the current year.
+    @Published var completedYear: Int?
     @Published var focusRequest: String?
     @Published var requestsMessage = ""
     @Published var actionBusy: Set<String> = []
@@ -1358,7 +1370,7 @@ final class ScheduleModel: ObservableObject {
 
     func showInbox(_ id: String? = nil) {
         focusRequest = id
-        if id != nil { completedCategory = "all" }
+        if id != nil { completedCategory = "all" } else { completedYear = nil }
         dialog = .requests
         menu = nil
         requestsMessage = "Loading requests…"
@@ -1373,6 +1385,7 @@ final class ScheduleModel: ObservableObject {
             if let id = id {
                 if let request = inbox?.requests.first(where: { $0.id == id }) {
                     requestTab = request.isPending ? "pending" : "completed"
+                    if !request.isPending { completedYear = request.archiveYear }
                 } else {
                     message = "This request is not available for your current account."
                 }
@@ -1406,11 +1419,19 @@ final class ScheduleModel: ObservableObject {
         }
     }
 
+    var shownYear: Int { completedYear ?? SchedRequest.laYear(Date()) }
+    var archiveYears: [Int] {
+        let years = (inbox?.requests ?? []).filter { !$0.isPending }.map(\.archiveYear)
+        return Set(years + [SchedRequest.laYear(Date()), shownYear]).sorted(by: >)
+    }
+
     var visibleRequests: [SchedRequest] {
         let all = inbox?.requests ?? []
         var filtered = all.filter { $0.isPending == (requestTab == "pending") }
         if requestTab == "completed" {
-            filtered = filtered.filter { completedCategory == "all" || schedCategory($0) == completedCategory }
+            let year = shownYear
+            filtered = filtered.filter { $0.archiveYear == year }
+                .filter { completedCategory == "all" || schedCategory($0) == completedCategory }
                 .sorted { $0.decidedAt > $1.decidedAt }
             let sorted = filtered
             filtered = schedCompletedCategories.flatMap { category in sorted.filter { schedCategory($0) == category.0 } }
@@ -2925,6 +2946,26 @@ struct SchedRequestsDialog: View {
             if model.requestTab == "completed" {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
+                        ForEach(model.archiveYears, id: \.self) { year in
+                            let on = model.shownYear == year
+                            Button {
+                                model.completedYear = year == SchedRequest.laYear(Date()) ? nil : year
+                                model.markVisibleRead()
+                            } label: {
+                                Text(String(year))
+                                    .font(SchedStyle.font(14, .bold))
+                                    .foregroundColor(on ? .white : SchedStyle.heading)
+                                    .padding(.horizontal, 14).frame(height: 32)
+                                    .background(RoundedRectangle(cornerRadius: 9).fill(on ? SchedStyle.heading : Color.white.opacity(0.85)))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(on ? .isSelected : [])
+                        }
+                    }
+                }
+                .padding(.top, 10)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
                         ForEach([("all", "All")] + schedCompletedCategories, id: \.0) { option in
                             let on = model.completedCategory == option.0
                             Button {
@@ -2947,7 +2988,7 @@ struct SchedRequestsDialog: View {
                 Text(model.requestsMessage).font(SchedStyle.font(13)).foregroundColor(SchedStyle.muted).padding(.top, 12)
             }
             if list.isEmpty && model.requestsMessage != "Loading requests…" {
-                Text(model.requestTab == "pending" ? "No pending requests." : "No completed requests.")
+                Text(model.requestTab == "pending" ? "No pending requests." : "No completed requests in " + String(model.shownYear) + ".")
                     .font(SchedStyle.font(14)).foregroundColor(SchedStyle.muted).padding(.top, 18)
             }
             ForEach(list) { request in

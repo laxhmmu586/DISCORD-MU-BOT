@@ -1013,7 +1013,8 @@ enum NativePage: Hashable {
         case "/report.html", "/report", "/reports.html", "/reports": self = .report
         case "/baggage.html", "/baggage": self = .baggage
         case "/schedule.html", "/schedule": self = .schedule
-        // Not routed yet (pages in progress): briefing, lbs.
+        case "/briefing.html", "/briefing": self = .briefing
+        // Not routed yet (page in progress): lbs.
         default: return nil
         }
     }

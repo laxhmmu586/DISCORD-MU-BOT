@@ -22,11 +22,10 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - 每次推送到有 PR 的分支，GitHub Actions「iOS app (MUFC)」都会在云端 Mac 上自动编译检查（不需要自己的 Mac）：`gh run list --workflow ios-app.yml --branch claude/project-thread-5ebjxi`，失败时看 `gh run view <id> --log-failed | grep error:`。
 
 ### 原生页面（SwiftUI，代码在 `mobile/ios/App/App/`）
-- **已完成并接上路由**：Flights、登机扫描 Scan（build 103 真机确认能识别登机牌）、BAB、240、Miss FLT、CBS Form、Read & Sign、Report、Baggage、Schedule（`NativeSchedule.swift`，还没在真机上试过）。
-- **进行中（还没接路由，app 里仍显示网页版）**：草稿都在 `mobile/wip/`（`.wip` 文件不参与编译）。`ios/App/App/` 里同名的 `NativeBriefing.swift` / `NativeLBS.swift` 是占位。
-  - Briefing（`mobile/wip/NativeBriefing.swift.wip`）：数据和逻辑部分已写，界面写了一部分。要求：没有 "Saved." 框（只在保存失败时显示红色 Not saved）；Arrival 和 Departure 两套按钮（Contact Info / Instructions / Lost and Found 只在 Arrival）；左边蓝色箭头打开 Today's Team，长按拖人；`/briefing?quick=<id>` 用 `nav.nativeQuery["quick"]`。
+- **已完成并接上路由**：Flights、登机扫描 Scan（build 103 真机确认能识别登机牌）、BAB、240、Miss FLT、CBS Form、Read & Sign、Report、Baggage、Schedule（`NativeSchedule.swift`，还没在真机上试过）、Briefing（`NativeBriefing.swift`，还没在真机上试过；不能编辑的员工看到的表是服务器给的 HTML，用小网页视图显示）。
+- **进行中（还没接路由，app 里仍显示网页版）**：草稿都在 `mobile/wip/`（`.wip` 文件不参与编译）。`ios/App/App/` 里同名的 `NativeLBS.swift` 是占位。
   - LBS（`mobile/wip/NativeLBS.swift.wip`）：写到数据模型。要求：左半边右滑打开分区菜单（不能退回上一个 tab），可折叠的 case 卡片，**每张卡片在行李牌号右边显示 case type（AHL / DPR / OHL）**，名字用 nickname（`/cbs-avatars`）。
-  - 继续时：把 `.wip` 改名放回 `ios/App/App/`（替换占位），写完界面，等编译通过，再在 `App.swift` 的 `NativePage(path:)` 里加路由（Briefing：`/briefing.html` `/briefing`；LBS：`/cbs.html` `/cbs` `/lbs.html` `/lbs`）。
+  - 继续时：把 `.wip` 改名放回 `ios/App/App/`（替换占位），写完界面，等编译通过，再在 `App.swift` 的 `NativePage(path:)` 里加路由（LBS：`/cbs.html` `/cbs` `/lbs.html` `/lbs`）。
 - **其他还不是原生的页面**：BOX、Emergency Boarding、CBS 扫描、PIR 表单、Wrong Baggage、Lounge、Request、Feedback、Home、Profile、Attendance、My Approvals、HR、QA、Info、Contact、Uniform、Admin、HAS Form、PBB、登录页。
 
 ### 2026-12-20 最后做的（还没发版的在下面）
@@ -38,6 +37,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - 原生页面自己取数据（`NativeBridge.swift` 的 `NativeAPI.request`：Bearer token + X-Workspace-Account + 设备签名），接口和请求内容和网页版一样，不在后台加载网页。
 - **例外：Schedule 用玻璃设计**（用户给的设计图，代替「和网页一样」的规则；Briefing 和 LBS 仍照网页版）。app 在 `NativeSchedule.swift` 的 `SchedStyle` / `schedGlass`，手机网页（600 宽以下）在 `has/public/schedule-glass.css`（没有顶部菜单行，左半边右滑打开侧栏：`schedule-glass.js`），两边要同步；电脑网页不变。每个人的工号在头像和名字上方；月份标题和申请图标 / Rules / History 在同一行（经理按钮多，分两行）；排班表左右滑动，姓名列固定。改班、改日期、通知和账号菜单会切到网页版。
 - 长按页面标题切到网页版（`WebVersionTitle`）。
+- Schedule 的 Requests → Completed 按年归档（按处理日期、洛杉矶时间）：默认显示今年，上面的年份按钮看旧年份；网页和 app 都有。服务器只返回最近 2 年处理的申请（`scheduleRequests.js` 的 `historyCutoff`）。
 - Schedule 只有 lake@mu.com 能看到（服务器 `staffSchedule.js` 控制）。
 
 ### 发版（TestFlight，不需要 Mac）
