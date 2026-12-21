@@ -2279,6 +2279,23 @@ function sanitizeCbsDiscordAttachmentName(attachment = {}, index = 0) {
   return String(original).replace(/[^a-z0-9_.-]/gi, '_').slice(0, 80) || fallback;
 }
 
+// Discord takes at most 10 files and (on this server's boost level) about 10 MB per message,
+// so attachments go out in several messages when needed.
+const DISCORD_UPLOAD_BYTES = Number(process.env.DISCORD_UPLOAD_BYTES || 9.5 * 1024 * 1024);
+function discordFileBatches(files = []) {
+  const batches = [];
+  let current = [], size = 0;
+  for (const file of files) {
+    const bytes = file?.attachment?.length || 0;
+    if (bytes > DISCORD_UPLOAD_BYTES) throw new Error(`Attachment ${file.name || ''} is larger than Discord allows (about ${Math.round(DISCORD_UPLOAD_BYTES / 1048576)} MB). Please use a smaller file.`);
+    if (current.length && (current.length >= 10 || size + bytes > DISCORD_UPLOAD_BYTES)) { batches.push(current); current = []; size = 0; }
+    current.push(file);
+    size += bytes;
+  }
+  if (current.length) batches.push(current);
+  return batches;
+}
+
 function buildCbsDiscordAttachmentFiles(attachments = []) {
   if (!Array.isArray(attachments)) return [];
   return attachments
@@ -2317,8 +2334,7 @@ async function sendCbsAttachmentsToDiscord(record, attachments = [], pdfBuffer =
       `Type: ${record.caseType || '—'}`,
       `Files: PDF report + ${summary}`
     ].join('\n');
-  const batches = [];
-  for (let index = 0; index < files.length; index += 10) batches.push(files.slice(index, index + 10));
+  const batches = discordFileBatches(files);
   for (let index = 0; index < batches.length; index += 1) {
     await channel.send({
       content: index === 0 ? content : `CBS baggage case attachments (continued ${index + 1}/${batches.length})`,
@@ -2655,16 +2671,19 @@ function sanitizeContactAttachments(value) {
 async function sendContactFormToDiscord(record, attachments) {
   const channel = await client.channels.fetch(CONTACT_FORM_DISCORD_CHANNEL_ID);
   if (!channel?.isTextBased()) throw new Error('Contact form Discord channel was not found or is not text based.');
-  const files = buildCbsDiscordAttachmentFiles(attachments);
+  const batches = discordFileBatches(buildCbsDiscordAttachmentFiles(attachments));
   const content = record.language === 'en'
     ? [`<@&${CONTACT_FORM_DISCORD_ROLE_ID}>`, '**Misconnection Passenger Assistance Request**', `Date: ${record.date}`, `Name: ${record.name}`, `Seat number: ${record.seatNumber}`, `Passport number: ${record.ticketNumber}`, `Email: ${record.email}`, `Mobile Number: ${record.phone}`, `Attachments: ${record.attachmentNames || 'None'}`]
     : [`<@&${CONTACT_FORM_DISCORD_ROLE_ID}>`, '**未能衔接后续航班旅客协助请求**', `日期：${record.date}`, `姓名：${record.name}`, `座位号：${record.seatNumber}`, `护照号：${record.ticketNumber}`, `电子邮箱：${record.email}`, `手机号码：${record.phone}`, `附件：${record.attachmentNames || '无'}`];
   await channel.send({
     content: content.join('\n'),
-    files,
+    files: batches[0] || [],
     allowedMentions: { parse: [], roles: [CONTACT_FORM_DISCORD_ROLE_ID] }
   });
-  return { sent: true, channelId: CONTACT_FORM_DISCORD_CHANNEL_ID, fileCount: files.length };
+  for (let index = 1; index < batches.length; index += 1) {
+    await channel.send({ content: `Attachments (continued ${index + 1}/${batches.length})`, files: batches[index], allowedMentions: { parse: [] } });
+  }
+  return { sent: true, channelId: CONTACT_FORM_DISCORD_CHANNEL_ID, fileCount: batches.flat().length };
 }
 
 async function sendWrongBaggageFormToDiscord(record, attachments) {
@@ -3219,8 +3238,11 @@ async function sendTransit240ToDiscord(record) {
     ],
     footer: { text: 'MUFC' }
   };
-  const files = buildTransit240DiscordFiles(record.attachments);
-  await channel.send({ embeds: [embed], files });
+  const batches = discordFileBatches(buildTransit240DiscordFiles(record.attachments));
+  await channel.send({ embeds: [embed], files: batches[0] || [] });
+  for (let index = 1; index < batches.length; index += 1) {
+    await channel.send({ content: `240 Record attachments (continued ${index + 1}/${batches.length})`, files: batches[index] });
+  }
   return { sent: true, channelId: TRANSIT_240_DISCORD_CHANNEL_ID };
 }
 
