@@ -25,7 +25,7 @@ html.mufc-briefing-desk .flight-fields>label:has(#etab-gate){border:0!important;
 html.mufc-briefing-desk .flight-fields>label:has(#briefing-flight) input,html.mufc-briefing-desk .flight-fields>label:has(#etab-gate) input{border:0!important;background:transparent!important;font-weight:800!important}
 html.mufc-briefing-desk .flight-fields>label:has(#briefing-flight) input{color:#fff!important;-webkit-text-fill-color:#fff!important}
 html.mufc-briefing-desk .flight-fields>label:has(#etab-gate) input{color:#f5d38a!important;-webkit-text-fill-color:#f5d38a!important}
-html.mufc-briefing-desk .booking-row{border:1px solid #e8eef7!important;border-radius:12px!important;background:#fbfcff!important}
+html.mufc-briefing-desk .booking-row{border:0!important;border-radius:0!important;background:none!important;box-shadow:none!important}
 html.mufc-briefing-desk .booking-row.booking-heading{border:0!important;background:none!important;color:#6b7a92!important;font:600 12px -apple-system,system-ui,sans-serif!important}
 html.mufc-briefing-desk .booking-row>strong{border-radius:10px!important;background:#e3eefc!important;color:#1d3c6a!important}
 html.mufc-briefing-desk .assignment-switch{border-radius:14px!important;background:#eef2f8!important}
@@ -65,7 +65,7 @@ html.mufc-briefing-desk .flight-information .flight-fields>label:has(#briefing-f
 html.mufc-briefing-desk .flight-fields>label:has(#briefing-flight),html.mufc-briefing-desk .flight-fields>label:has(#etab-gate){border-radius:12px!important;border-left:0!important;color:#dfe8f7!important}
 /* Wide screens: labels and cabin letters sit inside their boxes. */
 html.mufc-briefing-desk .flight-fields>label:not([hidden]){box-sizing:border-box!important;padding-left:12px!important}
-html.mufc-briefing-desk .booking-row{box-sizing:border-box!important;padding-left:6px!important;padding-right:4px!important}
+html.mufc-briefing-desk .booking-row{box-sizing:border-box!important;padding:0!important}
 html.mufc-briefing-desk .booking-row>strong{display:flex!important;align-items:center!important;justify-content:center!important;min-width:34px!important;padding:0 8px!important;box-sizing:border-box!important}
 html.mufc-briefing-desk .booking-row.booking-heading>*:first-child{overflow:visible!important;white-space:nowrap!important;text-align:center!important}
 /* Wide screens: Counter and Gate as two separate cards side by side; Gate roles left-aligned like Counter. */

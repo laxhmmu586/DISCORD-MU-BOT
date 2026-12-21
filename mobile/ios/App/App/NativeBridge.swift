@@ -119,6 +119,29 @@ final class NativeAuth {
         return token
     }
 
+    /// The account menu's Change Password (the website calls updatePassword): Firebase's
+    /// accounts:update with the current ID token. Firebase then ends the other sessions, so the
+    /// caller signs out afterwards, as the website does.
+    func changePassword(_ password: String) async throws {
+        let id = try await token()
+        var request = URLRequest(url: URL(string: "https://identitytoolkit.googleapis.com/v1/accounts:update?key=\(Self.apiKey)")!)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("https://www.mufcapp.net/", forHTTPHeaderField: "Referer")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["idToken": id, "password": password, "returnSecureToken": true])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, http.statusCode != 200 else { return }
+        let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        let message = ((object["error"] as? [String: Any])?["message"] as? String) ?? ""
+        if message.hasPrefix("CREDENTIAL_TOO_OLD_LOGIN_AGAIN") {
+            throw NativeAPI.Failure.message("Please sign in again before changing your password.")
+        }
+        if message.hasPrefix("WEAK_PASSWORD") {
+            throw NativeAPI.Failure.message("Password should be at least 6 characters.")
+        }
+        throw NativeAPI.Failure.message(message.isEmpty ? "Unable to change the password. Please retry." : message)
+    }
+
     // Keychain: this iPhone only, never synced or backed up.
     private static var identity: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,

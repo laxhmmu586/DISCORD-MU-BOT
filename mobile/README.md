@@ -18,16 +18,28 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 > 先 `git fetch`，切到 main 并更新到最新，从 main 开新分支，看这一节和 `git log`，不要重做已完成的页面。每做完一步就更新这一节并推送。
 
 ### 分支和 PR
-- 每项工作从最新的 main 开一个新分支（最近的：`claude/lbs-native-rest`、`claude/native-next`）。PR #2035–#2061 已合并到 main。继续前用 `gh pr list` 看有没有开着的 PR。
+- 每项工作从最新的 main 开一个新分支（最近的：`claude/lbs-native-rest`、`claude/native-next`）。PR #2035–#2066 已合并到 main。继续前用 `gh pr list` 看有没有开着的 PR。
 - 每次推送到有 PR 的分支，GitHub Actions「iOS app (MUFC)」都会在云端 Mac 上自动编译检查（不需要自己的 Mac）：`gh run list --workflow ios-app.yml --branch <分支>`，失败时看 `gh run view <id> --log-failed | grep error:`。
 
 ### 原生页面（SwiftUI，代码在 `mobile/ios/App/App/`）
 - **已完成并接上路由**：Flights、登机扫描 Scan（build 103 真机确认能识别登机牌）、BAB、BOX（`NativeBox.swift`，build 134，还没在真机上试过）、240、Miss FLT、CBS Form、PIR 表单（`NativePIRForm.swift`，build 142，还没在真机上试过；DPR 的 3D 破损标记用小网页框显示 `pir-damage.html`）、Read & Sign、Report、Baggage、Schedule（`NativeSchedule.swift`，还没在真机上试过）、Briefing（`NativeBriefing.swift`，还没在真机上试过；不能编辑的员工看到的表是服务器给的 HTML，用小网页视图显示）、登录页（`NativeLogin.swift`，build 149）、Profile（`NativeProfile.swift`，build 149）。
 - **LBS**（`NativeLBS.swift`，已接路由，还没在真机上试过）：Open / Closed Case 的 AHL/DPR、OHL、Unload 三组卡片、Case Progress、Current Stage / Resolution、Case Activity、Records、改旅客资料都是原生。Rush Bag、Add Baggage、Missing Bag Report、Email、Baggage Chart、Shipment 和改行李资料也是原生（`LBSTool`，build 122 之后，还没在真机上试过）；只有 Logout 打开网页版。Shipment 里来自 On-hand 的记录只能看，要在 On-hand 列表里改。
-- **其他还不是原生的页面**：Emergency Boarding、CBS 扫描、Wrong Baggage、Lounge、Request、Feedback、Home、Attendance、My Approvals、HR、QA、Info、Contact、Uniform、Admin、HAS Form、PBB。
+- **不在 App 里的页面（2026-12-21 用户要求去掉）**：Emergency Boarding（scan2 / m-board2）、Wrong Baggage、Lounge、Request、Feedback、Home、Attendance、My Approvals、HR、QA、Info、Contact、Uniform、Admin、HAS Form、PBB。`CapacitorView.swift` 的 `AppScope.excludedNames`：App 里打开这些地址会回到 Flights，网页里指向它们的链接也藏起来；点通知原来会去 Home / HAS Form 的，现在去 Flights。以后哪个页面做成原生了，再从这个列表里拿掉。
 
 ### 下一步
-- **TestFlight build 149（2026-12-21，main `54e2b095`，PR #2061）**：原生登录页和 Profile、Schedule 点格子直接选班次字母、Briefing 三个弹窗玻璃风格，加上 build 142 及之前的全部内容。都还没在真机上试过。
+- **TestFlight build 162（2026-12-21，main `885062b`，PR #2068）**：Briefing Today's Team 长按拖人修好了（名字行的点按手势原来在拖动手势里面，SwiftUI 让里面的点按优先）。
+- **App 清理和原生化（2026-12-21，本 PR，还没在真机上试过）**：
+  - 头像菜单是原生的（`AccountMenu`，NativeProfile.swift）：Logged in as、Profile、Change Password（原生弹窗，Firebase `accounts:update`，改完自动登出，和网页一样）、Notifications（打开 iPhone 设置 → MUFC）、Log Out（确认后 `WebNavigator.signOut()`：关掉这台 iPhone 的通知、Firebase 登出、回登录页，在一个站点地址的小页面里做）。Flights、LBS、Briefing、Schedule、Read & Sign、Profile 的头像和 Baggage、Report 的账号菜单都用它。
+  - Briefing：Express 是原生的（`BriefingExpressDialog`：名单增删改存、Print preview 海报 PDF、Email 预览和发送，接口同 arrival-express.js）；Checklist 按钮去掉了。
+  - Briefing：不能编辑的员工也看原生的 Flight / Duty / Time 页面（只读，Time 和 Notes 能填），不再显示服务器给的 HALLMARK 员工表（`employeeView` 恒为 false）。
+  - Read & Sign：「＋ New Read & Sign」是原生的（`ReadSignComposeSheet`：收件范围、标题、Memo #、截止时间、正文、最多 5 个附件 10 MB、先预览再发布，POST /read-sign-api）。
+  - LBS：Logout 去掉了（侧栏本来已经没有这个按钮，删了没用的 `openWeb`）。
+  - 还会打开网页版的：铃铛（通知面板）、Schedule 经理的 Add/Edit、Read & Sign 的 Print / Save PDF。
+- **编辑权限（服务器 `has/public/employee-permissions.js`）**：Briefing 编辑只给 Business Manager、Supervisor、Lead；Schedule 编辑只给 Business Manager、Supervisor（用户 2026-12-21 要求）。管理员在权限页给个人单独开或关的设置仍然优先。
+- **TestFlight build 159（2026-12-21，main `cf44b8e2`，PR #2065、#2066）**：Schedule 打开更快、锁屏 30 秒规则、Flights 和 LBS 右上角头像，加上 build 152 的全部内容。还没在真机上试过。
+- TestFlight build 157（main，PR #2065）：只有 Schedule 速度和锁屏规则。
+- TestFlight build 152（2026-12-21，main `c35c2f4b`，PR #2063）：Face ID 锁屏改成 Lake Horizon 样式，加上 build 149 的全部内容。还没在真机上试过。
+- TestFlight build 149（2026-12-21，main `54e2b095`，PR #2061）：原生登录页和 Profile、Schedule 点格子直接选班次字母、Briefing 三个弹窗玻璃风格，加上 build 142 及之前的全部内容。都还没在真机上试过。
 - TestFlight build 142（2026-12-21，main `d542d6a8`，PR #2053）：原生 PIR 表单（AHL 和 DPR）、Schedule 标题跟着滑到的月份变、日期表头每月不同底色。
 - TestFlight build 136（2026-12-21，main `2531f6e0`）：Briefing 玻璃按钮、Report 表格不折行、LBS 侧栏图标。
 - TestFlight build 134（2026-12-21，main `c26ecc28`）：原生 BOX。
@@ -37,8 +49,17 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - 发版：`gh workflow run ios-app.yml --ref main -f version=1.0.0 -f upload=true`（构建号自动加 1）。
 - 网站（`has/public`）的 Schedule 改动已经部署。
 
+### build 159（2026-12-21，main `cf44b8e2`，PR #2065、#2066）
+- Schedule 打开慢的原因：服务器很快（Google 表同步是关的，数据约 200 KB），慢在 app 一次画出从本周期到排班最远月份（约 238 天）× 所有人的全部格子，而且每格都在整个列表里逐个找日期。现在表格按列懒加载（`LazyHStack`，只画屏幕附近的几天），找日期用字典（`SchedData.dayIndex`）。
+- Schedule 缓存：上次的当前周期数据按登录账号存在手机 Caches（`schedule-<uid>.json`，加密），打开先显示，再从服务器更新；看历史月份和 Employee view 不用缓存。
+- 锁屏（`AppLock`）：离开 30 秒以内回来什么都不显示（切换 app 的预览里能看到内容，这是用户要的）；超过 30 秒或冷启动才盖上锁屏页并要求 Face ID。锁屏页出现时不淡入，解锁后淡出。
+- Flights 和 LBS 右上角加了圆形头像（`AccountAvatarButton`，NativeProfile.swift，位置同 Schedule：60 pt 高的行、离右边 14 pt），点了打开原生 Profile；头像来自 `/profile-api`（`AccountAvatarStore`，5 分钟内不重取，Profile 保存后刷新）。LBS 顶部去掉了 Form 和 Logout 两个图标。
+
+### build 152（2026-12-21，main `c35c2f4b`，PR #2063）
+- Face ID 锁屏（`AppLockView`，App.swift）照用户给的 Lake Horizon 设计：夜空、玻璃盾牌和湖面是从设计 SVG 用 Chrome 渲染成的图片（`Assets.xcassets/LockHorizon`，1290×2700）；MUFC、Internal Access Only 和「Unlock with Face ID」胶囊按钮是原生画的，按设计 430×900 的坐标放（铺满屏幕时按比例缩放）。
+
 ### build 149（2026-12-21，main `54e2b095`，PR #2061）
-- 登录页（`login.html` MUFC 和 `has-login.html` HAS）是原生的（`NativeLogin.swift`）：外观照网页；登录仍在后面的网页里完成（填网页的输入框再提交），所以网页的登录状态和 Face ID 提示照旧。网页上的 Face ID 按钮去掉了，改成原生按钮。
+- 登录页（`login.html` MUFC 和 `has-login.html` HAS）是原生的（`NativeLogin.swift`）：MUFC 登录页是新设计（背景图 `LoginBackground`（你给的深蓝发光弧线图）、斜体 MUFC 加蓝色弧线 logo、圆角输入框、浅蓝 Login 按钮、描边 Face ID 按钮，文字居中，2026-12-21 按截图改的，网页 login.html 还是旧的卡片样式）；HAS 外观照网页；登录仍在后面的网页里完成（填网页的输入框再提交），所以网页的登录状态和 Face ID 提示照旧。网页上的 Face ID 按钮去掉了，改成原生按钮。
 - Profile（`/profile`）是原生的（`NativeProfile.swift`）：头像卡片（地球背景、相机按钮）、Edit Profile 只留全名（只读）和昵称，可换照片（移动和缩放裁成 512 px JPEG）、删照片。GET/POST `/profile-api`。网页版的编辑框也去掉了 Station、Account、PBB、MSC 几栏（已部署）。
 - Schedule：经理点别人的格子直接弹出班次字母选择格（和网页一样：除 EK/TK 外所有班次、红色 C/X/A、不排班「—」），点了就保存（POST `/staff-schedule-api`，清空用 `/paste`）；不再有「Edit duty」去网页版。标题跟着月份变的读法改得更稳（滚动位置直接读，不只靠 preference）。
 - 网页 Schedule：选中格子后小组标题行不再变高（选区紫色条是小组标题里的 span，被标题 span 的 sticky/min-height 规则套中；`schedule-grid-layout.css`，已部署）。

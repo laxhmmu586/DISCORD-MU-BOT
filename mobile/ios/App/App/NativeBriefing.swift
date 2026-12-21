@@ -1,18 +1,19 @@
 import SwiftUI
 import UIKit
 import WebKit
+import PDFKit
 
 // MARK: - Native Briefing
 
 /// Briefing as it looks in the app: briefing.css at phone width plus the app's own rules
-/// (AppStyle `mufc-briefing`, the same look as briefing-app.css on phone browsers): Checklist /
+/// (AppStyle `mufc-briefing`, the same look as briefing-app.css on phone browsers):
 /// Default / Clear row (status only as a red "Not saved"), the reference row, Arrival / Departure,
 /// Flight / Duty / Time tabs, navy flight banner, Today's Team drawer behind the blue edge arrow,
 /// long press + drag of people onto assignments.
 /// Same calls as briefing.js / briefing-reference.js / briefing-defaults.js / briefing-live.js
 /// through people-api.js. Live updates use the /updates poll (the web's fallback for the stream).
 /// Opened from Flights with ?quick=arrival|gate it shows only that task, like the Flights pop-up.
-/// Express and Checklist open the web version.
+/// Express is native too (BriefingExpressDialog); Checklist was removed.
 struct NativeBriefingView: View {
     @ObservedObject var nav: WebNavigator
     @StateObject private var model = BriefingModel()
@@ -546,7 +547,9 @@ private final class BriefingModel: ObservableObject {
         if t.range(of: "^saving", options: [.regularExpression, .caseInsensitive]) != nil { return false }
         return t.range(of: "^not saved|error|failed|could not", options: [.regularExpression, .caseInsensitive]) != nil
     }
-    var employeeView: Bool { loaded && !canEditBriefing }
+    /// People who cannot edit see the same native sheet as editors, read-only (LAKE 2026-12-21:
+    /// "改成一样"); the server's employee-sheet HTML is no longer shown in the app.
+    var employeeView: Bool { false }
 
     // MARK: Lifecycle
 
@@ -1715,9 +1718,7 @@ private struct BriefingTopBar: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Notifications")
-                Button { nav.showWebVersion() } label: { avatar }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Open account menu")
+                AccountMenu(nav: nav) { avatar }
             }
         }
         .frame(height: 64)
@@ -1842,24 +1843,22 @@ private struct BriefingHeading: View {
     }
 }
 
-/// .briefing-actions in the app: Checklist / Default / Express / Clear, and a red "Not saved".
+/// .briefing-actions in the app: Default / Express / Clear, and a red "Not saved" (Checklist removed 2026-12-21).
 private struct BriefingActions: View {
     @ObservedObject var model: BriefingModel
     @ObservedObject var nav: WebNavigator
 
-    private var checklist: Bool { model.loaded && model.quick == nil && model.recordDirection == "departure" && model.canEditDepartureDefaults }
     private var express: Bool { model.loaded && model.quick == nil && model.direction == "arrival" }
-    private var anyButton: Bool { checklist || model.defaultsAllowed || express || (model.loaded && model.canClear) }
+    private var anyButton: Bool { model.defaultsAllowed || express || (model.loaded && model.canClear) }
 
     var body: some View {
         if anyButton || (model.loaded && model.statusIsError) {
             HStack(spacing: 8) {
-                if checklist { button("Checklist") { nav.showWebVersion() } }
                 if model.loaded && model.defaultsAllowed {
                     button("Default") { Task { await model.openDefaults() } }
                         .disabled(model.defaultsBusy)
                 }
-                if express { button("Express") { nav.showWebVersion() } }
+                if express { button("Express") { model.openDialog("express") } }
                 if model.loaded && model.canClear {
                     button("Clear", color: BriefingStyle.red) {
                         guard !model.moving, !model.savingContacts, !model.clearing else { return }
@@ -2911,9 +2910,11 @@ private struct BriefingRosterDrawer: View {
             .background(RoundedRectangle(cornerRadius: 7).fill(on ? Color.css(0xebf0f9) : Color.css(0xf4f7fc)))
             .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(on ? Color.css(0x204da7) : Color.css(0xe4e9f4)))
             .contentShape(Rectangle())
-            .onTapGesture { model.selectedPerson = person.id; model.rosterStatus = "" }
+            // The long press must be the inner gesture: an inner tap takes priority over an outer
+            // gesture, so with the tap inside, a long press only selected the person and never dragged.
             .modifier(BriefingDraggable(drag: drag, enabled: true, text: person.display, employeeId: person.id, fromField: nil,
                                         onDrop: { point in model.drop(drag, at: point) }))
+            .onTapGesture { model.selectedPerson = person.id; model.rosterStatus = "" }
             shift(person)
         }
     }
@@ -3147,6 +3148,464 @@ private final class BriefingWeakHandler: NSObject, WKScriptMessageHandler {
     }
 }
 
+// MARK: - Express (arrival-express.js)
+
+/// The shared Short Connection list for an arrival: GET/POST /briefing-api/express,
+/// /posters (print preview PDF), /preview + /previews/:id/pdf (email preview), /send.
+@MainActor
+private final class BriefingExpressModel: ObservableObject {
+    struct Row: Identifiable {
+        var raw: [String: Any]
+        var id: String
+        var name: String
+        var destination: String
+        var json: [String: Any] {
+            var value = raw
+            value["id"] = id
+            value["name"] = name
+            value["destination"] = destination
+            return value
+        }
+    }
+
+    @Published var rows: [Row] = []
+    @Published var canEdit = false
+    @Published var loaded = false
+    @Published var eta: String?
+    @Published var dirty = false
+    @Published var busy = false
+    @Published var status = ""
+    @Published var isError = false
+    @Published var mode = "list"
+    @Published var pdf: Data?
+    @Published var preview: [String: Any]?
+    @Published var sent = false
+    var onSignedOut: (() -> Void)?
+
+    private(set) var date = ""
+    private(set) var flight = ""
+    private var revision: Any = 0
+    private var generation = 0
+
+    private var key: [String: Any] { ["date": date, "flight": flight] }
+    private var query: String { "?date=" + BriefingJSON.query(date) + "&flight=" + BriefingJSON.query(flight) }
+
+    func start(date: String, flight: String) {
+        guard self.date != date || self.flight != flight || !loaded else { return }
+        self.date = date
+        self.flight = flight
+        Task { await refresh() }
+    }
+
+    private func say(_ text: String, error: Bool = false) { status = text; isError = error }
+
+    private func failed(_ error: Error) -> String {
+        if case NativeAPI.Failure.signedOut = error { onSignedOut?() }
+        return error.localizedDescription
+    }
+
+    private func call(_ suffix: String, _ body: [String: Any]?) async throws -> NativeAPI.Response {
+        let response = try await NativeAPI.request("/briefing-api/express" + suffix, method: body == nil ? "GET" : "POST", json: body)
+        guard response.ok else { throw NativeAPI.Failure.message(response.errorMessage ?? "Unable to reach the service. Please retry.") }
+        return response
+    }
+
+    private func apply(_ result: [String: Any]) {
+        canEdit = BriefingJSON.bool(result["canEdit"])
+        revision = result["revision"] ?? 0
+        eta = (result["eta"] as? [String: Any]).map { BriefingJSON.string($0["clock"]) }
+        rows = (result["passengers"] as? [[String: Any]] ?? []).map {
+            Row(raw: $0, id: BriefingJSON.string($0["id"]).isEmpty ? UUID().uuidString.lowercased() : BriefingJSON.string($0["id"]),
+                name: BriefingJSON.string($0["name"]), destination: BriefingJSON.string($0["destination"]))
+        }
+        dirty = false
+        loaded = true
+        say(canEdit ? "Shared Arrival list · Save changes before printing or sending." : "View only · You can view and print this Arrival list.")
+    }
+
+    func refresh() async {
+        generation += 1
+        let run = generation
+        busy = true
+        say("Loading Express…")
+        do {
+            let result = try await call(query, nil).object
+            if run == generation { apply(result) }
+        } catch {
+            if run == generation { say(failed(error), error: true) }
+        }
+        if run == generation { busy = false }
+    }
+
+    func add() {
+        rows.append(Row(raw: ["seat": "", "flight": flight], id: UUID().uuidString.lowercased(), name: "", destination: ""))
+        dirty = true
+        say("Unsaved changes.")
+    }
+
+    func remove(_ id: String) {
+        rows.removeAll { $0.id == id }
+        dirty = true
+        say("Unsaved changes.")
+    }
+
+    func edited() {
+        dirty = true
+        say("Unsaved changes.")
+    }
+
+    /// Saves unsaved changes; true when the list on the server is the one shown.
+    func save() async -> Bool {
+        if !dirty { return true }
+        guard canEdit else { return false }
+        if rows.contains(where: { $0.name.trimmingCharacters(in: .whitespaces).isEmpty || $0.destination.trimmingCharacters(in: .whitespaces).isEmpty }) {
+            say("Fill in the name and destination of every passenger.", error: true)
+            return false
+        }
+        let run = generation
+        busy = true
+        say("Saving Express list…")
+        defer { if run == generation { busy = false } }
+        do {
+            var body = key
+            body["revision"] = revision
+            body["passengers"] = rows.map { $0.json }
+            let result = try await call("", body).object
+            guard run == generation else { return false }
+            apply(result)
+            say("Changes saved.")
+            return true
+        } catch {
+            if run == generation { say(failed(error), error: true) }
+            return false
+        }
+    }
+
+    func posters() async {
+        guard await save() else { return }
+        let run = generation
+        busy = true
+        say("Preparing all passenger posters…")
+        do {
+            var body = key
+            body["revision"] = revision
+            let data = try await call("/posters", body).body
+            if run == generation { pdf = data; mode = "posters"; say("Print preview ready.") }
+        } catch {
+            if run == generation { say(failed(error), error: true) }
+        }
+        if run == generation { busy = false }
+    }
+
+    func emailPreview() async {
+        guard await save() else { return }
+        let run = generation
+        busy = true
+        say("Preparing email and attachment preview…")
+        do {
+            var body = key
+            body["revision"] = revision
+            let result = try await call("/preview", body).object
+            var allowed = CharacterSet.alphanumerics
+            allowed.insert(charactersIn: "-._~")
+            let id = BriefingJSON.string(result["id"])
+            let data = try await call("/previews/" + (id.addingPercentEncoding(withAllowedCharacters: allowed) ?? id) + "/pdf", nil).body
+            guard run == generation else { return }
+            preview = result
+            if let next = result["eta"] as? [String: Any] { eta = BriefingJSON.string(next["clock"]) }
+            sent = false
+            pdf = data
+            mode = "email"
+            say("Email preview ready.")
+        } catch {
+            if run == generation { preview = nil; say(failed(error), error: true) }
+        }
+        if run == generation { busy = false }
+    }
+
+    func send() async {
+        guard let prepared = preview, !busy, !sent else { return }
+        let run = generation
+        busy = true
+        say("Sending email. Please wait…")
+        do {
+            var body = key
+            body["previewId"] = prepared["id"] ?? NSNull()
+            body["confirm"] = true
+            let result = try await call("/send", body).object
+            guard run == generation else { return }
+            sent = true
+            say(BriefingJSON.bool(result["alreadySent"]) ? "This application email has already been sent."
+                : "Email sent to " + BriefingJSON.string(prepared["recipient"]) + ".")
+        } catch {
+            if run == generation { say(failed(error), error: true) }
+        }
+        if run == generation { busy = false }
+    }
+
+    func showList() {
+        mode = "list"
+        pdf = nil
+        preview = nil
+        sent = false
+        say(canEdit ? "Shared Arrival list · Save changes before printing or sending." : "View only · You can view and print this Arrival list.")
+    }
+
+    var total: Int {
+        if mode == "email", let preview = preview { return BriefingJSON.int(preview["total"]) }
+        return rows.count
+    }
+}
+
+/// The Express dialog (arrival only), in the Schedule glass style of the other Briefing pop-ups.
+private struct BriefingExpressDialog: View {
+    @ObservedObject var model: BriefingModel
+    @ObservedObject var nav: WebNavigator
+    let close: () -> Void
+    @StateObject private var express = BriefingExpressModel()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("ARRIVAL").font(BriefingStyle.arial(10, bold: true)).tracking(1.2).foregroundColor(Color.css(0x6a7fa6))
+                    Text("Express").font(BriefingStyle.arial(20, bold: true)).foregroundColor(BriefingStyle.cardTitle)
+                }
+                Spacer()
+                Button { if !express.busy { close() } } label: {
+                    Text("×").font(.system(size: 24, weight: .semibold)).foregroundColor(Color.css(0x3a4f7a))
+                        .frame(width: 36, height: 36)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close Express")
+            }
+            HStack(spacing: 8) {
+                summary("Short Connection PAX", String(express.total))
+                summary("Arrival", model.recordFlight + " · " + model.recordDate)
+                summary("ETA · ETAB", express.eta.map { $0.isEmpty ? "Waiting for ETAB" : $0 + "L" } ?? "Waiting for ETAB")
+            }
+            if !express.status.isEmpty {
+                Text(express.status)
+                    .font(BriefingStyle.arial(12))
+                    .foregroundColor(express.isError ? BriefingStyle.invalid : Color.css(0x455473))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if express.mode == "list" { list } else { previewView }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onAppear {
+            express.onSignedOut = { [weak nav] in nav?.nativeSignedOutLocally() }
+            express.start(date: model.recordDate, flight: model.recordFlight)
+        }
+    }
+
+    private func summary(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label).font(BriefingStyle.arial(10)).foregroundColor(Color.css(0x5d6f92)).lineLimit(2)
+            Text(value).font(BriefingStyle.arial(14, bold: true)).foregroundColor(BriefingStyle.ink).lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.8)))
+    }
+
+    private func action(_ title: String, primary: Bool = false, disabled: Bool = false, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            Text(title)
+                .font(BriefingStyle.arial(13, bold: true))
+                .foregroundColor(primary ? .white : BriefingStyle.accent)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 36)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(primary ? BriefingStyle.accent : Color.white))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(primary ? Color.clear : Color.css(0xd5dce9)))
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled || express.busy)
+        .opacity(disabled || express.busy ? 0.5 : 1)
+    }
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    if express.canEdit {
+                        action("Add passenger") { express.add() }
+                        action("Save changes", primary: true, disabled: !express.dirty) { Task { _ = await express.save() } }
+                    }
+                    action("Reload list") { Task { await express.refresh() } }
+                    action("Print preview", disabled: express.rows.isEmpty) { Task { await express.posters() } }
+                    if express.canEdit {
+                        action("Email", disabled: express.rows.isEmpty || (express.eta ?? "").isEmpty) { Task { await express.emailPreview() } }
+                    }
+                }
+            }
+            Text("Add the passengers who need Express Connection. Destination can include the onward flight, for example DL555/JFK.")
+                .font(BriefingStyle.arial(12))
+                .foregroundColor(Color.css(0x5d6f92))
+                .fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach(Array(express.rows.enumerated()), id: \.element.id) { index, row in
+                        passenger(index, row)
+                    }
+                    if express.loaded && express.rows.isEmpty {
+                        Text("No Short Connection passengers have been added.")
+                            .font(BriefingStyle.arial(13))
+                            .foregroundColor(Color.css(0x5d6f92))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(.bottom, 20)
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+    }
+
+    private func binding(_ id: String, _ key: WritableKeyPath<BriefingExpressModel.Row, String>) -> Binding<String> {
+        Binding(
+            get: { express.rows.first { $0.id == id }?[keyPath: key] ?? "" },
+            set: { value in
+                guard let index = express.rows.firstIndex(where: { $0.id == id }) else { return }
+                express.rows[index][keyPath: key] = String(value.prefix(120))
+                express.edited()
+            }
+        )
+    }
+
+    private func passenger(_ index: Int, _ row: BriefingExpressModel.Row) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            Text(String(index + 1))
+                .font(BriefingStyle.arial(13, bold: true))
+                .foregroundColor(BriefingStyle.accent)
+                .frame(width: 22)
+            VStack(spacing: 6) {
+                field("Passenger name", binding(row.id, \.name))
+                field("DL555/JFK", binding(row.id, \.destination))
+            }
+            if express.canEdit {
+                Button { express.remove(row.id) } label: {
+                    Text("Remove").font(BriefingStyle.arial(12, bold: true)).foregroundColor(BriefingStyle.red)
+                }
+                .buttonStyle(.plain)
+                .disabled(express.busy)
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.85)))
+    }
+
+    private func field(_ placeholder: String, _ text: Binding<String>) -> some View {
+        TextField(placeholder, text: text)
+            .font(BriefingStyle.arial(15))
+            .foregroundColor(BriefingStyle.inputText)
+            .autocorrectionDisabled(true)
+            .textInputAutocapitalization(.characters)
+            .disabled(!express.canEdit || express.busy)
+            .padding(.horizontal, 8)
+            .frame(minHeight: 36)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BriefingStyle.inputFill))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(BriefingStyle.inputBorder))
+    }
+
+    private var previewView: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    action("Back to list") { express.showList() }
+                    if express.mode == "posters" {
+                        action("Print all", primary: true, disabled: express.pdf == nil) { if let pdf = express.pdf { BriefingPDF.print(pdf, name: "Express posters") } }
+                    } else {
+                        action("Send email", primary: true, disabled: express.preview == nil || express.sent) { Task { await express.send() } }
+                    }
+                    action("Share PDF", disabled: express.pdf == nil) {
+                        if let pdf = express.pdf { BriefingPDF.share(pdf, name: "Express \(model.recordFlight) \(model.recordDate).pdf") }
+                    }
+                }
+            }
+            if express.mode == "email", let preview = express.preview {
+                VStack(alignment: .leading, spacing: 4) {
+                    detail("To", BriefingJSON.string(preview["recipient"]))
+                    detail("Subject", BriefingJSON.string(preview["subject"]))
+                    Text(BriefingJSON.string(preview["text"]))
+                        .font(BriefingStyle.arial(12))
+                        .foregroundColor(BriefingStyle.inputText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 4)
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.85)))
+            } else {
+                Text("\(express.rows.count) passengers · One Letter sheet per person, printed sideways · Name and destination only.")
+                    .font(BriefingStyle.arial(12))
+                    .foregroundColor(Color.css(0x5d6f92))
+            }
+            if let pdf = express.pdf {
+                BriefingPDFView(data: pdf)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+
+    private func detail(_ label: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(label).font(BriefingStyle.arial(12, bold: true)).foregroundColor(Color.css(0x5d6f92))
+            Text(value).font(BriefingStyle.arial(12)).foregroundColor(BriefingStyle.inputText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// A PDF answer from the server, shown with PDFKit.
+private struct BriefingPDFView: UIViewRepresentable {
+    let data: Data
+
+    func makeUIView(context: Context) -> PDFView {
+        let view = PDFView()
+        view.autoScales = true
+        view.displayMode = .singlePageContinuous
+        view.backgroundColor = UIColor(white: 0.93, alpha: 1)
+        view.document = PDFDocument(data: data)
+        return view
+    }
+
+    func updateUIView(_ view: PDFView, context: Context) {
+        if view.document?.dataRepresentation() != data { view.document = PDFDocument(data: data) }
+    }
+}
+
+@MainActor
+private enum BriefingPDF {
+    private static var top: UIViewController? {
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
+        var top = (windows.first(where: { $0.isKeyWindow }) ?? windows.first)?.rootViewController
+        while let next = top?.presentedViewController { top = next }
+        return top
+    }
+
+    static func print(_ data: Data, name: String) {
+        let controller = UIPrintInteractionController.shared
+        let info = UIPrintInfo(dictionary: nil)
+        info.jobName = name
+        info.outputType = .general
+        controller.printInfo = info
+        controller.printingItem = data
+        controller.present(animated: true)
+    }
+
+    static func share(_ data: Data, name: String) {
+        let safe = name.components(separatedBy: CharacterSet(charactersIn: "/:")).joined(separator: "-")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(safe)
+        do { try data.write(to: url, options: .atomic) } catch { return }
+        guard let top = top else { return }
+        let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        sheet.popoverPresentationController?.sourceView = top.view
+        sheet.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 1, height: 1)
+        top.present(sheet, animated: true)
+    }
+}
+
 // MARK: - Dialogs (briefing-reference.js, briefing-defaults.js)
 
 private struct BriefingDialogs: View {
@@ -3156,7 +3615,16 @@ private struct BriefingDialogs: View {
 
     var body: some View {
         if let key = model.dialog {
-            if key == "defaults" {
+            if key == "express" {
+                ZStack {
+                    Color.css(0x0c162a, 0.35).ignoresSafeArea()
+                    BriefingExpressDialog(model: model, nav: nav, close: close)
+                        .schedGlass(radius: 24, opacity: 0.85)
+                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 20)
+                }
+            } else if key == "defaults" {
                 ZStack {
                     Color.css(0x152139, 0.4).ignoresSafeArea()
                     BriefingDefaultsDialog(model: model)

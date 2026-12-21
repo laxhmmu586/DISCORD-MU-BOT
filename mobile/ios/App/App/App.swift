@@ -50,10 +50,12 @@ struct CapacitorApp: App {
 
                 if appLock.isCovered {
                     AppLockView(lock: appLock)
-                        .transition(.opacity)
+                        // Appears at once (no fade over the content), fades away after unlocking.
+                        .transition(.asymmetric(insertion: .identity, removal: .opacity))
                 }
             }
             .animation(.easeOut(duration: 0.2), value: appLock.isCovered)
+            .modifier(AccountActionsHost(nav: nav))
             .onChange(of: scenePhase) { phase in
                 appLock.handle(phase)
             }
@@ -61,10 +63,9 @@ struct CapacitorApp: App {
     }
 }
 
-/// Face ID app lock. The app content is covered whenever MUFC leaves the
-/// foreground (so the app switcher never shows staff data) and Face ID,
-/// or the iPhone passcode as fallback, is required on launch and after the
-/// app has been away for more than `graceSeconds`.
+/// Face ID app lock. Away for `graceSeconds` or less: nothing is shown on return.
+/// Longer, or on launch: the lock page covers the app and Face ID (or the iPhone
+/// passcode as fallback) is required.
 @MainActor
 final class AppLock: ObservableObject {
     @Published var isCovered: Bool
@@ -91,17 +92,17 @@ final class AppLock: ObservableObject {
         switch context.biometryType {
         case .touchID: return "Touch ID"
         case .faceID: return "Face ID"
-        default: return "密码 / Passcode"
+        default: return "Passcode"
         }
     }
 
     func handle(_ phase: ScenePhase) {
         switch phase {
         case .background:
-            backgroundedAt = Date()
-            isCovered = true
+            // Short trips away show no lock page; only the time is noted.
+            if backgroundedAt == nil { backgroundedAt = Date() }
         case .inactive:
-            if backgroundedAt == nil && !isLocked { isCovered = true }
+            break
         case .active:
             if let since = backgroundedAt, Date().timeIntervalSince(since) > graceSeconds {
                 isLocked = true
@@ -155,38 +156,67 @@ struct AppLockView: View {
     @ObservedObject var lock: AppLock
 
     var body: some View {
-        ZStack {
-            Color(red: 0.043, green: 0.102, blue: 0.180).ignoresSafeArea()
-            VStack(spacing: 18) {
-                Image(systemName: "lock.shield")
-                    .font(.system(size: 54, weight: .regular))
-                    .foregroundColor(.white.opacity(0.9))
-                Text("MUFC")
-                    .font(.system(size: 30, weight: .bold))
-                    .foregroundColor(.white)
-                Text("Internal Access Only")
-                    .font(.subheadline)
-                    .foregroundColor(.white.opacity(0.6))
+        // The Lake Horizon design (MUFC-H-Lake-Horizon.svg, 430 × 900): the picture holds the
+        // sky, the glass shield and the lake; text and the button sit on it at the design's places.
+        GeometryReader { g in
+            let w = g.size.width, h = g.size.height
+            let scale = max(w / 430, h / 900)
+            let y = { (svg: CGFloat) -> CGFloat in h / 2 + (svg - 450) * scale }
+            ZStack(alignment: .top) {
+                Color.css(0x061624)
+                Image("LockHorizon")
+                    .resizable()
+                    .frame(width: 430 * scale, height: 900 * scale)
+                    .position(x: w / 2, y: h / 2)
+                VStack(spacing: 0) {
+                    Text("MUFC")
+                        .font(.system(size: 40 * scale, weight: .semibold))
+                        .tracking(5.2 * scale)
+                        .foregroundColor(.css(0xf5f9fc))
+                        .shadow(color: Color.css(0x061523, 0.32), radius: 0, x: 0, y: 1.5)
+                    Text("Internal Access Only")
+                        .font(.system(size: 21 * scale))
+                        .foregroundColor(.css(0xb9c8d6))
+                        .padding(.top, 12 * scale)
+                }
+                .frame(width: w)
+                .position(x: w / 2, y: y(523))
                 if lock.isLocked {
-                    Button(action: { lock.unlock() }) {
-                        Label("使用 \(lock.biometryName) 解锁", systemImage: "faceid")
-                            .font(.headline)
-                            .padding(.horizontal, 26)
-                            .padding(.vertical, 14)
-                            .background(Color(red: 0.184, green: 0.486, blue: 0.965))
-                            .foregroundColor(.white)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    VStack(spacing: 14) {
+                        Button(action: { lock.unlock() }) {
+                            HStack(spacing: 15 * scale) {
+                                Image(systemName: lock.biometryName == "Touch ID" ? "touchid" : lock.biometryName == "Face ID" ? "faceid" : "lock")
+                                    .font(.system(size: 30 * scale, weight: .light))
+                                Text("Unlock with \(lock.biometryName)")
+                                    .font(.system(size: 17.5 * scale, weight: .medium))
+                            }
+                            .foregroundColor(.css(0xf3f8fc))
+                            .frame(width: 278 * scale, height: 60 * scale)
+                            .background(
+                                Capsule().fill(LinearGradient(stops: [
+                                    .init(color: .css(0x7ba8be, 0.37), location: 0), .init(color: .css(0x284358, 0.66), location: 0.29),
+                                    .init(color: .css(0x153044, 0.83), location: 0.64), .init(color: .css(0x355a72, 0.58), location: 1)],
+                                    startPoint: .top, endPoint: .bottom))
+                                    .shadow(color: Color.css(0x00101d, 0.45), radius: 3, x: 0, y: 0)
+                            )
+                            .overlay(Capsule().strokeBorder(LinearGradient(colors: [.css(0xa9cbd8, 0.81), .css(0x57758a, 0.52), .css(0x55798e, 0.53)],
+                                                                           startPoint: .top, endPoint: .bottom), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        if let message = lock.message {
+                            Text(message)
+                                .font(.footnote)
+                                .foregroundColor(.css(0xb9c8d6))
+                        }
                     }
-                    .padding(.top, 12)
-                    if let message = lock.message {
-                        Text(message)
-                            .font(.footnote)
-                            .foregroundColor(.white.opacity(0.75))
-                    }
+                    .frame(width: w)
+                    .position(x: w / 2, y: y(670) + (lock.message == nil ? 0 : 17))
                 }
             }
-            .padding(32)
+            .frame(width: w, height: h)
+            .clipped()
         }
+        .ignoresSafeArea()
         .onAppear {
             // Cold launch: scenePhase does not change, so ask for Face ID here.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
@@ -412,6 +442,19 @@ final class WebNavigator: ObservableObject {
         guard nativePath != nil else { return }
         nativePath = nil
         load(path: "/login.html")
+    }
+
+    /// The account menu's Log Out: what the website's logout() does (turn off this iPhone's
+    /// notifications for the account, forget the session keys, Firebase signOut, then the login
+    /// page), run on a small page at the site's address because native pages have no web page.
+    func signOut() {
+        NativeAuth.shared.clear()
+        NativeSession.select(nil)
+        nativePath = nil
+        webVersionPath = nil
+        pageHidesTabs = false
+        updateInset()
+        webView?.loadHTMLString(AppScope.signOutPage, baseURL: URL(string: AppScope.site + "/app-sign-out"))
     }
 
     /// The selected flight in the web session too (sessionStorage 'mufc-online-flight'), set
@@ -677,18 +720,25 @@ struct NativeFlightsView: View {
                         .ignoresSafeArea()
                 }
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        welcome(width: width)
-                        content(width: width)
-                            .padding(.top, 33 + 23)
-                        servicesGrid
-                            .padding(.top, 31)
+                    ZStack(alignment: .topTrailing) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            welcome(width: width)
+                            content(width: width)
+                                .padding(.top, 33 + 23)
+                            servicesGrid
+                                .padding(.top, 31)
+                        }
+                        .frame(maxWidth: 520)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, side)
+                        .padding(.top, 36)
+                        .padding(.bottom, 120)
+                        // The account photo, where Schedule, Briefing and Read & Sign have it.
+                        AccountAvatarButton(nav: nav)
+                            .frame(height: 60)
+                            .padding(.trailing, 14)
+                            .padding(.top, 4)
                     }
-                    .frame(maxWidth: 520)
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, side)
-                    .padding(.top, 36)
-                    .padding(.bottom, 120)
                 }
                 .refreshable { await model.refresh(force: true) }
             }
