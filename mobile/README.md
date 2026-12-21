@@ -59,7 +59,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - Face ID 锁屏（`AppLockView`，App.swift）照用户给的 Lake Horizon 设计：夜空、玻璃盾牌和湖面是从设计 SVG 用 Chrome 渲染成的图片（`Assets.xcassets/LockHorizon`，1290×2700）；MUFC、Internal Access Only 和「Unlock with Face ID」胶囊按钮是原生画的，按设计 430×900 的坐标放（铺满屏幕时按比例缩放）。
 
 ### build 149（2026-12-21，main `54e2b095`，PR #2061）
-- 登录页（`login.html` MUFC 和 `has-login.html` HAS）是原生的（`NativeLogin.swift`）：外观照网页；登录仍在后面的网页里完成（填网页的输入框再提交），所以网页的登录状态和 Face ID 提示照旧。网页上的 Face ID 按钮去掉了，改成原生按钮。
+- 登录页（`login.html` MUFC 和 `has-login.html` HAS）是原生的（`NativeLogin.swift`）：MUFC 登录页是新设计（背景图 `LoginBackground`（你给的深蓝发光弧线图）、斜体 MUFC 加蓝色弧线 logo、圆角输入框、浅蓝 Login 按钮、描边 Face ID 按钮，文字居中，2026-12-21 按截图改的，网页 login.html 还是旧的卡片样式）；HAS 外观照网页；登录仍在后面的网页里完成（填网页的输入框再提交），所以网页的登录状态和 Face ID 提示照旧。网页上的 Face ID 按钮去掉了，改成原生按钮。
 - Profile（`/profile`）是原生的（`NativeProfile.swift`）：头像卡片（地球背景、相机按钮）、Edit Profile 只留全名（只读）和昵称，可换照片（移动和缩放裁成 512 px JPEG）、删照片。GET/POST `/profile-api`。网页版的编辑框也去掉了 Station、Account、PBB、MSC 几栏（已部署）。
 - Schedule：经理点别人的格子直接弹出班次字母选择格（和网页一样：除 EK/TK 外所有班次、红色 C/X/A、不排班「—」），点了就保存（POST `/staff-schedule-api`，清空用 `/paste`）；不再有「Edit duty」去网页版。标题跟着月份变的读法改得更稳（滚动位置直接读，不只靠 preference）。
 - 网页 Schedule：选中格子后小组标题行不再变高（选区紫色条是小组标题里的 span，被标题 span 的 sticky/min-height 规则套中；`schedule-grid-layout.css`，已部署）。
