@@ -27,7 +27,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - **不在 App 里的页面（2026-12-21 用户要求去掉）**：Emergency Boarding（scan2 / m-board2）、Wrong Baggage、Lounge、Request、Feedback、Home、Attendance、My Approvals、HR、QA、Info、Contact、Uniform、Admin、HAS Form、PBB。`CapacitorView.swift` 的 `AppScope.excludedNames`：App 里打开这些地址会回到 Flights，网页里指向它们的链接也藏起来；点通知原来会去 Home / HAS Form 的，现在去 Flights。以后哪个页面做成原生了，再从这个列表里拿掉。
 
 ### 下一步
-- **build 160 起（2026-12-21，PR #2068 已合并）**：Briefing Today's Team 长按拖人修好了（名字行的点按手势原来在拖动手势里面，SwiftUI 让里面的点按优先）。
+- **TestFlight build 162（2026-12-21，main `885062b`，PR #2068）**：Briefing Today's Team 长按拖人修好了（名字行的点按手势原来在拖动手势里面，SwiftUI 让里面的点按优先）。
 - **App 清理和原生化（2026-12-21，本 PR，还没在真机上试过）**：
   - 头像菜单是原生的（`AccountMenu`，NativeProfile.swift）：Logged in as、Profile、Change Password（原生弹窗，Firebase `accounts:update`，改完自动登出，和网页一样）、Notifications（打开 iPhone 设置 → MUFC）、Log Out（确认后 `WebNavigator.signOut()`：关掉这台 iPhone 的通知、Firebase 登出、回登录页，在一个站点地址的小页面里做）。Flights、LBS、Briefing、Schedule、Read & Sign、Profile 的头像和 Baggage、Report 的账号菜单都用它。
   - Briefing：Express 是原生的（`BriefingExpressDialog`：名单增删改存、Print preview 海报 PDF、Email 预览和发送，接口同 arrival-express.js）；Checklist 按钮去掉了。
