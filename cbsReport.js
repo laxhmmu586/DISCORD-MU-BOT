@@ -57,6 +57,8 @@ function emailShell({subject='',html='',text='',record={}}) {
   const table=rows.filter(([,v])=>v!==undefined&&v!==null&&String(v).trim()).length?`<table role="presentation" width="100%" cellspacing="0" cellpadding="10" style="border-collapse:collapse;border:1px solid #dce7f6;margin:20px 0">${rows.filter(([,v])=>v!==undefined&&v!==null&&String(v).trim()).map(([k,v])=>`<tr><td style="width:42%;background:#f1f6fd;border:1px solid #e0eaf7;color:#6b83a4;font-size:13px">${escape(k)}</td><td style="background:#fff;border:1px solid #e0eaf7;color:#153565;font-size:13px">${escape(v)}</td></tr>`).join('')}</table>`:'';
   let content=html||String(text).split(/\n\n+/).map(p=>`<p>${escape(p).replace(/\n/g,'<br>')}</p>`).join('');
   content=content.replace(/<h2>([\s\S]*?)<\/h2>/gi,'<p style="margin:0 0 16px">$1</p>');
+  // The table above already shows the WorldTracer number, so the body's own "WorldTracer 案件编号：…" line is left out.
+  if(record.worldTracerFileNumber)content=content.replace(/(^|<p\b[^>]*>|<br\s*\/?>)\s*(?:<strong>)?\s*WorldTracer (?:案件编号|Reference Number)\s*[：:]\s*[A-Z0-9 -]*\s*(?:<\/strong>)?\s*(?:<br\s*\/?>)?(?=\s*(?:<\/p>|\S))/gi,'$1').replace(/<p\b[^>]*>\s*(?:<br\s*\/?>\s*)*<\/p>/gi,'');
   if(pickup||future)content=content.replace(/<p\b[^>]*>([\s\S]*?)<\/p>/gi,(whole,body)=>/^(?:请您在以下工作时间内前来领取|领取地点[：:]|Please come to collect your baggage during the following office hours|Pick-up Location:)/i.test(body.replace(/<[^>]*>/g,'').trim())?'':whole);
   // Size each heading for the narrowest supported email card (320px viewport).
   const titleUnits=Array.from(title).reduce((sum,c)=>sum+(/[^\u0000-\u007f]/.test(c)?1:0.58),0);
