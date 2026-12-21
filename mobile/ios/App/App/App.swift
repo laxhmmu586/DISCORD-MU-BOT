@@ -1072,7 +1072,7 @@ struct FlightServiceIcon: Shape {
 /// Pages of the site that have a native SwiftUI version in the app.
 enum NativePage: Hashable {
     case flights, boarding, bab, transit240, missFlight, cbsForm
-    case briefing, schedule, readSign, lbs, baggage, report, box, pirForm
+    case briefing, schedule, readSign, lbs, baggage, report, box, pirForm, profile
 
     init?(path: String) {
         switch path {
@@ -1089,6 +1089,7 @@ enum NativePage: Hashable {
         case "/baggage.html", "/baggage": self = .baggage
         case "/schedule.html", "/schedule": self = .schedule
         case "/briefing.html", "/briefing": self = .briefing
+        case "/profile.html", "/profile": self = .profile
         case "/cbs.html", "/cbs", "/lbs.html", "/lbs": self = .lbs
         default: return nil
         }
@@ -1123,6 +1124,7 @@ struct NativePageView: View {
         case .baggage: NativeBaggageView(nav: nav)
         case .report: NativeReportView(nav: nav)
         case .box: NativeBoxView(nav: nav)
+        case .profile: NativeProfileView(nav: nav)
         }
     }
 }
