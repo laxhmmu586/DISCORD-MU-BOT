@@ -706,18 +706,25 @@ struct NativeFlightsView: View {
                         .ignoresSafeArea()
                 }
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        welcome(width: width)
-                        content(width: width)
-                            .padding(.top, 33 + 23)
-                        servicesGrid
-                            .padding(.top, 31)
+                    ZStack(alignment: .topTrailing) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            welcome(width: width)
+                            content(width: width)
+                                .padding(.top, 33 + 23)
+                            servicesGrid
+                                .padding(.top, 31)
+                        }
+                        .frame(maxWidth: 520)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, side)
+                        .padding(.top, 36)
+                        .padding(.bottom, 120)
+                        // The account photo, where Schedule, Briefing and Read & Sign have it.
+                        AccountAvatarButton(nav: nav)
+                            .frame(height: 60)
+                            .padding(.trailing, 14)
+                            .padding(.top, 4)
                     }
-                    .frame(maxWidth: 520)
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, side)
-                    .padding(.top, 36)
-                    .padding(.bottom, 120)
                 }
                 .refreshable { await model.refresh(force: true) }
             }
