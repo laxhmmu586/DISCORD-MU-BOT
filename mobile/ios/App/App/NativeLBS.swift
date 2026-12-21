@@ -752,7 +752,7 @@ private func lbsPassengerProgress(_ row: LBSRow, name: (String) -> String) -> (l
                                fields: [("Comment", "Closed automatically after WorldTracer update")]))
     }
     let latest = events.last
-    let latestTime = latest.map { LBSDate.event($0.at) } ?? ("--:--", "")
+    let latestTime: (time: String, date: String) = latest.map { LBSDate.event($0.at) } ?? (time: "--:--", date: "")
     let lastUpdate = "Last update: \(latestTime.date.isEmpty ? "-" : latestTime.date) \(latestTime.time)"
     if lbsText(row["source"]) == "wrongBaggage" {
         let chips = events.reversed().enumerated().map { index, event -> LBSChip in
@@ -947,7 +947,7 @@ private func lbsPassengerActivity(_ row: LBSRow) -> [LBSActivity] {
 private func lbsPassengerDelivery(_ row: LBSRow) -> LBSActivity? {
     if lbsCaseType(row) == "DPR" { return nil }
     let record = lbsMerged(row)
-    let addresses = [lbsText(record["permanentAddress"]), lbsText(record["temporaryAddress"])].filter { lbsHas($0) }
+    let addresses: [String] = [lbsText(record["permanentAddress"]), lbsText(record["temporaryAddress"])].filter { lbsHas($0) }
     let fields = lbsDeliveryFields(record).filter { lbsHas($0.1) }
     if fields.isEmpty { return nil }
     return LBSActivity(kind: "delivery", title: "Delivery Information",
