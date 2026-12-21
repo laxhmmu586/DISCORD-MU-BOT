@@ -293,3 +293,6 @@ body.workspace-glass.profile-page[data-workspace-page=schedule] .sidebar-scrim{d
 .schedule-shell #schedule-table.has-today-column.today-column-has-label .team-heading th{padding-top:0;padding-bottom:0}
 .schedule-shell #schedule-table.has-today-column.today-column-has-label .team-heading span{display:flex;align-items:center;min-height:32px;margin:-1px 0;padding-top:1px;padding-bottom:1px;z-index:2;background:#fbfcfd}
 .schedule-shell .team-week-table.has-today-column.today-column-has-label .team-week-group span{display:flex;align-items:center;min-height:25px;margin:-1px 0;padding-top:0;padding-bottom:0;z-index:2;background:#f5f3fb}
+
+/* Add/Edit: the same size as the other toolbar buttons. */
+@media(min-width:601px){.schedule-shell .schedule-toolbar #schedule-add-edit-tab{min-width:0;min-height:32px;height:auto;align-self:stretch;padding:6px 9px;gap:6px;font-size:11px;border-color:#e2e3e6}}

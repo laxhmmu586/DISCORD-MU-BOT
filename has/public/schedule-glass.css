@@ -1,0 +1,67 @@
+/* Phone Schedule in the glass design (same look as the native app page). Phones only. */
+@media(max-width:600px){
+body[data-workspace-page=schedule].workspace-glass{background:linear-gradient(180deg,#f1f5fc,#e2eaf7 50%,#d8e2f2) fixed!important;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",sans-serif}
+.schedule-shell .schedule-quick-access{border:1px solid #fffffff2;border-radius:22px;background:linear-gradient(135deg,#ffffffbf,#ffffff59);box-shadow:0 6px 14px #3c578d1f;padding:12px}
+.schedule-shell .schedule-quick-access h2{font-size:17px;font-weight:700;color:#14254a;margin:0 0 10px;letter-spacing:0}
+.schedule-shell .quick-access-actions{gap:8px}
+.schedule-shell .quick-access-actions button{border:1px solid #fffffff2;border-radius:16px;background:linear-gradient(135deg,#ffffffd9,#ffffff73);box-shadow:0 4px 10px #3c578d1a}
+.schedule-shell .quick-access-actions button span{font-size:12.5px;font-weight:500;color:#1b2a4e}
+.team-week-heading>strong{font-size:25px!important;font-weight:700;color:#14254a;letter-spacing:-.4px}
+.schedule-shell .schedule-header-actions .schedule-rules-button,.schedule-shell #schedule-add-edit-tab{min-height:34px;padding:0 14px;border:1px solid #fffffff2;border-radius:17px;background:linear-gradient(135deg,#ffffffe6,#ffffff80);box-shadow:0 4px 12px #3c578d1f;color:#14254a;font-size:13px;font-weight:600}
+.workspace-glass .schedule-shell .team-week-scroll{border-radius:20px;background:linear-gradient(135deg,#ffffffbf,#ffffff59);box-shadow:inset 0 0 0 1px #fffffff2,0 6px 14px #3c578d1f}
+/* Labels sit inside the header instead of hanging ribbons. */
+.schedule-shell .schedule-mobile-ribbon-frame{margin-top:10px!important}
+.schedule-mobile-ribbon-frame .schedule-ribbon-overlay{display:none!important}
+.schedule-shell .schedule-mobile-ribbon-frame .team-week-table thead th,.schedule-shell .schedule-mobile-ribbon-frame .team-week-table thead th.multiple-week-ribbons{height:62px!important;padding:20px 1px 6px!important;vertical-align:top;background:#eef3fb!important}
+.team-week-table thead th small{font-size:13px;font-weight:500;color:#5d6c8a}
+.team-week-table thead th>span:not([class]){font-size:17px;font-weight:700;color:#1b2a4e}
+.team-week-day-label{position:absolute;top:5px;left:1px;right:1px;overflow:hidden;border-radius:7px;background:#264278;color:#fff;font-size:8px;font-weight:700;line-height:12px;text-align:center;white-space:nowrap;text-overflow:ellipsis}
+.team-week-day-label[data-label=today]{background:none;color:#2f63d8;font-size:10px}
+.team-week-day-label[data-label=pay]{background:#6740a1}
+.team-week-day-label[data-label=holiday]{background:#237244}
+.team-week-day-label[data-label=delay]{background:#ea7a12}
+.team-week-day-label[data-label=short]{background:#dc263f}
+/* Rows */
+.workspace-glass .schedule-shell .team-week-table tbody th{background:#eef3fb;border-bottom:0}
+.workspace-glass .schedule-shell .team-week-table tbody td{background:transparent;border:0}
+.workspace-glass .schedule-shell .team-week-table .my-schedule-row>:is(th,td){background:#f6f9fe;border-bottom:0}
+.team-week-table th.team-week-period-start,.team-week-table td.team-week-period-start{border-left:0!important}
+.team-week-table tbody th .team-week-nickname{font-size:13px;font-weight:600;color:#1b2a4e;max-width:52px}
+.team-week-table tbody th .team-week-code{font-size:10px;color:#5d6c8a;margin-bottom:2px}
+.workspace-glass .schedule-shell .team-week-table .team-week-group td{height:26px;background:#dce6f6;border:0;color:#14254a;font-size:13px;font-weight:700}
+/* Pastel duty chips */
+.schedule-shell .team-week-table .duty{border:1px solid #ffffffd9;border-radius:8px!important;background-image:linear-gradient(#ffffff73,#ffffff73);box-shadow:0 1.5px 3px #19294b1f!important;color:#1d2b57!important;font-weight:700;outline:0!important}
+.schedule-shell .team-week-table .duty.empty-duty{border-color:transparent;background:transparent;box-shadow:none!important;color:#8a96ad!important}
+.schedule-shell .team-week-table .duty[data-code=X]:not(.red-duty){background:#f2efff!important;color:#3d3fb8!important}
+/* Today: one blue outline from the header to the last row */
+.workspace-glass .schedule-shell .schedule-mobile-ribbon-frame .team-week-table thead th.team-week-today{box-shadow:inset 2px 0 #2f63d8,inset -2px 0 #2f63d8,inset 0 2px #2f63d8!important;border-radius:10px 10px 0 0;border:0}
+.team-week-table thead th.team-week-today>span:not([class]),.schedule-shell .team-week-table thead th.team-week-today small{color:#2f63d8!important;text-shadow:none!important}
+.workspace-glass .schedule-shell .team-week-table tbody td.team-week-current-day{background:#2f63d80d;box-shadow:inset 2px 0 #2f63d8,inset -2px 0 #2f63d8;border:0}
+.workspace-glass .schedule-shell .team-week-table tbody tr:last-child td.team-week-current-day{border-radius:0 0 10px 10px;box-shadow:inset 2px 0 #2f63d8,inset -2px 0 #2f63d8,inset 0 -2px #2f63d8}
+.schedule-shell .team-week-table.has-today-column .team-week-group td:after{top:0;bottom:0;background:transparent;box-shadow:inset 2px 0 #2f63d8,inset -2px 0 #2f63d8}
+.schedule-shell :is(.schedule-standing-notice,.clock-in-time,.schedule-legend){border:1px solid #fffffff2;border-radius:20px;background:linear-gradient(135deg,#ffffffbf,#ffffff59);box-shadow:0 6px 14px #3c578d1f}
+.schedule-shell .schedule-mobile-ribbon-frame .team-week-table.has-today-note thead th{height:76px!important}
+.team-week-today-note{top:auto;bottom:5px;left:3px;right:3px}
+.team-week-table tbody th{white-space:nowrap}
+.team-week-table tbody th .team-week-nickname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
+.schedule-shell .team-week-table.has-today-column .team-week-group td span{background:#dce6f6!important}
+.schedule-shell .schedule-mobile-ribbon-frame .team-week-table thead th small{line-height:16px;margin:0}
+.schedule-shell .schedule-mobile-ribbon-frame .team-week-table thead th>span:not([class]){display:block;line-height:20px}
+.team-week-table tbody th .team-week-nickname{font-size:12px;max-width:55px}
+}
+/* Month title and its buttons share one row (managers have more buttons, so theirs may wrap). */
+@media(max-width:600px){
+.team-week-heading:has(#schedule-add-edit-tab){flex-wrap:wrap}
+.team-week-heading:not(:has(#schedule-add-edit-tab)){flex-wrap:nowrap;gap:6px}
+.team-week-heading:not(:has(#schedule-add-edit-tab))>strong{flex:1 1 auto;min-width:0;width:auto;font-size:clamp(18px,5.7vw,23px)!important;white-space:nowrap}
+.team-week-heading:not(:has(#schedule-add-edit-tab)) .schedule-header-actions{flex:none;flex-wrap:nowrap;width:auto;gap:6px}
+.schedule-shell .team-week-heading:not(:has(#schedule-add-edit-tab)) .schedule-rules-button{padding:0 11px}
+}
+/* No top menu row on phones: logo, bell and avatar only; the side menu opens with a swipe right. */
+@media(max-width:600px){
+body.workspace-glass.profile-page[data-workspace-page=schedule] .profile-topbar>.top-nav{display:none!important}
+body.workspace-glass.profile-page[data-workspace-page=schedule] .profile-topbar{grid-template-rows:auto!important;row-gap:0!important}
+body.workspace-glass.profile-page[data-workspace-page=schedule] .profile-sidebar{display:flex!important}
+body.workspace-glass.profile-page[data-workspace-page=schedule] .sidebar-scrim:not([hidden]){display:block!important}
+}
+@media(max-width:600px){.schedule-shell .team-week-table .duty.red-duty{background:#e85a5a!important;color:#fff!important}}

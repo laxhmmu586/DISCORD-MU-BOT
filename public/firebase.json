@@ -175,7 +175,7 @@
         ]
       },
       {
-        "source": "/{schedule.html,schedule.css,schedule-requests.css,schedule-requests.js,schedule-live.js,schedule-grid-layout.css,schedule.js,schedule-summary.js,schedule-grid.js}",
+        "source": "/{schedule.html,schedule.css,schedule-requests.css,schedule-requests.js,schedule-live.js,schedule-grid-layout.css,schedule.js,schedule-summary.js,schedule-grid.js,schedule-glass.css,schedule-glass.js}",
         "headers": [
           {
             "key": "Cache-Control",
@@ -1484,6 +1484,14 @@
       {
         "source": "/attendance-embedded.css",
         "destination": "/has/attendance-embedded.css"
+      },
+      {
+        "source": "/schedule-glass.css",
+        "destination": "/has/schedule-glass.css"
+      },
+      {
+        "source": "/schedule-glass.js",
+        "destination": "/has/schedule-glass.js"
       },
       {
         "source": "/schedule-quick-access.js",

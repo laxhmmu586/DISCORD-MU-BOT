@@ -1,7 +1,3817 @@
 import SwiftUI
+import UIKit
+import WebKit
+import UniformTypeIdentifiers
 
-/// Placeholder: shows the web version until the native page is written.
+// MARK: - Native LBS (Lake Baggage System)
+//
+// The app's LBS page (mobile/pages/cbs.html, bundled like MUFC Desktop), drawn natively:
+// Open Case and Closed Case (Passenger Filed, On-hand, Bag Room Unload Bag) with search,
+// counts, collapsible ticket cards, Case Progress, Current Stage / Resolution, Case Activity
+// (Comments / Emails / Delivery), History and Records. Same calls, bodies and headers as the
+// page (NativeAPI adds the employee token and the device signature, like the page's fetch
+// shim): GET /cbs-revision, /cbs-cases, /cbs-unresolved-baggage, /cbs-avatars,
+// /cbs-email-preview, /test-baggage/:tag and the POST writes listed in each action. The look
+// is cbs.html's CSS + cbs-report.css at 390 px with the app's mufc-lbs overrides
+// (CapacitorView.swift AppStyle): section menu on the left (swipe right on the left half or
+// tap the › tab), no top navigation, case cards with a bag icon and a blue bag tag number.
+// Shipment, Rush Bag, Add Baggage, Missing Bag Report, Email and Baggage Chart open the web
+// version (long press the title also does).
+
+private typealias LBSRow = [String: Any]
+
+// MARK: Values (JavaScript semantics)
+
+/// String(value) for JSON values; null / undefined become "".
+private func lbsText(_ value: Any?) -> String {
+    guard let value = value else { return "" }
+    if value is NSNull { return "" }
+    if let text = value as? String { return text }
+    if let number = value as? NSNumber {
+        if CFGetTypeID(number) == CFBooleanGetTypeID() { return number.boolValue ? "true" : "false" }
+        let double = number.doubleValue
+        if double.isFinite, double == double.rounded(), abs(double) < 1e15 { return String(Int64(double)) }
+        return String(double)
+    }
+    if let list = value as? [Any] { return list.map { lbsText($0) }.joined(separator: ",") }
+    if value is [String: Any] { return "[object Object]" }
+    return String(describing: value)
+}
+
+private func lbsTrim(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+/// hasValue: not null and not blank.
+private func lbsHas(_ value: Any?) -> Bool { !lbsTrim(lbsText(value)).isEmpty }
+
+/// `row.a || row.b || …` (first non-empty string).
+private func lbsFirst(_ row: LBSRow?, _ keys: String...) -> String {
+    for key in keys {
+        let text = lbsText(row?[key])
+        if !text.isEmpty { return text }
+    }
+    return ""
+}
+
+private func lbsRegex(_ pattern: String, _ options: NSRegularExpression.Options) -> NSRegularExpression? {
+    try? NSRegularExpression(pattern: pattern, options: options)
+}
+
+private func lbsMatch(_ text: String, _ pattern: String, _ options: NSRegularExpression.Options = [.caseInsensitive]) -> Bool {
+    guard let regex = lbsRegex(pattern, options) else { return false }
+    return regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+}
+
+/// The capture groups of the first match (0 = whole match); "" for groups that did not take part.
+private func lbsGroups(_ text: String, _ pattern: String, _ options: NSRegularExpression.Options = [.caseInsensitive]) -> [String]? {
+    guard let regex = lbsRegex(pattern, options),
+          let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return nil }
+    return (0..<match.numberOfRanges).map { index in
+        guard let range = Range(match.range(at: index), in: text) else { return "" }
+        return String(text[range])
+    }
+}
+
+/// Every match's capture groups.
+private func lbsAllGroups(_ text: String, _ pattern: String, _ options: NSRegularExpression.Options = [.caseInsensitive]) -> [[String]] {
+    guard let regex = lbsRegex(pattern, options) else { return [] }
+    return regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).map { match in
+        (0..<match.numberOfRanges).map { index in
+            guard let range = Range(match.range(at: index), in: text) else { return "" }
+            return String(text[range])
+        }
+    }
+}
+
+/// text.replace(/pattern/g, template) — or only the first match when `all` is false.
+private func lbsReplace(_ text: String, _ pattern: String, _ template: String,
+                        _ options: NSRegularExpression.Options = [.caseInsensitive], all: Bool = true) -> String {
+    guard let regex = lbsRegex(pattern, options) else { return text }
+    let range = NSRange(text.startIndex..., in: text)
+    if all { return regex.stringByReplacingMatches(in: text, range: range, withTemplate: template) }
+    guard let first = regex.firstMatch(in: text, range: range) else { return text }
+    let replacement = regex.replacementString(for: first, in: text, offset: 0, template: template)
+    return (text as NSString).replacingCharacters(in: first.range, with: replacement)
+}
+
+/// text.replace(/pattern/g, fn) with the capture groups.
+private func lbsReplaceEach(_ text: String, _ pattern: String, _ options: NSRegularExpression.Options = [.caseInsensitive],
+                            _ transform: ([String]) -> String) -> String {
+    guard let regex = lbsRegex(pattern, options) else { return text }
+    var output = text as NSString
+    for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+        let groups = (0..<match.numberOfRanges).map { index -> String in
+            let range = match.range(at: index)
+            return range.location == NSNotFound ? "" : (text as NSString).substring(with: range)
+        }
+        output = output.replacingCharacters(in: match.range, with: transform(groups)) as NSString
+    }
+    return output as String
+}
+
+/// text.split(/pattern/).
+private func lbsSplit(_ text: String, _ pattern: String) -> [String] {
+    guard let regex = lbsRegex(pattern, []) else { return [text] }
+    var parts: [String] = []
+    var start = text.startIndex
+    for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+        guard let range = Range(match.range, in: text) else { continue }
+        if range.isEmpty { continue }
+        parts.append(String(text[start..<range.lowerBound]))
+        start = range.upperBound
+    }
+    parts.append(String(text[start...]))
+    return parts
+}
+
+/// encodeURIComponent.
+private func lbsEncode(_ value: String) -> String {
+    var allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+    allowed.insert(charactersIn: "-_.!~*'()")
+    return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
+}
+
+/// /\b\w/g → upper case.
+private func lbsCapitalizeWords(_ value: String) -> String {
+    var out = ""
+    var previousWord = false
+    for char in value {
+        let word = (char.isASCII && (char.isLetter || char.isNumber)) || char == "_"
+        out += (word && !previousWord) ? char.uppercased() : String(char)
+        previousWord = word
+    }
+    return out
+}
+
+/// Map(fields).get(key): the last value wins.
+private func lbsFieldMap(_ fields: [(String, String)]) -> [String: String] {
+    var map: [String: String] = [:]
+    for (key, value) in fields { map[key] = value }
+    return map
+}
+
+/// event.fields ([[key, value], …]) of a stored event.
+private func lbsFields(_ value: Any?) -> [(String, String)] {
+    guard let list = value as? [Any] else { return [] }
+    return list.compactMap { item in
+        guard let pair = item as? [Any], !pair.isEmpty else { return nil }
+        return (lbsText(pair[0]), pair.count > 1 ? lbsText(pair[1]) : "")
+    }
+}
+
+private func lbsDicts(_ value: Any?) -> [LBSRow] {
+    (value as? [Any] ?? []).compactMap { $0 as? LBSRow }
+}
+
+/// normalizeShippingMethodLabel + renderValue.
+private func lbsRender(_ value: String) -> String {
+    guard lbsHas(value) else { return "-" }
+    return lbsMatch(lbsTrim(value), "^MBI\\b") ? "MBI DELIVERY" : value
+}
+
+private func lbsNormalizeTag(_ value: String) -> String {
+    lbsReplace(lbsTrim(value).uppercased(), "\\s+", "", [])
+}
+
+/// rushBagTagNumber.
+private func lbsRushTag(_ value: String) -> String {
+    let tag = lbsReplace(lbsNormalizeTag(value), "[^A-Z0-9]", "", [])
+    if lbsMatch(tag, "^[A-Z0-9]{2}[0-9]{6}$", []) { return tag }
+    return tag
+}
+
+private func lbsNormalizedRushTag(_ value: String) -> String {
+    lbsReplace(lbsTrim(value).uppercased(), "[\\s-]+", "", [])
+}
+
+// MARK: Names (updaterDisplayName / nickname)
+
+private func lbsUpdaterName(_ value: String) -> String {
+    let updater = lbsTrim(value)
+    guard updater.contains("@") else { return updater }
+    let local = updater.components(separatedBy: "@").first ?? ""
+    return lbsCapitalizeWords(lbsReplace(local, "[._-]+", " ", []))
+}
+
+private func lbsUpdaterText(_ value: String) -> String {
+    lbsReplaceEach(value, "(Updated by:\\s*)([^\\s|]+@[^\\s|]+)") { groups in
+        groups[1] + lbsUpdaterName(groups[2])
+    }
+}
+
+private func lbsUpdaterFromText(_ value: String) -> String {
+    lbsTrim(lbsGroups(value, "(?:^|\\|)\\s*Updated by:\\s*([^|]+)")?[1] ?? "")
+}
+
+private func lbsWithoutUpdater(_ value: String) -> String {
+    lbsTrim(lbsReplace(value, "\\s*\\|?\\s*Updated by:\\s*[^|]+", "", all: false))
+}
+
+/// The signed-in employee's email (or name) from the Firebase ID token, as currentUpdater().
+private func lbsCurrentUpdater() async -> String {
+    guard let token = try? await NativeAuth.shared.token() else { return "" }
+    let parts = token.split(separator: ".")
+    guard parts.count > 1 else { return "" }
+    var payload = String(parts[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+    while payload.count % 4 != 0 { payload += "=" }
+    guard let data = Data(base64Encoded: payload),
+          let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return "" }
+    let email = lbsText(object["email"])
+    return lbsUpdaterName(email.isEmpty ? lbsText(object["name"]) : email)
+}
+
+// MARK: Dates (new Date(value) and toLocale… in en-US)
+
+private enum LBSDate {
+    private static func formatter(_ format: String, utc: Bool = false) -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = utc ? TimeZone(identifier: "UTC") : TimeZone.current
+        formatter.dateFormat = format
+        return formatter
+    }
+
+    private static let isoFraction: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+    private static let iso = ISO8601DateFormatter()
+    private static let dateOnly = formatter("yyyy-MM-dd", utc: true)
+    private static let localFormats = ["yyyy-MM-dd'T'HH:mm:ss.SSS", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm",
+                                       "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm", "M/d/yyyy, h:mm:ss a",
+                                       "M/d/yyyy h:mm:ss a", "M/d/yyyy, HH:mm:ss", "M/d/yyyy HH:mm", "M/d/yyyy",
+                                       "MMM d, yyyy, h:mm:ss a", "MMM d, yyyy"].map { formatter($0) }
+    private static let timeOut = formatter("HH:mm")
+    private static let dateOut = formatter("M/d/yyyy")
+    private static let fullOut = formatter("M/d/yyyy, h:mm:ss a")
+    private static let shortDay = formatter("MMM d")
+    private static let shortDayYear = formatter("MMM d, yyyy")
+    private static let monthYear = formatter("MMMM yyyy")
+    private static let monthKeyOut = formatter("yyyy-MM")
+    private static let ymd = formatter("yyyy-MM-dd")
+
+    static func parse(_ raw: String) -> Date? {
+        let text = lbsTrim(raw)
+        guard !text.isEmpty else { return nil }
+        if let date = isoFraction.date(from: text) ?? iso.date(from: text) { return date }
+        if text.count == 10, let date = dateOnly.date(from: text) { return date }
+        for format in localFormats { if let date = format.date(from: text) { return date } }
+        return nil
+    }
+
+    /// Date.parse(value) || 0.
+    static func millis(_ raw: String) -> Double { (parse(raw)?.timeIntervalSince1970 ?? 0) * 1000 }
+
+    /// formatEventTime.
+    static func event(_ raw: String) -> (time: String, date: String) {
+        guard let date = parse(raw) else { return ("--:--", "") }
+        return (timeOut.string(from: date), dateOut.string(from: date))
+    }
+
+    /// new Date(value).toLocaleString().
+    static func full(_ raw: String) -> String {
+        guard let date = parse(raw) else { return "Invalid Date" }
+        return fullOut.string(from: date)
+    }
+
+    /// activityDayLabel.
+    static func day(_ raw: String) -> String {
+        guard let date = parse(raw) else { return "Earlier" }
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return "Today" }
+        if calendar.isDateInYesterday(date) { return "Yesterday" }
+        return calendar.component(.year, from: date) == calendar.component(.year, from: Date())
+            ? shortDay.string(from: date) : shortDayYear.string(from: date)
+    }
+
+    /// monthKeyForDate.
+    static func monthKey(_ raw: String) -> String {
+        guard let date = parse(raw) else { return "" }
+        return monthKeyOut.string(from: date)
+    }
+
+    static func monthKey(_ date: Date) -> String { monthKeyOut.string(from: date) }
+
+    /// "December 2026" for a yyyy-MM key.
+    static func monthName(_ key: String) -> String {
+        guard let date = formatter("yyyy-MM").date(from: key) else { return key }
+        return monthYear.string(from: date)
+    }
+
+    /// Today in the device's time zone (yyyy-MM-dd).
+    static var localToday: String { ymd.string(from: Date()) }
+
+    /// toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }).
+    static var laToday: String {
+        let formatter = Self.formatter("yyyy-MM-dd")
+        formatter.timeZone = TimeZone(identifier: "America/Los_Angeles")
+        return formatter.string(from: Date())
+    }
+
+    static func ymdDate(_ text: String) -> Date? { ymd.date(from: text) }
+    static func ymdText(_ date: Date) -> String { ymd.string(from: date) }
+}
+
+// MARK: Case events (parseUpdateNoteEvents)
+
+private struct LBSEvent {
+    var key: String
+    var title: String
+    var at: String
+    var by: String
+    var fields: [(String, String)]
+    var note = ""
+    var planned = false
+}
+
+private let lbsStages: [(key: String, text: String)] = [
+    ("create", "Create"), ("worldtracer", "WorldTracer"), ("requested_bags", "Request Bags"),
+    ("upcoming_rush", "Upcoming Rush"), ("baggage_transfer_status_eta", "Baggage Transfer Status Update - ETA"),
+    ("on_hand_match", "On-hand Match"), ("ready_for_pickup", "Ready for Pickup"), ("email", "Email"),
+    ("comment", "Comment"), ("record-pnr", "Record - PNR"), ("record-tkt", "Record - TKT"), ("rush", "Rush"),
+    ("location", "Location"), ("shipping", "Shipping"), ("airport_pickup", "Pick up at airport"), ("lost", "Lost"),
+    ("closed", "Closed"), ("reopen", "Reopened"),
+]
+
+private func lbsStageText(_ key: String) -> String? { lbsStages.first { $0.key == key }?.text }
+
+/// trackingKeyFromText.
+private func lbsTrackingKey(_ value: String) -> String {
+    let text = value.lowercased()
+    let checks: [(String, String)] = [
+        ("close", "closed"), ("reopen", "reopen"), ("ship", "shipping"), ("lost", "lost"), ("location", "location"),
+        ("on[\\s_-]*hand[\\s_-]*match", "on_hand_match"), ("upcoming[\\s_-]*rush", "upcoming_rush"), ("rush", "rush"),
+        ("world\\s*tracer|worldtracer", "worldtracer"), ("requested[\\s_-]*bags?", "requested_bags"),
+        ("open[\\s_-]*bag[\\s_-]*authorization|authorization.*pvg", "email"),
+        ("sent open bag authorization to pvg|^email$", "email"), ("comment", "comment"),
+        ("record[\\s_-]*pnr", "record-pnr"), ("record[\\s_-]*tkt", "record-tkt"), ("information", "email"),
+        ("update", "update"),
+    ]
+    for (pattern, key) in checks where lbsMatch(text, pattern, []) { return key }
+    return "create"
+}
+
+private func lbsStoredEvents(_ row: LBSRow) -> [LBSEvent] {
+    lbsDicts(row["updateEvents"]).map { event in
+        let status = lbsText(event["status"])
+        return LBSEvent(key: lbsTrackingKey(lbsFirst(event, "key", "status", "title")),
+                        title: lbsFirst(event, "title").isEmpty ? "Update \(status.isEmpty ? "Case" : status)" : lbsFirst(event, "title"),
+                        at: [lbsFirst(event, "at", "updatedAt"), lbsFirst(row, "updatedAt", "submittedAt")].first { !$0.isEmpty } ?? "",
+                        by: lbsFirst(event, "by", "updatedBy").isEmpty ? "System" : lbsFirst(event, "by", "updatedBy"),
+                        fields: lbsFields(event["fields"]),
+                        note: lbsText(event["note"]))
+    }
+}
+
+private func lbsEventFromText(_ text: String, at: String) -> LBSEvent {
+    var pieces = text.components(separatedBy: "|").map { lbsTrim($0) }.filter { !$0.isEmpty }
+    let type = pieces.isEmpty ? "Update" : lbsTrim(pieces.removeFirst())
+    let key = lbsTrackingKey(type)
+    let stageName = lbsStageText(key) ?? type
+    let title = key == "create" ? type : "Update \(stageName)"
+    let fields: [(String, String)] = pieces.map { piece in
+        var split = lbsSplit(piece, ":\\s*")
+        if split.count > 1 {
+            let first = split.removeFirst()
+            return (first, split.joined(separator: ": "))
+        }
+        return ("Detail", piece)
+    }
+    let by = lbsUpdaterFromText(text)
+    let visible = fields.filter { !lbsMatch($0.0, "^Updated by$") }
+    return LBSEvent(key: key, title: title, at: at, by: by.isEmpty ? "System" : by,
+                    fields: visible.isEmpty ? [("Detail", lbsWithoutUpdater(text))] : visible)
+}
+
+/// parseUpdateNoteEvents.
+private func lbsEvents(_ row: LBSRow) -> [LBSEvent] {
+    let note = lbsTrim(lbsText(row["updateNote"]))
+    var events: [LBSEvent] = []
+    if lbsHas(row["rowNumber"]) || lbsHas(row["submittedAt"]) || lbsHas(row["createdAt"]) {
+        let by = lbsFirst(row, "submittedBy", "createdBy")
+        events.append(LBSEvent(key: "create", title: "Create Case", at: lbsFirst(row, "submittedAt", "issueDate"),
+                               by: by.isEmpty ? "System" : by, fields: []))
+    }
+    let stored = lbsStoredEvents(row)
+    if !stored.isEmpty { return events + stored }
+    if note.isEmpty || lbsMatch(note, "^case created$") {
+        let statusKey = lbsTrackingKey(lbsText(row["status"]))
+        if statusKey != "create" {
+            let title = lbsStageText(statusKey) ?? (lbsHas(row["status"]) ? lbsText(row["status"]) : "Update")
+            events.append(LBSEvent(key: statusKey, title: "Update \(title)", at: lbsFirst(row, "updatedAt", "submittedAt"),
+                                   by: "", fields: [("Status", lbsText(row["status"]))]))
+        }
+        return events
+    }
+    let stamped = lbsAllGroups(note, "\\[[^\\]]+\\]\\s*[^\\[]+", []).map { $0[0] }
+    let parts = (stamped.isEmpty ? lbsSplit(note, "\\s*\\|\\|\\s*|\\n+") : stamped).map { lbsTrim($0) }.filter { !$0.isEmpty }
+    for part in parts {
+        let match = lbsGroups(part, "^\\[([^\\]]+)\\]\\s*([\\s\\S]*)$", [])
+        let at = match?[1] ?? lbsFirst(row, "updatedAt", "submittedAt")
+        let body = match?[2] ?? part
+        if lbsMatch(body, "^case created$") || lbsMatch(body, "^Created from Missing Bag Report row\\b") { continue }
+        events.append(lbsEventFromText(body, at: at))
+    }
+    return events
+}
+
+// MARK: Passenger cases
+
+private func lbsCaseType(_ row: LBSRow) -> String {
+    let explicit = lbsTrim(lbsText(row["caseType"])).uppercased()
+    if !explicit.isEmpty { return explicit }
+    if lbsHas(row["dprDamageLevel"]) || lbsHas(row["dprBagInfo"]) || lbsHas(row["dprInnerDamage"]) { return "DPR" }
+    if lbsHas(row["ahlBagDescription"]) || lbsHas(row["ahlBagBrandTag"]) || lbsHas(row["ahlFeatures"]) || lbsHas(row["ahlOtherFeatures"]) { return "AHL" }
+    return ""
+}
+
+private func lbsIsClosedCase(_ row: LBSRow) -> Bool { lbsMatch(lbsText(row["status"]), "close|forward\\s+to\\s+mu") }
+
+private func lbsDisplayBagTag(_ row: LBSRow) -> String {
+    let tag = lbsText(row["bagTag"])
+    if !tag.isEmpty { return tag }
+    return lbsTrim(lbsGroups(lbsText(row["updateNote"]), "\\bBag tag:\\s*([^|]+)")?[1] ?? "")
+}
+
+private func lbsDisplayWorldTracer(_ row: LBSRow) -> String {
+    if lbsHas(row["worldTracerFileNumber"]) { return lbsText(row["worldTracerFileNumber"]) }
+    for event in lbsEvents(row).reversed() {
+        if let field = event.fields.first(where: { lbsHas($0.1) && (lbsMatch($0.0, "world\\s*tracer") || (event.key == "worldtracer" && lbsMatch($0.0, "file\\s*number"))) }) {
+            return field.1
+        }
+    }
+    return ""
+}
+
+private struct LBSUpcomingRush {
+    var exists = false
+    var flight = ""
+    var date = ""
+    var tag = ""
+}
+
+private func lbsUpcomingRush(_ row: LBSRow) -> LBSUpcomingRush {
+    guard let event = lbsEvents(row).filter({ $0.key == "upcoming_rush" }).last else { return LBSUpcomingRush() }
+    let fields = lbsFieldMap(event.fields)
+    return LBSUpcomingRush(exists: true, flight: fields["Rush Flight"] ?? "", date: fields["Rush Date"] ?? "",
+                           tag: [fields["Rush Tag"] ?? "", fields["Rush Tag Number"] ?? ""].first { !$0.isEmpty } ?? "")
+}
+
+/// savedPassengerRecord / savedOnHandRecord: the last saved PNR or TKT record of raw update events.
+private func lbsSavedRecord(_ events: [LBSRow], _ type: String) -> String {
+    let kind = type == "record" ? "record-pnr" : type
+    if kind == "pvg" {
+        let fields = lbsFieldMap(lbsFields(events.filter { lbsText($0["key"]) == "pvg" }.last?["fields"]))
+        return [fields["PVG Filed"] ?? "", fields["PVG"] ?? ""].first { !$0.isEmpty } ?? ""
+    }
+    let event = events.filter { lbsText($0["key"]) == kind || (kind == "record-pnr" && lbsText($0["key"]) == "record") }.last
+    let fields = lbsFieldMap(lbsFields(event?["fields"]))
+    let primary = fields[kind == "record-tkt" ? "Record - TKT" : "Record - PNR"] ?? ""
+    return primary.isEmpty ? (fields["Record"] ?? "") : primary
+}
+
+private struct LBSRecord {
+    let type: String
+    let text: String
+    let at: String
+    let by: String
+    let exists: Bool
+}
+
+/// recordTabsHtml.
+private func lbsRecords(_ events: [LBSRow]) -> (records: [LBSRecord], active: String) {
+    let records = ["pnr", "tkt"].map { type -> LBSRecord in
+        let event = events.filter { lbsText($0["key"]) == "record-\(type)" || (type == "pnr" && lbsText($0["key"]) == "record") }.last
+        let fields = lbsFieldMap(lbsFields(event?["fields"]))
+        let primary = fields["Record - \(type.uppercased())"] ?? ""
+        return LBSRecord(type: type, text: primary.isEmpty ? (fields["Record"] ?? "") : primary,
+                         at: lbsText(event?["at"]), by: lbsText(event?["by"]), exists: event != nil)
+    }
+    return (records, records.first { !$0.text.isEmpty }?.type ?? "pnr")
+}
+
+/// mergedPassengerRow / fullPassengerFileHtml: the original form under the row's own values.
+private func lbsMerged(_ row: LBSRow) -> LBSRow {
+    guard let data = lbsText(row["originalFormData"]).data(using: .utf8),
+          let original = try? JSONSerialization.jsonObject(with: data) as? LBSRow else { return row }
+    var merged = original
+    for (key, value) in row where lbsHas(value) { merged[key] = value }
+    return merged
+}
+
+/// PirDelivery.fields(record, 'en') without the Instructions row.
+private func lbsDeliveryFields(_ record: LBSRow) -> [(String, String)] {
+    let method = lbsText(record["deliveryPreference"])
+    let methods = ["permanent": "Delivery to a permanent address", "temporary": "Delivery to a temporary address", "pickup": "Airport Self-Pickup"]
+    var rows: [(String, String)] = [("Collection / delivery method", methods[method] ?? "Not provided (legacy report)")]
+    if method != "pickup" {
+        if lbsHas(record["permanentAddress"]) && method != "temporary" { rows.append(("Permanent address", lbsText(record["permanentAddress"]))) }
+        if lbsHas(record["temporaryAddress"]) && method != "permanent" { rows.append(("Temporary address", lbsText(record["temporaryAddress"]))) }
+        if lbsHas(record["temporaryAddressValidUntil"]) && method != "permanent" {
+            rows.append(("Temporary address valid until", lbsText(record["temporaryAddressValidUntil"])))
+        }
+    }
+    return rows
+}
+
+private func lbsFlightText(_ row: LBSRow) -> String {
+    let flights = lbsDicts(row["flightRows"])
+    if !flights.isEmpty {
+        return flights.map { [lbsText($0["flightNo"]), lbsText($0["flightDate"])].filter { !$0.isEmpty }.joined(separator: " · ") }.joined(separator: " / ")
+    }
+    return lbsText(row["flightRoute"])
+}
+
+/// detailRows (cases that did not come from the passenger form).
+private func lbsDetailRows(_ row: LBSRow) -> [(String, String)] {
+    var rows: [(String, String)] = [
+        ("Case Type", lbsCaseType(row)), ("Status", lbsText(row["status"])), ("Passenger Name", lbsText(row["passengerName"])),
+        ("Email", lbsText(row["email"])), ("Phone", lbsText(row["phone"])), ("Ticket Number", lbsText(row["ticketNumber"])),
+        ("Class Of Travel", lbsText(row["classOfTravel"])), ("Origin", lbsText(row["departureOrigin"])),
+        ("Flight", lbsFlightText(row)), ("Bag Tag", lbsText(row["bagTag"])), ("Destination on Bags", lbsText(row["destinationOnBags"])),
+    ]
+    rows += lbsDeliveryFields(row)
+    rows += [
+        ("AHL Bag Description", lbsText(row["ahlBagDescription"])), ("AHL Bag Brand Tag", lbsText(row["ahlBagBrandTag"])),
+        ("AHL Bag Type", lbsText(row["ahlBagType"])), ("AHL Features", lbsText(row["ahlFeatures"])),
+        ("AHL Other Features", lbsText(row["ahlOtherFeatures"])), ("AHL Contents", lbsText(row["ahlContents"])),
+        ("DPR Bag Info", lbsText(row["dprBagInfo"])), ("DPR Bag Type", lbsText(row["dprBagType"])),
+        ("Contents Details", lbsText(row["contentsDetails"])), ("Issue Date", lbsText(row["issueDate"])),
+        ("Passenger Signature", lbsText(row["passengerSignature"])), ("Updated At", lbsText(row["updatedAt"])),
+    ]
+    return rows.filter { lbsHas($0.1) }.map { ($0.0, lbsRender($0.1)) }
+}
+
+private func lbsIsOriginalForm(_ row: LBSRow) -> Bool {
+    !lbsMatch(lbsText(row["updateNote"]), "^Created from Missing Bag Report row\\b")
+        && (lbsHas(row["email"]) || lbsHas(row["phone"]) || lbsHas(row["passengerSignature"]))
+}
+
+// MARK: Baggage identification (BaggageGuide.bagsFromRecord / cards)
+
+private struct LBSBag {
+    var tag = ""
+    var color = ""
+    var type = ""
+    var descriptors = ""
+    var description = ""
+    var otherFeatures = ""
+    var contents: [String] = []
+}
+
+private func lbsBag(_ object: LBSRow) -> LBSBag {
+    LBSBag(tag: lbsText(object["tag"]), color: lbsText(object["color"]), type: lbsText(object["type"]),
+           descriptors: lbsText(object["descriptors"]), description: lbsText(object["description"]),
+           otherFeatures: lbsText(object["otherFeatures"]),
+           contents: lbsDicts(object["contentsRows"]).map { [lbsText($0["category"]), lbsText($0["description"])].filter { !$0.isEmpty }.joined(separator: ": ") })
+}
+
+private func lbsBags(_ record: LBSRow) -> [LBSBag] {
+    var original: LBSRow = [:]
+    if let data = lbsText(record["originalFormData"]).data(using: .utf8),
+       let object = try? JSONSerialization.jsonObject(with: data) as? LBSRow { original = object }
+    var row = original
+    for (key, value) in record { row[key] = value }
+    let structured = (row["bagIdentifications"] as? [Any]) ?? (original["bagIdentifications"] as? [Any] ?? [])
+    if !structured.isEmpty { return structured.compactMap { ($0 as? LBSRow).map(lbsBag) } }
+    let source = lbsFirst(row, "ahlBagDescription", "dprBagInfo", "baggageDetails")
+    var bags: [(number: Int, bag: LBSBag)] = []
+    let pattern = "Bag\\s+(\\d+)\\s+Tag\\s+([^,]+),\\s*([A-Z]{2})-([0-9]{2}[DR]?),\\s*elements\\s+([\\s\\S]*?)(?=\\s*/\\s*Bag\\s+\\d+\\s+Tag\\b|\\s*\\||$)"
+    for match in lbsAllGroups(source, pattern) {
+        let color = match[3].uppercased(), type = match[4].uppercased()
+        let elements = lbsTrim(match[5]).uppercased().components(separatedBy: ",").map { lbsTrim($0) }.filter { !$0.isEmpty && $0 != "-" }
+        guard BaggageGuide.colors.contains(where: { $0.code == color }), BaggageGuide.types.contains(where: { $0.code == type }),
+              elements.allSatisfy({ code in BaggageGuide.descriptors.contains { $0.code == code } }) else { continue }
+        bags.append((Int(match[1]) ?? 0, LBSBag(tag: lbsTrim(match[2]).uppercased(), color: color, type: type, descriptors: elements.joined(separator: ","))))
+    }
+    let narrative = source.components(separatedBy: "|").dropFirst().map { lbsTrim($0) }.filter { !$0.isEmpty }
+    for index in bags.indices {
+        let number = bags[index].number
+        if let specific = narrative.first(where: { lbsMatch($0, "^Bag \(number):") }) {
+            bags[index].bag.description = lbsReplace(specific, "^Bag \\d+:\\s*", "", all: false)
+        } else {
+            bags[index].bag.description = bags.count == 1 ? narrative.joined(separator: " | ") : ""
+        }
+        if bags.count == 1 { bags[index].bag.otherFeatures = lbsReplace(lbsText(row["ahlOtherFeatures"]), "^Bag \\d+:\\s*", "", all: false) }
+    }
+    return bags.map { $0.bag }
+}
+
+private struct LBSDamage {
+    let tag: String
+    let url: URL?
+    let image: UIImage?
+}
+
+private struct LBSPassengerFile {
+    var caseType = ""
+    var passengerFields: [(String, String)] = []
+    var summary: [(String, String)] = []
+    var bags: [LBSBag] = []
+    var details: [(String, String)] = []
+    var damage: [LBSDamage] = []
+}
+
+/// fullPassengerFileHtml.
+private func lbsPassengerFile(_ source: LBSRow) -> LBSPassengerFile {
+    let row = lbsMerged(source)
+    var file = LBSPassengerFile()
+    let required: [(String, String)] = [
+        ("Passenger Name", lbsText(row["passengerName"])), ("Email", lbsText(row["email"])),
+        ("Phone", lbsFirst(row, "phoneNumber", "phone")), ("Ticket Number", lbsText(row["ticketNumber"])), ("Flight", lbsFlightText(row)),
+    ]
+    let caseType = lbsCaseType(row)
+    let bags = lbsBags(row)
+    file.caseType = caseType
+    file.bags = bags
+    let version = Double(lbsText(row["formVersion"])) ?? 0
+    file.passengerFields = (version >= 3 ? required.filter { $0.0 != "Flight" } : required).map { ($0.0, lbsRender($0.1)) }
+    let bagTag = lbsHas(row["bagTag"]) ? lbsText(row["bagTag"]) : bags.map { $0.tag }.filter { !$0.isEmpty }.joined(separator: " / ")
+    file.summary = [("Case Type", caseType), ("Bag Tag", bagTag), ("Quantity", bags.isEmpty ? "" : String(bags.count))].filter { lbsHas($0.1) }
+    var details: [(String, String)] = [("Other useful information", lbsText(row["additionalInformation"]))]
+    let hasDescription = bags.contains { !lbsTrim($0.description).isEmpty }
+    if caseType == "DPR" {
+        let raw = lbsTrim(lbsFirst(row, "baggageDetails", "dprBagInfo"))
+        if !raw.isEmpty && bags.isEmpty { details.append(("Baggage Details", raw)) }
+        else if !raw.isEmpty && !lbsMatch(raw, "IATA identification:") && !hasDescription { details.append(("Damage description", raw)) }
+        let baggageDetails = lbsText(row["baggageDetails"]), dprInfo = lbsText(row["dprBagInfo"])
+        if !hasDescription && !baggageDetails.isEmpty && !dprInfo.isEmpty && baggageDetails != dprInfo && !lbsMatch(dprInfo, "IATA identification:") {
+            details.append(("Damage description", dprInfo))
+        }
+    } else {
+        if bags.isEmpty {
+            details += [("Baggage Details", lbsFirst(row, "baggageDetails", "ahlBagDescription")), ("Bag type", lbsText(row["ahlBagType"])),
+                        ("Other features", lbsText(row["ahlOtherFeatures"]))]
+        }
+        details += [("Bag brand", lbsText(row["ahlBagBrandTag"])), ("Features", lbsText(row["ahlFeatures"]))]
+    }
+    if !bags.contains(where: { !$0.contents.isEmpty }) { details.append(("Contents", lbsFirst(row, "contentsDetails", "ahlContents"))) }
+    var seen = Set<String>()
+    for (key, value) in details where lbsHas(value) {
+        let signature = lbsTrim(value)
+        if seen.contains(signature) { continue }
+        seen.insert(signature)
+        file.details.append((key, value))
+    }
+    if caseType == "DPR" {
+        let damaged = lbsDicts(row["damagedBags"])
+        let list: [LBSRow] = damaged.isEmpty ? [["tag": lbsText(row["bagTag"]), "damageSketch": lbsText(row["damageSketch"]), "damageSketchRef": lbsText(row["damageSketchRef"])]] : damaged
+        file.damage = list.map { damage in
+            let ref = lbsText(damage["damageSketchRef"]), inline = lbsText(damage["damageSketch"])
+            if lbsMatch(ref, "^[1-9]\\d{0,7}-[1-9]\\d{0,2}-[a-f0-9]{64}$", []) {
+                return LBSDamage(tag: lbsText(damage["tag"]), url: URL(string: NativeAPI.host + "/cbs-damage-images/" + ref), image: nil)
+            }
+            if lbsMatch(inline, "^data:image/jpeg;base64,[A-Za-z0-9+/=]+$", []),
+               let data = Data(base64Encoded: String(inline.dropFirst("data:image/jpeg;base64,".count))) {
+                return LBSDamage(tag: lbsText(damage["tag"]), url: nil, image: UIImage(data: data))
+            }
+            return LBSDamage(tag: lbsText(damage["tag"]), url: nil, image: nil)
+        }
+    }
+    return file
+}
+
+// MARK: Case Progress (trackingControlHtml / unresolvedProgressHtml)
+
+private enum LBSChipTone { case normal, email, pvg, comment }
+
+private struct LBSChip {
+    var title: String
+    var small: String
+    var details: [String] = []
+    var repeats: [String] = []
+    var latest = false
+    var closed = false
+    var pending = false
+    var tone: LBSChipTone = .normal
+}
+
+/// orderedCaseProgressEvents.
+private func lbsOrderedEvents(_ row: LBSRow, _ source: [LBSEvent]) -> [LBSEvent] {
+    let caseType = lbsCaseType(row)
+    let chronological = source.enumerated().sorted { a, b in
+        let ta = LBSDate.millis(a.element.at), tb = LBSDate.millis(b.element.at)
+        return ta == tb ? a.offset < b.offset : ta < tb
+    }.map { $0.element }
+    func pending(_ key: String, _ title: String) -> LBSEvent { LBSEvent(key: key, title: title, at: "", by: "", fields: [], planned: true) }
+    if caseType == "DPR" {
+        let created = chronological.first { $0.key == "create" }
+        let worldTracer = chronological.filter { $0.key == "worldtracer" }.last
+        var closed: LBSEvent?
+        if let worldTracer = worldTracer, lbsIsClosedCase(row) {
+            closed = LBSEvent(key: "closed", title: "Case Closed", at: worldTracer.at, by: worldTracer.by.isEmpty ? "System" : worldTracer.by,
+                              fields: [("Comment", "Closed automatically after WorldTracer update")])
+        }
+        return [created ?? pending("create", "Create Case"), worldTracer ?? pending("worldtracer", "Update WorldTracer"), closed ?? pending("closed", "Case Close")]
+    }
+    if caseType != "AHL" { return chronological }
+    var used = Set<Int>()
+    func take(_ predicate: (LBSEvent) -> Bool) -> [LBSEvent] {
+        var out: [LBSEvent] = []
+        for (index, event) in chronological.enumerated() where predicate(event) {
+            out.append(event)
+            used.insert(index)
+        }
+        return out
+    }
+    let create = take { $0.key == "create" }
+    let worldTracer = take { $0.key == "worldtracer" }
+    let passengerAuthorization = take { $0.key == "email" && ["Sent authorization form to passenger", "Require Open Bag Authorization at PVG"].contains($0.title) }
+    let pvgAuthorization = take { $0.key == "email" && $0.title == "Sent Open Bag Authorization to PVG" }
+    let requestedBags = take { $0.key == "requested_bags" }
+    let transferEta = take { $0.key == "email" && $0.title == "Baggage transfer status update - ETA" }
+    let closed = take { $0.key == "closed" }
+    let operational = chronological.enumerated().filter { !used.contains($0.offset) }.map { $0.element }
+    func stage(_ events: [LBSEvent], _ key: String, _ title: String) -> [LBSEvent] { events.isEmpty ? [pending(key, title)] : events }
+    let afterAuthorization = !requestedBags.isEmpty || !transferEta.isEmpty || !operational.isEmpty || !closed.isEmpty
+    var out = stage(create, "create", "Create Case") + stage(worldTracer, "worldtracer", "Update WorldTracer")
+    if !passengerAuthorization.isEmpty || (pvgAuthorization.isEmpty && !afterAuthorization) {
+        out += stage(passengerAuthorization, "email", "Sent authorization form to passenger")
+    }
+    if !pvgAuthorization.isEmpty || !afterAuthorization { out += stage(pvgAuthorization, "email", "Sent Open Bag Authorization to PVG") }
+    out += stage(requestedBags, "requested_bags", "Request Bags")
+    out += stage(transferEta, "email", "Baggage transfer status update - ETA")
+    out += stage(operational, "update", "Shipping / Pick-up Bags / Other Update")
+    out += stage(closed, "closed", "Case Close")
+    return out
+}
+
+private func lbsOrdinal(_ number: Int) -> String {
+    let suffix = number % 10 == 1 && number % 100 != 11 ? "st" : number % 10 == 2 && number % 100 != 12 ? "nd"
+        : number % 10 == 3 && number % 100 != 13 ? "rd" : "th"
+    return "\(number)\(suffix)"
+}
+
+/// The passenger case progress: header time and chips (newest first). `names` maps a person.
+private func lbsPassengerProgress(_ row: LBSRow, name: (String) -> String) -> (lastUpdate: String, chips: [LBSChip]) {
+    var events = lbsEvents(row)
+    let isDpr = lbsCaseType(row) == "DPR"
+    if isDpr && lbsIsClosedCase(row), let last = events.last, last.key == "worldtracer" {
+        events.append(LBSEvent(key: "closed", title: "Case Closed", at: last.at, by: last.by.isEmpty ? "System" : last.by,
+                               fields: [("Comment", "Closed automatically after WorldTracer update")]))
+    }
+    let latest = events.last
+    let latestTime: (time: String, date: String) = latest.map { LBSDate.event($0.at) } ?? (time: "--:--", date: "")
+    let lastUpdate = "Last update: \(latestTime.date.isEmpty ? "-" : latestTime.date) \(latestTime.time)"
+    if lbsText(row["source"]) == "wrongBaggage" {
+        let chips = events.reversed().enumerated().map { index, event -> LBSChip in
+            let time = LBSDate.event(event.at)
+            return LBSChip(title: event.title.isEmpty ? "Update" : event.title,
+                           small: "\(time.date) \(time.time)\(event.by.isEmpty ? "" : " · Updated by: \(name(event.by))")",
+                           details: event.fields.filter { lbsHas($0.1) }.map { "\($0.0): \(lbsRender($0.1))" },
+                           latest: index == 0, closed: event.key == "closed")
+        }
+        return (lastUpdate, chips)
+    }
+    var groups: [(event: LBSEvent, repeats: [LBSEvent])] = []
+    for event in lbsOrderedEvents(row, events.filter { !["comment", "location"].contains($0.key) }) {
+        if event.key == "email", let index = groups.firstIndex(where: { $0.event.key == "email" && $0.event.title == event.title }) {
+            groups[index].repeats.append(event)
+        } else {
+            groups.append((event, []))
+        }
+    }
+    let reversed = Array(groups.reversed())
+    let current = reversed.firstIndex { !$0.event.planned }
+    let chips = reversed.enumerated().map { index, group -> LBSChip in
+        let event = group.event
+        let time = LBSDate.event(event.at)
+        let pickup = event.key == "email" && ["Pick-up Bags - available", "Pick-up Bags - future available"].contains(event.title)
+        let title: String
+        if event.planned || event.title == "WorldTracer - Internal" { title = event.title }
+        else if pickup { title = event.title == "Pick-up Bags - available" ? "Ready for Pickup Email Sent" : "Pick-up Bags Email Sent" }
+        else if event.key == "email" { title = event.title }
+        else { title = lbsStageText(event.key) ?? (event.title.isEmpty ? "Update" : event.title) }
+        let detailFields = event.fields.filter { lbsHas($0.1) }
+        var details = event.key.hasPrefix("record-") ? ["Record saved — use the PNR/TKT tabs to view it."]
+            : detailFields.map { "\($0.0): \(lbsRender($0.1))" }
+        let repeats = group.repeats.enumerated().map { offset, repeatEvent -> String in
+            let repeatTime = LBSDate.event(repeatEvent.at)
+            return "\(lbsOrdinal(offset + 2)) email sent: \(repeatTime.date) \(repeatTime.time)\(repeatEvent.by.isEmpty ? "" : " · Updated by: \(name(repeatEvent.by))")"
+        }
+        if detailFields.isEmpty && lbsHas(event.note) { details.append(event.note) }
+        let tone: LBSChipTone = event.key == "email" && event.title == "Sent Open Bag Authorization to PVG" ? .pvg
+            : event.key == "email" ? .email : event.key == "comment" ? .comment : .normal
+        return LBSChip(title: title,
+                       small: event.planned ? "Not started" : "\(time.date) \(time.time)\(event.by.isEmpty ? "" : " · Updated by: \(name(event.by))")",
+                       details: details, repeats: repeats, latest: index == current, closed: event.key == "closed",
+                       pending: event.planned, tone: tone)
+    }
+    return (lastUpdate, chips)
+}
+
+/// unresolvedProgressHtml.
+private func lbsOnHandProgress(_ row: LBSRow, name: (String) -> String) -> [LBSChip] {
+    struct Item { var title: String; var at: String; var by: String; var detail: String; var key: String }
+    let resolution = lbsText(row["resolution"]).lowercased()
+    let resolutionNote = lbsText(row["resolutionNote"])
+    let resolutionTitle = resolution == "email" ? (resolutionNote.hasPrefix("Pick up Wrong bags") ? "Pick up Wrong bags" : "Ready for Pickup")
+        : (lbsHas(row["resolution"]) ? lbsText(row["resolution"]) : "Resolved")
+    let createdBy = lbsFirst(row, "createdBy", "submittedBy")
+    var items = [Item(title: "On-hand created", at: lbsText(row["createdAt"]), by: createdBy.isEmpty ? "System" : createdBy,
+                      detail: lbsHas(row["location"]) ? "Location: \(lbsText(row["location"]))" : "", key: "")]
+    for exchange in lbsDicts(row["exchangeHistory"]) {
+        let by = lbsText(exchange["updatedBy"])
+        items.append(Item(title: "Exchange", at: lbsText(exchange["exchangedAt"]), by: by.isEmpty ? "System" : by,
+                          detail: "\(lbsText(exchange["oldTag"])) → \(lbsText(exchange["newTag"]))", key: ""))
+    }
+    if lbsHas(row["worldTracerFileNumber"]) {
+        let by = lbsText(row["worldTracerUpdatedBy"])
+        items.append(Item(title: "WorldTracer", at: "", by: by.isEmpty ? "System" : by, detail: "File: \(lbsText(row["worldTracerFileNumber"]))", key: ""))
+    }
+    for event in lbsDicts(row["updateEvents"]) where !["comment", "location"].contains(lbsText(event["key"])) {
+        let key = lbsText(event["key"])
+        items.append(Item(title: lbsText(event["title"]), at: lbsText(event["at"]), by: lbsText(event["by"]),
+                          detail: key.hasPrefix("record") ? "Record saved — view the original layout in History"
+                            : lbsFields(event["fields"]).map { "\($0.0): \($0.1)" }.joined(separator: " | "), key: key))
+    }
+    if lbsHas(row["resolvedAt"]) {
+        let by = [lbsText(row["resolvedBy"]), lbsUpdaterFromText(resolutionNote)].first { !$0.isEmpty } ?? "System"
+        items.append(Item(title: resolutionTitle, at: lbsText(row["resolvedAt"]), by: by, detail: lbsWithoutUpdater(resolutionNote), key: ""))
+    }
+    let sorted = items.enumerated().sorted { a, b in
+        let ta = LBSDate.parse(a.element.at), tb = LBSDate.parse(b.element.at)
+        switch (ta, tb) {
+        case let (x?, y?): return x == y ? a.offset < b.offset : x < y
+        case (nil, .some): return true
+        case (.some, nil): return false
+        default: return a.offset < b.offset
+        }
+    }.map { $0.element }
+    let resolved = lbsHas(row["resolvedAt"])
+    return sorted.reversed().enumerated().map { index, item in
+        var small = ""
+        if !item.at.isEmpty || !item.by.isEmpty {
+            small = (item.at.isEmpty ? "" : LBSDate.full(item.at)) + (item.by.isEmpty ? "" : " · Updated by: \(name(item.by))")
+        }
+        return LBSChip(title: item.title, small: small, details: item.detail.isEmpty ? [] : [lbsUpdaterText(item.detail)],
+                       latest: index == 0, closed: resolved && index == 0, tone: item.key == "comment" ? .comment : .normal)
+    }
+}
+
+// MARK: Case Activity
+
+private struct LBSCommentDelete {
+    let onHand: Bool
+    let caseId: String
+    let at: String
+    let comment: String
+}
+
+private struct LBSActivity {
+    var kind: String
+    var title = ""
+    var text = ""
+    var lines: [(String, String)]?
+    var meta = ""
+    var who = ""
+    var at = ""
+    var failed = false
+    var delete: LBSCommentDelete?
+}
+
+private let lbsShippingEmailTitles = [
+    "ADC - All Day Courier": "Shipping - ADC Delivery", "MBI DELIVERY": "Shipping - MBI Delivery",
+    "FedEx Delivery": "Shipping - FedEx Delivery", "Pick Up at Airport": "Shipping - Pick Up at Airport",
+    "Passenger Pay for Shipping": "Shipping - Passenger Pay for Shipping",
+]
+
+private func lbsEmailDisplayTitle(_ title: String) -> String { title == "Pick-up Bags - available" ? "Ready for Pickup" : title }
+
+private func lbsCaseEmailTitle(_ event: LBSEvent, _ row: LBSRow) -> String {
+    switch event.key {
+    case "email": return event.title
+    case "create": return lbsMatch(lbsText(row["ahlBagDescription"]), "^Created from ") ? "" : "Case Created Confirmation"
+    case "worldtracer": return lbsMatch(event.title, "internal") ? "" : "WorldTracer File Number"
+    case "requested_bags": return "Requested Bags"
+    case "lost": return "Lost Baggage - Case Closed"
+    case "shipping":
+        let fields = lbsFieldMap(event.fields)
+        let method = [fields["Shipping Method"] ?? "", fields["Method"] ?? ""].first { !$0.isEmpty } ?? ""
+        return lbsShippingEmailTitles[method] ?? ""
+    default: return ""
+    }
+}
+
+private func lbsCaseEmailItem(_ title: String, text: String = "", who: String = "", at: String = "", log: LBSRow?) -> LBSActivity {
+    let meta: String
+    if let log = log {
+        meta = (log["sent"] as? Bool ?? false) || lbsText(log["sent"]) == "true" ? "Email sent" : "Email failed: \(lbsText(log["error"]))"
+    } else {
+        meta = "Send result not recorded"
+    }
+    let sent = log.map { ($0["sent"] as? Bool ?? false) || lbsText($0["sent"]) == "true" } ?? true
+    let to = lbsText(log?["to"])
+    return LBSActivity(kind: "email", title: title, text: [to.isEmpty ? "" : "To: \(to)", text].filter { !$0.isEmpty }.joined(separator: "\n"),
+                       meta: meta, who: who, at: at, failed: log != nil && !sent)
+}
+
+/// passengerActivityItems.
+private func lbsPassengerActivity(_ row: LBSRow) -> [LBSActivity] {
+    let rowNumber = lbsText(row["rowNumber"])
+    let canDelete = !rowNumber.isEmpty && lbsText(row["source"]) != "wrongBaggage"
+    var unmatched = lbsDicts(row["emailLog"])
+    var items: [LBSActivity] = []
+    for event in lbsEvents(row) {
+        let fields = event.fields.filter { lbsHas($0.1) }
+        let joined = fields.map { "\($0.0): \(lbsRender($0.1))" }.joined(separator: "\n")
+        let text = joined.isEmpty ? event.note : joined
+        if event.key == "comment" {
+            let comment = fields.first { lbsMatch($0.0, "^comment$") }?.1 ?? (event.note.isEmpty ? "" : event.note)
+            items.append(LBSActivity(kind: "comment", text: comment, who: event.by.isEmpty ? "System" : event.by, at: event.at,
+                                     delete: canDelete ? LBSCommentDelete(onHand: false, caseId: rowNumber, at: event.at, comment: comment) : nil))
+            continue
+        }
+        if event.key == "location" {
+            items.append(LBSActivity(kind: "comment", text: text, who: event.by.isEmpty ? "System" : event.by, at: event.at))
+            continue
+        }
+        let title = lbsCaseEmailTitle(event, row)
+        if title.isEmpty { continue }
+        var log: LBSRow?
+        if let index = unmatched.firstIndex(where: { lbsText($0["title"]) == title && lbsText($0["eventAt"]) == event.at }) {
+            log = unmatched.remove(at: index)
+        } else if event.key != "email" && !lbsHas(row["email"]) {
+            continue
+        }
+        items.append(lbsCaseEmailItem(title, text: text, who: event.by, at: event.at, log: log))
+    }
+    for log in unmatched {
+        items.append(lbsCaseEmailItem(lbsText(log["title"]), who: lbsText(log["by"]), at: lbsText(log["at"]), log: log))
+    }
+    return items
+}
+
+/// passengerDeliveryItem.
+private func lbsPassengerDelivery(_ row: LBSRow) -> LBSActivity? {
+    if lbsCaseType(row) == "DPR" { return nil }
+    let record = lbsMerged(row)
+    let addresses: [String] = [lbsText(record["permanentAddress"]), lbsText(record["temporaryAddress"])].filter { lbsHas($0) }
+    let fields = lbsDeliveryFields(record).filter { lbsHas($0.1) }
+    if fields.isEmpty { return nil }
+    return LBSActivity(kind: "delivery", title: "Delivery Information",
+                       lines: fields.map { ("\($0.0): \($0.1)", addresses.contains($0.1) ? $0.1 : "") })
+}
+
+/// onHandActivityItems.
+private func lbsOnHandActivity(_ row: LBSRow, history: [LBSRow], events: [LBSRow], active: LBSRow?) -> [LBSActivity] {
+    var items: [LBSActivity] = []
+    let owner = active.map { lbsText($0["rowNumber"]) } ?? lbsText(row["rowNumber"])
+    for record in history where lbsHas(record["resolvedAt"]) {
+        guard lbsText(record["resolution"]).lowercased() == "email" else { continue }
+        let raw = lbsText(record["resolutionNote"])
+        let note = lbsWithoutUpdater(raw)
+        let who = [lbsText(record["resolvedBy"]), lbsUpdaterFromText(raw)].first { !$0.isEmpty } ?? "System"
+        var parts = note.components(separatedBy: "|").map { lbsTrim($0) }.filter { !$0.isEmpty }
+        let title = parts.isEmpty ? "Email" : parts.removeFirst()
+        items.append(LBSActivity(kind: "email", title: title, text: parts.joined(separator: "\n"), meta: "Email notification sent",
+                                 who: who, at: lbsText(record["resolvedAt"])))
+    }
+    for event in events where lbsText(event["key"]) == "comment" {
+        let comment = lbsFieldMap(lbsFields(event["fields"]))["Comment"].flatMap { $0.isEmpty ? nil : $0 } ?? lbsText(event["note"])
+        let by = lbsText(event["by"])
+        items.append(LBSActivity(kind: "comment", text: comment, who: by.isEmpty ? "System" : by, at: lbsText(event["at"]),
+                                 delete: active != nil ? LBSCommentDelete(onHand: true, caseId: owner, at: lbsText(event["at"]), comment: comment) : nil))
+    }
+    return items
+}
+
+/// caseActivityHtml: newest first, grouped by day.
+private func lbsActivityGroups(_ items: [LBSActivity]) -> [(day: String, items: [LBSActivity])] {
+    let sorted = items.enumerated().sorted { a, b in
+        let ta = LBSDate.parse(a.element.at)?.timeIntervalSince1970 ?? -Double.infinity
+        let tb = LBSDate.parse(b.element.at)?.timeIntervalSince1970 ?? -Double.infinity
+        return ta == tb ? a.offset > b.offset : ta > tb
+    }.map { $0.element }
+    var groups: [(day: String, items: [LBSActivity])] = []
+    for item in sorted {
+        let day = LBSDate.day(item.at)
+        if groups.last?.day != day { groups.append((day, [])) }
+        groups[groups.count - 1].items.append(item)
+    }
+    return groups
+}
+
+// MARK: - Forms (Current Stage, Resolution)
+
+private enum LBSInputType { case text, date, email }
+
+private struct LBSOption: Hashable {
+    let value: String
+    let label: String
+}
+
+private enum LBSFieldKind {
+    case input(LBSInputType)
+    case textarea(mono: Bool)
+    case select([LBSOption])
+    case hidden(String)
+    case note(String)
+    case paragraph(String)
+    case recordToggle
+    case file
+    case flights
+    case exchange(String)
+    case deleteRush
+}
+
+private struct LBSField {
+    var name: String
+    var label: String?
+    var icon = false
+    var kind: LBSFieldKind
+    var placeholder = ""
+    var required = false
+    var pattern = false
+    var initial = ""
+    var maxLength: Int?
+}
+
+private struct LBSFlight: Identifiable {
+    let id = UUID()
+    var date = ""
+    var number = ""
+    var from = ""
+    var to = ""
+
+    /// defaultRushFlight.
+    static var standard: LBSFlight { LBSFlight(date: LBSDate.localToday, number: "MU586", from: "LAX", to: "PVG") }
+}
+
+private struct LBSForm {
+    var mode: String
+    var values: [String: String] = [:]
+    var flights: [LBSFlight] = [LBSFlight.standard]
+    var fileName = ""
+    var fileType = ""
+    var fileData: Data?
+    var status = ""
+}
+
+private struct LBSComposer {
+    var text = ""
+    var category = "comment"
+    var busy = false
+}
+
+private let lbsTagPatternTitle = "Enter an airline code followed by 6 digits, for example DL123456, B6123456, or 3U515289"
+
+private let lbsEmailOptions: [LBSOption] = [
+    LBSOption(value: "sent_open_bag_authorization_to_pvg", label: "Sent Open Bag Authorization to PVG"),
+    LBSOption(value: "contact_pax_pickup_bags", label: "Ready for Pickup"),
+    LBSOption(value: "pickup_wrong_bags", label: "Pick up Wrong bags"),
+    LBSOption(value: "baggage_picked_up_by_another_passenger", label: "Reason: Baggage Picked Up by Another Passenger"),
+    LBSOption(value: "pickup_bags_future_available", label: "Pick-up Bags - future available"),
+    LBSOption(value: "baggage_transfer_status_eta", label: "Baggage transfer status update - ETA"),
+    LBSOption(value: "require_open_bag_authorization_pvg", label: "Sent authorization form to passenger"),
+    LBSOption(value: "baggage_open_by_customs", label: "Explanation - Baggage Open by Custom"),
+]
+
+private let lbsPvgOptions = [LBSOption(value: "pd-bag-intl@ceair.com", label: "pd-bag-intl@ceair.com"),
+                             LBSOption(value: "pd-bag-dom@ceair.com", label: "pd-bag-dom@ceair.com")]
+private let lbsLanguageOptions = [LBSOption(value: "en", label: "English"), LBSOption(value: "zh", label: "中文")]
+
+private func lbsPlainOptions(_ first: String?, _ values: [String]) -> [LBSOption] {
+    (first.map { [LBSOption(value: "", label: $0)] } ?? []) + values.map { LBSOption(value: $0, label: $0) }
+}
+
+/// The shipping fields shared by the passenger stage and the Bag Room resolution.
+private func lbsShippingFields(_ form: LBSForm, labelled: Bool) -> [LBSField] {
+    let methods = ["ADC - All Day Courier", "MBI DELIVERY", "FedEx Delivery", "Passenger Pay for Shipping"]
+    let method = form.values["shippingMethod"] ?? ""
+    var fields = [LBSField(name: "shippingMethod", label: labelled ? "Delivery method" : nil,
+                           kind: .select(lbsPlainOptions("Select delivery method", methods)), required: true)]
+    if method == "FedEx Delivery" {
+        fields.append(LBSField(name: "trackingNumber", label: labelled ? "Tracking number" : nil, kind: .input(.text),
+                               placeholder: labelled ? "" : "Tracking number", required: true))
+    }
+    if ["ADC - All Day Courier", "MBI DELIVERY"].contains(method) {
+        fields.append(LBSField(name: "shippingTo", label: labelled ? "Shipping to where?" : nil, kind: .input(.text),
+                               placeholder: labelled ? "" : "Shipping to where?"))
+        fields.append(LBSField(name: "bdo", label: labelled ? "BDO" : nil, kind: .input(.text), placeholder: labelled ? "" : "BDO", required: true))
+    }
+    return fields
+}
+
+/// inlineUpdateFieldsHtml (passenger Current Stage).
+private func lbsStageFields(_ form: LBSForm, upcoming: LBSUpcomingRush, savedRecord: (String) -> String) -> [LBSField] {
+    let comment = LBSField(name: "comment", kind: .textarea(mono: false), placeholder: "Comment")
+    switch form.mode {
+    case "upcoming_rush":
+        var fields = [
+            LBSField(name: "rushFlight", label: "Rush Flight", kind: .input(.text), placeholder: "Rush flight", required: true,
+                     initial: upcoming.flight.isEmpty ? "MU583" : upcoming.flight),
+            LBSField(name: "rushDate", label: "Rush Date", kind: .input(.date), required: true, initial: upcoming.date),
+            LBSField(name: "rushTagNumber", label: "Rush Tag", kind: .input(.text), placeholder: "Rush tag", required: true, pattern: true,
+                     initial: upcoming.tag, maxLength: 8),
+            LBSField(name: "", kind: .note("Saving Upcoming Rush automatically sends the passenger an ETA email using Rush Date.")),
+        ]
+        if upcoming.exists { fields.append(LBSField(name: "", kind: .deleteRush)) }
+        return fields
+    case "baggage_transfer_status_eta":
+        return [LBSField(name: "type", kind: .hidden("email")), LBSField(name: "emailAction", kind: .hidden("baggage_transfer_status_eta")),
+                LBSField(name: "estimatedArrivalTime", label: "Estimated arrival date", kind: .input(.date), required: true, initial: upcoming.date)]
+    case "ready_for_pickup":
+        return [LBSField(name: "type", kind: .hidden("email")), LBSField(name: "emailAction", kind: .hidden("contact_pax_pickup_bags")),
+                LBSField(name: "", kind: .note("Emails the passenger that the baggage is ready for pickup at LAX."))]
+    case "worldtracer", "worldtracer_internal":
+        return [LBSField(name: "fileNumber", label: "File Number", icon: true, kind: .input(.text), placeholder: "Enter file number", required: true)]
+    case "requested_bags":
+        return [LBSField(name: "fromStation", kind: .input(.text), placeholder: "From which station?", required: true)]
+    case "email":
+        let action = form.values["emailAction"] ?? lbsEmailOptions[0].value
+        var fields = [LBSField(name: "emailAction", kind: .select(lbsEmailOptions), required: true)]
+        if action == "sent_open_bag_authorization_to_pvg" {
+            fields.append(LBSField(name: "emailTo", label: "Email To", kind: .select(lbsPvgOptions), required: true))
+            fields.append(LBSField(name: "authorizationFile", kind: .file, required: true))
+        }
+        if action == "baggage_transfer_status_eta" {
+            fields.append(LBSField(name: "estimatedArrivalTime", label: "Estimated arrival date", kind: .input(.date), required: true))
+        }
+        if action == "pickup_bags_future_available" {
+            fields.append(LBSField(name: "availableDate", label: "Available starting date", kind: .input(.date), required: true))
+        }
+        return fields
+    case "record-pnr", "record-tkt":
+        let type = form.values["recordType"] ?? (form.mode == "record-tkt" ? "tkt" : "pnr")
+        return [LBSField(name: "recordType", kind: .recordToggle, initial: form.mode == "record-tkt" ? "tkt" : "pnr"),
+                LBSField(name: "record", kind: .textarea(mono: true), placeholder: "Paste the original formatted record", required: true,
+                         initial: savedRecord("record-\(type)"), maxLength: 5000)]
+    case "rush":
+        return [LBSField(name: "rushTagNumber", label: "Rush tag number", kind: .input(.text), required: true, pattern: true, maxLength: 8),
+                LBSField(name: "rushToWhere", kind: .input(.text), placeholder: "Rush to where?", required: true),
+                LBSField(name: "worldTracerFileNumber", kind: .input(.text), placeholder: "World Tracer file # (optional)"),
+                comment]
+    case "airport_pickup":
+        return [LBSField(name: "type", kind: .hidden("shipping")), LBSField(name: "shippingMethod", kind: .hidden("Pick Up at Airport")), comment]
+    case "shipping":
+        return lbsShippingFields(form, labelled: false) + [comment]
+    case "closed":
+        return [LBSField(name: "comment", kind: .textarea(mono: false), placeholder: "Close note (optional)")]
+    default:
+        return []
+    }
+}
+
+/// unresolvedUpdateFieldsHtml (On-hand / Bag Room Resolution).
+private func lbsOnHandFields(_ form: LBSForm, bagTag: String, worldTracer: String, savedRecord: (String) -> String) -> [LBSField] {
+    switch form.mode {
+    case "worldtracer":
+        return [LBSField(name: "worldTracerFileNumber", label: "File Number", icon: true, kind: .input(.text), required: true, initial: worldTracer)]
+    case "pvg":
+        return [LBSField(name: "pvg", label: "PVG Filed", kind: .input(.text), placeholder: "Enter PVG Filed", required: true, initial: savedRecord("pvg"))]
+    case "record", "record-pnr", "record-tkt":
+        let type = form.values["recordType"] ?? (form.mode == "record-tkt" ? "tkt" : "pnr")
+        let saved = savedRecord("record-\(type)")
+        return [LBSField(name: "recordType", kind: .recordToggle, initial: form.mode == "record-tkt" ? "tkt" : "pnr"),
+                LBSField(name: "record", label: "Record", kind: .textarea(mono: true), placeholder: "Paste the original formatted record",
+                         required: true, initial: saved, maxLength: 5000),
+                LBSField(name: "", kind: .note(saved.isEmpty ? "One Record is kept for PNR and one for TKT." : "Updating will replace this existing Record."))]
+    case "close-for-shipping":
+        return [LBSField(name: "", kind: .paragraph("Closes this On-hand case and moves it to Passenger Filed as a new AHL case for shipping. The WorldTracer # (\(worldTracer.isEmpty ? "none" : worldTracer)) is cleared — a new WorldTracer file must be created for the AHL case.")),
+                LBSField(name: "comment", label: "Comment", kind: .textarea(mono: false), placeholder: "Optional")]
+    case "change-type":
+        return [LBSField(name: "bagType", label: "Change Type", kind: .select(lbsPlainOptions("Select new type", ["Rush bag", "Gate Bag"])), required: true),
+                LBSField(name: "", kind: .note("This will close the Bag Room case and remove it from Open Case."))]
+    case "exchange":
+        return [LBSField(name: "", kind: .exchange(bagTag)),
+                LBSField(name: "newTagNumber", label: "New Tag Number", kind: .input(.text), placeholder: "MU123456", required: true, pattern: true)]
+    case "reopen":
+        return [LBSField(name: "", kind: .paragraph("Reopen this case and return it to Open Case."))]
+    case "case-close":
+        return [LBSField(name: "note", label: "Notes", kind: .textarea(mono: false), placeholder: "Enter case close notes", required: true)]
+    case "on-hand-rush":
+        var fields: [LBSField] = []
+        if worldTracer.isEmpty {
+            fields.append(LBSField(name: "worldTracerFileNumber", label: "WorldTracer File Number (Optional)", kind: .input(.text), placeholder: "Can be added later"))
+        } else {
+            fields.append(LBSField(name: "worldTracerFileNumber", kind: .hidden(worldTracer)))
+        }
+        fields.append(LBSField(name: "originalTagNumber", label: "Original Tag Number", kind: .input(.text), required: true, pattern: true, initial: bagTag, maxLength: 8))
+        fields.append(LBSField(name: "rushTagNumber", label: "RUSH Tag Number", kind: .input(.text), required: true, pattern: true, maxLength: 8))
+        fields.append(LBSField(name: "", kind: .flights))
+        return fields
+    case "email":
+        let action = form.values["emailAction"] ?? lbsEmailOptions[0].value
+        let pvg = action == "sent_open_bag_authorization_to_pvg"
+        let caseDetails = ["pickup_bags_future_available", "baggage_transfer_status_eta", "address_confirm_request", "require_open_bag_authorization_pvg"].contains(action)
+        var fields = [LBSField(name: "emailAction", label: "Email", kind: .select(lbsEmailOptions), required: true)]
+        if pvg {
+            fields.append(LBSField(name: "emailTo", label: "Email To", kind: .select(lbsPvgOptions), required: true))
+            fields.append(LBSField(name: "authorizationFile", kind: .file, required: true))
+        } else {
+            fields.append(LBSField(name: "emailTo", label: "Email To", kind: .input(.email), placeholder: "Passenger email address", required: true))
+        }
+        if caseDetails {
+            fields.append(LBSField(name: "worldTracerFileNumber", label: "WorldTracer File Number", kind: .input(.text), placeholder: "WorldTracer file number",
+                                   required: true, initial: worldTracer))
+        }
+        if action == "baggage_transfer_status_eta" {
+            fields.append(LBSField(name: "estimatedArrivalTime", label: "Estimated arrival date", kind: .input(.date), required: true))
+        }
+        if caseDetails { fields.append(LBSField(name: "language", label: "Language", kind: .select(lbsLanguageOptions), required: true)) }
+        if action == "pickup_bags_future_available" {
+            fields.append(LBSField(name: "availableDate", label: "Available starting date", kind: .input(.date), required: true))
+        }
+        if ["baggage_open_by_customs", "pickup_wrong_bags", "baggage_picked_up_by_another_passenger"].contains(action) {
+            fields.append(LBSField(name: "language", label: "Language", kind: .select(lbsLanguageOptions), required: true))
+        }
+        return fields
+    case "airport-pickup":
+        return [LBSField(name: "action", kind: .hidden("shipped")), LBSField(name: "shippingMethod", kind: .hidden("Pick Up at Airport")),
+                LBSField(name: "comment", label: "Comment", kind: .textarea(mono: false))]
+    case "shipped":
+        return lbsShippingFields(form, labelled: true) + [LBSField(name: "comment", label: "Comment", kind: .textarea(mono: false))]
+    default:
+        return [LBSField(name: "note", label: "Resolution Note", kind: .textarea(mono: false), placeholder: "Describe how this case was resolved", required: true)]
+    }
+}
+
+/// The value a field holds now.
+private func lbsValue(_ field: LBSField, _ form: LBSForm) -> String {
+    if case .hidden(let value) = field.kind { return value }
+    if let value = form.values[field.name] { return value }
+    if case .select(let options) = field.kind, field.initial.isEmpty { return options.first?.value ?? "" }
+    return field.initial
+}
+
+/// Object.fromEntries(new FormData(form)) with the browser's required / pattern checks.
+private func lbsPayload(_ fields: [LBSField], _ form: LBSForm, validate: Bool) -> (payload: [String: Any], error: String?) {
+    var payload: [String: Any] = [:]
+    var error: String?
+    for field in fields {
+        let value = lbsValue(field, form)
+        switch field.kind {
+        case .note, .paragraph, .exchange, .deleteRush:
+            continue
+        case .flights:
+            if validate && error == nil && form.flights.contains(where: { $0.date.isEmpty || lbsTrim($0.number).isEmpty || lbsTrim($0.from).isEmpty || lbsTrim($0.to).isEmpty }) {
+                error = "Please fill in every RUSH Itinerary flight (date, flight number, from and to)."
+            }
+            continue
+        case .file:
+            if validate && error == nil && field.required && form.fileData == nil { error = "Please attach the signed Letter of Authorization file." }
+            payload[field.name] = [String: Any]()
+            continue
+        case .recordToggle:
+            payload[field.name] = value
+            continue
+        default:
+            payload[field.name] = value
+        }
+        guard validate, error == nil else { continue }
+        let name = field.label ?? (field.placeholder.isEmpty ? field.name : field.placeholder)
+        if field.required && lbsTrim(value).isEmpty {
+            error = "Please fill out this field: \(name)."
+        } else if field.pattern && !value.isEmpty && !lbsMatch(value, "^[A-Za-z0-9]{2}[0-9]{6}$", []) {
+            error = lbsTagPatternTitle
+        } else if case .input(.email) = field.kind, !value.isEmpty, !lbsMatch(value, "^[^@\\s]+@[^@\\s]+$", []) {
+            error = "Please enter an email address."
+        }
+    }
+    return (payload, error)
+}
+
+// MARK: - Case lists (Passenger Filed, On-hand, Bag Room Unload Bag)
+
+private enum LBSGroup: String, CaseIterable {
+    case passenger
+    case onHand = "on-hand"
+    case bagRoom = "bag-room"
+}
+
+private enum LBSSection: String {
+    case open, closed
+}
+
+private enum LBSLoad: Equatable {
+    case loading(String)
+    case ready
+    case failed(String)
+}
+
+private struct LBSPagination {
+    let page: Int
+    let pageCount: Int
+    let total: Int
+}
+
+/// One On-hand / Bag Room card (rows grouped by bag tag, newest first).
+private struct LBSOnHandCase {
+    let key: String
+    let row: LBSRow
+    let history: [LBSRow]
+    let active: LBSRow?
+    let closed: LBSRow?
+    let events: [LBSRow]
+    let matched: LBSRow?
+    let pvg: String
+}
+
+private func lbsIsNotLoadBag(_ row: LBSRow) -> Bool {
+    [row["status"], row["bagType"]].contains { lbsTrim(lbsText($0)).lowercased() == "not load bags" }
+}
+
+private func lbsRowSearchText(_ row: LBSRow) -> String {
+    row.values.map { lbsText($0) }.joined(separator: " ").lowercased()
+}
+
+private struct LBSBaggageSearch {
+    var bagTag: String
+    var loading = false
+    var error: String?
+    var found = false
+    var record: LBSRow?
+}
+
+private struct LBSPreview: Identifiable {
+    let id = UUID()
+    let title: String
+    var subject = ""
+    var html: String?
+    var error: String?
+}
+
+private struct LBSPassengerEdit: Identifiable {
+    let id = UUID()
+    let rowNumber: String
+    var passengerName: String
+    var email: String
+    var phone: String
+    var ticketNumber: String
+    var error = ""
+    var busy = false
+}
+
+private struct LBSConfirm: Identifiable {
+    let id = UUID()
+    let message: String
+    let action: () -> Void
+}
+
+private struct LBSAlert: Identifiable {
+    let id = UUID()
+    let message: String
+}
+
+// MARK: - Model
+
+@MainActor
+private final class LBSModel: ObservableObject {
+    @Published var section: LBSSection = .open
+    @Published var group: LBSGroup = .passenger
+    @Published var search = ""
+    @Published var closedMonth = ""
+    private var closedMonthChosen = false
+
+    @Published var passengerRows: [LBSRow] = []
+    @Published var passengerLoad: LBSLoad = .loading("Loading passenger files...")
+    @Published var unresolvedRows: [LBSRow] = []
+    @Published var unresolvedLoad: LBSLoad = .loading("Loading On-hand cases...")
+    private var unresolvedLoaded = false
+    private var onHandMatches: [String: LBSRow] = [:]
+    private var passengerMatches: [String: LBSRow] = [:]
+    @Published var bagRoomNoticeSent = false
+    @Published var noticeStatus = ""
+    @Published var noticeError = false
+    @Published var noticeBusy = false
+
+    @Published var summary: LBSRow?
+    @Published var liveText = "Sync every 1 min"
+    @Published var liveConnected = false
+    @Published var liveReconnecting = false
+    private var revision: String?
+    private var modules: [String: String]?
+
+    @Published var expanded = Set<String>()
+    @Published var pages: [String: Int] = [:]
+    @Published var activityFilter = "comment"
+    @Published var forms: [String: LBSForm] = [:]
+    @Published var composers: [String: LBSComposer] = [:]
+    @Published var recordTabs: [String: String] = [:]
+    @Published var names: [String: String] = [:]
+    @Published var avatars: [String: UIImage] = [:]
+    private var askedNames = Set<String>()
+    @Published var baggageSearch: LBSBaggageSearch?
+    @Published var busyForms = Set<String>()
+
+    @Published var alert: LBSAlert?
+    @Published var confirm: LBSConfirm?
+    @Published var writing = 0
+    @Published var preview: LBSPreview?
+    @Published var passengerEdit: LBSPassengerEdit?
+    @Published var refreshing = false
+
+    var onSignedOut: (() -> Void)?
+    private var started = false
+    private var poll: Task<Void, Never>?
+    private var searchTask: Task<Void, Never>?
+    private var recordSync: Task<Void, Never>?
+    private var scopeKey: String { "\(section.rawValue)|\(group.rawValue)|\(closedMonth)" }
+
+    static let pageSize = 20
+
+    // MARK: Start, polling (cbs-data.js: one revision check every minute)
+
+    func start() {
+        guard !started else { return }
+        started = true
+        Task { await checkRevision(announce: false) }
+        loadActive()
+        poll = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                guard let self = self, !Task.isCancelled else { return }
+                await self.checkRevision(announce: true)
+            }
+        }
+    }
+
+    func stop() {
+        poll?.cancel()
+        poll = nil
+        started = false
+    }
+
+    private var moduleName: String { "\(group.rawValue):\(section.rawValue)" }
+
+    func checkRevision(announce: Bool) async {
+        do {
+            let response = try await NativeAPI.request("/cbs-revision")
+            guard response.ok, let data = response.json as? LBSRow else { throw NativeAPI.Failure.message("Revision unavailable") }
+            let previous = revision
+            let next = lbsText(data["revision"])
+            let nextModules = (data["modules"] as? LBSRow)?.mapValues { lbsText($0) }
+            var changed: [String]?
+            if let nextModules = nextModules, let old = modules {
+                changed = nextModules.keys.filter { nextModules[$0] != old[$0] }
+            }
+            revision = next
+            modules = nextModules
+            summary = data["summary"] as? LBSRow
+            liveText = "Updated · change checks"
+            liveConnected = true
+            liveReconnecting = false
+            if announce, let previous = previous, previous != next, changed?.contains(moduleName) ?? true {
+                if busyForms.isEmpty && writing == 0 { loadActive(force: true, silent: true) }
+            }
+        } catch NativeAPI.Failure.signedOut {
+            onSignedOut?()
+        } catch {
+            liveText = "Offline · showing cached data"
+            liveConnected = false
+            liveReconnecting = true
+        }
+    }
+
+    // MARK: Sections and groups
+
+    func show(_ next: LBSSection) {
+        if next != section {
+            unresolvedLoaded = false
+            passengerRows = []
+            unresolvedRows = []
+            passengerLoad = .loading("Loading cases...")
+            unresolvedLoad = .loading("Loading cases...")
+        }
+        section = next
+        loadActive()
+    }
+
+    func select(_ next: LBSGroup) {
+        group = next
+        loadActive()
+    }
+
+    func chooseMonth(_ month: String) {
+        closedMonthChosen = true
+        closedMonth = month
+        for key in ["closed-passenger", "closed-on-hand", "closed-bag-room"] { pages[key] = 1 }
+        loadActive()
+    }
+
+    func refresh() async {
+        guard !refreshing else { return }
+        refreshing = true
+        await load(force: true, silent: false)
+        refreshing = false
+    }
+
+    func loadActive(force: Bool = false, silent: Bool = false) {
+        Task { await load(force: force, silent: silent) }
+    }
+
+    private func load(force: Bool, silent: Bool) async {
+        if group == .passenger { await loadCases(force: force, silent: silent) } else { await loadUnresolved(force: force, silent: silent) }
+    }
+
+    /// cbsListParams.
+    private func params(_ group: String?, force: Bool) -> String {
+        var items = ["view=\(section.rawValue)"]
+        if let group = group { items.append("group=\(lbsEncode(group))") }
+        if section == .closed && closedMonthChosen && !closedMonth.isEmpty { items.append("month=\(lbsEncode(closedMonth))") }
+        if force { items.append("refresh=1") }
+        return "?" + items.joined(separator: "&")
+    }
+
+    private func readJSON(_ path: String, fallback: String) async throws -> LBSRow {
+        let response = try await NativeAPI.request(path)
+        guard let data = response.json as? LBSRow else {
+            throw NativeAPI.Failure.message("API returned non-JSON (\(response.status)). Please check API base: \(NativeAPI.host)")
+        }
+        guard response.ok else { throw NativeAPI.Failure.message(lbsHas(data["error"]) ? lbsText(data["error"]) : fallback) }
+        return data
+    }
+
+    func loadCases(force: Bool = false, silent: Bool = false) async {
+        guard group == .passenger else { return }
+        let scope = scopeKey
+        if !silent && passengerRows.isEmpty { passengerLoad = .loading("Loading cases...") }
+        do {
+            let data = try await readJSON("/cbs-cases" + params(nil, force: force), fallback: "Case loading failed")
+            guard scope == scopeKey else { return }
+            if lbsHas(data["month"]) { closedMonth = lbsText(data["month"]); closedMonthChosen = true }
+            onHandMatches = (data["onHandMatches"] as? [String: Any] ?? [:]).compactMapValues { $0 as? LBSRow }
+            passengerRows = lbsDicts(data["rows"])
+            passengerLoad = .ready
+            syncRecords(force: force)
+            fetchNames()
+        } catch NativeAPI.Failure.signedOut {
+            onSignedOut?()
+        } catch {
+            if !silent { passengerLoad = .failed(error.localizedDescription) }
+        }
+    }
+
+    func loadUnresolved(force: Bool = false, silent: Bool = false) async {
+        guard group != .passenger else { return }
+        let scope = scopeKey
+        if !silent && !unresolvedLoaded { unresolvedLoad = .loading("Loading cases...") }
+        do {
+            let data = try await readJSON("/cbs-unresolved-baggage" + params(group.rawValue, force: force), fallback: "On-hand baggage lookup failed")
+            guard scope == scopeKey else { return }
+            if lbsHas(data["month"]) { closedMonth = lbsText(data["month"]); closedMonthChosen = true }
+            passengerMatches = (data["passengerMatches"] as? [String: Any] ?? [:]).compactMapValues { $0 as? LBSRow }
+            unresolvedRows = lbsDicts(data["rows"])
+            if (data["bagRoomUnloadNoticeSent"] as? Bool) == true { bagRoomNoticeSent = true }
+            unresolvedLoaded = true
+            unresolvedLoad = .ready
+            syncRecords(force: force)
+            fetchNames()
+        } catch NativeAPI.Failure.signedOut {
+            onSignedOut?()
+        } catch {
+            if !silent { unresolvedLoad = .failed(error.localizedDescription) }
+        }
+    }
+
+    /// syncCbsPnrRecords: the server picks up PNR / TKT records in the background.
+    private func syncRecords(force: Bool) {
+        guard recordSync == nil else { return }
+        recordSync = Task { [weak self] in
+            guard let self = self else { return }
+            let updatedBy = await lbsCurrentUpdater()
+            let response = try? await NativeAPI.request("/cbs-record-sync", method: "POST", json: ["updatedBy": updatedBy, "forceRefresh": force])
+            self.recordSync = nil
+            guard let response = response, response.ok, let data = response.json as? LBSRow else { return }
+            if (data["skipped"] as? Bool) != true, (Double(lbsText(data["updated"])) ?? 0) > 0 {
+                await self.load(force: false, silent: true)
+            }
+        }
+    }
+
+    // MARK: Counts
+
+    func count(_ target: LBSGroup) -> Int {
+        if let counts = summary?["caseCounts"] as? LBSRow {
+            if section == .closed {
+                let closed = counts["closed"] as? LBSRow ?? [:]
+                let key = closedMonth.isEmpty ? (closed.keys.sorted().last ?? "") : closedMonth
+                return Int(lbsText((closed[key] as? LBSRow)?[target.rawValue])) ?? 0
+            }
+            return Int(lbsText((counts["open"] as? LBSRow)?[target.rawValue])) ?? 0
+        }
+        guard target == group else { return 0 }
+        return target == .passenger ? passengerList.count : onHandCases(target).count
+    }
+
+    // MARK: Passenger Filed list (renderCases)
+
+    private func closedCaseDate(_ row: LBSRow) -> String {
+        if let event = lbsEvents(row).filter({ $0.key == "closed" }).last, !event.at.isEmpty { return event.at }
+        return lbsFirst(row, "resolvedAt", "updatedAt", "submittedAt")
+    }
+
+    /// ensureClosedMonth.
+    var effectiveClosedMonth: String {
+        if !closedMonth.isEmpty { return closedMonth }
+        let keys = (passengerRows + unresolvedRows).filter { lbsIsClosedCase($0) || lbsHas($0["resolvedAt"]) }
+            .map { LBSDate.monthKey(closedCaseDate($0)) }.filter { !$0.isEmpty }.sorted()
+        return keys.last ?? LBSDate.monthKey(Date())
+    }
+
+    var query: String { lbsTrim(search).lowercased() }
+
+    var passengerList: [LBSRow] {
+        let closed = section == .closed
+        let month = closed ? effectiveClosedMonth : ""
+        let query = self.query
+        return passengerRows.enumerated().sorted { a, b in
+            let ca = lbsIsClosedCase(a.element) ? 1 : 0, cb = lbsIsClosedCase(b.element) ? 1 : 0
+            if ca != cb { return ca < cb }
+            let ta = LBSDate.millis(lbsFirst(a.element, "submittedAt", "submitDate")), tb = LBSDate.millis(lbsFirst(b.element, "submittedAt", "submitDate"))
+            return ta == tb ? a.offset < b.offset : ta > tb
+        }.map { $0.element }
+            .filter { lbsIsClosedCase($0) == closed }
+            .filter { !closed || LBSDate.monthKey(closedCaseDate($0)) == month }
+            .filter { query.isEmpty || lbsRowSearchText($0).contains(query) }
+    }
+
+    func paginate<T>(_ rows: [T], key: String) -> (rows: [T], pagination: LBSPagination) {
+        let pageCount = max(1, Int(ceil(Double(rows.count) / Double(Self.pageSize))))
+        let page = min(max(1, pages[key] ?? 1), pageCount)
+        let start = (page - 1) * Self.pageSize
+        let slice = start < rows.count ? Array(rows[start..<min(rows.count, start + Self.pageSize)]) : []
+        return (slice, LBSPagination(page: page, pageCount: pageCount, total: rows.count))
+    }
+
+    func turnPage(_ key: String, by delta: Int, pageCount: Int) {
+        pages[key] = min(pageCount, max(1, (pages[key] ?? 1) + delta))
+    }
+
+    func matchingOnHand(_ row: LBSRow) -> LBSRow? {
+        let tag = lbsNormalizedRushTag(lbsUpcomingRush(row).tag)
+        guard !tag.isEmpty else { return nil }
+        if let match = onHandMatches[lbsText(row["rowNumber"])] { return match }
+        return unresolvedRows.first { !lbsHas($0["resolvedAt"]) && lbsNormalizedRushTag(lbsText($0["bagTag"])) == tag }
+    }
+
+    func matchingPassenger(_ row: LBSRow) -> LBSRow? {
+        if let match = passengerMatches[lbsText(row["rowNumber"])] { return match }
+        let tag = lbsNormalizedRushTag(lbsText(row["bagTag"]))
+        guard !tag.isEmpty else { return nil }
+        return passengerRows.first { lbsNormalizedRushTag(lbsUpcomingRush($0).tag) == tag }
+    }
+
+    // MARK: On-hand / Bag Room list (renderUnresolvedBaggageGroup)
+
+    func onHandCases(_ target: LBSGroup) -> [LBSOnHandCase] {
+        let showClosed = section == .closed
+        let month = showClosed ? effectiveClosedMonth : ""
+        let query = self.query
+        let archivedResolutions: Set<String> = ["on-hand-rush", "shipped", "passenger-collected", "case-close", "linked-passenger-file", "change-type", "expired", "close-for-shipping"]
+        var rows = unresolvedRows
+        if !query.isEmpty { rows = rows.filter { lbsRowSearchText($0).contains(query) } }
+        rows = rows.filter { target == .bagRoom ? lbsIsNotLoadBag($0) : !lbsIsNotLoadBag($0) }
+        rows = rows.filter { row in
+            let archived = lbsHas(row["resolvedAt"]) && archivedResolutions.contains(lbsText(row["resolution"]).lowercased())
+            let rushClosed = !lbsHas(row["resolvedAt"]) && lbsIsNotLoadBag(row) && lbsHas(row["rushTagNumber"])
+            return showClosed ? archived && LBSDate.monthKey(lbsText(row["resolvedAt"])) == month : !archived && !rushClosed
+        }
+        var order: [String] = []
+        var byTag: [String: [LBSRow]] = [:]
+        for row in rows {
+            let tag = lbsTrim(lbsText(row["bagTag"])).uppercased()
+            guard !tag.isEmpty else { continue }
+            let key = tag == "NO TAG" ? "no-tag-row-\(lbsText(row["rowNumber"]))" : tag
+            if byTag[key] == nil { order.append(key) }
+            byTag[key, default: []].append(row)
+        }
+        let grouped: [LBSOnHandCase] = order.map { key in
+            let history = (byTag[key] ?? []).enumerated().sorted { a, b in
+                let ta = LBSDate.millis(lbsText(a.element["createdAt"])), tb = LBSDate.millis(lbsText(b.element["createdAt"]))
+                return ta == tb ? a.offset < b.offset : ta > tb
+            }.map { $0.element }
+            let row = history[0]
+            let active = history.first { !lbsHas($0["resolvedAt"]) || ["other", "email"].contains(lbsText($0["resolution"]).lowercased()) }
+            let events = history.flatMap { lbsDicts($0["updateEvents"]) }
+            let pvgFields = lbsFieldMap(lbsFields(events.filter { lbsText($0["key"]) == "pvg" }.last?["fields"]))
+            let pvg = [pvgFields["PVG Filed"] ?? "", pvgFields["PVG"] ?? ""].first { !$0.isEmpty } ?? "-"
+            return LBSOnHandCase(key: "unresolved-\(lbsText(row["rowNumber"]))", row: row, history: history, active: active,
+                                 closed: active == nil && showClosed ? row : nil, events: events,
+                                 matched: active.flatMap { matchingPassenger($0) }, pvg: pvg)
+        }
+        let open = grouped.filter { item in item.history.contains { !lbsHas($0["resolvedAt"]) } }
+        let rest = grouped.filter { item in !item.history.contains { !lbsHas($0["resolvedAt"]) } }
+        return open + rest
+    }
+
+    /// Today's Bag Room tags (more than five offers the unload notice email).
+    var todayBagRoomTags: Int {
+        let today = LBSDate.laToday
+        return Set(unresolvedRows.filter { row in
+            lbsIsNotLoadBag(row) && lbsText(row["flightDate"]) == today
+                && (!lbsHas(row["resolvedAt"]) || ["other", "email"].contains(lbsText(row["resolution"]).lowercased()))
+        }.map { lbsTrim(lbsText($0["bagTag"])).uppercased() }.filter { !$0.isEmpty }).count
+    }
+
+    // MARK: Names (nickname, else full name, from /cbs-avatars)
+
+    /// The name shown for a "by" value.
+    func name(_ raw: String) -> String {
+        let display = lbsUpdaterName(raw)
+        if let nick = names[raw], !nick.isEmpty { return nick }
+        if let nick = names[display], !nick.isEmpty { return nick }
+        return display
+    }
+
+    /// "Updated by: X" / "Comment by: X" inside free text.
+    func nickText(_ text: String) -> String {
+        lbsReplaceEach(lbsUpdaterText(text), "((?:Updated by|Comment by|更新人|留言人)\\s*[:：]\\s*)([^|·\\n]+?)(\\s*(?:[|·]|$))") { groups in
+            let who = lbsTrim(groups[2])
+            if let nick = self.names[who], !nick.isEmpty { return groups[1] + nick + groups[3] }
+            return groups[0]
+        }
+    }
+
+    private func fetchNames() {
+        var wanted = Set<String>()
+        func add(_ raw: String) {
+            let value = lbsTrim(raw)
+            guard !value.isEmpty, !lbsMatch(value, "^system$"), !lbsMatch(value, "^\\d", []) else { return }
+            wanted.insert(value)
+            wanted.insert(lbsUpdaterName(value))
+        }
+        func scan(_ text: String) {
+            for groups in lbsAllGroups(text, "(?:Updated by|Comment by)\\s*[:：]\\s*([^|·\\n]+?)(?:\\s*(?:[|·]|$))") { add(groups[1]) }
+        }
+        for row in passengerRows + unresolvedRows {
+            for key in ["createdBy", "submittedBy", "resolvedBy", "worldTracerUpdatedBy"] { add(lbsText(row[key])) }
+            for event in lbsDicts(row["updateEvents"]) { add(lbsFirst(event, "by", "updatedBy")) }
+            for exchange in lbsDicts(row["exchangeHistory"]) { add(lbsText(exchange["updatedBy"])) }
+            for log in lbsDicts(row["emailLog"]) { add(lbsText(log["by"])) }
+            scan(lbsText(row["resolutionNote"]))
+            scan(lbsText(row["updateNote"]))
+        }
+        let missing = Array(wanted.subtracting(askedNames)).sorted()
+        guard !missing.isEmpty else { return }
+        askedNames.formUnion(missing)
+        Task {
+            var start = 0
+            while start < missing.count {
+                let batch = Array(missing[start..<min(missing.count, start + 60)])
+                start += 60
+                let query = batch.map { "who=" + lbsEncode($0) }.joined(separator: "&")
+                guard let response = try? await NativeAPI.request("/cbs-avatars?" + query), response.ok,
+                      let people = response.json as? LBSRow else {
+                    askedNames.subtract(batch)
+                    continue
+                }
+                for (who, value) in people["names"] as? LBSRow ?? [:] {
+                    let nick = lbsText(value)
+                    names[who] = nick
+                    if !nick.isEmpty { names[nick] = nick }
+                }
+                for (who, value) in people["avatars"] as? LBSRow ?? [:] {
+                    let photo = lbsText(value)
+                    guard lbsMatch(photo, "^data:image/(png|jpeg|webp);base64,", []),
+                          let comma = photo.firstIndex(of: ","),
+                          let data = Data(base64Encoded: String(photo[photo.index(after: comma)...])),
+                          let image = UIImage(data: data) else { continue }
+                    avatars[who] = image
+                }
+            }
+        }
+    }
+
+    // MARK: Search (case list filter + bag tag lookup, loadBaggageSearch)
+
+    func searchChanged() {
+        searchTask?.cancel()
+        let bagTag = lbsNormalizeTag(search)
+        guard lbsMatch(bagTag, "^[A-Z0-9]{2}\\d{6}$", []) else {
+            baggageSearch = nil
+            return
+        }
+        baggageSearch = LBSBaggageSearch(bagTag: bagTag, loading: true)
+        searchTask = Task {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled else { return }
+            do {
+                let data = try await readJSON("/test-baggage/" + lbsEncode(bagTag), fallback: "Baggage lookup failed")
+                guard !Task.isCancelled, baggageSearch?.bagTag == bagTag else { return }
+                baggageSearch = LBSBaggageSearch(bagTag: bagTag, found: (data["found"] as? Bool) == true, record: data["record"] as? LBSRow)
+            } catch {
+                guard !Task.isCancelled, baggageSearch?.bagTag == bagTag else { return }
+                baggageSearch = LBSBaggageSearch(bagTag: bagTag, error: error.localizedDescription)
+            }
+        }
+    }
+
+    // MARK: Writes
+
+    /// A write the page sends: the "Submitting" dialog stays up until the answer arrives.
+    private func post(_ path: String, _ body: Any?, fallback: String) async throws -> LBSRow {
+        writing += 1
+        defer { writing -= 1 }
+        let response = try await NativeAPI.request(path, method: "POST", json: body)
+        guard let data = response.json as? LBSRow else {
+            throw NativeAPI.Failure.message("API returned non-JSON (\(response.status)). Please check API base: \(NativeAPI.host)")
+        }
+        guard response.ok else { throw NativeAPI.Failure.message(lbsHas(data["error"]) ? lbsText(data["error"]) : fallback) }
+        await checkRevision(announce: false)
+        return data
+    }
+
+    private func fail(_ error: Error) {
+        if case NativeAPI.Failure.signedOut = error { onSignedOut?(); return }
+        alert = LBSAlert(message: error.localizedDescription)
+    }
+
+    /// updateCase: POST /cbs-cases/:row/update (or /wrong-baggage-submissions/:row/update).
+    private func updateCase(_ rowNumber: String, _ payload: [String: Any], source: String = "pir", formKey: String? = nil) async -> Bool {
+        let endpoint = source == "wrongBaggage" ? "/wrong-baggage-submissions/\(lbsEncode(rowNumber))/update" : "/cbs-cases/\(lbsEncode(rowNumber))/update"
+        do {
+            let data = try await post(endpoint, payload, fallback: "Update failed")
+            if lbsHas(data["emailError"]) { alert = LBSAlert(message: "Case updated, but the passenger email failed: \(lbsText(data["emailError"]))") }
+            if lbsHas(data["emailHistoryError"]) { alert = LBSAlert(message: lbsText(data["emailHistoryError"])) }
+            expanded.insert("row-\(rowNumber)")
+            let type = lbsText(payload["type"])
+            if source == "pir", ["upcoming_rush", "upcoming_rush_delete"].contains(type), let record = data["record"] as? LBSRow {
+                passengerRows = passengerRows.map { lbsText($0["rowNumber"]) == rowNumber ? record : $0 }
+                var status = (data["followUpPending"] as? Bool) == true ? "Saved. On-hand matching or Discord notification is still processing."
+                    : (lbsHas(data["email"]) && lbsText(data["email"]) != "false" ? "Saved. ETA email sent to the passenger." : "Saved.")
+                if lbsHas(data["emailError"]) { status = "Saved, but the ETA email failed: " + lbsText(data["emailError"]) }
+                if lbsHas(data["onHandMatchError"]) || lbsHas(data["discordError"]) {
+                    status = "Saved, but a follow-up failed: " + [lbsText(data["onHandMatchError"]), lbsText(data["discordError"])].filter { !$0.isEmpty }.joined(separator: "; ")
+                }
+                if let key = formKey {
+                    var cleared = LBSForm(mode: "upcoming_rush")
+                    cleared.status = status
+                    forms[key] = cleared
+                }
+                return true
+            }
+            if let key = formKey { forms[key] = nil }
+            await loadCases()
+            await loadUnresolved()
+            return true
+        } catch {
+            fail(error)
+            return false
+        }
+    }
+
+    /// The passenger Current Stage form (and the wrong-bag / reopen forms).
+    func submitStage(row: LBSRow, key: String, form: LBSForm, fields: [LBSField], type submitType: String?, validate: Bool) {
+        guard !busyForms.contains(key) else { return }
+        var (payload, error) = lbsPayload(fields, form, validate: validate)
+        if let error = error { alert = LBSAlert(message: error); return }
+        busyForms.insert(key)
+        Task {
+            defer { busyForms.remove(key) }
+            if let submitType = submitType { payload["type"] = submitType }
+            if let tag = payload["rushTagNumber"] as? String, !tag.isEmpty { payload["rushTagNumber"] = lbsRushTag(tag) }
+            if lbsText(payload["type"]).isEmpty { payload["type"] = form.mode }
+            if ["record-pnr", "record-tkt"].contains(lbsText(payload["type"])), let recordType = payload["recordType"] as? String, !recordType.isEmpty {
+                payload["type"] = recordType == "tkt" ? "record-tkt" : "record-pnr"
+            }
+            payload["recordType"] = nil
+            let updatedBy = await lbsCurrentUpdater()
+            guard !updatedBy.isEmpty else {
+                alert = LBSAlert(message: "Your signed-in account could not be identified. Refresh the page and try again.")
+                return
+            }
+            payload["updatedBy"] = updatedBy
+            if lbsText(payload["type"]) == "email" && lbsText(payload["emailAction"]) == "sent_open_bag_authorization_to_pvg" {
+                guard let data = form.fileData else {
+                    alert = LBSAlert(message: "Please attach the signed Letter of Authorization file.")
+                    return
+                }
+                payload["authorizationFile"] = nil
+                payload["attachments"] = [["filename": form.fileName, "mimeType": form.fileType.isEmpty ? "application/octet-stream" : form.fileType,
+                                           "contentBase64": data.base64EncodedString(), "attachmentType": "letterOfAuthorization"]]
+            }
+            _ = await updateCase(lbsText(row["rowNumber"]), payload, source: lbsText(row["source"]) == "wrongBaggage" ? "wrongBaggage" : "pir", formKey: key)
+        }
+    }
+
+    /// The On-hand / Bag Room Resolution form: POST /cbs-unresolved-baggage/:row/update.
+    func submitOnHand(rowNumber: String, key: String, form: LBSForm, fields: [LBSField]) {
+        guard !busyForms.contains(key) else { return }
+        var (payload, error) = lbsPayload([LBSField(name: "action", kind: .hidden(form.mode))] + fields, form, validate: true)
+        if let error = error { alert = LBSAlert(message: error); return }
+        if lbsText(payload["action"]) == "record" { payload["action"] = lbsText(payload["recordType"]) == "tkt" ? "record-tkt" : "record-pnr" }
+        payload["recordType"] = nil
+        let run = { [weak self] in
+            guard let self = self else { return }
+            self.busyForms.insert(key)
+            Task {
+                defer { self.busyForms.remove(key) }
+                let updatedBy = await lbsCurrentUpdater()
+                guard !updatedBy.isEmpty else {
+                    self.alert = LBSAlert(message: "Your signed-in account could not be identified. Refresh the page and try again.")
+                    return
+                }
+                payload["updatedBy"] = updatedBy
+                if lbsText(payload["action"]) == "on-hand-rush" {
+                    payload["flightRows"] = form.flights.map { ["flightDate": $0.date, "flightNumber": $0.number, "from": $0.from, "to": $0.to] }
+                }
+                do {
+                    let data = try await self.post("/cbs-unresolved-baggage/\(lbsEncode(rowNumber))/update", payload, fallback: "On-hand baggage update failed")
+                    self.forms[key] = nil
+                    await self.loadUnresolved()
+                    if lbsHas(data["linkedAhl"]) && lbsText(data["linkedAhl"]) != "false" { await self.loadCases() }
+                } catch {
+                    self.fail(error)
+                }
+            }
+        }
+        if lbsText(payload["action"]) == "close-for-shipping" {
+            confirm = LBSConfirm(message: "Close this On-hand case for shipping?\n\nA new AHL passenger case will be created and the WorldTracer # cleared. Create a new WorldTracer file for it afterwards.", action: run)
+        } else {
+            run()
+        }
+    }
+
+    /// Case Activity composer.
+    func addComment(kind: String, id: String) {
+        let key = "\(kind):\(id)"
+        var composer = composers[key] ?? LBSComposer()
+        let text = lbsTrim(composer.text)
+        guard !text.isEmpty, !composer.busy else { return }
+        composer.busy = true
+        composers[key] = composer
+        let category = composer.category
+        Task {
+            defer { composers[key]?.busy = false }
+            let updatedBy = await lbsCurrentUpdater()
+            guard !updatedBy.isEmpty else {
+                alert = LBSAlert(message: "Your signed-in account could not be identified. Refresh the page and try again.")
+                return
+            }
+            let prefixed = category == "others" ? "Others: \(text)" : category == "location" ? "Location: \(text)" : text
+            if kind == "passenger" {
+                let payload: [String: Any] = category == "location" ? ["type": "location", "location": text, "comment": "", "updatedBy": updatedBy]
+                    : ["type": "comment", "comment": prefixed, "updatedBy": updatedBy]
+                if await updateCase(id, payload) { composers[key] = LBSComposer() }
+                return
+            }
+            do {
+                _ = try await post("/cbs-unresolved-baggage/\(lbsEncode(id))/update", ["action": "comment", "comment": prefixed, "updatedBy": updatedBy],
+                                   fallback: "Comment save failed")
+                composers[key] = LBSComposer()
+                await loadUnresolved()
+            } catch {
+                fail(error)
+            }
+        }
+    }
+
+    func deleteComment(_ target: LBSCommentDelete) {
+        confirm = LBSConfirm(message: "Delete this comment?\n\n\(target.comment)") { [weak self] in
+            guard let self = self else { return }
+            Task {
+                let path = target.onHand ? "/cbs-unresolved-baggage/\(lbsEncode(target.caseId))/comments/delete"
+                    : "/cbs-cases/\(lbsEncode(target.caseId))/comments/delete"
+                do {
+                    _ = try await self.post(path, ["at": target.at, "comment": target.comment], fallback: "Comment delete failed")
+                    if target.onHand { await self.loadUnresolved() } else { await self.loadCases() }
+                } catch {
+                    self.fail(error)
+                }
+            }
+        }
+    }
+
+    func link(onHand: String, caseId: String) {
+        Task {
+            let updatedBy = await lbsCurrentUpdater()
+            do {
+                _ = try await post("/cbs-cases/\(lbsEncode(caseId))/link-on-hand", ["onHandId": onHand, "updatedBy": updatedBy], fallback: "On-hand link failed")
+                await loadCases()
+                await loadUnresolved()
+            } catch {
+                fail(error)
+            }
+        }
+    }
+
+    func sendNotice() {
+        let count = todayBagRoomTags
+        confirm = LBSConfirm(message: "Send the MU586 unload notice email with today's \(count) baggage tags?") { [weak self] in
+            guard let self = self else { return }
+            Task {
+                self.noticeBusy = true
+                self.noticeError = false
+                self.noticeStatus = "Sending..."
+                defer { self.noticeBusy = false }
+                do {
+                    let data = try await self.post("/cbs-bag-room-unload-notice", [String: Any](), fallback: "Email send failed")
+                    self.bagRoomNoticeSent = true
+                    self.noticeStatus = "Sent (\(lbsText(data["count"])) bags)"
+                } catch {
+                    if case NativeAPI.Failure.signedOut = error { self.onSignedOut?(); return }
+                    self.noticeError = true
+                    self.noticeStatus = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    func createCase(_ bagTag: String) {
+        Task {
+            do {
+                _ = try await post("/cbs-cases/from-baggage/\(lbsEncode(bagTag))", nil, fallback: "Create case failed")
+                baggageSearch = nil
+                search = ""
+                await loadCases()
+            } catch {
+                fail(error)
+            }
+        }
+    }
+
+    func editPassenger(_ row: LBSRow) {
+        passengerEdit = LBSPassengerEdit(rowNumber: lbsText(row["rowNumber"]), passengerName: lbsText(row["passengerName"]),
+                                         email: lbsText(row["email"]), phone: lbsFirst(row, "phoneNumber", "phone"),
+                                         ticketNumber: lbsText(row["ticketNumber"]))
+    }
+
+    func savePassengerEdit() {
+        guard var edit = passengerEdit, !edit.busy else { return }
+        if lbsTrim(edit.passengerName).isEmpty || lbsTrim(edit.email).isEmpty || lbsTrim(edit.phone).isEmpty {
+            edit.error = "Please fill out Passenger Name, Email and Phone."
+            passengerEdit = edit
+            return
+        }
+        if !lbsMatch(edit.email, "^[^@\\s]+@[^@\\s]+$", []) {
+            edit.error = "Please enter an email address."
+            passengerEdit = edit
+            return
+        }
+        edit.busy = true
+        edit.error = ""
+        passengerEdit = edit
+        Task {
+            let updatedBy = await lbsCurrentUpdater()
+            do {
+                _ = try await post("/cbs-cases/\(lbsEncode(edit.rowNumber))/update",
+                                   ["passengerName": edit.passengerName, "email": edit.email, "phone": edit.phone, "ticketNumber": edit.ticketNumber,
+                                    "type": "passenger", "updatedBy": updatedBy], fallback: "Save failed")
+                passengerEdit = nil
+                await loadCases()
+            } catch NativeAPI.Failure.signedOut {
+                onSignedOut?()
+            } catch {
+                passengerEdit?.busy = false
+                passengerEdit?.error = error.localizedDescription
+            }
+        }
+    }
+
+    /// Email preview: GET /cbs-email-preview.
+    func openPreview(kind: String, row: String, title: String, text: String) {
+        preview = LBSPreview(title: lbsEmailDisplayTitle(title))
+        Task {
+            let query = "kind=\(kind == "onhand" ? "onhand" : "passenger")&row=\(lbsEncode(row))&title=\(lbsEncode(title))&text=\(lbsEncode(text))"
+            do {
+                let response = try await NativeAPI.request("/cbs-email-preview?" + query)
+                let data = response.json as? LBSRow ?? [:]
+                guard response.ok, lbsHas(data["html"]) else {
+                    throw NativeAPI.Failure.message(lbsHas(data["error"]) ? lbsText(data["error"]) : "Preview unavailable.")
+                }
+                preview?.subject = lbsText(data["subject"])
+                preview?.html = lbsText(data["html"])
+            } catch {
+                preview?.error = error.localizedDescription
+            }
+        }
+    }
+}
+
+// MARK: - Look (cbs.html + cbs-report.css + the app's mufc-lbs rules at 390 px)
+
+private enum LBSStyle {
+    static func arial(_ size: CGFloat) -> Font { .custom("Arial-BoldMT", size: size) }
+    static func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight) }
+    static let ink = Color.css(0x0f1f44)
+    static let blue = Color.css(0x1d5fb4)
+    static let muted = Color.css(0x526e93)
+    static let purpleInk = Color.css(0x1e1b4b)
+    static let purple = LinearGradient(colors: [Color.css(0x7c3aed), Color.css(0x5b21b6)], startPoint: .topLeading, endPoint: .bottomTrailing)
+
+    static func icon(_ name: String) -> URL? { URL(string: AppScope.site + "/assets/cbs-icons/" + name + ".webp") }
+}
+
+private struct LBSArt: View {
+    let name: String
+    var size: CGFloat
+
+    var body: some View {
+        AsyncImage(url: LBSStyle.icon(name)) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct LBSPanel<Content: View>: View {
+    var padding: CGFloat = 16
+    var radius: CGFloat = 20
+    var border: Color = .css(0xe6ecf7)
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) { content() }
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color.white)
+                .shadow(color: Color.css(0x3a5a9a, 0.08), radius: 8, x: 0, y: 6))
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(border))
+    }
+}
+
+private struct LBSCopyButton: View {
+    let text: String
+    @State private var copied = false
+
+    var body: some View {
+        let value = lbsTrim(text)
+        if !value.isEmpty && value != "-" {
+            Button {
+                UIPasteboard.general.string = value
+                copied = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { copied = false }
+            } label: {
+                Image(systemName: copied ? "checkmark" : "square.on.square")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(copied ? .css(0x12b76a) : .css(0x7f9ccb))
+                    .frame(width: 26, height: 26)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Copy " + value)
+        }
+    }
+}
+
+private struct LBSPurpleButton: View {
+    let title: String
+    var icon: String?
+    var size: CGFloat = 14
+    var height: CGFloat = 44
+    var fill = false
+    var busy = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                if busy { ProgressView().tint(.white) } else if let icon = icon { Image(systemName: icon).font(.system(size: size - 1, weight: .bold)) }
+                Text(title).font(LBSStyle.arial(size))
+            }
+            .foregroundColor(.white)
+            .padding(.horizontal, 18)
+            .frame(maxWidth: fill ? .infinity : nil)
+            .frame(height: height)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(LBSStyle.purple)
+                .shadow(color: Color.css(0x5b21b6, 0.26), radius: 8, x: 0, y: 7))
+        }
+        .buttonStyle(.plain)
+        .disabled(busy)
+        .opacity(busy ? 0.7 : 1)
+    }
+}
+
+private struct LBSFlow: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(proposal.width ?? .infinity, subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (index, point) in arrange(bounds.width, subviews).points.enumerated() {
+            subviews[index].place(at: CGPoint(x: bounds.minX + point.x, y: bounds.minY + point.y), proposal: .unspecified)
+        }
+    }
+
+    private func arrange(_ width: CGFloat, _ subviews: Subviews) -> (points: [CGPoint], size: CGSize) {
+        var points: [CGPoint] = []
+        var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, widest: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x > 0 && x + size.width > width { x = 0; y += line + spacing; line = 0 }
+            points.append(CGPoint(x: x, y: y))
+            x += size.width + spacing
+            widest = max(widest, x - spacing)
+            line = max(line, size.height)
+        }
+        return (points, CGSize(width: widest, height: y + line))
+    }
+}
+
+// MARK: - Page
+
+/// Lake Baggage System, native. Rush Bag, Add Baggage, Missing Bag Report, Email, Baggage
+/// Chart, Shipment and editing baggage details open the web version.
 struct NativeLBSView: View {
     @ObservedObject var nav: WebNavigator
-    var body: some View { Color.clear.onAppear { nav.showWebVersion() } }
+    @StateObject private var model = LBSModel()
+    @State private var menuOpen = false
+    @FocusState private var searchFocused: Bool
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .topLeading) {
+                LinearGradient(colors: [Color.css(0xeef4ff), Color.css(0xe3ecfb)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        header
+                        card
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 110)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .refreshable { await model.refresh() }
+                .simultaneousGesture(swipe(proxy.size.width))
+                handle(proxy.size.height)
+                drawer(proxy)
+                if model.writing > 0 { submitting }
+            }
+        }
+        .environment(\.colorScheme, .light)
+        .onAppear {
+            model.onSignedOut = { nav.nativeSignedOutLocally() }
+            model.start()
+        }
+        .onDisappear { model.stop(); nav.setPageHidesTabs(false) }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { Task { await model.checkRevision(announce: true) } }
+        }
+        .onChange(of: menuOpen) { open in nav.setPageHidesTabs(open) }
+        .alert(item: $model.alert) { alert in Alert(title: Text(alert.message)) }
+        .background(EmptyView().alert(item: $model.confirm) { confirm in
+            Alert(title: Text(confirm.message), primaryButton: .default(Text("OK"), action: confirm.action), secondaryButton: .cancel())
+        })
+        .sheet(item: $model.preview) { _ in LBSPreviewSheet(model: model) }
+        .background(EmptyView().sheet(item: $model.passengerEdit) { _ in LBSPassengerSheet(model: model) })
+    }
+
+    /// Swipe right on the left half opens the section menu (it never goes back a page).
+    private func swipe(_ width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 30).onEnded { value in
+            let dx = value.translation.width, dy = value.translation.height
+            guard abs(dx) >= 60, abs(dy) <= abs(dx) * 0.6 else { return }
+            if dx > 0 && value.startLocation.x < width / 2 { setMenu(true) }
+        }
+    }
+
+    private func setMenu(_ open: Bool) {
+        searchFocused = false
+        withAnimation(.easeOut(duration: 0.25)) { menuOpen = open }
+    }
+
+    private func openWeb(_ query: String = "") {
+        nav.webVersionPath = "/cbs.html"
+        nav.load(path: "/cbs.html" + query)
+    }
+
+    private var header: some View {
+        HStack(spacing: 4) {
+            WebVersionTitle(nav: nav) {
+                Text("LAKE").font(LBSStyle.font(18, .black)).tracking(1.5).foregroundColor(.css(0x123662))
+            }
+            HStack(spacing: 8) {
+                Circle().fill(model.liveReconnecting ? Color.css(0xf59e0b) : model.liveConnected ? Color.css(0x34c98a) : Color.css(0x9bb0cc)).frame(width: 8, height: 8)
+                Text(model.liveText).font(LBSStyle.font(11, .heavy)).foregroundColor(LBSStyle.muted).lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.leading, 22)
+            Spacer(minLength: 4)
+            headerButton("doc.text", "Form") { nav.load(path: "/cbs-form.html") }
+            headerButton("arrow.triangle.2.circlepath", "Refresh") { Task { await model.refresh() } }
+                .disabled(model.refreshing)
+            headerButton("rectangle.portrait.and.arrow.right", "Logout") { openWeb() }
+        }
+        .padding(.leading, 4)
+        .frame(height: 61)
+    }
+
+    private func headerButton(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 16, weight: .medium)).foregroundColor(.css(0x345780))
+                .frame(width: 37, height: 37).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            WebVersionTitle(nav: nav) {
+                Text(model.section == .closed ? "Closed Case" : "Open Case")
+                    .font(LBSStyle.font(30, .heavy)).foregroundColor(LBSStyle.ink)
+            }
+            .padding(.bottom, 14)
+            if model.section == .closed { monthMenu.padding(.bottom, 10) }
+            searchBox
+            HStack(spacing: 10) {
+                stat(.passenger, "AHL / DPR", "passenger")
+                stat(.onHand, "OHL", "on-hand")
+                stat(.bagRoom, "Unload", "bag-room")
+            }
+            .padding(.top, 16)
+            groupHead.padding(.top, 8)
+            list.padding(.top, 14)
+        }
+        .padding(EdgeInsets(top: 18, leading: 14, bottom: 20, trailing: 14))
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous)
+            .fill(LinearGradient(colors: [Color.white.opacity(0.88), Color.css(0xf3f7fe, 0.88)], startPoint: .top, endPoint: .bottom))
+            .shadow(color: Color.css(0x3a5a9a, 0.11), radius: 13, x: 0, y: 10))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.white.opacity(0.9)))
+        .padding(.top, 12)
+    }
+
+    private var searchBox: some View {
+        HStack {
+            TextField("Search case / bag tag...", text: $model.search)
+                .font(LBSStyle.font(16)).foregroundColor(.css(0x142f59))
+                .autocorrectionDisabled().textInputAutocapitalization(.never)
+                .focused($searchFocused).submitLabel(.search)
+                .onChange(of: model.search) { _ in model.searchChanged() }
+            if model.search.isEmpty {
+                Image(systemName: "magnifyingglass").foregroundColor(.css(0x526e93))
+            } else {
+                Button { model.search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundColor(.css(0x9bb0cc)) }
+                    .buttonStyle(.plain).accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 46)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Color.white))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.css(0xcfdaea)))
+    }
+
+    private var monthMenu: some View {
+        let months = Self.months
+        return Menu {
+            ForEach(months, id: \.self) { month in Button(LBSDate.monthName(month)) { model.chooseMonth(month) } }
+        } label: {
+            HStack {
+                Image(systemName: "calendar")
+                Text(LBSDate.monthName(model.effectiveClosedMonth))
+                Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
+            }
+            .font(LBSStyle.font(15, .semibold)).foregroundColor(.css(0x142f59))
+            .padding(.horizontal, 14).frame(height: 42)
+            .background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.css(0xcfdaea)))
+        }
+    }
+
+    private static var months: [String] {
+        (0..<24).compactMap { Calendar.current.date(byAdding: .month, value: -$0, to: Date()) }.map { LBSDate.monthKey($0) }
+    }
+
+    /// One line per label, so the three counts stay level.
+    private func stat(_ group: LBSGroup, _ title: String, _ art: String) -> some View {
+        let on = model.group == group
+        return Button { searchFocused = false; model.select(group) } label: {
+            VStack(spacing: 6) {
+                LBSArt(name: art, size: 38)
+                Text(title).font(LBSStyle.arial(15)).lineLimit(1).minimumScaleFactor(0.7).frame(height: 17)
+                Text(String(model.count(group))).font(LBSStyle.arial(34)).lineLimit(1).minimumScaleFactor(0.5).frame(height: 34)
+            }
+            .foregroundColor(LBSStyle.ink)
+            .padding(.vertical, 16).padding(.horizontal, 4)
+            .frame(maxWidth: .infinity)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(LinearGradient(colors: on ? [Color.css(0xf3f8ff), Color.css(0xd9e8ff)] : [.white, Color.css(0xf2f6fd)], startPoint: .top, endPoint: .bottom))
+                .shadow(color: on ? Color.css(0x2f79e6, 0.18) : Color.css(0x3a5a9a, 0.1), radius: 8, x: 0, y: 6))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(on ? Color.css(0x2f79e6) : Color.white.opacity(0.9), lineWidth: on ? 2 : 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private var groupHead: some View {
+        let titles: [LBSGroup: String] = [.passenger: "Passenger Filed", .onHand: "On-hand", .bagRoom: "Bag Room Unload Bag"]
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                LBSArt(name: model.group.rawValue, size: 28)
+                Text((titles[model.group] ?? "") + " (" + String(model.count(model.group)) + ")")
+                    .font(LBSStyle.font(18, .heavy)).foregroundColor(LBSStyle.ink).lineLimit(1).minimumScaleFactor(0.7)
+                Spacer(minLength: 0)
+            }
+            if model.group == .bagRoom && model.section == .open && !model.bagRoomNoticeSent && model.todayBagRoomTags > 5 {
+                LBSPurpleButton(title: "Send Unload Notice", icon: "paperplane", height: 38, busy: model.noticeBusy) { model.sendNotice() }
+            }
+            if model.group == .bagRoom && !model.noticeStatus.isEmpty {
+                Text(model.noticeStatus).font(LBSStyle.font(13, .semibold)).foregroundColor(model.noticeError ? .css(0xb42318) : .css(0x067647))
+            }
+        }
+        .padding(EdgeInsets(top: 10, leading: 2, bottom: 12, trailing: 2))
+        .overlay(alignment: .bottom) { Color.css(0xdfe7f3).frame(height: 1) }
+    }
+
+    // MARK: Lists
+
+    @ViewBuilder private var list: some View {
+        switch model.group == .passenger ? model.passengerLoad : model.unresolvedLoad {
+        case .loading(let text): muted(text)
+        case .failed(let message):
+            NativeErrorCard(title: "Cases could not load", message: message, dark: false,
+                            retry: { model.loadActive(force: true) }, webVersion: { nav.showWebVersion() })
+        case .ready:
+            if model.group == .passenger { passengerList } else { onHandList }
+        }
+    }
+
+    private func muted(_ text: String) -> some View {
+        Text(text).font(LBSStyle.font(15)).foregroundColor(LBSStyle.muted).padding(.vertical, 8)
+    }
+
+    @ViewBuilder private var passengerList: some View {
+        let key = (model.section == .closed ? "closed" : "open") + "-passenger"
+        let page = model.paginate(model.passengerList, key: key)
+        let rows = page.rows
+        if rows.isEmpty { muted("No matching cases.") }
+        LazyVStack(spacing: 14) {
+            ForEach(rows.indices, id: \.self) { index in
+                LBSPassengerCard(model: model, row: rows[index], editBaggage: { openWeb() })
+                    .id(lbsText(rows[index]["rowNumber"]))
+            }
+        }
+        pages(key, page.pagination)
+        baggageResult
+    }
+
+    @ViewBuilder private var onHandList: some View {
+        let target = model.group
+        let key = (model.section == .closed ? "closed" : "open") + "-" + target.rawValue
+        let page = model.paginate(model.onHandCases(target), key: key)
+        let cases = page.rows
+        if cases.isEmpty { muted((model.section == .closed ? "No closed " : "No ") + (target == .onHand ? "On-hand" : "Bag Room Unload Bag") + " cases.") }
+        LazyVStack(spacing: 14) {
+            ForEach(cases, id: \.key) { item in LBSOnHandCard(model: model, item: item, bagRoom: target == .bagRoom) }
+        }
+        pages(key, page.pagination)
+    }
+
+    @ViewBuilder private func pages(_ key: String, _ info: LBSPagination) -> some View {
+        if info.pageCount > 1 {
+            VStack(spacing: 10) {
+                Text("Page \(info.page) of \(info.pageCount) · \(info.total) records").font(LBSStyle.font(13)).foregroundColor(LBSStyle.muted)
+                HStack(spacing: 10) {
+                    pageButton("Previous", disabled: info.page == 1) { model.turnPage(key, by: -1, pageCount: info.pageCount) }
+                    pageButton("Next", disabled: info.page == info.pageCount) { model.turnPage(key, by: 1, pageCount: info.pageCount) }
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 16)
+        }
+    }
+
+    private func pageButton(_ title: String, disabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(LBSStyle.font(14, .bold)).foregroundColor(LBSStyle.blue)
+                .padding(.horizontal, 18).frame(height: 38)
+                .background(RoundedRectangle(cornerRadius: 11).fill(Color.white))
+                .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Color.css(0xbfd7f6)))
+        }
+        .buttonStyle(.plain).disabled(disabled).opacity(disabled ? 0.45 : 1)
+    }
+
+    /// baggageSearchHtml: a full bag tag number also looks the bag up.
+    @ViewBuilder private var baggageResult: some View {
+        if let result = model.baggageSearch {
+            if result.loading {
+                muted("Searching baggage \(result.bagTag)...")
+            } else if let error = result.error {
+                Text(error).font(LBSStyle.font(14, .semibold)).foregroundColor(.css(0xb42318)).padding(.top, 12)
+            } else if result.found, let record = result.record {
+                let hasCase = model.passengerRows.contains { row in
+                    lbsText(row["bagTag"]).components(separatedBy: "/").contains { lbsNormalizeTag($0) == result.bagTag }
+                }
+                LBSPanel {
+                    Text("Baggage Result").font(LBSStyle.font(16, .bold)).foregroundColor(.css(0x17467c)).padding(.bottom, 10)
+                    LBSFieldGrid(fields: [("Bag Tag", lbsFirst(record, "bagTag").isEmpty ? result.bagTag : lbsFirst(record, "bagTag")),
+                                          ("Status", dash(lbsFirst(record, "currentStatus", "status"))), ("Flight", dash(lbsFirst(record, "flight"))),
+                                          ("Date", dash(lbsFirst(record, "date", "submitDate"))), ("Direction", dash(lbsFirst(record, "direction"))),
+                                          ("Location", dash(lbsFirst(record, "location")))], columns: 2)
+                    if hasCase { muted("A CBS case already exists for this bag tag.") } else {
+                        LBSPurpleButton(title: "Create CASE") { model.createCase(result.bagTag) }.padding(.top, 12)
+                    }
+                }
+                .padding(.top, 16)
+            }
+        }
+    }
+
+    private func dash(_ text: String) -> String { text.isEmpty ? "-" : text }
+
+    // MARK: Section menu
+
+    private func handle(_ height: CGFloat) -> some View {
+        Button { setMenu(true) } label: {
+            Text("›").font(.system(size: 16, weight: .bold)).foregroundColor(.white)
+                .frame(width: 18, height: 64)
+                .background(LBSRightCorners(radius: 12).fill(Color.css(0x2f79e6)).shadow(color: Color.css(0x2f79e6, 0.33), radius: 6, x: 2, y: 4))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Open LBS menu")
+        .offset(y: height * 0.46)
+    }
+
+    @ViewBuilder private func drawer(_ proxy: GeometryProxy) -> some View {
+        let width = min(proxy.size.width * 0.78, 300)
+        if menuOpen {
+            Color.css(0x0a1e44, 0.3).ignoresSafeArea().onTapGesture { setMenu(false) }.transition(.opacity)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("LAKE").font(.system(size: 28, weight: .black)).tracking(2).foregroundColor(.css(0x0f2b55)).padding(.leading, 16).padding(.top, 20)
+                Text("BAGGAGE OPERATIONS").font(.system(size: 12, weight: .heavy)).tracking(2).foregroundColor(.css(0x56688a)).padding(.leading, 16).padding(.bottom, 14)
+                section("Open Case", "open-cases-tab", on: model.section == .open) { model.show(.open) }
+                section("Rush Bag", "worldtracer-tab") { openWeb("?section=worldtracer") }
+                section("Add Baggage", "add-baggage-tab") { openWeb() }
+                section("Missing Bag Report", "missing-report-alert") { openWeb("?section=missing") }
+                section("Email", "email-tab") { openWeb() }
+                section("Baggage Chart", "baggage-chart-tab") { openWeb() }
+                section("Shipment", "shipment-tab") { openWeb() }
+                section("Closed Case", "closed-cases-tab", on: model.section == .closed) { model.show(.closed) }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .frame(width: width, alignment: .leading)
+            .frame(maxHeight: .infinity)
+            .background(LBSRightCorners(radius: 24)
+                .fill(LinearGradient(colors: [Color.css(0xf7faff), Color.css(0xeaf1fc)], startPoint: .top, endPoint: .bottom))
+                .shadow(color: Color.css(0x0a1e44, 0.22), radius: 20, x: 14, y: 0).ignoresSafeArea())
+            .gesture(DragGesture(minimumDistance: 30).onEnded { if $0.translation.width < -60 { setMenu(false) } })
+            .transition(.move(edge: .leading))
+        }
+    }
+
+    private func section(_ title: String, _ art: String, on: Bool = false, action: @escaping () -> Void) -> some View {
+        Button { setMenu(false); action() } label: {
+            HStack(spacing: 14) {
+                LBSArt(name: art, size: 32)
+                Text(title).font(.system(size: 15, weight: .semibold)).foregroundColor(on ? LBSStyle.blue : .css(0x2b3d5c))
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14).frame(height: 54)
+            .background(RoundedRectangle(cornerRadius: 16).fill(on ? Color.white : Color.clear).shadow(color: on ? Color.css(0x2f5ea0, 0.11) : .clear, radius: 9, x: 0, y: 6))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(on ? Color.css(0xe3ebf7) : Color.clear))
+            .overlay(alignment: .leading) { Capsule().fill(on ? Color.css(0x2f79e6) : Color.clear).frame(width: 3, height: 38) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private var submitting: some View {
+        ZStack {
+            Color.black.opacity(0.25).ignoresSafeArea()
+            VStack(spacing: 12) {
+                ProgressView()
+                Text("Submitting...").font(LBSStyle.font(16, .bold)).foregroundColor(LBSStyle.ink)
+            }
+            .padding(26)
+            .background(RoundedRectangle(cornerRadius: 18).fill(Color.white))
+        }
+    }
+}
+
+private struct LBSRightCorners: Shape {
+    let radius: CGFloat
+    func path(in rect: CGRect) -> Path {
+        Path(UIBezierPath(roundedRect: rect, byRoundingCorners: [.topRight, .bottomRight], cornerRadii: CGSize(width: radius, height: radius)).cgPath)
+    }
+}
+
+// MARK: - Case cards
+
+/// The ticket header: icon, bag tag(s), case type and the arrow; tap opens the case.
+private struct LBSCardHead<Tags: View>: View {
+    let art: String
+    var type = ""
+    let open: Bool
+    let toggle: () -> Void
+    @ViewBuilder var tags: () -> Tags
+
+    var body: some View {
+        HStack(spacing: 10) {
+            LBSArt(name: art, size: 26)
+            VStack(alignment: .leading, spacing: 5) { tags() }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if !type.isEmpty {
+                Text(type).font(LBSStyle.font(17, .heavy)).tracking(0.3).foregroundColor(LBSStyle.blue)
+            }
+            Image(systemName: "chevron.down").font(.system(size: 15, weight: .semibold)).foregroundColor(.css(0x526e93))
+                .rotationEffect(.degrees(open ? 180 : 0))
+        }
+        .padding(.leading, 20).padding(.trailing, 18).padding(.vertical, 14)
+        .background(LinearGradient(colors: [Color.css(0xf7faff), Color.css(0xeef4fd)], startPoint: .top, endPoint: .bottom))
+        .contentShape(Rectangle())
+        .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { toggle() } }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityValue(open ? "Expanded" : "Collapsed")
+    }
+}
+
+private struct LBSTagText: View {
+    let tag: String
+    var copy = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(tag).font(LBSStyle.font(21, .heavy)).foregroundColor(LBSStyle.blue).lineLimit(1).minimumScaleFactor(0.6)
+            if copy { LBSCopyButton(text: tag) }
+        }
+    }
+}
+
+/// The rows under the header (label | value).
+private struct LBSSummaryRow<Value: View>: View {
+    let label: String
+    var last = false
+    @ViewBuilder var value: () -> Value
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(label).font(LBSStyle.font(14)).foregroundColor(.css(0x33445f)).frame(width: 138, alignment: .leading)
+            value().font(LBSStyle.font(15, .heavy)).foregroundColor(LBSStyle.ink).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 10)
+        .frame(minHeight: 46)
+        .overlay(alignment: .bottom) { (last ? Color.clear : Color.css(0xe8edf6)).frame(height: 1) }
+    }
+}
+
+private struct LBSTicket<Head: View, Rows: View>: View {
+    let open: Bool
+    @ViewBuilder var head: () -> Head
+    @ViewBuilder var rows: () -> Rows
+
+    var body: some View {
+        VStack(spacing: 0) {
+            head()
+            if open { VStack(spacing: 0) { rows() }.padding(.horizontal, 18).background(Color.white) }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.css(0xe3eaf5)))
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white)
+            .shadow(color: Color.css(0x3a5a9a, 0.09), radius: 9, x: 0, y: 6))
+    }
+}
+
+private struct LBSBadge: View {
+    let text: String
+    var ink: Color = .css(0x067647)
+    var fill: Color = .css(0xdcfae6)
+
+    var body: some View {
+        Text(text).font(LBSStyle.arial(12)).foregroundColor(ink)
+            .padding(.horizontal, 11).frame(height: 26).background(Capsule().fill(fill)).fixedSize()
+    }
+}
+
+private struct LBSPassengerCard: View {
+    @ObservedObject var model: LBSModel
+    let row: LBSRow
+    let editBaggage: () -> Void
+
+    private var id: String { lbsText(row["rowNumber"]) }
+    private var key: String { "row-" + id }
+    private var wrongBaggage: Bool { lbsText(row["source"]) == "wrongBaggage" }
+
+    private var tags: [String] {
+        lbsDisplayBagTag(row).components(separatedBy: "/").map { lbsTrim($0) }.filter { !$0.isEmpty }
+    }
+
+    private var photoNote: String? {
+        guard !lbsHas(row["bagTag"]), let photos = Int(lbsText(row["tagPhotoCount"])), photos > 0 else { return nil }
+        return lbsText(row["passengerName"]) + " · Tag photos × \(photos)"
+    }
+
+    var body: some View {
+        let open = model.expanded.contains(key)
+        VStack(spacing: 12) {
+            LBSTicket(open: open) {
+                LBSCardHead(art: "passenger", type: lbsCaseType(row), open: open, toggle: { toggle() }) {
+                    if tags.isEmpty { LBSTagText(tag: "-") }
+                    ForEach(tags, id: \.self) { tag in LBSTagText(tag: tag, copy: true) }
+                    if let note = photoNote {
+                        Text(note).font(LBSStyle.font(12)).foregroundColor(LBSStyle.muted)
+                    }
+                }
+            } rows: { summary }
+            if open { details }
+        }
+    }
+
+    private func toggle() {
+        if model.expanded.contains(key) { model.expanded.remove(key) } else { model.expanded.insert(key) }
+    }
+
+    @ViewBuilder private var summary: some View {
+        let file = lbsDisplayWorldTracer(row)
+        let rush = lbsUpcomingRush(row)
+        LBSSummaryRow(label: "WorldTracer #") { HStack(spacing: 6) { Text(file.isEmpty ? "-" : file); LBSCopyButton(text: file) } }
+        LBSSummaryRow(label: "Case Type", last: !rush.exists) { Text(lbsCaseType(row).isEmpty ? "-" : lbsCaseType(row)) }
+        if rush.exists {
+            LBSSummaryRow(label: "Rush Flight / Date") {
+                LBSFlow(spacing: 6) {
+                    if rush.date == LBSDate.localToday { LBSBadge(text: "Today", ink: .white, fill: .css(0xf04438)) }
+                    Text(lbsReplace(rush.flight, "^([A-Z]{2})\\s*(\\d+)$", "$1 $2") + "/ " + Self.shortDate(rush.date)).fixedSize()
+                }
+            }
+            LBSSummaryRow(label: "Rush Tag", last: true) {
+                HStack(spacing: 6) {
+                    Text(rush.tag)
+                    LBSCopyButton(text: rush.tag)
+                    if model.matchingOnHand(row) != nil { LBSBadge(text: "Match") }
+                }
+            }
+        }
+    }
+
+    private static func shortDate(_ text: String) -> String {
+        guard let parts = lbsGroups(text, "^(\\d{4})-(\\d{2})-(\\d{2})$", []), let month = Int(parts[2]), (1...12).contains(month) else { return text }
+        let names = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
+        return parts[3] + names[month - 1] + String(parts[1].suffix(2))
+    }
+
+    @ViewBuilder private var details: some View {
+        let original = lbsIsOriginalForm(row)
+        let file = original ? lbsPassengerFile(row) : LBSPassengerFile()
+        let closed = lbsIsClosedCase(row)
+        let progress = lbsPassengerProgress(row, name: { model.name($0) })
+        let rows = original ? [] : lbsDetailRows(row)
+        if original {
+            LBSPanel(padding: 20, radius: 16, border: .css(0xdce8f8)) {
+                sectionTitle("Passenger information") { model.editPassenger(row) }
+                LBSFieldGrid(fields: file.passengerFields, columns: 1)
+            }
+        }
+        LBSProgressCard(lastUpdate: wrongBaggage ? nil : progress.lastUpdate, chips: progress.chips)
+        if !id.isEmpty { stage(closed) }
+        LBSActivityCard(model: model, items: lbsPassengerActivity(row), pinned: lbsPassengerDelivery(row), kind: "passenger",
+                        id: wrongBaggage ? "" : id, canComment: !id.isEmpty && !wrongBaggage && !closed)
+        LBSPanel(radius: 12, border: .css(0xdce8f8)) {
+            if original {
+                sectionTitle("Baggage information", edit: editBaggage)
+                LBSBaggageFile(file: file)
+            } else {
+                if rows.isEmpty { Text("No extra details.").font(LBSStyle.font(14)).foregroundColor(LBSStyle.muted) }
+                LBSFieldGrid(fields: rows, columns: 2)
+            }
+        }
+        LBSRecordsCard(model: model, key: key, events: lbsDicts(row["updateEvents"]))
+    }
+
+    private func sectionTitle(_ title: String, edit: @escaping () -> Void) -> some View {
+        HStack {
+            Text(title).font(LBSStyle.font(15.2, .bold)).foregroundColor(.css(0x17467c))
+            Spacer()
+            if !id.isEmpty {
+                Button(action: edit) {
+                    Text("Edit").font(LBSStyle.arial(12)).foregroundColor(.css(0x1369c8))
+                        .padding(.horizontal, 13).frame(height: 30)
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.css(0xbfd7f6)))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.bottom, 14)
+    }
+
+    // Current Stage, Reopen, or the wrong-bag update form.
+    private func stage(_ closed: Bool) -> some View {
+        LBSPanel(border: .css(0xe4e0fb)) {
+            if closed { reopenForm } else if wrongBaggage { wrongBagForm } else { stageForm }
+        }
+    }
+
+    private var busy: Bool { model.busyForms.contains(key) }
+
+    @ViewBuilder private var reopenForm: some View {
+        let fields = [LBSField(name: "comment", kind: .textarea(mono: false), placeholder: "Reopen note (optional)")]
+        LBSFormFields(model: model, key: key, mode: "reopen", fields: fields)
+        LBSPurpleButton(title: "Reopen", icon: "arrow.clockwise", busy: busy) { submit("reopen", fields, type: "reopen") }
+    }
+
+    @ViewBuilder private var wrongBagForm: some View {
+        let fields = [LBSField(name: "comment", kind: .textarea(mono: false), placeholder: "Enter any update", required: true)]
+        LBSFormFields(model: model, key: key, mode: "update", fields: fields)
+        HStack(spacing: 10) {
+            LBSPurpleButton(title: "Save Update", busy: busy) { submit("update", fields, type: "update") }
+            LBSPurpleButton(title: "Case Close", busy: busy) { submit("update", fields, type: "closed", validate: false) }
+        }
+    }
+
+    @ViewBuilder private var stageForm: some View {
+        let mode = model.forms[key]?.mode ?? Self.firstStage(row)
+        let form = model.forms[key] ?? LBSForm(mode: mode)
+        let fields = lbsStageFields(form, upcoming: lbsUpcomingRush(row), savedRecord: { lbsSavedRecord(lbsDicts(row["updateEvents"]), $0) })
+        let sends = ["email", "ready_for_pickup", "baggage_transfer_status_eta"].contains(mode)
+        LBSStageLabel(title: "Current Stage", icon: "point.topleft.down.curvedto.point.bottomright.up")
+        LBSMenuField(options: Self.stages(row), value: mode) { model.forms[key] = LBSForm(mode: $0) }
+            .padding(.bottom, 12)
+        LBSFormFields(model: model, key: key, mode: mode, fields: fields, deleteRush: {
+            submit(mode, [], type: "upcoming_rush_delete", validate: false)
+        })
+        LBSPurpleButton(title: sends ? "Send" : "Update Tracking", icon: "arrow.clockwise", busy: busy) { submit(mode, fields, type: nil) }
+        if !form.status.isEmpty {
+            Text(form.status).font(LBSStyle.font(13, .semibold))
+                .foregroundColor(form.status.contains("failed") ? .css(0xb42318) : .css(0x067647)).padding(.top, 10)
+        }
+    }
+
+    private func submit(_ mode: String, _ fields: [LBSField], type: String?, validate: Bool = true) {
+        model.submitStage(row: row, key: key, form: model.forms[key] ?? LBSForm(mode: mode), fields: fields, type: type, validate: validate)
+    }
+
+    private static func stages(_ row: LBSRow) -> [LBSOption] {
+        let hidden = ["create", "reopen", "on_hand_match", "comment", "location", "record-tkt"]
+        var options = lbsStages.filter { !hidden.contains($0.key) }
+            .map { LBSOption(value: $0.key, label: $0.key == "record-pnr" ? "Record" : $0.text) }
+        if lbsCaseType(row) == "DPR", let index = options.firstIndex(where: { $0.value == "worldtracer" }) {
+            options.insert(LBSOption(value: "worldtracer_internal", label: "WorldTracer - Internal"), at: index + 1)
+        }
+        return options
+    }
+
+    /// nextTrackingKey, limited to the stages in the list.
+    private static func firstStage(_ row: LBSRow) -> String {
+        switch lbsEvents(row).last?.key ?? "create" {
+        case "worldtracer": return "rush"
+        case "rush", "location": return "shipping"
+        case "shipping": return "closed"
+        default: return "worldtracer"
+        }
+    }
+}
+
+private struct LBSOnHandCard: View {
+    @ObservedObject var model: LBSModel
+    let item: LBSOnHandCase
+    let bagRoom: Bool
+
+    var body: some View {
+        let open = model.expanded.contains(item.key)
+        VStack(spacing: 12) {
+            LBSTicket(open: open) {
+                LBSCardHead(art: bagRoom ? "bag-room" : "on-hand", type: bagRoom ? "" : "OHL", open: open, toggle: { toggle() }) { tagLines }
+            } rows: { summary }
+            if open { details }
+        }
+    }
+
+    /// The current tag, "Exchanged from …" under it, then Match and Link.
+    @ViewBuilder private var tagLines: some View {
+        LBSTagText(tag: lbsText(item.row["bagTag"]), copy: true)
+        if let exchange = lbsDicts(item.row["exchangeHistory"]).last {
+            Text("Exchanged from " + lbsText(exchange["oldTag"])).font(LBSStyle.font(13, .semibold)).foregroundColor(.css(0x6b7c98))
+        }
+        if let matched = item.matched, let active = item.active {
+            HStack(spacing: 8) {
+                LBSBadge(text: "Match")
+                Button { model.link(onHand: lbsText(active["rowNumber"]), caseId: lbsText(matched["rowNumber"])) } label: {
+                    LBSBadge(text: "Link", ink: .white, fill: .css(0x2f79e6))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func toggle() {
+        if model.expanded.contains(item.key) { model.expanded.remove(item.key) } else { model.expanded.insert(item.key) }
+    }
+
+    private func dash(_ value: Any?) -> String { lbsHas(value) ? lbsText(value) : "-" }
+
+    private var status: String {
+        lbsHas(item.row["resolvedAt"]) ? "Closed" : lbsHas(item.row["rushTagNumber"]) ? "Rush" : "Open"
+    }
+
+    @ViewBuilder private var summary: some View {
+        LBSSummaryRow(label: "WorldTracer #") { Text(dash(item.row["worldTracerFileNumber"])) }
+        LBSSummaryRow(label: "PVG Filed") { Text(item.pvg) }
+        if lbsHas(item.row["rushTagNumber"]) { LBSSummaryRow(label: "Rush Tag") { Text(dash(item.row["rushTagNumber"])) } }
+        if bagRoom {
+            LBSSummaryRow(label: "Flight") { flight }
+            LBSSummaryRow(label: "Date") { Text(dash(item.row["flightDate"])) }
+            LBSSummaryRow(label: "Status") { Text(status) }
+            LBSSummaryRow(label: "Timer", last: true) { timer }
+        } else {
+            LBSSummaryRow(label: "Date") { Text(dash(item.row["flightDate"])) }
+            LBSSummaryRow(label: "Type / Status", last: true) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(lbsHas(item.row["bagType"]) ? lbsText(item.row["bagType"]) : dash(item.row["status"]))
+                    if overdue {
+                        Text("Overdue baggage – Rush back to PVG.").font(LBSStyle.font(11, .heavy)).foregroundColor(.css(0xd92d20))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+    }
+
+    private var overdue: Bool {
+        let row = item.active ?? item.row
+        guard model.section == .open, !lbsHas(row["resolvedAt"]), let created = LBSDate.parse(lbsText(row["createdAt"])) else { return false }
+        return Date().timeIntervalSince(created) >= 7 * 86400
+    }
+
+    private var flightNumber: String {
+        lbsTrim(lbsFirst(item.active ?? item.row, "flightNumber", "flightNo", "flight")).uppercased()
+    }
+
+    private var flightColors: (Color, Color) {
+        switch flightNumber {
+        case "MU586": return (.css(0x174fa3), .css(0xe4efff))
+        case "MU578": return (.css(0x6d28d9), .css(0xf1e9ff))
+        case "MU9586": return (.css(0x0f766e), .css(0xdff7f4))
+        case "MU583": return (.css(0x087443), .css(0xe0f8ea))
+        case "MU577": return (.css(0xb54708), .css(0xfff0dc))
+        default: return (.css(0x526e93), .css(0xeef2f8))
+        }
+    }
+
+    private var flight: some View {
+        let colors = flightColors
+        return Text(flightNumber.isEmpty ? "Not recorded" : flightNumber)
+            .font(LBSStyle.font(15, .heavy)).foregroundColor(colors.0)
+            .padding(.horizontal, 10).frame(height: 32)
+            .background(Capsule().fill(colors.1)).overlay(Capsule().strokeBorder(colors.0))
+    }
+
+    /// bagRoomTimerHtml.
+    private var timer: some View {
+        let state = timerState
+        return Text(state.0).foregroundColor(state.1)
+    }
+
+    private var timerState: (String, Color) {
+        let row = item.row
+        if lbsHas(row["resolvedAt"]) { return ("◷ Closed", .css(0x667085)) }
+        let released = lbsHas(row["worldTracerFileNumber"]) || lbsHas(row["rushTagNumber"])
+            || lbsTrim(lbsText(row["resolution"])).lowercased() == "on-hand-rush"
+            || lbsDicts(row["updateEvents"]).contains { ["worldtracer", "pvg", "on-hand-rush"].contains(lbsTrim(lbsText($0["key"])).lowercased()) }
+        guard !released, let today = LBSDate.ymdDate(LBSDate.laToday), let date = LBSDate.ymdDate(lbsText(row["flightDate"])) else { return ("-", LBSStyle.ink) }
+        let passed = Int((today.timeIntervalSince(date) / 86400).rounded())
+        let left = max(0, 3 - max(0, passed))
+        if left == 0 { return ("◷ Closing soon", .css(0xd92d20)) }
+        return ("◷ \(left) day\(left == 1 ? "" : "s") left", left == 1 ? .css(0xb54708) : .css(0x087443))
+    }
+
+    @ViewBuilder private var details: some View {
+        let row = item.active ?? item.row
+        let bags = lbsDicts(item.row["bagIdentifications"]).map { lbsBag($0) }
+        LBSProgressCard(lastUpdate: nil, chips: lbsOnHandProgress(row, name: { model.name($0) }))
+        if !bags.isEmpty { LBSPanel(radius: 12, border: .css(0xdce8f8)) { LBSBagCards(bags: bags) } }
+        if let active = item.active {
+            resolution(active, options: Self.options(lbsIsNotLoadBag(active)), title: "Resolution")
+        } else if let closed = item.closed {
+            resolution(closed, options: [LBSOption(value: "worldtracer", label: "Update WorldTracer"), LBSOption(value: "reopen", label: "Reopen")], title: "Update")
+        }
+        LBSActivityCard(model: model, items: lbsOnHandActivity(item.row, history: item.history, events: item.events, active: item.active),
+                        pinned: nil, kind: "onhand", id: lbsText(item.active?["rowNumber"]), canComment: item.active != nil)
+        history
+        LBSRecordsCard(model: model, key: item.key, events: item.events)
+    }
+
+    private static func options(_ bagRoom: Bool) -> [LBSOption] {
+        var list: [(String, String)] = [("worldtracer", "WorldTracer"), ("pvg", "PVG Filed"), ("record", "Record")]
+        if bagRoom { list.append(("change-type", "Change Type")) }
+        list += [("exchange", "Exchange"), ("email", "Email"), ("on-hand-rush", "Create Rush"), ("airport-pickup", "Passenger collected / Pick up at airport")]
+        list.append(bagRoom ? ("shipped", "Shipping") : ("close-for-shipping", "Close for Shipping"))
+        list.append(("case-close", "Case Close"))
+        return list.map { LBSOption(value: $0.0, label: $0.1) }
+    }
+
+    private func resolution(_ row: LBSRow, options: [LBSOption], title: String) -> some View {
+        let key = item.key
+        let mode = model.forms[key]?.mode ?? "worldtracer"
+        let form = model.forms[key] ?? LBSForm(mode: mode)
+        let fields = lbsOnHandFields(form, bagTag: lbsText(row["bagTag"]), worldTracer: lbsText(row["worldTracerFileNumber"]),
+                                     savedRecord: { lbsSavedRecord(lbsDicts(row["updateEvents"]), $0) })
+        return LBSPanel {
+            LBSStageLabel(title: title, icon: "point.topleft.down.curvedto.point.bottomright.up")
+            LBSMenuField(options: options, value: mode) { model.forms[key] = LBSForm(mode: $0) }.padding(.bottom, 12)
+            LBSFormFields(model: model, key: key, mode: mode, fields: fields)
+            LBSPurpleButton(title: "Update", icon: "arrow.clockwise", size: 17, height: 48, fill: true, busy: model.busyForms.contains(key)) {
+                model.submitOnHand(rowNumber: lbsText(row["rowNumber"]), key: key, form: model.forms[key] ?? LBSForm(mode: mode), fields: fields)
+            }
+        }
+    }
+
+    @ViewBuilder private var history: some View {
+        let resolved = item.history.filter { lbsHas($0["resolvedAt"]) }
+        if !resolved.isEmpty {
+            LBSPanel {
+                Text("History").font(LBSStyle.font(15.2, .bold)).foregroundColor(.css(0x1c5eaf)).padding(.bottom, 8)
+                ForEach(resolved.indices, id: \.self) { index in historyRow(resolved[index]) }
+            }
+        }
+    }
+
+    private func historyRow(_ record: LBSRow) -> some View {
+        let notes = lbsText(record["resolutionNote"]).components(separatedBy: "|").map { lbsTrim($0) }.filter { !$0.isEmpty }
+        let title = lbsHas(record["resolution"]) ? lbsText(record["resolution"]) : "Completed"
+        return VStack(alignment: .leading, spacing: 3) {
+            Text(title).bold() + Text(" · " + LBSDate.full(lbsText(record["resolvedAt"])))
+            ForEach(notes, id: \.self) { note in Text(model.nickText(note)) }
+        }
+        .font(LBSStyle.font(13)).foregroundColor(.css(0x153c69))
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, 6)
+    }
+}
+
+// MARK: - Case Progress
+
+private struct LBSProgressCard: View {
+    let lastUpdate: String?
+    let chips: [LBSChip]
+
+    private struct Look {
+        let ink: Color
+        let dot: Color
+        let fill: Color
+        let line: Color
+    }
+
+    var body: some View {
+        LBSPanel {
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
+                Text("Case Progress").font(LBSStyle.font(16, .heavy)).foregroundColor(.css(0x1c5eaf)).fixedSize()
+                if let lastUpdate = lastUpdate {
+                    Text(lastUpdate).font(LBSStyle.font(12, .bold)).foregroundColor(LBSStyle.muted).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.bottom, 16)
+            if chips.isEmpty { Text("No tracking updates yet").font(LBSStyle.font(13)).foregroundColor(LBSStyle.muted) }
+            VStack(spacing: 22) {
+                ForEach(chips.indices, id: \.self) { index in chipView(chips[index], style: look(chips[index])) }
+            }
+            .background(alignment: .topLeading) {
+                Color.css(0xa9c8e8).frame(width: 2).frame(maxHeight: .infinity).padding(.vertical, 20).offset(x: 29)
+            }
+            .padding(.horizontal, 4)
+        }
+    }
+
+    private func chipView(_ chip: LBSChip, style: Look) -> some View {
+        HStack(alignment: .top, spacing: 18) {
+            Circle().fill(style.dot).frame(width: 12, height: 12)
+                .background(Circle().fill(Color.white.opacity(0.9)).frame(width: 20, height: 20)).padding(.top, 4)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(chip.title).font(LBSStyle.font(13, .heavy)).foregroundColor(style.ink)
+                Text(chip.small).font(LBSStyle.font(10.8, .bold)).italic(chip.pending).foregroundColor(LBSStyle.muted)
+                ForEach(Array((chip.details + chip.repeats).enumerated()), id: \.offset) { _, text in
+                    Text(text).font(LBSStyle.font(11, .bold)).foregroundColor(.css(0x344054))
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(EdgeInsets(top: 14, leading: 24, bottom: 14, trailing: 16))
+        .opacity(chip.pending ? 0.62 : 1)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(style.fill))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(style.line, lineWidth: chip.latest ? 2 : 1))
+        .overlay(alignment: .topTrailing) {
+            if chip.latest {
+                Text("CURRENT").font(LBSStyle.arial(10)).tracking(0.4).foregroundColor(.white)
+                    .padding(.horizontal, 9).frame(height: 18).background(Capsule().fill(Color.css(0x12b76a))).offset(x: -10, y: -11)
+            }
+        }
+    }
+
+    private func look(_ chip: LBSChip) -> Look {
+        if chip.latest { return Look(ink: .css(0x067647), dot: .css(0x12b76a), fill: .css(0xe8f8ee), line: .css(0x75d8a0)) }
+        if chip.closed { return Look(ink: .css(0x067647), dot: .css(0x12b76a), fill: .css(0xdcfae6), line: .css(0x067647, chip.pending ? 0.6 : 1)) }
+        switch chip.tone {
+        case .email, .pvg: return Look(ink: .css(0x6941c6), dot: .css(0x7f56d9), fill: .css(0xf4f0ff), line: .css(0xb9a4ec))
+        case .comment: return Look(ink: .css(0xb54708), dot: .css(0xf79009), fill: .css(0xfff8eb), line: .css(0xfedf89))
+        case .normal: return Look(ink: .css(0x1c5eaf), dot: .css(0x1c5eaf), fill: .css(chip.pending ? 0xf3f8ff : 0xebf3ff), line: .css(chip.pending ? 0x8fb4de : 0xdbe8fa))
+        }
+    }
+}
+
+// MARK: - Forms
+
+private struct LBSStageLabel: View {
+    let title: String
+    var icon: String?
+
+    var body: some View {
+        HStack(spacing: 7) {
+            if let icon = icon { Image(systemName: icon).font(.system(size: 12, weight: .bold)).foregroundColor(.css(0x7c3aed)) }
+            Text(title).font(LBSStyle.font(13, .heavy)).foregroundColor(LBSStyle.purpleInk)
+        }
+        .padding(.bottom, 6)
+    }
+}
+
+private struct LBSMenuField: View {
+    let options: [LBSOption]
+    let value: String
+    let choose: (String) -> Void
+
+    var body: some View {
+        Menu {
+            ForEach(options, id: \.self) { option in Button(option.label) { choose(option.value) } }
+        } label: {
+            HStack {
+                Text(options.first { $0.value == value }?.label ?? options.first?.label ?? "")
+                    .font(LBSStyle.font(16, .heavy)).foregroundColor(.css(0x142f59)).lineLimit(2).multilineTextAlignment(.leading)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold)).foregroundColor(LBSStyle.purpleInk)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .frame(minHeight: 44)
+            .background(RoundedRectangle(cornerRadius: 11).fill(Color.white))
+            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Color.css(0xcdddf3)))
+        }
+    }
+}
+
+private struct LBSFormFields: View {
+    @ObservedObject var model: LBSModel
+    let key: String
+    let mode: String
+    let fields: [LBSField]
+    var deleteRush: (() -> Void)?
+    @State private var importing = false
+
+    private var form: LBSForm { model.forms[key] ?? LBSForm(mode: mode) }
+
+    private func change(_ edit: (inout LBSForm) -> Void) {
+        var next = form
+        edit(&next)
+        model.forms[key] = next
+    }
+
+    private func binding(_ field: LBSField) -> Binding<String> {
+        Binding(get: { lbsValue(field, form) }, set: { text in
+            let value = field.maxLength.map { String(text.prefix($0)) } ?? text
+            change { $0.values[field.name] = value }
+        })
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Array(fields.enumerated()), id: \.offset) { _, field in fieldView(field) }
+        }
+        .padding(.bottom, fields.isEmpty ? 0 : 12)
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.item]) { result in attach(result) }
+    }
+
+    @ViewBuilder private func fieldView(_ field: LBSField) -> some View {
+        switch field.kind {
+        case .hidden: EmptyView()
+        case .note(let text): Text(text).font(LBSStyle.font(12)).foregroundColor(.css(0x4b4a6b)).fixedSize(horizontal: false, vertical: true)
+        case .paragraph(let text): Text(text).font(LBSStyle.font(14)).foregroundColor(.css(0x3f3d64)).fixedSize(horizontal: false, vertical: true)
+        case .exchange(let tag):
+            HStack(spacing: 8) {
+                Text("Current tag").font(LBSStyle.font(13)).foregroundColor(LBSStyle.muted)
+                Text(tag).font(LBSStyle.font(16, .heavy)).foregroundColor(LBSStyle.blue)
+            }
+        case .deleteRush: deleteRushButton
+        case .recordToggle: recordToggle(field)
+        case .file: filePicker
+        case .flights: flightRows
+        case .select(let options):
+            labelled(field) { LBSMenuField(options: options, value: lbsValue(field, form)) { value in change { $0.values[field.name] = value } } }
+        case .textarea(let mono): labelled(field) { textArea(field, mono: mono) }
+        case .input(let type): labelled(field) { textInput(field, type: type) }
+        }
+    }
+
+    private func labelled<Content: View>(_ field: LBSField, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let label = field.label { LBSStageLabel(title: label, icon: field.icon ? "doc.text" : nil) }
+            content()
+        }
+    }
+
+    private func textArea(_ field: LBSField, mono: Bool) -> some View {
+        TextField(field.placeholder, text: binding(field), axis: .vertical)
+            .lineLimit(mono ? 8...16 : 2...10)
+            .font(mono ? .system(size: 13, design: .monospaced) : LBSStyle.font(16))
+            .autocorrectionDisabled(mono)
+            .textInputAutocapitalization(mono ? .never : .sentences)
+            .modifier(LBSInputBox())
+    }
+
+    @ViewBuilder private func textInput(_ field: LBSField, type: LBSInputType) -> some View {
+        if type == .date {
+            LBSDateField(text: binding(field))
+        } else {
+            TextField(field.placeholder, text: binding(field))
+                .font(LBSStyle.font(16, .bold))
+                .keyboardType(type == .email ? .emailAddress : .default)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(field.pattern ? .characters : .never)
+                .modifier(LBSInputBox())
+        }
+    }
+
+    private var deleteRushButton: some View {
+        Button { deleteRush?() } label: {
+            Text("Delete Upcoming Rush").font(LBSStyle.arial(13)).foregroundColor(.css(0xb42318))
+                .padding(.horizontal, 14).frame(height: 36)
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.css(0xfda29b)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func recordToggle(_ field: LBSField) -> some View {
+        HStack(spacing: 8) {
+            ForEach(["pnr", "tkt"], id: \.self) { type in
+                let on = lbsValue(field, form) == type
+                Button {
+                    change { $0.values[field.name] = type; $0.values["record"] = nil }
+                } label: {
+                    Text(type.uppercased()).font(LBSStyle.arial(13)).foregroundColor(on ? .white : .css(0x4b4a6b))
+                        .frame(maxWidth: .infinity).frame(height: 36)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(on ? Color.css(0x6d28d9) : Color.css(0xf1effb)))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var filePicker: some View {
+        Button { importing = true } label: {
+            VStack(spacing: 4) {
+                Image(systemName: "plus").font(.system(size: 20, weight: .bold))
+                Text("Letter of Authorization").font(LBSStyle.font(14, .bold))
+                Text(form.fileName.isEmpty ? "Select the signed file" : form.fileName).font(LBSStyle.font(12)).lineLimit(2)
+            }
+            .foregroundColor(.css(0x5b21b6))
+            .frame(maxWidth: .infinity).padding(.vertical, 14)
+            .background(RoundedRectangle(cornerRadius: 12).fill(Color.css(0xfaf9ff)))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.css(0xc4b5fd), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func attach(_ result: Result<URL, Error>) {
+        guard case .success(let url) = result else { return }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else {
+            model.alert = LBSAlert(message: "The file could not be read.")
+            return
+        }
+        change {
+            $0.fileName = url.lastPathComponent
+            $0.fileType = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? ""
+            $0.fileData = data
+        }
+    }
+
+    private var flightRows: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("RUSH Itinerary").font(LBSStyle.font(14, .heavy)).foregroundColor(LBSStyle.purpleInk)
+                Spacer()
+                Button("+ Add Flight") { change { $0.flights.append(LBSFlight(date: LBSDate.localToday)) } }
+                    .font(LBSStyle.font(13, .bold)).foregroundColor(.css(0x5b21b6))
+            }
+            ForEach(form.flights) { flight in flightRow(flight.id) }
+        }
+    }
+
+    private func flightRow(_ id: UUID) -> some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                LBSDateField(text: flightBinding(id, \.date))
+                if form.flights.count > 1 {
+                    Button { change { $0.flights.removeAll { $0.id == id } } } label: { Image(systemName: "trash").foregroundColor(.css(0xb42318)) }
+                        .buttonStyle(.plain).accessibilityLabel("Remove flight")
+                }
+            }
+            HStack(spacing: 8) {
+                flightInput("Flight", flightBinding(id, \.number))
+                flightInput("From", flightBinding(id, \.from))
+                flightInput("To", flightBinding(id, \.to))
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.css(0xfaf9ff)))
+    }
+
+    private func flightInput(_ placeholder: String, _ text: Binding<String>) -> some View {
+        TextField(placeholder, text: text).font(LBSStyle.font(15, .bold)).autocorrectionDisabled().textInputAutocapitalization(.characters)
+            .modifier(LBSInputBox())
+    }
+
+    private func flightBinding(_ id: UUID, _ path: WritableKeyPath<LBSFlight, String>) -> Binding<String> {
+        Binding(get: { form.flights.first { $0.id == id }?[keyPath: path] ?? "" }, set: { value in
+            change { form in
+                guard let index = form.flights.firstIndex(where: { $0.id == id }) else { return }
+                form.flights[index][keyPath: path] = value
+            }
+        })
+    }
+}
+
+private struct LBSInputBox: ViewModifier {
+    func body(content: Content) -> some View {
+        content.foregroundColor(LBSStyle.purpleInk)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 11).fill(Color.white))
+            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Color.css(0xd9d3fb)))
+    }
+}
+
+/// A yyyy-MM-dd date that can be empty.
+private struct LBSDateField: View {
+    @Binding var text: String
+
+    var body: some View {
+        HStack {
+            if let date = LBSDate.ymdDate(text) {
+                DatePicker("", selection: Binding(get: { date }, set: { text = LBSDate.ymdText($0) }), displayedComponents: .date)
+                    .labelsHidden()
+                Spacer(minLength: 0)
+            } else {
+                Button { text = LBSDate.localToday } label: {
+                    HStack { Text("Select date").font(LBSStyle.font(16)); Spacer(); Image(systemName: "calendar") }.contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .modifier(LBSInputBox())
+    }
+}
+
+// MARK: - Case Activity
+
+private struct LBSActivityCard: View {
+    @ObservedObject var model: LBSModel
+    let items: [LBSActivity]
+    let pinned: LBSActivity?
+    let kind: String
+    let id: String
+    let canComment: Bool
+
+    private var tabs: [LBSOption] {
+        [LBSOption(value: "comment", label: "Comments"), LBSOption(value: "email", label: "Emails")]
+            + (pinned == nil ? [] : [LBSOption(value: "delivery", label: "Delivery")])
+    }
+
+    private var filter: String { tabs.contains { $0.value == model.activityFilter } ? model.activityFilter : "comment" }
+
+    var body: some View {
+        let groups = lbsActivityGroups(items.filter { $0.kind == filter })
+        LBSPanel(padding: 18, border: .css(0xe4e0fb)) {
+            HStack(spacing: 12) {
+                Image(systemName: "bubble.left").font(.system(size: 17, weight: .medium)).foregroundColor(.css(0x6d28d9))
+                    .frame(width: 40, height: 40).background(RoundedRectangle(cornerRadius: 12).fill(Color.css(0xefeafe)))
+                Text("Case Activity").font(LBSStyle.font(20, .heavy)).foregroundColor(LBSStyle.purpleInk)
+            }
+            tabRow.padding(.top, 14)
+            if canComment && !id.isEmpty { composer.padding(.top, 14) }
+            if filter == "delivery", let pinned = pinned { itemView(pinned).padding(.top, 14) }
+            ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
+                HStack(spacing: 10) {
+                    Text(group.day).font(LBSStyle.font(12, .heavy)).foregroundColor(.css(0x4b4a6b))
+                        .padding(.horizontal, 12).frame(height: 22).background(Capsule().fill(Color.css(0xede9fe)))
+                    Color.css(0xe9e6f7).frame(height: 1)
+                }
+                .padding(.top, 18).padding(.bottom, 8)
+                VStack(spacing: 8) { ForEach(Array(group.items.enumerated()), id: \.offset) { _, entry in itemView(entry) } }
+            }
+            if groups.isEmpty && filter != "delivery" {
+                Text("Nothing here yet.").font(LBSStyle.font(13)).foregroundColor(.css(0x7a789c)).padding(.top, 16)
+            }
+        }
+    }
+
+    private var tabRow: some View {
+        HStack(spacing: 4) {
+            ForEach(tabs, id: \.self) { tab in
+                let on = tab.value == filter
+                Button { model.activityFilter = tab.value } label: {
+                    Text(tab.label).font(LBSStyle.arial(13)).foregroundColor(on ? LBSStyle.purpleInk : .css(0x4b4a6b))
+                        .frame(maxWidth: .infinity).frame(height: 34)
+                        .background(RoundedRectangle(cornerRadius: 9).fill(on ? Color.white : Color.clear)
+                            .shadow(color: on ? Color.css(0x1e1b4b, 0.1) : .clear, radius: 4, x: 0, y: 2))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.css(0xf1effb)))
+    }
+
+    private var composerKey: String { kind + ":" + id }
+
+    private static let categories = [LBSOption(value: "comment", label: "Comment"), LBSOption(value: "location", label: "Location"),
+                                     LBSOption(value: "others", label: "Others")]
+
+    private var composer: some View {
+        let state = model.composers[composerKey] ?? LBSComposer()
+        return VStack(alignment: .leading, spacing: 8) {
+            TextField("Write a comment...", text: Binding(get: { model.composers[composerKey]?.text ?? "" }, set: { edit($0, nil) }), axis: .vertical)
+                .lineLimit(2...8).font(LBSStyle.font(16)).foregroundColor(LBSStyle.purpleInk)
+            HStack {
+                categoryMenu(state.category)
+                Spacer()
+                Button { edit("Passenger request Pick up at LAX", nil) } label: {
+                    Text("Pick up at LAX").font(LBSStyle.arial(12)).foregroundColor(.css(0x5b21b6))
+                        .padding(.horizontal, 10).frame(height: 34)
+                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.css(0xc4b5fd), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            HStack {
+                Spacer()
+                LBSPurpleButton(title: "Add comment", icon: "paperplane", size: 13, height: 36, busy: state.busy) { model.addComment(kind: kind, id: id) }
+                    .disabled(lbsTrim(state.text).isEmpty)
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Color.white))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.css(0xd9d3fb)))
+    }
+
+    private func categoryMenu(_ value: String) -> some View {
+        Menu {
+            ForEach(Self.categories, id: \.self) { category in Button(category.label) { edit(nil, category.value) } }
+        } label: {
+            HStack(spacing: 6) {
+                Text(Self.categories.first { $0.value == value }?.label ?? "Comment")
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
+            }
+            .font(LBSStyle.arial(15)).foregroundColor(.css(0x3f3d64))
+            .padding(.horizontal, 10).frame(height: 34)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color.css(0xfaf9ff)))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.css(0xe4e0fb)))
+        }
+    }
+
+    private func edit(_ text: String?, _ category: String?) {
+        var state = model.composers[composerKey] ?? LBSComposer()
+        if let text = text { state.text = String(text.prefix(480)) }
+        if let category = category { state.category = category }
+        model.composers[composerKey] = state
+    }
+
+    // MARK: Entries
+
+    private struct Look {
+        let fill: Color
+        let line: Color
+        let ink: Color
+        let disc: Color
+        let discInk: Color
+    }
+
+    private func look(_ item: LBSActivity) -> Look {
+        if item.failed { return Look(fill: .css(0xfff5f4), line: .css(0xfecdca), ink: .css(0xb42318), disc: .css(0xfee4e2), discInk: .css(0xb42318)) }
+        switch item.kind {
+        case "comment": return Look(fill: .css(0xfffaeb), line: .css(0xfedf89), ink: .css(0xb54708), disc: .css(0xede9fe), discInk: .css(0x5b21b6))
+        case "delivery": return Look(fill: .css(0xf5f8ff), line: .css(0xc7d7fe), ink: .css(0x3538cd), disc: .css(0xe0eaff), discInk: .css(0x3538cd))
+        default: return Look(fill: .css(0xf3fbf6), line: .css(0xc6ecd6), ink: .css(0x067647), disc: .css(0xdcfae6), discInk: .css(0x067647))
+        }
+    }
+
+    private func who(_ item: LBSActivity) -> String { item.who.isEmpty ? "System" : item.who }
+
+    private func meta(_ item: LBSActivity) -> String {
+        let time = LBSDate.event(item.at).time
+        let person = item.kind == "comment" || item.who.isEmpty ? "" : model.name(item.who)
+        return [item.meta, time == "--:--" ? "" : time, person].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private func heading(_ item: LBSActivity) -> String {
+        switch item.kind {
+        case "comment": return model.name(who(item))
+        case "email": return lbsEmailDisplayTitle(item.title)
+        default: return item.title
+        }
+    }
+
+    private func itemView(_ item: LBSActivity) -> some View {
+        let comment = item.kind == "comment"
+        let style = look(item)
+        let info = meta(item)
+        return HStack(alignment: .top, spacing: 12) {
+            avatar(item, style)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .top) {
+                    Text(heading(item)).font(LBSStyle.font(14, .heavy)).foregroundColor(LBSStyle.purpleInk)
+                    Spacer(minLength: 4)
+                    if let target = item.delete { small("Delete", .css(0xb42318), .css(0xfda29b)) { model.deleteComment(target) } }
+                    if item.kind == "email" && !item.title.isEmpty && !id.isEmpty {
+                        small("Preview", .css(0x5b21b6), .css(0xc4b5fd)) { model.openPreview(kind: kind, row: id, title: item.title, text: item.text) }
+                    }
+                }
+                if comment && !info.isEmpty { metaLine(info, "bubble.left", style.ink) }
+                if let lines = item.lines {
+                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                        HStack(alignment: .top, spacing: 4) { paragraph(line.0); LBSCopyButton(text: line.1) }
+                    }
+                } else if !item.text.isEmpty { paragraph(model.nickText(item.text)) }
+                if !comment && !info.isEmpty { metaLine(info, item.kind == "email" ? "envelope" : "square.stack", style.ink) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, 10).padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12).fill(style.fill))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(style.line))
+    }
+
+    private func metaLine(_ text: String, _ icon: String, _ color: Color) -> some View {
+        Label(text, systemImage: icon).font(LBSStyle.font(12, .semibold)).foregroundColor(color)
+    }
+
+    private func paragraph(_ text: String) -> some View {
+        Text(text).font(LBSStyle.font(13, .semibold)).foregroundColor(.css(0x3f3d64)).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func small(_ title: String, _ ink: Color, _ line: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(LBSStyle.arial(11)).foregroundColor(ink).padding(.horizontal, 8).frame(height: 24)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(line))
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder private func avatar(_ item: LBSActivity, _ style: Look) -> some View {
+        let person = who(item)
+        if item.kind == "comment", let photo = model.avatars[person] ?? model.avatars[lbsUpdaterName(person)] {
+            Image(uiImage: photo).resizable().scaledToFill().frame(width: 34, height: 34).clipShape(Circle())
+        } else {
+            ZStack {
+                Circle().fill(style.disc)
+                if item.kind == "comment" {
+                    Text(String(model.name(person).prefix(1)).uppercased()).font(LBSStyle.font(14, .heavy))
+                } else {
+                    Image(systemName: item.kind == "email" ? "envelope" : item.kind == "delivery" ? "shippingbox" : "checkmark")
+                        .font(.system(size: 14, weight: .semibold))
+                }
+            }
+            .foregroundColor(style.discInk).frame(width: 34, height: 34)
+        }
+    }
+}
+
+// MARK: - Records, baggage
+
+private struct LBSRecordsCard: View {
+    @ObservedObject var model: LBSModel
+    let key: String
+    let events: [LBSRow]
+
+    var body: some View {
+        let result = lbsRecords(events)
+        let active = model.recordTabs[key] ?? result.active
+        LBSPanel(border: .css(0xc9d9ec)) {
+            Text("Records").font(LBSStyle.font(15.2, .bold)).foregroundColor(.css(0x1c5eaf)).padding(.bottom, 12)
+            HStack(spacing: 6) {
+                ForEach(result.records, id: \.type) { record in tab(record.type, on: record.type == active) }
+            }
+            if let record = result.records.first(where: { $0.type == active }) { panel(record).padding(.top, 4) }
+        }
+    }
+
+    private func tab(_ type: String, on: Bool) -> some View {
+        Button { model.recordTabs[key] = type } label: {
+            Text("Record - " + type.uppercased()).font(LBSStyle.arial(13)).foregroundColor(on ? .css(0x32e65c) : .css(0x173b6c))
+                .padding(.horizontal, 14).frame(height: 44)
+                .background(RoundedRectangle(cornerRadius: 10).fill(on ? Color.css(0x07110a) : Color.css(0xe9f1fc)))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.css(0xb9d2f3)))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func panel(_ record: LBSRecord) -> some View {
+        let note = (record.at.isEmpty ? "" : LBSDate.full(record.at)) + (record.by.isEmpty ? "" : " · Updated by: " + model.name(record.by))
+        return VStack(alignment: .leading, spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                Text(record.text.isEmpty ? "No saved record yet." : record.text)
+                    .font(.custom("Courier New", size: 12)).foregroundColor(.css(0x32e65c)).textSelection(.enabled)
+                    .fixedSize().padding(14)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 9).fill(Color.css(0x07110a)))
+            if record.exists { Text(note).font(LBSStyle.font(10.8, .bold)).foregroundColor(LBSStyle.muted) }
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.css(0xf3f7ff)))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.css(0xb9d2f3)))
+    }
+}
+
+/// .sheet-detail-grid: small label over the value.
+private struct LBSFieldGrid: View {
+    let fields: [(String, String)]
+    let columns: Int
+
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: columns), spacing: 8) {
+            ForEach(Array(fields.enumerated()), id: \.offset) { _, field in cell(field.0, field.1) }
+        }
+    }
+
+    private func cell(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(label + ":").font(LBSStyle.font(columns == 1 ? 11 : 10, .bold)).foregroundColor(.css(0x7185a3))
+            Text(value).font(LBSStyle.font(columns == 1 ? 13 : 14, columns == 1 ? .regular : .semibold)).foregroundColor(.css(0x172033))
+                .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(columns == 1 ? 12 : 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 9).fill(Color.css(0xf3f8ff)))
+    }
+}
+
+private struct LBSBaggageFile: View {
+    let file: LBSPassengerFile
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if !file.summary.isEmpty { LBSFieldGrid(fields: file.summary, columns: 2) }
+            if !file.bags.isEmpty { LBSBagCards(bags: file.bags) }
+            if !file.details.isEmpty { LBSFieldGrid(fields: file.details, columns: 2) }
+            ForEach(Array(file.damage.enumerated()), id: \.offset) { _, damage in damageView(damage) }
+        }
+    }
+
+    private func damageView(_ damage: LBSDamage) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Marked damage view · " + damage.tag).font(LBSStyle.font(12, .bold)).foregroundColor(.css(0x17467c))
+            if let image = damage.image {
+                Image(uiImage: image).resizable().scaledToFit()
+            } else if let url = damage.url {
+                AsyncImage(url: url) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFit()
+                    } else if phase.error != nil {
+                        note("Image unavailable. Please reopen this record to retry.")
+                    } else {
+                        ProgressView().frame(maxWidth: .infinity, minHeight: 80)
+                    }
+                }
+            } else { note("No saved marked image for this record.") }
+        }
+    }
+
+    private func note(_ text: String) -> some View { Text(text).font(LBSStyle.font(13)).foregroundColor(LBSStyle.muted) }
+}
+
+/// BaggageGuide.cards.
+private struct LBSBagCards: View {
+    let bags: [LBSBag]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            ForEach(Array(bags.enumerated()), id: \.offset) { index, bag in card(index, bag) }
+        }
+    }
+
+    private func codes(_ bag: LBSBag) -> [String] {
+        bag.descriptors.components(separatedBy: ",").map { lbsTrim($0) }.filter { !$0.isEmpty }
+    }
+
+    private func line(_ bag: LBSBag) -> String {
+        let short = codes(bag).map { $0.components(separatedBy: "-")[0] }.joined(separator: ", ")
+        return [bag.color + "-" + bag.type, short, bag.description, bag.otherFeatures].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private func isMaterial(_ code: String) -> Bool { BaggageGuide.descriptors.first { $0.code == code }?.group == "material" }
+
+    private func card(_ index: Int, _ bag: LBSBag) -> some View {
+        let material = codes(bag).filter { isMaterial($0) }
+        let feature = codes(bag).filter { !isMaterial($0) }
+        return VStack(alignment: .leading, spacing: 10) {
+            (Text("Bag \(index + 1)   ").bold() + Text(bag.tag.isEmpty ? "Tag photo attached" : bag.tag).foregroundColor(.css(0x526e93)) + Text("   " + line(bag)))
+                .font(LBSStyle.font(12)).foregroundColor(.css(0x17467c)).fixedSize(horizontal: false, vertical: true)
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible())], spacing: 8) {
+                tile("Color", bag.color + " " + name(BaggageGuide.colors, bag.color), "color", [bag.color])
+                tile("Type", bag.type + " " + name(BaggageGuide.types, bag.type), "type", [bag.type])
+                tile("Material", text(material), "descriptor", material)
+                tile("Feature", text(feature), "descriptor", feature)
+            }
+            if !bag.contents.isEmpty {
+                Color.css(0xdce8f8).frame(height: 1)
+                Text("Contents").font(LBSStyle.font(12, .bold)).foregroundColor(.css(0x17467c))
+                ForEach(Array(bag.contents.enumerated()), id: \.offset) { _, content in
+                    Text(content).font(LBSStyle.font(12)).foregroundColor(.css(0x172033)).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    private func name(_ items: [BaggageGuideItem], _ code: String) -> String { items.first { $0.code == code }?.en ?? "" }
+
+    private func text(_ codes: [String]) -> String {
+        codes.isEmpty ? "—" : codes.map { $0.components(separatedBy: "-")[0] + " " + name(BaggageGuide.descriptors, $0) }.joined(separator: " · ")
+    }
+
+    private func tile(_ title: String, _ detail: String, _ kind: String, _ photos: [String]) -> some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 0) {
+                ForEach(photos, id: \.self) { code in
+                    AsyncImage(url: BaggageGuide.photo(kind, code)) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
+                }
+            }
+            .frame(width: 48, height: 54)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(LBSStyle.font(12, .bold)).foregroundColor(.css(0x17467c))
+                Text(detail).font(LBSStyle.font(11)).foregroundColor(.css(0x33445f)).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 9).fill(Color.css(0xf8fbff)))
+        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.css(0xdce8f8)))
+    }
+}
+
+// MARK: - Sheets
+
+private struct LBSPassengerSheet: View {
+    @ObservedObject var model: LBSModel
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    field("Passenger Name", \.passengerName)
+                    field("Email", \.email, keyboard: .emailAddress)
+                    field("Phone", \.phone, keyboard: .phonePad)
+                    field("Ticket Number", \.ticketNumber, keyboard: .numbersAndPunctuation)
+                    if let error = model.passengerEdit?.error, !error.isEmpty {
+                        Text(error).font(LBSStyle.font(14, .semibold)).foregroundColor(.css(0xb42318))
+                    }
+                    LBSPurpleButton(title: "Save", fill: true, busy: model.passengerEdit?.busy ?? false) { model.savePassengerEdit() }
+                }
+                .padding(20)
+            }
+            .navigationTitle("Edit passenger information")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { model.passengerEdit = nil } } }
+        }
+        .environment(\.colorScheme, .light)
+    }
+
+    private func field(_ title: String, _ path: WritableKeyPath<LBSPassengerEdit, String>, keyboard: UIKeyboardType = .default) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(LBSStyle.font(13, .bold)).foregroundColor(.css(0x475467))
+            TextField("", text: Binding(get: { model.passengerEdit?[keyPath: path] ?? "" }, set: { model.passengerEdit?[keyPath: path] = $0 }))
+                .font(LBSStyle.font(16)).keyboardType(keyboard).autocorrectionDisabled()
+                .textInputAutocapitalization(keyboard == .emailAddress ? .never : .characters)
+                .modifier(LBSInputBox())
+        }
+    }
+}
+
+private struct LBSPreviewSheet: View {
+    @ObservedObject var model: LBSModel
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let html = model.preview?.html {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(model.preview?.subject ?? "").font(LBSStyle.font(14, .bold)).padding(14)
+                        LBSMailView(html: html)
+                    }
+                } else if let error = model.preview?.error {
+                    Text(error).foregroundColor(.css(0xb42318)).padding(20)
+                } else { ProgressView() }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .navigationTitle(model.preview?.title ?? "")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { model.preview = nil } } }
+        }
+        .environment(\.colorScheme, .light)
+    }
+}
+
+/// The email's HTML, without scripts.
+private struct LBSMailView: UIViewRepresentable {
+    let html: String
+
+    func makeUIView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        view.loadHTMLString("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" + html, baseURL: nil)
+        return view
+    }
+
+    func updateUIView(_ view: WKWebView, context: Context) {}
 }

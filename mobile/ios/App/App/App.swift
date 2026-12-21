@@ -802,34 +802,47 @@ struct NativeFlightsView: View {
     }
 
     private func briefingTask(_ task: NativeFlightsModel.QuickTask) -> some View {
-        let accent = task.id == "arrival" ? Self.hex(0x39baff) : Self.hex(0xffd044)
-        let border = task.id == "arrival" ? Self.hex(0xa78bfa) : accent
+        let arrival = task.id == "arrival"
+        // Two lines, as in the design; any other label wraps by itself.
+        let label = task.label
+            .replacingOccurrences(of: "Arrival Time Record", with: "Arrival\nTime Record")
+            .replacingOccurrences(of: "Gate Lead Control Sheet", with: "Gate Lead\nControl Sheet")
         return Button { nav.load(path: "/briefing?quick=" + (task.id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? task.id)) } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "list.clipboard")
-                    .font(.system(size: 20))
-                    .foregroundColor(accent)
-                Text(task.label)
+            HStack(spacing: 6) {
+                Group {
+                    if arrival {
+                        Image(systemName: "airplane.arrival").font(.system(size: 18, weight: .semibold))
+                    } else {
+                        Image(systemName: "list.clipboard").font(.system(size: 19, weight: .medium))
+                            .overlay(alignment: .bottomTrailing) {
+                                Image(systemName: "checkmark.circle.fill").font(.system(size: 11, weight: .bold))
+                                    .symbolRenderingMode(.palette).foregroundStyle(Self.hex(0x0b5566), Color.white)
+                                    .offset(x: 4, y: 2)
+                            }
+                    }
+                }
+                .foregroundColor(.white)
+                .frame(width: 26)
+                Rectangle().fill(Self.hex(0x8fe9ff, 0.7)).frame(width: 1, height: 30)
+                Text(label)
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(Self.hex(0xf1f7ff))
+                    .foregroundColor(.white)
                     .multilineTextAlignment(.leading)
-                    .padding(.leading, 9)
-                    .overlay(Rectangle().fill(accent.opacity(0.55)).frame(width: 1), alignment: .leading)
-                Spacer(minLength: 0)
-                Text("→")
-                    .font(.system(size: 21, weight: .semibold))
-                    .foregroundColor(accent)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "arrow.right")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundColor(.white)
+                    .frame(width: 20, height: 20)
+                    .background(Circle().fill(Color.white.opacity(0.18)))
             }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, minHeight: 72)
-            .background(RoundedRectangle(cornerRadius: 15, style: .continuous)
-                .fill(LinearGradient(colors: [Self.hex(0x052845, Self.a(0xe8)), Self.hex(0x021123, Self.a(0xed))],
-                                     startPoint: .topLeading, endPoint: .bottomTrailing)))
-            .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(border))
-            .shadow(color: border.opacity(0.35), radius: 5)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: 58)
+            .background(QuickTaskBackground(arrival: arrival))
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(task.label)
     }
 
     private var servicesGrid: some View {
@@ -887,6 +900,61 @@ private struct ThinkingLabel: View {
             .shadow(color: .black.opacity(0.8), radius: 9, y: 4)
             .frame(width: 260, alignment: .center)
             .onReceive(timer) { _ in dots = (dots + 1) % 4 }
+    }
+}
+
+/// The user's button artwork (440 x 136 SVG) drawn in SwiftUI: blue for Arrival Time Record,
+/// teal with a gold corner for Gate Lead Control Sheet.
+private struct QuickTaskBackground: View {
+    let arrival: Bool
+
+    var body: some View {
+        let base: Color = arrival ? .css(0x075184) : .css(0x086477)
+        let middle: Color = arrival ? .css(0x082b50) : .css(0x123747)
+        let line: Color = arrival ? .css(0x28dfff) : .css(0x53e4ee)
+        let corner: Color = arrival ? .css(0x4bcaff) : .css(0xffe16a)
+        let wave = LinearGradient(stops: [
+            .init(color: line.opacity(0), location: 0), .init(color: line.opacity(0.65), location: 0.7), .init(color: corner.opacity(0.1), location: 1)
+        ], startPoint: .leading, endPoint: .trailing)
+        GeometryReader { proxy in
+            let shape = RoundedRectangle(cornerRadius: proxy.size.height * 0.26, style: .continuous)
+            ZStack {
+                LinearGradient(stops: [.init(color: base, location: 0), .init(color: middle, location: 0.55), .init(color: base, location: 1)],
+                               startPoint: .topLeading, endPoint: UnitPoint(x: 0.8, y: 1))
+                LinearGradient(stops: [
+                    .init(color: line.opacity(0.65), location: 0), .init(color: line.opacity(0), location: 0.35),
+                    .init(color: line.opacity(0), location: 0.78), .init(color: line.opacity(0.45), location: 1)
+                ], startPoint: .top, endPoint: .bottom)
+                EllipticalGradient(colors: [corner.opacity(0.85), corner.opacity(0)], center: UnitPoint(x: 0.94, y: 1),
+                                   startRadiusFraction: 0, endRadiusFraction: 0.7)
+                QuickTaskWave(filled: true).fill(wave).opacity(0.65)
+                QuickTaskWave(filled: false).stroke(wave, lineWidth: 1)
+            }
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(LinearGradient(stops: [
+                .init(color: .css(0xd0ffff), location: 0), .init(color: line, location: 0.45), .init(color: line, location: 0.75), .init(color: corner, location: 1)
+            ], startPoint: .topLeading, endPoint: UnitPoint(x: 0.85, y: 1)), lineWidth: 1))
+            .shadow(color: line.opacity(0.35), radius: 5)
+        }
+    }
+}
+
+private struct QuickTaskWave: Shape {
+    let filled: Bool
+
+    func path(in rect: CGRect) -> Path {
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x / 440 * rect.width, y: rect.minY + y / 136 * rect.height) }
+        var path = Path()
+        if filled {
+            path.move(to: point(210, 145))
+            path.addQuadCurve(to: point(450, 95), control: point(320, 100))
+            path.addQuadCurve(to: point(310, 145), control: point(355, 111))
+            path.closeSubpath()
+        } else {
+            path.move(to: point(270, 140))
+            path.addQuadCurve(to: point(450, 95), control: point(345, 99))
+        }
+        return path
     }
 }
 
@@ -1012,7 +1080,9 @@ enum NativePage: Hashable {
         case "/read-sign.html", "/read-sign": self = .readSign
         case "/report.html", "/report", "/reports.html", "/reports": self = .report
         case "/baggage.html", "/baggage": self = .baggage
-        // Not routed yet (pages in progress): briefing, schedule, lbs.
+        case "/schedule.html", "/schedule": self = .schedule
+        case "/briefing.html", "/briefing": self = .briefing
+        case "/cbs.html", "/cbs", "/lbs.html", "/lbs": self = .lbs
         default: return nil
         }
     }

@@ -96,6 +96,8 @@ test('ADC shipping updates email the passenger a bilingual delivery notification
   assert.match(server, /Baggage Delivery Notification – WorldTracer Reference: \$\{fileNumber\}/);
   assert.match(server, /您的行李已完成相关处理并安排配送，将送至您在行李案件中所提供的地址/);
   assert.match(server, /your baggage has been processed and dispatched for delivery to the address provided/);
+  assert.doesNotMatch(server, /请您留意接收行李/);
+  assert.doesNotMatch(server, /Please ensure that the delivery address and contact information provided are accurate/);
   assert.match(server, /关于配送时间：/);
   assert.match(server, /Regarding Delivery Time:/);
   assert.match(server, /第三方配送服务负责后续运输/);
