@@ -2468,19 +2468,20 @@ struct SchedChip: View {
         ZStack {
             if let a = assignment {
                 let label = a.displayLabel.isEmpty ? a.code : a.displayLabel
+                let red = a.color.lowercased() == "#ff0000" && !["N", "CS", "VAC"].contains(a.code)
                 if a.code == "VAC" && a.displayLabel.isEmpty {
                     SchedImage(url: schedURL("/assets/vacation-yellow-v1.png"), fill: true)
                         .frame(width: 33, height: 30)
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 } else {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(a.approvedOff ? schedColor(a.color, .css(0x7a86a0)) : schedPastel(a.color, code: a.code))
+                    .fill(red ? Color.css(0xe85a5a) : a.approvedOff ? schedColor(a.color, .css(0x7a86a0)) : schedPastel(a.color, code: a.code))
                     .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.white.opacity(0.85), lineWidth: 1))
                     .shadow(color: Color.css(0x19294b, 0.12), radius: 2, x: 0, y: 1.5)
                     .frame(width: 33, height: 30)
                 Text(label)
                     .font(SchedStyle.font(label.count > 2 ? 10 : 14, .bold))
-                    .foregroundColor(a.approvedOff ? .white : schedChipInk(a.code))
+                    .foregroundColor(red || a.approvedOff ? .white : schedChipInk(a.code))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                     .frame(width: 31)

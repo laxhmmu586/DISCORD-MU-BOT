@@ -32,7 +32,7 @@ body[data-workspace-page=schedule].workspace-glass{background:linear-gradient(18
 /* Pastel duty chips */
 .schedule-shell .team-week-table .duty{border:1px solid #ffffffd9;border-radius:8px!important;background-image:linear-gradient(#ffffff73,#ffffff73);box-shadow:0 1.5px 3px #19294b1f!important;color:#1d2b57!important;font-weight:700;outline:0!important}
 .schedule-shell .team-week-table .duty.empty-duty{border-color:transparent;background:transparent;box-shadow:none!important;color:#8a96ad!important}
-.schedule-shell .team-week-table .duty[data-code=X]{background:#f2efff!important;color:#3d3fb8!important}
+.schedule-shell .team-week-table .duty[data-code=X]:not(.red-duty){background:#f2efff!important;color:#3d3fb8!important}
 /* Today: one blue outline from the header to the last row */
 .workspace-glass .schedule-shell .schedule-mobile-ribbon-frame .team-week-table thead th.team-week-today{box-shadow:inset 2px 0 #2f63d8,inset -2px 0 #2f63d8,inset 0 2px #2f63d8!important;border-radius:10px 10px 0 0;border:0}
 .team-week-table thead th.team-week-today>span:not([class]),.schedule-shell .team-week-table thead th.team-week-today small{color:#2f63d8!important;text-shadow:none!important}
@@ -64,3 +64,4 @@ body.workspace-glass.profile-page[data-workspace-page=schedule] .profile-topbar{
 body.workspace-glass.profile-page[data-workspace-page=schedule] .profile-sidebar{display:flex!important}
 body.workspace-glass.profile-page[data-workspace-page=schedule] .sidebar-scrim:not([hidden]){display:block!important}
 }
+@media(max-width:600px){.schedule-shell .team-week-table .duty.red-duty{background:#e85a5a!important;color:#fff!important}}
