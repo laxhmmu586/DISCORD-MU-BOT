@@ -51,12 +51,10 @@
       <rect x="6" y="5" width="136" height="151" rx="17.5" fill="url(#face)" stroke="url(#rim)" stroke-width="1.75"/>
       <rect x="7.85" y="6.85" width="132.3" height="147.3" rx="16" fill="url(#corner)" stroke="url(#inner)" stroke-width=".80"/>
       <rect x="8.5" y="7.5" width="131" height="147.5" rx="15.5" fill="url(#bottom)"/>
-      <path d="M10 27V22Q10 9 22 9H56" stroke="#ffe2e4" stroke-opacity=".28" stroke-width="1.2" fill="none" stroke-linecap="round"/>
-      <path d="M18 150.2 Q22 154.1 32 154.1 H116 Q126 154.1 130 150.2" stroke="#ff5877" stroke-opacity=".45" stroke-width="1.2" fill="none"/>
       <!-- Short, physical status strip, identical geometry across states. -->
-      <path d="M33 151.7H115" stroke="#ff365d" stroke-width="6.8" opacity=".72" stroke-linecap="round" filter="url(#glow1)"/>
-      <path d="M33 151.7H115" stroke="url(#bar)" stroke-width="3.5" stroke-linecap="round"/>
-      <ellipse cx="74" cy="157.4" rx="31" ry="2.3" fill="url(#reflection)" opacity=".65" filter="url(#glow1)"/>
+      <path d="M42 149.2H106" stroke="#ff365d" stroke-width="4.6" opacity=".6" stroke-linecap="round" filter="url(#glow1)"/>
+      <path d="M42 149.2H106" stroke="url(#bar)" stroke-width="2.5" stroke-linecap="round"/>
+      <ellipse cx="74" cy="154.6" rx="26" ry="2.3" fill="url(#reflection)" opacity=".65" filter="url(#glow1)"/>
     </g>
     </defs>
 <use xlink:href="#glassFrame"/>

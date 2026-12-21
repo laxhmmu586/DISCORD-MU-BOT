@@ -178,3 +178,10 @@ body:has(.timeline) .timeline.a1-timeline{padding-bottom:clamp(60px,8vh,96px)!im
 .timeline.a1-timeline .node.node{clip-path:none!important;-webkit-clip-path:none!important;mask:none!important;-webkit-mask:none!important;border-radius:16px!important}
 .timeline.a1-timeline .a1-rail{margin:0 calc(-1 * var(--a1-inset,24px))!important}
 .timeline.a1-timeline .node:is([data-status="error"],[data-status="fail"]) .node-value{background:#ff4d6d!important;box-shadow:0 0 12px #ff365d88!important}
+/* App-style icons (desktop-a1.js): 24-unit white lines, 2px, soft glow, like the iOS Flights tiles. */
+svg.a1-icon{display:block;width:100%;height:100%;fill:none!important;stroke:#fff!important;stroke-width:2!important;stroke-linecap:round!important;stroke-linejoin:round!important;filter:drop-shadow(0 0 5px #c1d0ed55)!important}
+svg.a1-icon path{fill:none!important;stroke:inherit!important}
+.timeline.a1-timeline .node .node-icon{width:34px!important;height:34px!important}
+.flight-telex svg.a1-icon{width:26px;height:26px;flex:none}
+/* Sign in with email and password only. */
+body.login-orbit #google-login{display:none!important}
