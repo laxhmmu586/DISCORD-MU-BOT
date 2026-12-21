@@ -2284,7 +2284,7 @@ struct SchedTable: View {
     /// Taller when today has a label of its own (it sits under the date).
     var headHeight: CGFloat {
         let labels = model.data?.day(SchedDates.today)?.labels.filter { $0.lowercased() != "today" } ?? []
-        return labels.isEmpty ? 62 : 76
+        return labels.isEmpty ? 66 : 80
     }
     let groupHeight: CGFloat = 26
     let rowHeight: CGFloat = 54
@@ -2349,13 +2349,14 @@ struct SchedTable: View {
                     }
                 }
                 .padding(.bottom, 6)
+                .background(SchedNoBounce())
                 .overlay(alignment: .topLeading) {
                     if let index = todayIndex {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .strokeBorder(SchedStyle.today, lineWidth: 2)
                             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(SchedStyle.today.opacity(0.05)))
                             .frame(width: dayWidth - 2)
-                            .padding(.top, 4)
+                            .padding(.top, 21) // below the word "Today"
                             .padding(.bottom, 2)
                             .offset(x: CGFloat(index) * dayWidth + 1)
                             .allowsHitTesting(false)
@@ -2417,6 +2418,7 @@ struct SchedTable: View {
                 }
             }
             .frame(width: dayWidth - 2, height: 14)
+            .padding(.bottom, 3)
             Text(SchedDates.weekdayNarrow[SchedDates.weekday(date)])
                 .font(SchedStyle.font(13, .medium))
                 .foregroundColor(isToday ? SchedStyle.today : SchedStyle.muted)
@@ -2468,6 +2470,42 @@ extension SchedTable {
     func roleName(_ assignment: SchedAssignment?) -> String {
         guard let a = assignment else { return "Not scheduled" }
         return model.data?.roles.first { pair in pair.0 == a.code }?.1 ?? a.code
+    }
+}
+
+/// Stops the horizontal table from being pulled past its first and last day, which left an
+/// empty area beside the names. It also drops the page's pull-to-refresh, which SwiftUI hands
+/// down to scroll views inside the page.
+private struct SchedNoBounce: UIViewRepresentable {
+    final class Probe: UIView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            apply()
+            DispatchQueue.main.async { [weak self] in self?.apply() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.apply() }
+        }
+
+        func apply() {
+            var view = superview
+            while let current = view, !(current is UIScrollView) { view = current.superview }
+            // Only the table's own scroll view, never the page's vertical one.
+            guard let scroll = view as? UIScrollView, scroll.contentSize.width > scroll.bounds.width + 1 else { return }
+            scroll.bounces = false
+            scroll.alwaysBounceHorizontal = false
+            scroll.alwaysBounceVertical = false
+            scroll.refreshControl = nil
+            if scroll.contentOffset.x < 0 { scroll.contentOffset.x = 0 }
+        }
+    }
+
+    func makeUIView(context: Context) -> Probe {
+        let view = Probe()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: Probe, context: Context) {
+        DispatchQueue.main.async { view.apply() }
     }
 }
 
