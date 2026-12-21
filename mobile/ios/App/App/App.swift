@@ -50,7 +50,8 @@ struct CapacitorApp: App {
 
                 if appLock.isCovered {
                     AppLockView(lock: appLock)
-                        .transition(.opacity)
+                        // Appears at once (no fade over the content), fades away after unlocking.
+                        .transition(.asymmetric(insertion: .identity, removal: .opacity))
                 }
             }
             .animation(.easeOut(duration: 0.2), value: appLock.isCovered)
@@ -61,10 +62,9 @@ struct CapacitorApp: App {
     }
 }
 
-/// Face ID app lock. The app content is covered whenever MUFC leaves the
-/// foreground (so the app switcher never shows staff data) and Face ID,
-/// or the iPhone passcode as fallback, is required on launch and after the
-/// app has been away for more than `graceSeconds`.
+/// Face ID app lock. Away for `graceSeconds` or less: nothing is shown on return.
+/// Longer, or on launch: the lock page covers the app and Face ID (or the iPhone
+/// passcode as fallback) is required.
 @MainActor
 final class AppLock: ObservableObject {
     @Published var isCovered: Bool
@@ -98,10 +98,10 @@ final class AppLock: ObservableObject {
     func handle(_ phase: ScenePhase) {
         switch phase {
         case .background:
-            backgroundedAt = Date()
-            isCovered = true
+            // Short trips away show no lock page; only the time is noted.
+            if backgroundedAt == nil { backgroundedAt = Date() }
         case .inactive:
-            if backgroundedAt == nil && !isLocked { isCovered = true }
+            break
         case .active:
             if let since = backgroundedAt, Date().timeIntervalSince(since) > graceSeconds {
                 isLocked = true
