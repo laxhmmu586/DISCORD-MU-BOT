@@ -323,48 +323,21 @@ private struct MUFCSwoosh: Shape {
     }
 }
 
-/// Deep blue with glowing light arcs at the top, the right side and the bottom.
+/// The login background picture (deep blue with glowing light arcs), filling the screen.
 private struct MUFCLoginBackground: View {
     var body: some View {
         GeometryReader { g in
-            let w = g.size.width, h = g.size.height
             ZStack {
-                LinearGradient(stops: [.init(color: .css(0x0a2135), location: 0), .init(color: .css(0x0c2f47), location: 0.45),
-                                       .init(color: .css(0x0b3550), location: 0.8), .init(color: .css(0x0d4a6c), location: 1)],
-                               startPoint: .top, endPoint: .bottom)
-                RadialGradient(colors: [.css(0x48c6f5, 0.55), .clear], center: UnitPoint(x: 0.5, y: 1.02), startRadius: 0, endRadius: h * 0.32)
-                // Top arc: dips from the left edge and sweeps up to the top right.
-                glow(Path { p in
-                    p.move(to: CGPoint(x: -w * 0.1, y: h * 0.1))
-                    p.addQuadCurve(to: CGPoint(x: w * 1.05, y: h * 0.13), control: CGPoint(x: w * 0.35, y: h * 0.37))
-                }, width: 2, color: .css(0x7fd6ff))
-                // Faint curve down the right side.
-                glow(Path { p in
-                    p.move(to: CGPoint(x: w * 1.05, y: h * 0.2))
-                    p.addQuadCurve(to: CGPoint(x: w * 0.72, y: h * 0.6), control: CGPoint(x: w * 0.98, y: h * 0.42))
-                }, width: 1.2, color: .css(0x5fb8e8, 0.55))
-                // Bottom: two arcs rising from the lower left to the right.
-                glow(Path { p in
-                    p.move(to: CGPoint(x: -w * 0.05, y: h * 0.93))
-                    p.addQuadCurve(to: CGPoint(x: w * 1.05, y: h * 0.74), control: CGPoint(x: w * 0.45, y: h * 0.78))
-                }, width: 1.6, color: .css(0x8fe0ff))
-                glow(Path { p in
-                    p.move(to: CGPoint(x: -w * 0.05, y: h * 0.97))
-                    p.addQuadCurve(to: CGPoint(x: w * 1.05, y: h * 0.87), control: CGPoint(x: w * 0.5, y: h * 0.8))
-                }, width: 1.2, color: .css(0x6fcff7, 0.8))
+                Color.css(0x0b2a40)
+                Image("LoginBackground")
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: g.size.width, height: g.size.height)
             }
-            .frame(width: w, height: h)
+            .frame(width: g.size.width, height: g.size.height)
             .clipped()
         }
         .allowsHitTesting(false)
-    }
-
-    private func glow(_ path: Path, width: CGFloat, color: Color) -> some View {
-        ZStack {
-            path.stroke(color.opacity(0.35), lineWidth: width * 14).blur(radius: 18)
-            path.stroke(color.opacity(0.6), lineWidth: width * 4).blur(radius: 5)
-            path.stroke(color, lineWidth: width)
-        }
     }
 }
 
