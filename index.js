@@ -1349,6 +1349,7 @@ const ldmCpmMailService = ldmCpmMail.createService({
   channel: () => client.channels.fetch(ldmCpmMail.CHANNEL_ID)
 });
 const briefingAutoArchive = require('./briefingAutoArchive').createAutoArchive({db:pbbService.employees.db,briefing:pbbService.briefing,client,reserveDriveId:require('./googleDrive').reserveBriefingArchiveId,uploadDrive:require('./googleDrive').uploadBriefingArchive});
+const cbsAutoReply = require('./cbsAutoReply').createService({ db:pbbService.store.db, getClient:require('./googleDrive').getNextDayInfoGmailClient });
 require('./feedback').registerFeedback(app, { client, employees:pbbService.employees, db:pbbService.store.db });
 require('./attendanceRequests').registerAttendance(app, { client, employees: pbbService.employees, profiles:pbbService.profiles, db: pbbService.store.db });
 const etabAdvisory = require('./etabAdvisory');
@@ -5133,6 +5134,7 @@ app.listen(
     syncTodayReportSheets();
     visaMonitor.start();
     briefingAutoArchive.start();
+    if (process.env.CBS_AUTO_REPLY_ENABLED !== 'false') cbsAutoReply.start();
     setInterval(syncTodayReportSheets, 30 * 60 * 1000);
     runBagRoomUnloadExpiration().catch((err) => console.error('Bag Room expiration error:', err));
     setInterval(() => runBagRoomUnloadExpiration().catch((err) => console.error('Bag Room expiration error:', err)), 60 * 60 * 1000);

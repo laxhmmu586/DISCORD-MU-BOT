@@ -4448,11 +4448,25 @@ function cbsAttachmentPart({ filename, mimeType, contentBase64 }) {
   ];
 }
 
-function buildRawCbsEmail({ to, cc = [], subject, html, text, pdfBuffer, filename, attachments = [] }) {
+// These emails ask the passenger to write back, return a form or contact us, so they are not
+// marked [NO-REPLY] and cbsAutoReply (which only answers replies to marked emails) skips them.
+const CBS_REPLY_EXPECTED_TEMPLATES = new Set([
+  'addressConfirmRequestEmail', 'baggagePickupDeliveryMethodConfirmationEmail', 'openBagAuthorizationPvgEmail',
+  'fedexShippingUpdateEmail', 'airportPickupClosureEmail', 'incorrectBaggagePickupEmail'
+]);
+
+function cbsAutomatedEmailHeaders(subject, userId) {
+  const mailbox = userId === 'me' ? 'laxhmmu@gmail.com' : userId;
+  const cleanSubject = String(subject || '').replace(/[\r\n]+/g, ' ').replace(/^(?:\s*\[(?:NO-REPLY|DO NOT REPLY)\]\s*)+/i, '').trim();
+  return { from: `noreply <${mailbox}>`, subject: `[NO-REPLY] ${cleanSubject}`.trim() };
+}
+
+function buildRawCbsEmail({ to, cc = [], from, subject, html, text, pdfBuffer, filename, attachments = [] }) {
   const boundary = `cbs_${Date.now()}_${Math.random().toString(16).slice(2)}`;
   const alternativeBoundary = `${boundary}_alternative`;
   const ccList = Array.isArray(cc) ? cc.filter(Boolean) : [];
   const headers = [
+    ...(from ? [`From: ${encodeEmailHeader(from)}`] : []),
     `To: ${encodeEmailHeader(to)}`,
     ...(ccList.length ? [`Cc: ${ccList.map(encodeEmailHeader).join(', ')}`] : []),
     `Subject: ${encodeEmailHeader(subject)}`,
@@ -4508,9 +4522,10 @@ function buildRawPlainEmail({ to, cc = [], subject, text }) {
   ].join('\r\n');
 }
 
-function buildRawHtmlEmail({ to, cc = [], subject, html }) {
+function buildRawHtmlEmail({ to, cc = [], from, subject, html }) {
   const ccList = (Array.isArray(cc) ? cc : [cc]).map((item) => String(item || '').trim()).filter(Boolean);
   return [
+    ...(from ? [`From: ${encodeEmailHeader(from)}`] : []),
     `To: ${encodeEmailHeader(to)}`,
     ...(ccList.length ? [`Cc: ${ccList.map(encodeEmailHeader).join(', ')}`] : []),
     `Subject: ${encodeEmailHeader(subject)}`,
@@ -4561,7 +4576,8 @@ async function sendCbsCaseEmail({ passengerEmail, subject, html, text, pdfBuffer
   const to = String(passengerEmail || '').trim();
   const cc = [];
   const styledHtml = require('./cbsReport').emailShell({subject,html,text,record:emailContext});
-  const raw = buildRawCbsEmail({ to, cc, subject, html:styledHtml, text, pdfBuffer, filename, attachments });
+  const headers = CBS_REPLY_EXPECTED_TEMPLATES.has(emailContext?.template) ? { subject } : cbsAutomatedEmailHeaders(subject, userId);
+  const raw = buildRawCbsEmail({ to, cc, ...headers, html:styledHtml, text, pdfBuffer, filename, attachments });
   const timeout = Math.max(1000, Number(process.env.CBS_EMAIL_TIMEOUT_MS) || 30000);
   const sent = await gmail.users.messages.send({
     userId,
