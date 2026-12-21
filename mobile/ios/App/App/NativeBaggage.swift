@@ -967,7 +967,7 @@ struct NativeBaggageView: View {
                 .foregroundColor(.css(0x94abc9))
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 0) {
-                    WebVersionTitle(nav: nav) {
+                    NativeTitle(nav: nav) {
                         Text("Baggage")
                             .font(bagArial(27, bold: true))
                             .tracking(-1)

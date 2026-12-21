@@ -265,11 +265,15 @@ final class SchedImages: ObservableObject {
     static let shared = SchedImages()
     private let cache = NSCache<NSString, UIImage>()
     private var loading: Set<String> = []
+    private var failedAt: [String: Date] = [:]
+    /// The site's own artwork stays: the system empties the cache when the app goes to the background.
+    private var kept: [String: UIImage] = [:]
     @Published private(set) var version = 0
 
     func image(_ url: URL?) -> UIImage? {
         guard let url = url else { return nil }
         let key = url.absoluteString as NSString
+        if let hit = kept[url.absoluteString] { return hit }
         if let hit = cache.object(forKey: key) { return hit }
         if url.scheme == "data" {
             let text = url.absoluteString
@@ -288,15 +292,31 @@ final class SchedImages: ObservableObject {
     private func load(_ url: URL) {
         let key = url.absoluteString
         guard !loading.contains(key) else { return }
+        if let failed = failedAt[key], Date().timeIntervalSince(failed) < 20 { return }
         loading.insert(key)
         Task.detached(priority: .utility) {
             var request = URLRequest(url: url)
             request.cachePolicy = .returnCacheDataElseLoad
             let data = try? await URLSession.shared.data(for: request).0
-            let image = data.flatMap { UIImage(data: $0) }
+            var image = data.flatMap { UIImage(data: $0) }
+            let artwork = key.hasPrefix(AppScope.site) && key.contains("/assets/")
+            // Small copies of the artwork (the ribbon is measured at its full size).
+            if artwork, !key.contains("ribbon"), let full = image, max(full.size.width, full.size.height) > 480 {
+                let scale = 480 / max(full.size.width, full.size.height)
+                image = full.preparingThumbnail(of: CGSize(width: full.size.width * scale, height: full.size.height * scale)) ?? full
+            }
+            let loaded = image
             DispatchQueue.main.async {
-                if let image = image { SchedImages.shared.cache.setObject(image, forKey: key as NSString) }
-                SchedImages.shared.version += 1
+                let images = SchedImages.shared
+                images.loading.remove(key) // so it can load again after the cache is emptied
+                if let loaded = loaded {
+                    images.failedAt[key] = nil
+                    if artwork { images.kept[key] = loaded } else { images.cache.setObject(loaded, forKey: key as NSString) }
+                    images.version += 1
+                } else {
+                    images.failedAt[key] = Date()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 21) { SchedImages.shared.version += 1 }
+                }
             }
         }
     }
@@ -2082,7 +2102,7 @@ struct SchedContent: View {
             }
             if let error = model.loadError {
                 NativeErrorCard(title: "Schedule unavailable", message: error, dark: false,
-                                retry: { model.retry() }, webVersion: { nav.showWebVersion() })
+                                retry: { model.retry() })
             } else if !model.loaded && model.data == nil {
                 titleRow
                 Text(model.status)
@@ -2149,7 +2169,7 @@ struct SchedContent: View {
 
     private var titleRow: some View {
         HStack(spacing: 8) {
-            WebVersionTitle(nav: nav) {
+            NativeTitle(nav: nav) {
                 Text(model.data == nil ? "Schedule" : monthTitle)
                     .font(SchedStyle.font(oneRow ? 22 : 25, .bold))
                     .foregroundColor(SchedStyle.heading)
@@ -2284,7 +2304,7 @@ struct SchedTable: View {
     /// Taller when today has a label of its own (it sits under the date).
     var headHeight: CGFloat {
         let labels = model.data?.day(SchedDates.today)?.labels.filter { $0.lowercased() != "today" } ?? []
-        return labels.isEmpty ? 62 : 76
+        return labels.isEmpty ? 66 : 80
     }
     let groupHeight: CGFloat = 26
     let rowHeight: CGFloat = 54
@@ -2309,7 +2329,8 @@ struct SchedTable: View {
         let todayIndex = dates.firstIndex(of: SchedDates.today)
         HStack(alignment: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
-                Color.clear.frame(height: headHeight)
+                // A width too: without one it grows and leaves an empty area beside the names.
+                Color.clear.frame(width: nameWidth, height: headHeight)
                 ForEach(items) { row in
                     switch row {
                     case .group(let name):
@@ -2328,6 +2349,7 @@ struct SchedTable: View {
                 }
             }
             .padding(.bottom, 6)
+            .frame(width: nameWidth, alignment: .leading)
             ScrollView(.horizontal, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 0) {
@@ -2355,7 +2377,7 @@ struct SchedTable: View {
                             .strokeBorder(SchedStyle.today, lineWidth: 2)
                             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(SchedStyle.today.opacity(0.05)))
                             .frame(width: dayWidth - 2)
-                            .padding(.top, 4)
+                            .padding(.top, 21) // below the word "Today"
                             .padding(.bottom, 2)
                             .offset(x: CGFloat(index) * dayWidth + 1)
                             .allowsHitTesting(false)
@@ -2417,6 +2439,7 @@ struct SchedTable: View {
                 }
             }
             .frame(width: dayWidth - 2, height: 14)
+            .padding(.bottom, 3)
             Text(SchedDates.weekdayNarrow[SchedDates.weekday(date)])
                 .font(SchedStyle.font(13, .medium))
                 .foregroundColor(isToday ? SchedStyle.today : SchedStyle.muted)
@@ -2853,7 +2876,7 @@ struct SchedTextArea: View {
                 .scrollContentBackground(.hidden)
                 .padding(.horizontal, -4)
                 .padding(.vertical, 4)
-                .frame(minHeight: 88)
+                .frame(height: 88) // does not grow to fill the dialog
                 .disabled(disabled)
         }
         .schedInput(minHeight: 96)
@@ -2866,24 +2889,53 @@ func schedDateBinding(_ text: Binding<String>) -> Binding<Date> {
             set: { text.wrappedValue = SchedDates.ymd($0) })
 }
 
+/// The date once; a tap opens the calendar under it.
 struct SchedDateField: View {
     @Binding var date: String
     var minimum: String?
     var disabled = false
+    @State private var open = false
 
     var body: some View {
-        HStack {
-            Text(SchedDates.long(date)).font(SchedStyle.font(16, .semibold)).foregroundColor(SchedStyle.text)
-            Spacer()
+        VStack(spacing: 8) {
+            Button { withAnimation(.easeOut(duration: 0.2)) { open.toggle() } } label: {
+                HStack {
+                    Text(SchedDates.long(date)).font(SchedStyle.font(16, .semibold)).foregroundColor(SchedStyle.text)
+                    Spacer()
+                    Image(systemName: "calendar").font(.system(size: 17, weight: .medium)).foregroundColor(SchedStyle.muted)
+                }
+                .schedInput()
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if open && !disabled { SchedInlineCalendar(date: $date, minimum: minimum) { open = false } }
+        }
+        .disabled(disabled)
+    }
+}
+
+struct SchedInlineCalendar: View {
+    @Binding var date: String
+    var minimum: String?
+    var tint: Color = SchedStyle.blue
+    let done: () -> Void
+
+    var body: some View {
+        Group {
             if let minimum = minimum, let low = SchedDates.noon(minimum) {
-                DatePicker("", selection: schedDateBinding($date), in: low..., displayedComponents: .date).labelsHidden()
+                DatePicker("", selection: schedDateBinding($date), in: low..., displayedComponents: .date)
             } else {
-                DatePicker("", selection: schedDateBinding($date), displayedComponents: .date).labelsHidden()
+                DatePicker("", selection: schedDateBinding($date), displayedComponents: .date)
             }
         }
+        .datePickerStyle(.graphical)
+        .labelsHidden()
+        .tint(tint)
         .environment(\.timeZone, SchedDates.utc)
-        .disabled(disabled)
-        .schedInput()
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.css(0xdbe3ef)))
+        .onChange(of: date) { _ in done() }
     }
 }
 
@@ -3268,8 +3320,62 @@ struct SchedTimesheetDialog: View {
 
 // MARK: Come Late / Call Off
 
+/// The arrival slider: gold up to the time, any minute of the day.
+struct SchedDaySlider: View {
+    @Binding var time: String
+
+    private var minutes: Int {
+        let parts = time.split(separator: ":").compactMap { Int($0) }
+        return parts.count > 1 ? parts[0] * 60 + parts[1] : 600
+    }
+
+    private func set(_ value: Int) {
+        let m = max(0, min(1439, value))
+        time = String(format: "%02d:%02d", m / 60, m % 60)
+    }
+
+    var body: some View {
+        GeometryReader { g in
+            let knob: CGFloat = 24
+            let span = max(1, g.size.width - knob)
+            let x = CGFloat(minutes) / 1439 * span
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.css(0xdde5f1)).frame(height: 8)
+                Capsule().fill(Color.css(0xffd13a)).frame(width: x + knob / 2, height: 8)
+                Circle()
+                    .fill(LinearGradient(colors: [.css(0xffe86d), .css(0xffc52b)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .shadow(color: Color.css(0xffb400, 0.5), radius: 5)
+                    .frame(width: knob, height: knob)
+                    .offset(x: x)
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+                set(Int((value.location.x - knob / 2) / span * 1439))
+            })
+        }
+        .frame(height: 30)
+        .accessibilityElement()
+        .accessibilityLabel("Quick arrival time selection")
+        .accessibilityValue(SchedDates.time(time))
+        .accessibilityAdjustableAction { direction in
+            set(minutes + (direction == .increment ? 15 : -15))
+        }
+    }
+}
+
+private extension View {
+    func attendanceCard() -> some View {
+        frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white)
+                .shadow(color: Color.css(0x1d3c6a, 0.07), radius: 5, x: 0, y: 2))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.css(0xd9e3f0)))
+    }
+}
+
 struct SchedAttendanceDialog: View {
     @ObservedObject var model: ScheduleModel
+    @State private var picking = false
 
     private var arrivalBinding: Binding<Date> {
         Binding(get: {
@@ -3309,40 +3415,156 @@ struct SchedAttendanceDialog: View {
         }
     }
 
+    private var late: Bool { model.attendance.type == "late" }
+    private var accent: Color { late ? .css(0xffca37) : .css(0xff307d) }
+
     @ViewBuilder private func details(_ a: SchedAttendance) -> some View {
-        SchedFieldLabel(text: "Employee")
-        HStack {
-            Text(a.employeeName).font(SchedStyle.font(15, .semibold)).foregroundColor(SchedStyle.text)
-            Spacer()
+        HStack(spacing: 14) {
+            Image(systemName: late ? "clock" : "cross.fill")
+                .font(.system(size: 28, weight: late ? .medium : .bold))
+                .foregroundColor(accent)
+                .frame(width: 56, height: 56)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(accent.opacity(0.13)))
+            Text(late ? "Coming Late" : "Call Off / Sick").font(SchedStyle.font(22, .heavy)).foregroundColor(SchedStyle.heading)
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 16)
+        .padding(.bottom, 20)
+        HStack(spacing: 14) {
+            roundIcon("person")
+            VStack(alignment: .leading, spacing: 4) {
+                Text("EMPLOYEE").font(SchedStyle.font(10, .semibold)).kerning(1.3).foregroundColor(.css(0x5b6e8c))
+                Text(a.employeeName).font(SchedStyle.font(17, .bold)).foregroundColor(.css(0x16243a))
+            }
+            Spacer(minLength: 0)
             if a.employeeFailed {
                 Button("Retry") { model.loadAttendanceEmployees() }.font(SchedStyle.font(14, .semibold))
             }
         }
-        .schedInput()
-        SchedFieldLabel(text: "Date")
-        if a.type == "late" {
-            Text(SchedDates.long(SchedDates.today)).font(SchedStyle.font(16, .semibold)).foregroundColor(SchedStyle.text).schedInput()
-            SchedFieldLabel(text: "Expected Arrival Time")
-            HStack {
-                Text(SchedDates.time(a.arrival)).font(SchedStyle.font(16, .semibold)).foregroundColor(SchedStyle.text)
-                Spacer()
-                DatePicker("", selection: arrivalBinding, displayedComponents: .hourAndMinute)
-                    .labelsHidden()
-                    .environment(\.timeZone, SchedDates.zone)
-            }
-            .schedInput()
+        .padding(.horizontal, 12)
+        .frame(minHeight: 76)
+        .attendanceCard()
+        .padding(.bottom, 20)
+        if late {
+            arrivalCard(a).padding(.bottom, 20)
         } else {
-            SchedDateField(date: $model.attendance.date)
+            VStack(spacing: 8) {
+                Button { withAnimation(.easeOut(duration: 0.2)) { picking.toggle() } } label: {
+                    HStack(spacing: 14) {
+                        roundIcon("calendar")
+                        Text(SchedDates.long(a.date)).font(SchedStyle.font(16, .bold)).foregroundColor(.css(0x16243a))
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 62)
+                    .attendanceCard()
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Date you will be absent, " + SchedDates.long(a.date))
+                if picking { SchedInlineCalendar(date: $model.attendance.date, tint: accent) { picking = false } }
+            }
+            .padding(.bottom, 20)
         }
-        SchedFieldLabel(text: "Reason (required)")
-        SchedTextArea(placeholder: "Anything you’d like your supervisor to know…", text: $model.attendance.reason)
+        HStack(spacing: 5) {
+            Text(late ? "Why?" : "Reason").font(SchedStyle.font(14, .bold)).foregroundColor(.css(0x2b3b5a))
+            Text("(required)").font(SchedStyle.font(13)).foregroundColor(.css(0x758bb6))
+        }
+        .padding(.bottom, 8)
+        SchedTextArea(placeholder: late ? "Anything you’d like your supervisor to know…" : "Any details you’d like to share…", text: $model.attendance.reason)
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(a.reasonMissing ? Color.css(0xc0213d) : Color.clear, lineWidth: 1.5))
+            .onChange(of: model.attendance.reason) { text in
+                if text.count > 1000 { model.attendance.reason = String(text.prefix(1000)) }
+            }
+        if !late {
+            Text("\(a.reason.count)/1000").font(SchedStyle.font(10)).foregroundColor(.css(0x758bb6))
+                .frame(maxWidth: .infinity, alignment: .trailing).padding(.top, 5)
+        }
         if a.reasonMissing {
             Text("Please enter a reason.").font(SchedStyle.font(12, .medium)).foregroundColor(.css(0xc0213d)).padding(.top, 6)
         }
         SchedError(text: a.status)
-        SchedButtons(secondary: "Cancel", secondaryAction: { model.closeAttendance() }, primary: "Continue",
-                     disabled: a.employeeId.isEmpty) { model.attendanceContinue() }
+        Button { model.attendanceContinue() } label: {
+            HStack(spacing: 12) {
+                Text("Continue")
+                Image(systemName: "arrow.right")
+            }
+            .font(SchedStyle.font(15, .heavy))
+            .foregroundColor(.css(0x0e1116))
+            .frame(maxWidth: .infinity)
+            .frame(height: 50)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(LinearGradient(colors: late ? [.css(0xffdf71), .css(0xffc223)] : [.css(0xef6799), .css(0xf90b60)],
+                                     startPoint: .leading, endPoint: .trailing)))
+            .shadow(color: accent.opacity(0.24), radius: 10, x: 0, y: 6)
+            .opacity(a.employeeId.isEmpty ? 0.5 : 1)
+        }
+        .buttonStyle(.plain)
+        .disabled(a.employeeId.isEmpty)
+        .padding(.top, 22)
+    }
+
+    private func roundIcon(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 19, weight: .medium))
+            .foregroundColor(late ? .css(0xe5a800) : .css(0xff3b83))
+            .frame(width: 42, height: 42)
+            .background(Circle().fill(accent.opacity(0.13)))
+    }
+
+    /// Expected Arrival Time: the large time (tap for the wheel), the runner and the day slider.
+    private func arrivalCard(_ a: SchedAttendance) -> some View {
+        let parts = SchedDates.time(a.arrival).split(separator: " ").map(String.init)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 11) {
+                Image(systemName: "clock").font(.system(size: 21, weight: .semibold)).foregroundColor(.css(0xe5a800))
+                    .frame(width: 39, height: 39)
+                    .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(accent.opacity(0.13)))
+                Text("Expected Arrival Time").font(SchedStyle.font(15, .bold)).foregroundColor(.css(0x16243a))
+            }
+            HStack(spacing: 9) {
+                Button { withAnimation(.easeOut(duration: 0.2)) { picking.toggle() } } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(parts.first ?? "").font(SchedStyle.font(40, .bold)).monospacedDigit().foregroundColor(.css(0x14233d))
+                        Text(parts.count > 1 ? parts[1] : "").font(SchedStyle.font(24, .bold)).foregroundColor(.css(0x5b6e8c))
+                    }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 60)
+                    .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Color.css(0xf4f7fc)))
+                    .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Color.css(0xd9e3f0)))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Expected Arrival Time, " + SchedDates.time(a.arrival))
+                SchedImage(url: schedURL("/assets/attendance/coming-late.png")).frame(width: 70, height: 70)
+            }
+            .padding(.top, 10)
+            if picking {
+                DatePicker("", selection: arrivalBinding, displayedComponents: .hourAndMinute)
+                    .datePickerStyle(.wheel)
+                    .labelsHidden()
+                    .environment(\.timeZone, SchedDates.zone)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 150)
+                    .clipped()
+            }
+            SchedDaySlider(time: $model.attendance.arrival).padding(.top, 12)
+            HStack(spacing: 0) {
+                ForEach(Array(["12 AM", "6 AM", "12 PM", "6 PM", "12 AM"].enumerated()), id: \.offset) { index, label in
+                    if index > 0 { Spacer(minLength: 0) }
+                    VStack(spacing: 4) {
+                        Rectangle().fill(Color.css(0x7287b2)).frame(width: 1, height: 5)
+                        Text(label).font(SchedStyle.font(10)).foregroundColor(.css(0x5b6e8c))
+                    }
+                }
+            }
+            .padding(.top, 8)
+            .accessibilityHidden(true)
+        }
+        .padding(14)
+        .attendanceCard()
     }
 
     private func fields(_ list: [(String, String)]) -> some View {

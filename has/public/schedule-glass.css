@@ -12,7 +12,7 @@ body[data-workspace-page=schedule].workspace-glass{background:linear-gradient(18
 /* Labels sit inside the header instead of hanging ribbons. */
 .schedule-shell .schedule-mobile-ribbon-frame{margin-top:10px!important}
 .schedule-mobile-ribbon-frame .schedule-ribbon-overlay{display:none!important}
-.schedule-shell .schedule-mobile-ribbon-frame .team-week-table thead th,.schedule-shell .schedule-mobile-ribbon-frame .team-week-table thead th.multiple-week-ribbons{height:62px!important;padding:20px 1px 6px!important;vertical-align:top;background:#eef3fb!important}
+.schedule-shell .schedule-mobile-ribbon-frame .team-week-table thead th,.schedule-shell .schedule-mobile-ribbon-frame .team-week-table thead th.multiple-week-ribbons{height:66px!important;padding:24px 1px 6px!important;vertical-align:top;background:#eef3fb!important}
 .team-week-table thead th small{font-size:13px;font-weight:500;color:#5d6c8a}
 .team-week-table thead th>span:not([class]){font-size:17px;font-weight:700;color:#1b2a4e}
 .team-week-day-label{position:absolute;top:5px;left:1px;right:1px;overflow:hidden;border-radius:7px;background:#264278;color:#fff;font-size:8px;font-weight:700;line-height:12px;text-align:center;white-space:nowrap;text-overflow:ellipsis}
@@ -34,13 +34,14 @@ body[data-workspace-page=schedule].workspace-glass{background:linear-gradient(18
 .schedule-shell .team-week-table .duty.empty-duty{border-color:transparent;background:transparent;box-shadow:none!important;color:#8a96ad!important}
 .schedule-shell .team-week-table .duty[data-code=X]:not(.red-duty){background:#f2efff!important;color:#3d3fb8!important}
 /* Today: one blue outline from the header to the last row */
-.workspace-glass .schedule-shell .schedule-mobile-ribbon-frame .team-week-table thead th.team-week-today{box-shadow:inset 2px 0 #2f63d8,inset -2px 0 #2f63d8,inset 0 2px #2f63d8!important;border-radius:10px 10px 0 0;border:0}
+.workspace-glass .schedule-shell .schedule-mobile-ribbon-frame .team-week-table thead th.team-week-today{box-shadow:none!important;border:0}
+.schedule-shell .schedule-mobile-ribbon-frame .team-week-table thead th.team-week-today:after{content:"";position:absolute;inset:20px 0 0;border:2px solid #2f63d8;border-bottom:0;border-radius:10px 10px 0 0;background:#2f63d80d;pointer-events:none}
 .team-week-table thead th.team-week-today>span:not([class]),.schedule-shell .team-week-table thead th.team-week-today small{color:#2f63d8!important;text-shadow:none!important}
 .workspace-glass .schedule-shell .team-week-table tbody td.team-week-current-day{background:#2f63d80d;box-shadow:inset 2px 0 #2f63d8,inset -2px 0 #2f63d8;border:0}
 .workspace-glass .schedule-shell .team-week-table tbody tr:last-child td.team-week-current-day{border-radius:0 0 10px 10px;box-shadow:inset 2px 0 #2f63d8,inset -2px 0 #2f63d8,inset 0 -2px #2f63d8}
 .schedule-shell .team-week-table.has-today-column .team-week-group td:after{top:0;bottom:0;background:transparent;box-shadow:inset 2px 0 #2f63d8,inset -2px 0 #2f63d8}
 .schedule-shell :is(.schedule-standing-notice,.clock-in-time,.schedule-legend){border:1px solid #fffffff2;border-radius:20px;background:linear-gradient(135deg,#ffffffbf,#ffffff59);box-shadow:0 6px 14px #3c578d1f}
-.schedule-shell .schedule-mobile-ribbon-frame .team-week-table.has-today-note thead th{height:76px!important}
+.schedule-shell .schedule-mobile-ribbon-frame .team-week-table.has-today-note thead th{height:80px!important}
 .team-week-today-note{top:auto;bottom:5px;left:3px;right:3px}
 .team-week-table tbody th{white-space:nowrap}
 .team-week-table tbody th .team-week-nickname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}

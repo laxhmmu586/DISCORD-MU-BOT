@@ -1651,7 +1651,7 @@ private struct BriefingMainPage: View {
                         BriefingHeading(model: model, nav: nav)
                         if let error = model.loadError, !model.loaded {
                             NativeErrorCard(title: "Briefing could not load", message: error, dark: false,
-                                            retry: { model.retry() }, webVersion: { nav.showWebVersion() })
+                                            retry: { model.retry() })
                                 .padding(.top, 12)
                         } else if !model.loaded {
                             Text(model.status)
@@ -1782,7 +1782,7 @@ private struct BriefingHeading: View {
                     .tracking(1)
                     .foregroundColor(Color.css(0x516283))
                     .padding(.bottom, 6)
-                WebVersionTitle(nav: nav) {
+                NativeTitle(nav: nav) {
                     Text(BriefingDates.heading(model.date))
                         .font(BriefingStyle.arial(20, bold: true))
                         .tracking(-0.8)
@@ -2946,7 +2946,7 @@ private struct BriefingQuickPage: View {
             Color.css(0xf7f9fd).ignoresSafeArea()
             VStack(spacing: 0) {
                 HStack {
-                    WebVersionTitle(nav: nav) {
+                    NativeTitle(nav: nav) {
                         Text(quick == "gate" ? "GATE LEAD" : "Arrival · " + model.flight)
                             .font(BriefingStyle.arial(19, bold: true))
                             .foregroundColor(BriefingStyle.ink)
@@ -2961,7 +2961,7 @@ private struct BriefingQuickPage: View {
                     VStack(alignment: .leading, spacing: 10) {
                         if let error = model.loadError, !model.loaded {
                             NativeErrorCard(title: "Briefing could not load", message: error, dark: false,
-                                            retry: { model.retry() }, webVersion: { nav.showWebVersion() })
+                                            retry: { model.retry() })
                         } else if !model.loaded || model.statusIsError {
                             Text(model.status)
                                 .font(BriefingStyle.arial(14))

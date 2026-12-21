@@ -359,7 +359,7 @@ struct NativeMissFlightView: View {
 
     private var intro: some View {
         VStack(alignment: .leading, spacing: 9) {
-            WebVersionTitle(nav: nav) {
+            NativeTitle(nav: nav) {
                 Group {
                     if model.isEnglish {
                         Text("Misconnection Passenger Assistance")

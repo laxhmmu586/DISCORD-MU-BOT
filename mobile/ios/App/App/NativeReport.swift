@@ -1341,7 +1341,7 @@ struct NativeReportView: View {
                 .font(reportArial(10))
                 .tracking(2.5)
                 .foregroundColor(.css(0x94abc9))
-            WebVersionTitle(nav: nav) {
+            NativeTitle(nav: nav) {
                 Text("Report Center")
                     .font(reportArial(27, bold: true))
                     .tracking(-1)
@@ -1542,7 +1542,7 @@ struct NativeReportView: View {
                 muted(text)
             case .failure(let message):
                 NativeErrorCard(title: "Report unavailable", message: message, dark: true,
-                                retry: { model.generate() }, webVersion: { nav.showWebVersion() })
+                                retry: { model.generate() })
             case .sales(let rows):
                 salesOutput(rows, width: width)
             case .salesDetails(let rows):
