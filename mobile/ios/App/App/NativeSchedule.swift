@@ -657,6 +657,8 @@ struct SchedEmployee: Identifiable {
 struct SchedData {
     let raw: ReportJSON
     let days: [SchedDay]
+    /// date → position in days (looked up for every cell).
+    let dayIndex: [String: Int]
     let employees: [SchedEmployee]
     let colors: [String: String]
     let roles: [(String, String)]
@@ -673,6 +675,7 @@ struct SchedData {
     init(_ json: ReportJSON) {
         raw = json
         days = (json["days"]?.list ?? []).map(SchedDay.init)
+        dayIndex = Dictionary(days.enumerated().map { ($1.date, $0) }, uniquingKeysWith: { first, _ in first })
         employees = (json["employees"]?.list ?? []).map(SchedEmployee.init)
         var colorMap: [String: String] = [:]
         for pair in json["colors"]?.pairs ?? [] { colorMap[pair.key] = pair.value.textOrEmpty }
@@ -689,7 +692,7 @@ struct SchedData {
         undoLabel = json["undo"]?["label"]?.textOrEmpty ?? ""
     }
 
-    func day(_ date: String) -> SchedDay? { days.first { $0.date == date } }
+    func day(_ date: String) -> SchedDay? { dayIndex[date].map { days[$0] } }
 
     /// schedule.js contentKey(): the payload without sync, requestPending and liveRevision.
     static func contentKey(_ json: ReportJSON) -> String {
@@ -2430,22 +2433,22 @@ struct SchedTable: View {
             .padding(.bottom, 6)
             .frame(width: nameWidth, alignment: .leading)
             ScrollView(.horizontal, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 0) {
-                        ForEach(dates, id: \.self) { date in dayHead(date).frame(width: dayWidth, height: headHeight).background(schedMonthTint(date)) }
-                    }
-                    ForEach(items) { row in
-                        switch row {
-                        case .group:
-                            SchedStyle.group.frame(width: CGFloat(dates.count) * dayWidth, height: groupHeight)
-                        case .person(let employee, let own):
-                            HStack(spacing: 0) {
-                                ForEach(dates, id: \.self) { date in
+                // Column by column and lazy: only the days on screen (and a few beside them) are
+                // built, so months of dates no longer make the page slow to open.
+                LazyHStack(alignment: .top, spacing: 0) {
+                    ForEach(dates, id: \.self) { date in
+                        VStack(spacing: 0) {
+                            dayHead(date).frame(width: dayWidth, height: headHeight).background(schedMonthTint(date))
+                            ForEach(items) { row in
+                                switch row {
+                                case .group:
+                                    SchedStyle.group.frame(width: dayWidth, height: groupHeight)
+                                case .person(let employee, let own):
                                     cell(employee, date, own: own, marker: markers[employee.id + "|" + date])
                                         .frame(width: dayWidth, height: rowHeight)
+                                        .background(own ? Color.white.opacity(0.4) : Color.clear)
                                 }
                             }
-                            .background(own ? Color.white.opacity(0.4) : Color.clear)
                         }
                     }
                 }
