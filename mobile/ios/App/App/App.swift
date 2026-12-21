@@ -803,10 +803,8 @@ struct NativeFlightsView: View {
 
     private func briefingTask(_ task: NativeFlightsModel.QuickTask) -> some View {
         let arrival = task.id == "arrival"
-        // Two lines, as in the design; any other label wraps by itself.
-        let label = task.label
-            .replacingOccurrences(of: "Arrival Time Record", with: "Arrival\nTime Record")
-            .replacingOccurrences(of: "Gate Lead Control Sheet", with: "Gate Lead\nControl Sheet")
+        // Short names for the server's task labels.
+        let label = arrival ? "Arrival Time" : task.id == "gate" ? "Gate Time" : task.label
         return Button { nav.load(path: "/briefing?quick=" + (task.id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? task.id)) } label: {
             HStack(spacing: 6) {
                 Group {
@@ -842,7 +840,7 @@ struct NativeFlightsView: View {
             .background(QuickTaskBackground(arrival: arrival))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(task.label)
+        .accessibilityLabel(label)
     }
 
     private var servicesGrid: some View {
@@ -903,8 +901,8 @@ private struct ThinkingLabel: View {
     }
 }
 
-/// The user's button artwork (440 x 136 SVG) drawn in SwiftUI: blue for Arrival Time Record,
-/// teal with a gold corner for Gate Lead Control Sheet.
+/// The user's button artwork (440 x 136 SVG) drawn in SwiftUI: blue for Arrival Time,
+/// teal with a gold corner for Gate Time.
 private struct QuickTaskBackground: View {
     let arrival: Bool
 

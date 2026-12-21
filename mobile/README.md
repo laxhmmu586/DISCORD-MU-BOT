@@ -34,7 +34,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 
 ### 2026-12-20 最后做的（都在 build 122 里）
 - LBS：三个数字卡片的标签都是一行（Unload Bag 改叫 Unload），数字对齐；OHL 卡片先显示行李牌号，下面是绿色 Match 标签和蓝色 Link 按钮；换过牌的大字显示新牌号，下面小字「Exchanged from 旧牌号」。网页版样式（`CapacitorView.swift`）和原生页一致。
-- Flights（原生）：Arrival Time Record 和 Gate Lead Control Sheet 按钮换成用户给的 SVG 底图样子（`App.swift` 的 `QuickTaskBackground`）。网站的 flights.html 也是同样的样子（`public/public/flight-briefing.js`，底图 `assets/quick-arrival.svg` / `quick-gate.svg`）。
+- Flights（原生）：Arrival Time 和 Gate Time 按钮（原名 Arrival Time Record / Gate Lead Control Sheet，服务器返回的还是原名，网站和 app 自己显示短名；app 的短名在 build 122 之后）换成用户给的 SVG 底图样子（`App.swift` 的 `QuickTaskBackground`）。网站的 flights.html 也是同样的样子（`public/public/flight-briefing.js`，底图 `assets/quick-arrival.svg` / `quick-gate.svg`）。
 - LBS（app 里现在的网页版）：每张 case 卡片在行李牌号右边显示 case type（`CapacitorView.swift` 的 LBS 脚本和样式）。
 - 网站 Briefing：手机浏览器（820 宽以下）是 app 的样子，顶部菜单行收进侧栏（☰ 或左半边右滑）。电脑上保持网站原来的排版，但颜色、卡片、按钮、字体用 app 的（`html.mufc-briefing-desk` 规则，是 app 规则里只管外观的部分）。代码在 `has/public/briefing-app.css` / `briefing-app.js`。
 
