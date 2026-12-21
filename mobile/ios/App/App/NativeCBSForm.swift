@@ -105,7 +105,7 @@ struct NativeCBSFormView: View {
                 Color.css(0xf8f7f3).ignoresSafeArea()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        WebVersionTitle(nav: nav) {
+                        NativeTitle(nav: nav) {
                             hero(width: width)
                         }
                         VStack(spacing: 18) {

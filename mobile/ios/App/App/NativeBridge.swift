@@ -403,27 +403,22 @@ extension Color {
     }
 }
 
-/// Title area of a native page: long press it to switch to the web page (VoiceOver offers
-/// "Web version" too). Pages put their own heading inside.
-struct WebVersionTitle<Content: View>: View {
+/// Title area of a native page. Pages put their own heading inside.
+struct NativeTitle<Content: View>: View {
     @ObservedObject var nav: WebNavigator
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         content()
-            .contentShape(Rectangle())
-            .onLongPressGesture { nav.showWebVersion() }
-            .accessibilityAction(named: "Web version") { nav.showWebVersion() }
     }
 }
 
-/// An error card for native pages, with Try again and a way to the web page.
+/// An error card for native pages, with Try again.
 struct NativeErrorCard: View {
     let title: String
     let message: String
     var dark = true
     var retry: (() -> Void)?
-    var webVersion: (() -> Void)?
 
     var body: some View {
         VStack(spacing: 12) {
@@ -436,7 +431,6 @@ struct NativeErrorCard: View {
                 .multilineTextAlignment(.center)
             HStack(spacing: 18) {
                 if let retry = retry { Button("Try again", action: retry) }
-                if let webVersion = webVersion { Button("Web version", action: webVersion) }
             }
             .font(.system(size: 14, weight: .semibold))
             .foregroundColor(dark ? .css(0xcee1fb) : .css(0x2563c9))

@@ -327,7 +327,7 @@ final class WebNavigator: ObservableObject {
     /// The query of the address the native page was opened with (e.g. quick=… on Briefing).
     @Published private(set) var nativeQuery: [String: String] = [:]
 
-    /// The page the person switched to its web version (long press on a native page's title);
+    /// The page the person switched to its web version (only for what the native page cannot do yet);
     /// cleared when they leave it, so the next visit is native again.
     @Published var webVersionPath: String? {
         didSet { NativeRoute.webVersionPath = webVersionPath }
@@ -694,10 +694,6 @@ struct NativeFlightsView: View {
                 .foregroundColor(.white)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        // The page title is also the quiet way back to the web page.
-        .contentShape(Rectangle())
-        .onLongPressGesture { nav.showWebVersion() }
-        .accessibilityAction(named: "Web version") { nav.showWebVersion() }
     }
 
     @ViewBuilder private func content(width: CGFloat) -> some View {
@@ -714,11 +710,6 @@ struct NativeFlightsView: View {
                     .foregroundColor(Self.hex(0xc8d0e1))
                     .multilineTextAlignment(.center)
                     .lineSpacing(5)
-                if model.message != nil {
-                    Button("Web version") { nav.showWebVersion() }
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(Self.hex(0xcee1fb))
-                }
             }
             .padding(30)
             .frame(maxWidth: .infinity)

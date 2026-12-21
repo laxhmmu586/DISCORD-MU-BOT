@@ -689,7 +689,7 @@ private struct ReadSignContent: View {
             }
             if let error = model.loadError {
                 NativeErrorCard(title: "Read & Sign unavailable", message: error, dark: false,
-                                retry: { model.retry() }, webVersion: { nav.showWebVersion() })
+                                retry: { model.retry() })
                     .padding(.top, 26)
             } else if model.loaded {
                 stats
@@ -705,7 +705,7 @@ private struct ReadSignContent: View {
 
     private var heading: some View {
         HStack(alignment: .top, spacing: 20) {
-            WebVersionTitle(nav: nav) {
+            NativeTitle(nav: nav) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Read & Sign")
                         .font(ReadSignStyle.font(25, bold: true))

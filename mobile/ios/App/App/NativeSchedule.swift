@@ -2102,7 +2102,7 @@ struct SchedContent: View {
             }
             if let error = model.loadError {
                 NativeErrorCard(title: "Schedule unavailable", message: error, dark: false,
-                                retry: { model.retry() }, webVersion: { nav.showWebVersion() })
+                                retry: { model.retry() })
             } else if !model.loaded && model.data == nil {
                 titleRow
                 Text(model.status)
@@ -2169,7 +2169,7 @@ struct SchedContent: View {
 
     private var titleRow: some View {
         HStack(spacing: 8) {
-            WebVersionTitle(nav: nav) {
+            NativeTitle(nav: nav) {
                 Text(model.data == nil ? "Schedule" : monthTitle)
                     .font(SchedStyle.font(oneRow ? 22 : 25, .bold))
                     .foregroundColor(SchedStyle.heading)

@@ -1029,7 +1029,7 @@ struct NativeTransit240View: View {
     private var scanCard: some View {
         card {
             VStack(alignment: .leading, spacing: 0) {
-                WebVersionTitle(nav: nav) {
+                NativeTitle(nav: nav) {
                     VStack(alignment: .leading, spacing: 9) {
                         Text("240 TWOV Verification")
                             .font(.system(size: 26, weight: .bold))

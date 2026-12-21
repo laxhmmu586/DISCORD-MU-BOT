@@ -1475,8 +1475,7 @@ private struct BoardingScanScreen: View {
                             VStack(spacing: 16) {
                                 if let error = model.loadError {
                                     NativeErrorCard(title: "NBRD unavailable", message: error, dark: false,
-                                                    retry: { Task { await model.verifyNbrd() } },
-                                                    webVersion: { nav.showWebVersion() })
+                                                    retry: { Task { await model.verifyNbrd() } })
                                 }
                                 nbrdCard(inner: width - 68)
                                     .id("nbrd-form")
@@ -1538,7 +1537,7 @@ private struct BoardingScanScreen: View {
     private func boardingCard(inner: CGFloat, viewport: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
-                WebVersionTitle(nav: nav) {
+                NativeTitle(nav: nav) {
                     HStack(spacing: 10) {
                         if model.liveIndicator { BoardingLiveDot() }
                         Text("Boarding")
@@ -1949,8 +1948,7 @@ private struct BoardingBABScreen: View {
                             }
                             if let error = model.loadError {
                                 NativeErrorCard(title: "Board unavailable", message: error, dark: false,
-                                                retry: { Task { await model.loadBoard() } },
-                                                webVersion: { nav.showWebVersion() })
+                                                retry: { Task { await model.loadBoard() } })
                                     .padding(.top, 16)
                             }
                             nbrdSection(inner: width - 68)
@@ -1993,7 +1991,7 @@ private struct BoardingBABScreen: View {
     private func toolbar(width: CGFloat) -> some View {
         let narrow = width <= 380
         return HStack(spacing: 10) {
-            WebVersionTitle(nav: nav) {
+            NativeTitle(nav: nav) {
                 HStack(spacing: 10) {
                     if model.liveIndicator { BoardingLiveDot() }
                     Text("Manual")

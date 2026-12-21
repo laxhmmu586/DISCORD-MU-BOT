@@ -2272,7 +2272,7 @@ struct NativeLBSView: View {
 
     private var header: some View {
         HStack(spacing: 4) {
-            WebVersionTitle(nav: nav) {
+            NativeTitle(nav: nav) {
                 Text("LAKE").font(LBSStyle.font(18, .black)).tracking(1.5).foregroundColor(.css(0x123662))
             }
             HStack(spacing: 8) {
@@ -2302,7 +2302,7 @@ struct NativeLBSView: View {
 
     private var card: some View {
         VStack(alignment: .leading, spacing: 0) {
-            WebVersionTitle(nav: nav) {
+            NativeTitle(nav: nav) {
                 Text(model.section == .closed ? "Closed Case" : "Open Case")
                     .font(LBSStyle.font(30, .heavy)).foregroundColor(LBSStyle.ink)
             }
@@ -2415,7 +2415,7 @@ struct NativeLBSView: View {
         case .loading(let text): muted(text)
         case .failed(let message):
             NativeErrorCard(title: "Cases could not load", message: message, dark: false,
-                            retry: { model.loadActive(force: true) }, webVersion: { nav.showWebVersion() })
+                            retry: { model.loadActive(force: true) })
         case .ready:
             if model.group == .passenger { passengerList } else { onHandList }
         }
