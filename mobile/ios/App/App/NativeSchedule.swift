@@ -2386,7 +2386,13 @@ struct SchedTable: View {
                 }
                 .padding(.bottom, 6)
                 .background(GeometryReader { proxy in
-                    Color.clear.preference(key: SchedGridOffsetKey.self, value: -proxy.frame(in: .named("schedGrid")).minX)
+                    // Read the scroll position here as well as through the preference: the
+                    // preference alone did not reach the title on some phones.
+                    let offset = -proxy.frame(in: .named("schedGrid")).minX
+                    Color.clear
+                        .preference(key: SchedGridOffsetKey.self, value: offset)
+                        .onAppear { showMonth(at: offset) }
+                        .onChange(of: offset) { showMonth(at: $0) }
                 })
                 .overlay(alignment: .topLeading) {
                     if let index = todayIndex {
@@ -2402,13 +2408,7 @@ struct SchedTable: View {
                 }
             }
             .coordinateSpace(name: "schedGrid")
-            .onPreferenceChange(SchedGridOffsetKey.self) { offset in
-                // The first column in view decides the month, like the web's phone view.
-                guard !dates.isEmpty else { return }
-                let index = min(dates.count - 1, max(0, Int((offset + 0.5) / dayWidth)))
-                let month = String(dates[index].prefix(7))
-                if model.visibleMonth != month { model.visibleMonth = month }
-            }
+            .onPreferenceChange(SchedGridOffsetKey.self) { showMonth(at: $0) }
         }
         .padding(.vertical, 4)
         .schedGlass(radius: 20)
@@ -2443,6 +2443,15 @@ struct SchedTable: View {
         .padding(.leading, 8)
         .padding(.trailing, 2)
         .accessibilityElement(children: .combine)
+    }
+
+    /// The first column in view decides the month in the title, like the web's phone view.
+    private func showMonth(at offset: CGFloat) {
+        let dates = model.dates
+        guard !dates.isEmpty, dayWidth > 0 else { return }
+        let index = min(dates.count - 1, max(0, Int((offset + 0.5) / dayWidth)))
+        let month = String(dates[index].prefix(7))
+        if model.visibleMonth != month { DispatchQueue.main.async { model.visibleMonth = month } }
     }
 
     private func dayHead(_ date: String) -> some View {
