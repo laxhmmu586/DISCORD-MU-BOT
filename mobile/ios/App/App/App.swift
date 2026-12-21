@@ -55,6 +55,7 @@ struct CapacitorApp: App {
                 }
             }
             .animation(.easeOut(duration: 0.2), value: appLock.isCovered)
+            .modifier(AccountActionsHost(nav: nav))
             .onChange(of: scenePhase) { phase in
                 appLock.handle(phase)
             }
@@ -441,6 +442,19 @@ final class WebNavigator: ObservableObject {
         guard nativePath != nil else { return }
         nativePath = nil
         load(path: "/login.html")
+    }
+
+    /// The account menu's Log Out: what the website's logout() does (turn off this iPhone's
+    /// notifications for the account, forget the session keys, Firebase signOut, then the login
+    /// page), run on a small page at the site's address because native pages have no web page.
+    func signOut() {
+        NativeAuth.shared.clear()
+        NativeSession.select(nil)
+        nativePath = nil
+        webVersionPath = nil
+        pageHidesTabs = false
+        updateInset()
+        webView?.loadHTMLString(AppScope.signOutPage, baseURL: URL(string: AppScope.site + "/app-sign-out"))
     }
 
     /// The selected flight in the web session too (sessionStorage 'mufc-online-flight'), set

@@ -2,9 +2,9 @@
 (function(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory(require('./employee-positions'));else root.employeePermissions=factory(root.employeePositions);})(typeof globalThis==='object'?globalThis:this,function(positions){
  const station=positions.groups[0].positions,above=title=>station.slice(0,station.indexOf(title)+1);
  const catalog=[
-  {key:'briefing.edit',label:'Briefing editing',description:'Assignments, reference information, contacts and reports',roles:above('Lead'),scope:'LAX / MU'},
+  {key:'briefing.edit',label:'Briefing editing',description:'Assignments, reference information, contacts and reports',roles:['Business Manager','Supervisor','Lead'],scope:'LAX / MU'},
   {key:'briefing.config',label:'Briefing configuration',description:'Cabin configuration settings',roles:above('Duty Manager'),scope:'LAX / MU'},
-  {key:'schedule.edit',label:'Schedule editing',description:'Edit schedules and schedule settings',roles:above('Supervisor'),scope:'LAX / MU'},
+  {key:'schedule.edit',label:'Schedule editing',description:'Edit schedules and schedule settings',roles:['Business Manager','Supervisor'],scope:'LAX / MU'},
   {key:'report.da',label:'Daily Flight Activity',description:'Edit DA reports',roles:above('Lead'),scope:'Main Account'},
   {key:'report.wwh',label:'Weekly Worked Hours',description:'Edit WWH reports',roles:['Supervisor','Business Manager'],scope:'Main Account'},
   {key:'report.dashboard',label:'Account reports & dashboard',description:'Dashboard, Expense and Terrific Ten reports',roles:above('Supervisor'),scope:'Main Account'},

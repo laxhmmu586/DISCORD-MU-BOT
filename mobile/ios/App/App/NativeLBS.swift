@@ -2234,7 +2234,7 @@ private struct LBSFlow: Layout {
 
 // MARK: - Page
 
-/// Lake Baggage System, native. Only Logout opens the web version.
+/// Lake Baggage System, native (no web version; Logout removed 2026-12-21).
 struct NativeLBSView: View {
     @ObservedObject var nav: WebNavigator
     @StateObject private var model = LBSModel()
@@ -2293,11 +2293,6 @@ struct NativeLBSView: View {
     private func setMenu(_ open: Bool) {
         searchFocused = false
         withAnimation(.easeOut(duration: 0.25)) { menuOpen = open }
-    }
-
-    private func openWeb(_ query: String = "") {
-        nav.webVersionPath = "/cbs.html"
-        nav.load(path: "/cbs.html" + query)
     }
 
     private var header: some View {

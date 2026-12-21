@@ -24,10 +24,18 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 ### 原生页面（SwiftUI，代码在 `mobile/ios/App/App/`）
 - **已完成并接上路由**：Flights、登机扫描 Scan（build 103 真机确认能识别登机牌）、BAB、BOX（`NativeBox.swift`，build 134，还没在真机上试过）、240、Miss FLT、CBS Form、PIR 表单（`NativePIRForm.swift`，build 142，还没在真机上试过；DPR 的 3D 破损标记用小网页框显示 `pir-damage.html`）、Read & Sign、Report、Baggage、Schedule（`NativeSchedule.swift`，还没在真机上试过）、Briefing（`NativeBriefing.swift`，还没在真机上试过；不能编辑的员工看到的表是服务器给的 HTML，用小网页视图显示）、登录页（`NativeLogin.swift`，build 149）、Profile（`NativeProfile.swift`，build 149）。
 - **LBS**（`NativeLBS.swift`，已接路由，还没在真机上试过）：Open / Closed Case 的 AHL/DPR、OHL、Unload 三组卡片、Case Progress、Current Stage / Resolution、Case Activity、Records、改旅客资料都是原生。Rush Bag、Add Baggage、Missing Bag Report、Email、Baggage Chart、Shipment 和改行李资料也是原生（`LBSTool`，build 122 之后，还没在真机上试过）；只有 Logout 打开网页版。Shipment 里来自 On-hand 的记录只能看，要在 On-hand 列表里改。
-- **其他还不是原生的页面**：Emergency Boarding、CBS 扫描、Wrong Baggage、Lounge、Request、Feedback、Home、Attendance、My Approvals、HR、QA、Info、Contact、Uniform、Admin、HAS Form、PBB。
+- **不在 App 里的页面（2026-12-21 用户要求去掉）**：Emergency Boarding（scan2 / m-board2）、Wrong Baggage、Lounge、Request、Feedback、Home、Attendance、My Approvals、HR、QA、Info、Contact、Uniform、Admin、HAS Form、PBB。`CapacitorView.swift` 的 `AppScope.excludedNames`：App 里打开这些地址会回到 Flights，网页里指向它们的链接也藏起来；点通知原来会去 Home / HAS Form 的，现在去 Flights。以后哪个页面做成原生了，再从这个列表里拿掉。
 
 ### 下一步
-- **Briefing Today's Team 拖人修复（PR 待合并，还没有新 build）**：长按侧栏里的人以前只会选中（变蓝框），不能拖到右边的 assignment。原因是名字行的点按手势在长按拖动手势里面，SwiftUI 让里面的点按优先，长按一直等不到。现在拖动手势在里面、点按在外面：快点一下仍然是选中，按住 0.28 秒再移动就是拖动。合并后要发一个新 build 在真机上试。
+- **build 160 起（2026-12-21，PR #2068 已合并）**：Briefing Today's Team 长按拖人修好了（名字行的点按手势原来在拖动手势里面，SwiftUI 让里面的点按优先）。
+- **App 清理和原生化（2026-12-21，本 PR，还没在真机上试过）**：
+  - 头像菜单是原生的（`AccountMenu`，NativeProfile.swift）：Logged in as、Profile、Change Password（原生弹窗，Firebase `accounts:update`，改完自动登出，和网页一样）、Notifications（打开 iPhone 设置 → MUFC）、Log Out（确认后 `WebNavigator.signOut()`：关掉这台 iPhone 的通知、Firebase 登出、回登录页，在一个站点地址的小页面里做）。Flights、LBS、Briefing、Schedule、Read & Sign、Profile 的头像和 Baggage、Report 的账号菜单都用它。
+  - Briefing：Express 是原生的（`BriefingExpressDialog`：名单增删改存、Print preview 海报 PDF、Email 预览和发送，接口同 arrival-express.js）；Checklist 按钮去掉了。
+  - Briefing：不能编辑的员工也看原生的 Flight / Duty / Time 页面（只读，Time 和 Notes 能填），不再显示服务器给的 HALLMARK 员工表（`employeeView` 恒为 false）。
+  - Read & Sign：「＋ New Read & Sign」是原生的（`ReadSignComposeSheet`：收件范围、标题、Memo #、截止时间、正文、最多 5 个附件 10 MB、先预览再发布，POST /read-sign-api）。
+  - LBS：Logout 去掉了（侧栏本来已经没有这个按钮，删了没用的 `openWeb`）。
+  - 还会打开网页版的：铃铛（通知面板）、Schedule 经理的 Add/Edit、Read & Sign 的 Print / Save PDF。
+- **编辑权限（服务器 `has/public/employee-permissions.js`）**：Briefing 编辑只给 Business Manager、Supervisor、Lead；Schedule 编辑只给 Business Manager、Supervisor（用户 2026-12-21 要求）。管理员在权限页给个人单独开或关的设置仍然优先。
 - **TestFlight build 159（2026-12-21，main `cf44b8e2`，PR #2065、#2066）**：Schedule 打开更快、锁屏 30 秒规则、Flights 和 LBS 右上角头像，加上 build 152 的全部内容。还没在真机上试过。
 - TestFlight build 157（main，PR #2065）：只有 Schedule 速度和锁屏规则。
 - TestFlight build 152（2026-12-21，main `c35c2f4b`，PR #2063）：Face ID 锁屏改成 Lake Horizon 样式，加上 build 149 的全部内容。还没在真机上试过。

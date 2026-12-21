@@ -19,10 +19,19 @@ enum AppScope {
     static let site = "https://www.mufcapp.net"
 
     /// Pages that stay web/desktop only: the flight preparation dashboard
-    /// (/index.html, Operations Overview), the desktop-only Notes and DA pages,
-    /// and Checklist.
+    /// (/index.html, Operations Overview), the desktop-only Notes and DA pages, Checklist,
+    /// and the pages that have no native version (removed from the app 2026-12-21):
+    /// Emergency Boarding (scan2 / m-board2), Wrong Baggage, Lounge, Request, Feedback, Home,
+    /// Attendance, My Approvals, HR, QA, Info, Contact, Uniform, Admin, HAS Form and PBB.
+    static let excludedNames = [
+        "index", "notes", "da", "da-report", "has-checklist",
+        "scan2", "m-board2", "wrong-baggage-form", "lounge", "request", "feedback", "home",
+        "attendance", "attendance-request", "my-approvals", "hr", "qa", "info", "contact", "uniform",
+        "admin", "has-form", "has-pbb", "has-pbb-dashboard", "pbb"
+    ]
+
     static let excludedPaths = try! NSRegularExpression(
-        pattern: "^/(?:public/)*(?:index|notes|da|da-report|has-checklist)(?:\\.html)?/?$",
+        pattern: "^/(?:public/)*(?:has/)?(?:" + excludedNames.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "|") + ")(?:\\.html)?/?$",
         options: [.caseInsensitive]
     )
 
@@ -40,11 +49,59 @@ enum AppScope {
         return excludedPaths.firstMatch(in: path, range: NSRange(path.startIndex..., in: path)) != nil
     }
 
+    /// `a[href="/hr"],a[href="/hr.html"],a[href^="/hr?"]…` for every excluded page.
+    private static var excludedLinkSelectors: String {
+        excludedNames.flatMap { (name: String) -> [String] in
+            ["/" + name, "/" + name + ".html", "/has/" + name, "/has/" + name + ".html"].flatMap { (path: String) -> [String] in
+                ["a[href=\"\(path)\"]", "a[href^=\"\(path)?\"]", "a[href^=\"\(path)#\"]"]
+            }
+        }.joined(separator: ",")
+    }
+
+    /// Loaded by `WebNavigator.signOut()` at /app-sign-out: the website's logout() without its page.
+    static let signOutPage = """
+    <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <style>body{margin:0;height:100vh;display:grid;place-items:center;background:#eef3fb;color:#2c477d;font:15px -apple-system,Arial,sans-serif}</style>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+    <script src="/__/firebase/init.js"></script></head><body>Signing out…<script>
+    (function () {
+      var done = false;
+      function finish() {
+        if (done) return; done = true;
+        var origin = '';
+        try { origin = localStorage.getItem('mufc_login_origin') || sessionStorage.getItem('mufc_login_origin') || ''; } catch (e) {}
+        [window.localStorage, window.sessionStorage].forEach(function (store) {
+          ['mufc_allow_app_entry', 'mufc_auth_session_started_at', 'mufc_auth_last_activity_at', 'mufc_login_origin', 'mufc-online-flight']
+            .forEach(function (key) { try { store.removeItem(key); } catch (e) {} });
+        });
+        location.replace(origin === 'has' ? '/has-login.html' : '/login.html');
+      }
+      setTimeout(finish, 12000);
+      var auth;
+      try { auth = firebase.auth(); } catch (e) { finish(); return; }
+      var stop = auth.onAuthStateChanged(function (user) {
+        stop();
+        if (!user) { finish(); return; }
+        var id = '';
+        try { id = localStorage.getItem('mufc-push-device') || ''; } catch (e) {}
+        var push = id ? user.getIdToken().then(function (token) {
+          return fetch('https://api.mufcapp.net/notification-api/device', { method: 'POST', cache: 'no-store',
+            headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ deviceId: id, enabled: false }) });
+        }).catch(function () {}) : Promise.resolve();
+        push.then(function () { return auth.signOut(); }).catch(function () {}).then(finish);
+      });
+    })();
+    </script></body></html>
+    """
+
     /// Hides links to excluded pages before the page is drawn.
     static let hideLinksScript = """
     (function () {
       var css = 'a[href$="/index.html"],a[href="index.html"],a[href*="index.html#"],a[href*="index.html?"],' +
-                'a[href^="/notes"],a[href^="/da-report"],a[href*="has-checklist"],a.flight-pbb-link,a[href*="has-pbb"],nav a[href="/home"],nav a[href^="/home?"],header a[href="/home"]{display:none!important}';
+                'a[href^="/notes"],a[href^="/da-report"],a[href*="has-checklist"],a.flight-pbb-link,a[href*="has-pbb"],' +
+                '\(excludedLinkSelectors){display:none!important}';
       function add() {
         if (document.getElementById('mufc-app-scope')) return;
         var s = document.createElement('style');
@@ -686,8 +743,9 @@ enum NativePush {
       try {
         C.Plugins.FirebaseMessaging.addListener('notificationActionPerformed', function (event) {
           var data = (event && event.notification && event.notification.data) || {};
-          var allowed = ['/schedule', '/has-form', '/read-sign'];
-          var path = allowed.indexOf(data.url) >= 0 ? data.url : '/home';
+          // Home and HAS Form are not in the app: other notifications open Flights.
+          var allowed = ['/schedule', '/read-sign'];
+          var path = allowed.indexOf(data.url) >= 0 ? data.url : '/flights.html';
           var type = data.eventType || data.type;
           if (path === '/schedule' && data.source === 'schedule' && (type === 'approval_required' || type === 'schedule_notification')
               && /^[a-zA-Z0-9_-]{1,128}$/.test(data.requestId || '')) {
