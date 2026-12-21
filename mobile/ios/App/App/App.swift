@@ -379,7 +379,6 @@ final class WebNavigator: ObservableObject {
     /// switch to it now and leave the web view empty.
     func nativeSessionReady() {
         guard nativePath == nil, NativePage(path: path) != nil, webVersionPath != path else { return }
-        if let url = webView?.url, NativeRoute.webOnly(url) { return }
         if let url = webView?.url, url.path.lowercased() == path {
             nativeQuery = Dictionary((URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
         }

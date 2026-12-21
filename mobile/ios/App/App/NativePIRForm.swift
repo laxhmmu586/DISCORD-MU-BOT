@@ -1,12 +1,14 @@
 import SwiftUI
 import PhotosUI
 import UniformTypeIdentifiers
+import WebKit
+import UIKit.UIGestureRecognizerSubclass
 
 // Native PIR form (/pir-form.html, Property Irregularity Report): the six steps of the web
 // page with the app's look of it at phone width (aviation-pir styles plus AppStyle's mufc-form
 // overrides: no header, dark navy primary buttons). Same checks and the same POST /cbs-cases
 // body as the page's script (no sign-in, like the website). Damaged (DPR) reports still use the
-// web page for now (the 3D damage marking), see NativeRoute.
+// small web frame (/pir-damage.html) for the 3D damage marking, the same model as the website.
 
 // MARK: - Data (baggage-guide.js)
 
@@ -277,6 +279,14 @@ final class PIRModel: ObservableObject {
     @Published var deliveryStatus = ""
     @Published var signature: [[CGPoint]] = []
     @Published var scrollToken = 0
+    @Published var dprAddress = ""
+    /// DPR: bags with a damage entry (in the order they were added) and the one being marked.
+    @Published var damageBags: [Int] = []
+    @Published var activeDamage: Int?
+    @Published var damageHeight: CGFloat = 555
+    @Published var collecting = false
+    private(set) var damageResult: (bags: [[String: Any]], areas: [String])?
+    lazy var damageWeb = PIRDamageWeb(model: self)
 
     private var bagCounter = 0
     private var started = false
@@ -311,6 +321,54 @@ final class PIRModel: ObservableObject {
         guard bags.count > 1 else { return }
         for type in ["bagTag", "damagePhoto", "tagOnBag", "bagExtra1", "bagExtra2"] { files[PIRSlot(type: type, bag: bag.id).key] = nil }
         bags.removeAll { $0.id == bag.id }
+        if damageBags.contains(bag.id) {
+            damageBags.removeAll { $0 == bag.id }
+            damageWeb.run("pirDamage.remove('\(bag.id)')")
+            if activeDamage == bag.id {
+                activeDamage = nil
+                if let first = damageBags.first { openDamage(first) }
+            }
+        }
+    }
+
+    // MARK: Damage (DPR)
+
+    func openDamage(_ id: Int) {
+        if !damageBags.contains(id) { damageBags.append(id) }
+        activeDamage = id
+        stepError = ""
+        damageWeb.run("pirDamage.open('\(id)')")
+    }
+
+    func addDamagedBag() {
+        if let next = bags.first(where: { !damageBags.contains($0.id) }) { openDamage(next.id) }
+    }
+
+    func removeDamageEntry() {
+        guard damageBags.count > 1, let id = activeDamage else { return }
+        damageBags.removeAll { $0 == id }
+        damageWeb.run("pirDamage.remove('\(id)')")
+        activeDamage = nil
+        if let first = damageBags.first { openDamage(first) }
+    }
+
+    /// Reads every damaged bag's marks and six-face picture from the frame (while it is on screen).
+    func collectDamage() async -> Bool {
+        collecting = true
+        defer { collecting = false }
+        let list = bags.map { ["id": String($0.id), "tag": $0.tag.trimmingCharacters(in: .whitespaces).uppercased()] }
+        guard let data = try? JSONSerialization.data(withJSONObject: list), let json = String(data: data, encoding: .utf8) else { return false }
+        do {
+            let text = try await damageWeb.evaluate("pirDamage.collect(\(json))")
+            guard let object = text.data(using: .utf8).flatMap({ try? JSONSerialization.jsonObject(with: $0) }) as? [String: Any] else {
+                throw PIRFailure(t("Damage image unavailable. Please reopen the damage step and try again.", "无法生成破损图片，请重新打开破损步骤后再试。"))
+            }
+            damageResult = ((object["bags"] as? [[String: Any]]) ?? [], (object["areas"] as? [String]) ?? [])
+            return true
+        } catch {
+            stepError = error.localizedDescription
+            return false
+        }
     }
 
     // MARK: Attachments
@@ -378,6 +436,9 @@ final class PIRModel: ObservableObject {
             if !Self.validEmail(email) { return (missing, "email") }
             if phone.trimmingCharacters(in: .whitespaces).isEmpty { return (missing, "phone") }
         }
+        if step == 3, caseType == "DPR", activeDamage == nil {
+            return (t("Select the damaged bag tag number.", "请选择损坏的行李牌号码。"), "damage")
+        }
         if step == 3, caseType == "AHL" {
             if delivery.isEmpty { return (missing, "delivery") }
             if delivery == "permanent", permanentAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return (missing, "permanent") }
@@ -394,6 +455,11 @@ final class PIRModel: ObservableObject {
         if let error = validate(step) {
             stepError = error.0
             invalidField = error.1
+            return
+        }
+        if step == 3, caseType == "DPR" {
+            guard !collecting else { return }
+            Task { if await collectDamage() { go(min(lastStep, step + 1)) } }
             return
         }
         go(min(lastStep, step + 1))
@@ -418,6 +484,9 @@ final class PIRModel: ObservableObject {
         passengerName = ""; email = ""; phone = ""
         delivery = ""; permanentAddress = ""; temporaryAddress = ""; validUntil = nil
         additional = ""; issueDate = Date(); files = [:]; signature = []
+        dprAddress = ""
+        for id in damageBags { damageWeb.run("pirDamage.remove('\(id)')") }
+        damageBags = []; activeDamage = nil; damageResult = nil
         status = ""; statusError = false
         go(0)
     }
@@ -546,9 +615,19 @@ final class PIRModel: ObservableObject {
         body["contentsRows"] = contents
         body["language"] = english ? "en" : "zh"
         body["passengerSignature"] = signatureDataURL()
-        body["damagedBags"] = [Any]()
-        body["damageSketch"] = ""
-        body["damageAreas"] = [Any]()
+        if caseType == "DPR" {
+            guard let result = damageResult else {
+                throw PIRFailure(t("Damage image unavailable. Please reopen the damage step and try again.", "无法生成破损图片，请重新打开破损步骤后再试。"))
+            }
+            body["dprAddress"] = dprAddress
+            body["damagedBags"] = result.bags
+            body["damageSketch"] = result.bags.first?["damageSketch"] as? String ?? ""
+            body["damageAreas"] = result.areas
+        } else {
+            body["damagedBags"] = [Any]()
+            body["damageSketch"] = ""
+            body["damageAreas"] = [Any]()
+        }
         body["attachments"] = try await attachments()
         return body
     }
@@ -770,7 +849,7 @@ private struct PIRScreen: View {
             case 0: tagStep
             case 1: passengerStep
             case 2: baggageStep
-            case 3: deliveryStep
+            case 3: if model.caseType == "DPR" { damageStep } else { deliveryStep }
             case 4: moreStep
             default: signStep
             }
@@ -972,6 +1051,9 @@ private struct PIRScreen: View {
                 input(model.t("Email", "电子邮箱"), $model.email, name: "email", required: true, placeholder: "passenger@example.com",
                       keyboard: .emailAddress, content: .emailAddress, caps: .never)
                 input(model.t("Contact number", "联系电话"), $model.phone, name: "phone", required: true, keyboard: .phonePad, content: .telephoneNumber)
+                if model.caseType == "DPR" {
+                    area(model.t("Address (optional)", "地址（选填）"), $model.dprAddress, name: "dprAddress", limit: 500)
+                }
                 PIRAttachmentGroup(model: model, slot: PIRSlot(type: "boardingPass", bag: nil), title: slotTitle("boardingPass"),
                                    required: true, compact: false, allowFiles: true, max: 1)
                     .frame(width: 180)
@@ -1054,6 +1136,52 @@ private struct PIRScreen: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+        }
+    }
+
+    // MARK: Step 3 (DPR): damaged bags and the 3D marking
+
+    private var damageStep: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            heading(model.t("DPR information", "破损行李信息"))
+            VStack(alignment: .leading, spacing: 7) {
+                label(model.t("Damaged bag tag number", "损坏行李牌号码"))
+                Menu {
+                    ForEach(model.bags) { bag in
+                        Button(bag.tag + (model.damageBags.contains(bag.id) ? " ✓" : "")) { model.openDamage(bag.id) }
+                    }
+                } label: {
+                    HStack {
+                        Text(model.bags.first { $0.id == model.activeDamage }.map { $0.tag + " ✓" } ?? model.t("Select damaged bag", "请选择损坏行李"))
+                            .lineLimit(1)
+                        Spacer(minLength: 6)
+                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 12, weight: .semibold))
+                    }
+                    .modifier(PIRFieldBox(invalid: model.invalidField == "damage"))
+                }
+                .menuOrder(.fixed)
+            }
+            HStack(spacing: 10) {
+                Button(model.t("Add another damaged bag", "添加另一件损坏行李")) { model.addDamagedBag() }
+                    .buttonStyle(PIRButtonStyle(primary: false, size: 13, hPad: 12))
+                    .disabled(model.bags.allSatisfy { model.damageBags.contains($0.id) })
+                Button(model.t("Remove this damage entry", "移除此件破损信息")) { model.removeDamageEntry() }
+                    .buttonStyle(PIRButtonStyle(primary: false, size: 13, hPad: 12))
+                    .disabled(model.damageBags.count <= 1)
+            }
+            .padding(.top, 12)
+            Text(model.t("Damaged bags: ", "已选择损坏行李：") + model.bags.filter { model.damageBags.contains($0.id) }.map(\.tag).joined(separator: " / "))
+                .font(PIRStyle.font(13, .semibold))
+                .foregroundColor(PIRStyle.muted)
+                .padding(.top, 10)
+                .padding(.bottom, 14)
+            PIRDamageFrame(web: model.damageWeb)
+                .frame(height: model.damageHeight)
+                .opacity(model.activeDamage == nil ? 0.45 : 1)
+                .allowsHitTesting(model.activeDamage != nil)
+                .overlay {
+                    if model.collecting { ProgressView().tint(PIRStyle.blue) }
+                }
         }
     }
 
@@ -1659,4 +1787,148 @@ private struct PIRSignaturePad: View {
     }
 
     @State private var drawing = false
+}
+
+// MARK: - 3D damage frame
+
+/// Keeps the one web frame of /pir-damage.html for the whole form, so each bag's marks stay
+/// while the person moves between steps.
+@MainActor
+final class PIRDamageWeb {
+    private weak var model: PIRModel?
+    private var ready = false
+    private var queued: [String] = []
+    private let bridge = PIRDamageBridge()
+
+    lazy var view: WKWebView = {
+        let configuration = WKWebViewConfiguration()
+        configuration.userContentController.add(PIRWeakHandler(bridge), name: "pirDamage")
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        view.isOpaque = false
+        view.backgroundColor = .clear
+        view.scrollView.backgroundColor = .clear
+        view.scrollView.isScrollEnabled = false
+        view.scrollView.contentInsetAdjustmentBehavior = .never
+        view.addGestureRecognizer(PIRScrollLock())
+        let english = model?.english == true
+        if let url = URL(string: AppScope.site + "/pir-damage.html?lang=" + (english ? "en" : "zh")) { view.load(URLRequest(url: url)) }
+        return view
+    }()
+
+    init(model: PIRModel) {
+        self.model = model
+        bridge.onMessage = { [weak self] body in self?.received(body) }
+    }
+
+    /// Runs a call once the 3D viewer is ready (calls made earlier wait).
+    func run(_ script: String) {
+        _ = view
+        if ready { view.evaluateJavaScript(script, completionHandler: nil) } else { queued.append(script) }
+    }
+
+    func evaluate(_ script: String) async throws -> String {
+        guard ready else {
+            throw PIRFailure(model?.t("The 3D view is still loading. Please wait a moment and try again.", "3D 视图仍在加载，请稍候再试。") ?? "")
+        }
+        let value = try await view.evaluateJavaScript(script)
+        return value as? String ?? ""
+    }
+
+    private func received(_ body: [String: Any]) {
+        if let number = body["height"] as? NSNumber, let model = model {
+            let height = CGFloat(number.doubleValue)
+            if height > 0, abs(model.damageHeight - height) > 0.5 { model.damageHeight = height }
+        }
+        if (body["ready"] as? Bool) == true, !ready {
+            ready = true
+            for script in queued { view.evaluateJavaScript(script, completionHandler: nil) }
+            queued = []
+        }
+    }
+}
+
+/// Messages from the frame ({ height } and { ready }), handed to the main thread.
+private final class PIRDamageBridge: NSObject, WKScriptMessageHandler {
+    var onMessage: (@MainActor ([String: Any]) -> Void)?
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let body = message.body as? [String: Any] else { return }
+        let handler = onMessage
+        Task { @MainActor in handler?(body) }
+    }
+}
+
+private final class PIRWeakHandler: NSObject, WKScriptMessageHandler {
+    weak var target: WKScriptMessageHandler?
+    init(_ target: WKScriptMessageHandler) { self.target = target }
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        target?.userContentController(controller, didReceive: message)
+    }
+}
+
+/// While a finger is on the 3D frame the page does not scroll, so swipes rotate the suitcase
+/// and drawing marks it, as on the website.
+private final class PIRScrollLock: UIGestureRecognizer, UIGestureRecognizerDelegate {
+    private weak var locked: UIScrollView?
+
+    init() {
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+        delegate = self
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        if locked == nil {
+            var parent = view?.superview
+            while let current = parent, !(current is UIScrollView) { parent = current.superview }
+            if let scroll = parent as? UIScrollView, scroll.isScrollEnabled {
+                scroll.isScrollEnabled = false
+                locked = scroll
+            }
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { finish(event) }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { finish(event) }
+
+    private func finish(_ event: UIEvent) {
+        let active = event.allTouches?.contains { $0.phase != .ended && $0.phase != .cancelled } ?? false
+        if !active { unlock(); state = .failed }
+    }
+
+    override func reset() {
+        super.reset()
+        unlock()
+    }
+
+    private func unlock() {
+        locked?.isScrollEnabled = true
+        locked = nil
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+}
+
+private struct PIRDamageFrame: UIViewRepresentable {
+    let web: PIRDamageWeb
+
+    func makeUIView(context: Context) -> UIView {
+        let host = UIView()
+        host.backgroundColor = .clear
+        attach(to: host)
+        return host
+    }
+
+    func updateUIView(_ host: UIView, context: Context) { attach(to: host) }
+
+    private func attach(to host: UIView) {
+        let view = web.view
+        guard view.superview !== host else { return }
+        view.removeFromSuperview()
+        view.frame = host.bounds
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        host.addSubview(view)
+    }
 }
