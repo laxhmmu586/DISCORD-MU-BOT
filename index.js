@@ -2098,12 +2098,12 @@ function adcShippingUpdateEmail(record, fileNumber) {
   const chinese = cbsEmailIsChinese(record);
   const subject = chinese ? `行李配送通知 – WorldTracer 案件编号：${fileNumber}` : `Baggage Delivery Notification – WorldTracer Reference: ${fileNumber}`;
   const text = chinese
-    ? `尊敬的旅客：\n\n您好！\n\n现通知您，您的行李已完成相关处理并安排配送，将送至您在行李案件中所提供的地址。\n\nWorldTracer 案件编号：${fileNumber}\n\n请您留意接收行李，并确保所提供的地址及联系方式准确且可以正常接收配送。\n\n关于配送时间：\n\n行李交付配送后，将由第三方配送服务负责后续运输。受当地配送方式及实际运营情况影响，我们无法提供实时配送进度，也无法查询、确认或预估具体送达时间。实际送达时间可能根据当日配送安排、交通状况及其他实际情况有所调整，敬请耐心等待。\n\n感谢您的耐心、理解与配合。\n\n此致\n中国东方航空`
-    : `Dear Passenger,\n\nWe are writing to inform you that your baggage has been processed and dispatched for delivery to the address provided in your baggage report.\n\nWorldTracer Reference: ${fileNumber}\n\nPlease ensure that the delivery address and contact information provided are accurate and that the baggage can be received at the designated address.\n\nRegarding Delivery Time:\n\nOnce the baggage has been handed over for delivery, the delivery will be handled by a third-party delivery service. Due to local delivery procedures and operational conditions, we are unable to provide real-time delivery updates or confirm or estimate a specific delivery time. The actual delivery time may vary depending on the delivery schedule, traffic conditions, and other operational circumstances on the day of delivery.\n\nThank you for your patience, understanding, and cooperation.\n\nSincerely,\nChina Eastern Airlines`;
+    ? `尊敬的旅客：\n\n您好！\n\n现通知您，您的行李已完成相关处理并安排配送，将送至您在行李案件中所提供的地址。\n\n关于配送时间：\n\n行李交付配送后，将由第三方配送服务负责后续运输。受当地配送方式及实际运营情况影响，我们无法提供实时配送进度，也无法查询、确认或预估具体送达时间。实际送达时间可能根据当日配送安排、交通状况及其他实际情况有所调整，敬请耐心等待。\n\n感谢您的耐心、理解与配合。\n\n此致\n中国东方航空`
+    : `Dear Passenger,\n\nWe are writing to inform you that your baggage has been processed and dispatched for delivery to the address provided in your baggage report.\n\nRegarding Delivery Time:\n\nOnce the baggage has been handed over for delivery, the delivery will be handled by a third-party delivery service. Due to local delivery procedures and operational conditions, we are unable to provide real-time delivery updates or confirm or estimate a specific delivery time. The actual delivery time may vary depending on the delivery schedule, traffic conditions, and other operational circumstances on the day of delivery.\n\nThank you for your patience, understanding, and cooperation.\n\nSincerely,\nChina Eastern Airlines`;
   let html = cbsPlainTextEmailHtml(escapeHtml(text)).replaceAll('<p>', '<p style="margin:0 0 16px;">');
   const emphasized = chinese
-    ? [`WorldTracer 案件编号：${fileNumber}`, '关于配送时间：', '中国东方航空']
-    : [`WorldTracer Reference: ${fileNumber}`, 'Regarding Delivery Time:', 'China Eastern Airlines'];
+    ? ['关于配送时间：', '中国东方航空']
+    : ['Regarding Delivery Time:', 'China Eastern Airlines'];
   for (const phrase of emphasized) {
     const escapedPhrase = escapeHtml(phrase);
     html = html.replace(escapedPhrase, `<strong>${escapedPhrase}</strong>`);
@@ -2159,12 +2159,12 @@ function adcShippingUpdateEmail(record, fileNumber) {
   const chinese = cbsEmailIsChinese(record);
   const subject = chinese ? `行李配送通知 – WorldTracer 案件编号：${fileNumber}` : `Baggage Delivery Notification – WorldTracer Reference: ${fileNumber}`;
   const text = chinese
-    ? `尊敬的旅客：\n\n您好！\n\n现通知您，您的行李已完成相关处理并安排配送，将送至您在行李案件中所提供的地址。\n\nWorldTracer 案件编号：${fileNumber}\n\n请您留意接收行李，并确保所提供的地址及联系方式准确且可以正常接收配送。\n\n关于配送时间：\n\n行李交付配送后，将由第三方配送服务负责后续运输。受当地配送方式及实际运营情况影响，我们无法提供实时配送进度，也无法查询、确认或预估具体送达时间。实际送达时间可能根据当日配送安排、交通状况及其他实际情况有所调整，敬请耐心等待。\n\n感谢您的耐心、理解与配合。\n\n此致\n中国东方航空`
-    : `Dear Passenger,\n\nWe are writing to inform you that your baggage has been processed and dispatched for delivery to the address provided in your baggage report.\n\nWorldTracer Reference: ${fileNumber}\n\nPlease ensure that the delivery address and contact information provided are accurate and that the baggage can be received at the designated address.\n\nRegarding Delivery Time:\n\nOnce the baggage has been handed over for delivery, the delivery will be handled by a third-party delivery service. Due to local delivery procedures and operational conditions, we are unable to provide real-time delivery updates or confirm or estimate a specific delivery time. The actual delivery time may vary depending on the delivery schedule, traffic conditions, and other operational circumstances on the day of delivery.\n\nThank you for your patience, understanding, and cooperation.\n\nSincerely,\nChina Eastern Airlines`;
+    ? `尊敬的旅客：\n\n您好！\n\n现通知您，您的行李已完成相关处理并安排配送，将送至您在行李案件中所提供的地址。\n\n关于配送时间：\n\n行李交付配送后，将由第三方配送服务负责后续运输。受当地配送方式及实际运营情况影响，我们无法提供实时配送进度，也无法查询、确认或预估具体送达时间。实际送达时间可能根据当日配送安排、交通状况及其他实际情况有所调整，敬请耐心等待。\n\n感谢您的耐心、理解与配合。\n\n此致\n中国东方航空`
+    : `Dear Passenger,\n\nWe are writing to inform you that your baggage has been processed and dispatched for delivery to the address provided in your baggage report.\n\nRegarding Delivery Time:\n\nOnce the baggage has been handed over for delivery, the delivery will be handled by a third-party delivery service. Due to local delivery procedures and operational conditions, we are unable to provide real-time delivery updates or confirm or estimate a specific delivery time. The actual delivery time may vary depending on the delivery schedule, traffic conditions, and other operational circumstances on the day of delivery.\n\nThank you for your patience, understanding, and cooperation.\n\nSincerely,\nChina Eastern Airlines`;
   let html = cbsPlainTextEmailHtml(escapeHtml(text)).replaceAll('<p>', '<p style="margin:0 0 16px;">');
   const emphasized = chinese
-    ? [`WorldTracer 案件编号：${fileNumber}`, '关于配送时间：', '中国东方航空']
-    : [`WorldTracer Reference: ${fileNumber}`, 'Regarding Delivery Time:', 'China Eastern Airlines'];
+    ? ['关于配送时间：', '中国东方航空']
+    : ['Regarding Delivery Time:', 'China Eastern Airlines'];
   for (const phrase of emphasized) {
     const escapedPhrase = escapeHtml(phrase);
     html = html.replace(escapedPhrase, `<strong>${escapedPhrase}</strong>`);
