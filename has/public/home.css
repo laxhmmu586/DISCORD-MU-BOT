@@ -240,6 +240,6 @@ body.home-page .home-sidebar>.workspace-features{margin-bottom:7px}
 @media(max-width:760px){.home-brand img.brand-logo{height:38px;max-width:100px;object-position:left center}header.home-topbar>.home-brand{justify-self:start;display:flex;align-items:center;justify-content:flex-start;width:auto;margin-left:0}}
 /* Hero: LAX night runway (replaces the globe). Image sits on the right at full height; text side stays light. */
 .home-page .home-overview{background:#edf1fa}
-.home-page .home-overview:before{background:url('/has/assets/hero-lax-night-v1.webp') right center/auto 100% no-repeat,#edf1fa}
+.home-page .home-overview:before{background:url('/has/assets/hero-lax-night-v2.webp') right center/auto 100% no-repeat,#edf1fa}
 .home-page .home-overview .hero-caption{color:#fff}
-@media(max-width:760px){.home-page .home-overview:before{background:linear-gradient(90deg,#edf1faf2,#edf1fac7 55%,#edf1fa30),url('/has/assets/hero-lax-night-mobile-v1.webp') 70% center/cover no-repeat,#0f1d3d}}
+@media(max-width:760px){.home-page .home-overview:before{background:linear-gradient(90deg,#edf1faf2,#edf1fac7 55%,#edf1fa30),url('/has/assets/hero-lax-night-mobile-v2.webp') 70% center/cover no-repeat,#0f1d3d}}
