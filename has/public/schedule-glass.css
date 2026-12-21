@@ -36,8 +36,6 @@ body[data-workspace-page=schedule].workspace-glass{background:linear-gradient(18
 /* Today: one blue outline from the header to the last row */
 .workspace-glass .schedule-shell .schedule-mobile-ribbon-frame .team-week-table thead th.team-week-today{box-shadow:none!important;border:0}
 .schedule-shell .schedule-mobile-ribbon-frame .team-week-table thead th.team-week-today:after{content:"";position:absolute;inset:20px 0 0;border:2px solid #2f63d8;border-bottom:0;border-radius:10px 10px 0 0;background:#2f63d80d;pointer-events:none}
-/* No pulling past the first or last day (it left an empty area beside the names). */
-.schedule-shell .team-week-scroll{overscroll-behavior-x:none}
 .team-week-table thead th.team-week-today>span:not([class]),.schedule-shell .team-week-table thead th.team-week-today small{color:#2f63d8!important;text-shadow:none!important}
 .workspace-glass .schedule-shell .team-week-table tbody td.team-week-current-day{background:#2f63d80d;box-shadow:inset 2px 0 #2f63d8,inset -2px 0 #2f63d8;border:0}
 .workspace-glass .schedule-shell .team-week-table tbody tr:last-child td.team-week-current-day{border-radius:0 0 10px 10px;box-shadow:inset 2px 0 #2f63d8,inset -2px 0 #2f63d8,inset 0 -2px #2f63d8}

@@ -15,3 +15,16 @@ input,select,textarea{background:#fff;color:#21304e;border-color:#d2d8e5;color-s
 .error{color:#b62c48}.text-button{color:#1b418d}
 
 .employee-picker #employee-name{display:block;min-height:76px;box-sizing:border-box;padding:33px 18px 13px 67px;font-size:17px;font-weight:700;line-height:1.5;color:#f5f7fa;overflow-wrap:anywhere}
+
+/* Attendance form: light fields (dark text on the old dark boxes could not be read). */
+[data-workspace-page=attendance-request] .employee-picker,[data-workspace-page=attendance-request] .date-picker,[data-workspace-page=attendance-request] .arrival-card,[data-workspace-page=attendance-request] .panel:not(.sick-theme) .employee-picker,[data-workspace-page=attendance-request] .sick-theme .employee-picker{background:#fff;border-color:#d9e3f0;box-shadow:0 2px 10px #1d3c6a12}
+[data-workspace-page=attendance-request] .employee-picker #employee-name,[data-workspace-page=attendance-request] .date-picker #date,[data-workspace-page=attendance-request] .arrival-heading label{color:#16243a}
+[data-workspace-page=attendance-request] .employee-kicker{color:#5b6e8c}
+[data-workspace-page=attendance-request] .panel:not(.sick-theme) .employee-icon,[data-workspace-page=attendance-request] .arrival-clock svg{stroke:#e5a800}
+[data-workspace-page=attendance-request] .arrival-clock{background:#ffca3722;border-color:#ffca3700;box-shadow:none}
+[data-workspace-page=attendance-request] .arrival-card .arrival-value{background:#f4f7fc;border-color:#d9e3f0;box-shadow:none}
+[data-workspace-page=attendance-request] .arrival-card #time-display{color:#14233d}[data-workspace-page=attendance-request] .arrival-card #time-display small{color:#5b6e8c}
+[data-workspace-page=attendance-request] .arrival-card #arrival-slider{background:linear-gradient(to right,#ffd13a var(--arrival-progress,41.8%),#dde5f1 var(--arrival-progress,41.8%))}
+[data-workspace-page=attendance-request] .arrival-card .range-labels{color:#5b6e8c}
+[data-workspace-page=attendance-request] .sick-theme #reason{background:#fff;border-color:#d9e3f0;color:#16243a}[data-workspace-page=attendance-request] .sick-theme .reason-icon{background:#eef4fd;color:#5b6e8c}
+[data-workspace-page=attendance-request] #reason::placeholder,[data-workspace-page=attendance-request] #note::placeholder{color:#8a97ab}
