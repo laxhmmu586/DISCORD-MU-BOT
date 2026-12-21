@@ -12,7 +12,7 @@ private enum BoxLook {
     static let page = Color.css(0x020c1b)
 
     static func arial(_ size: CGFloat, bold: Bool = false) -> Font {
-        .custom(bold ? "Arial-BoldMT" : "ArialMT", size: size)
+        .custom(bold ? "Arial-BoldMT" : "ArialMT", fixedSize: size)
     }
 
     /// CSS linear-gradient angle (deg) as SwiftUI start / end points.

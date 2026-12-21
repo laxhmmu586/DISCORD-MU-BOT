@@ -1902,8 +1902,7 @@ private struct BriefingReferenceRow: View {
         model.direction == "departure"
             ? [("membership", "Membership", "person.text.rectangle", 0x2563c9), ("important", "Important Info", "info.circle", 0xe08a1e),
                ("price", "Price", "tag", 0x2e9a5e)]
-            : [("contacts", "Contact Info", "phone", 0x2563c9), ("instructions", "Instructions", "doc.text", 0x7a4fd0),
-               ("lostfound", "Lost and Found", "suitcase", 0xe08a1e)]
+            : [("contacts", "Contact Info", "phone", 0x2563c9)]
     }
 
     var body: some View {
@@ -1911,20 +1910,21 @@ private struct BriefingReferenceRow: View {
             HStack(spacing: 8) {
                 ForEach(items, id: \.key) { item in
                     Button { model.openDialog(item.key) } label: {
-                        HStack(spacing: 4) {
+                        // The glass pill of the Schedule page (schedPill / schedGlass).
+                        HStack(spacing: 5) {
                             Image(systemName: item.icon)
-                                .font(.system(size: 13, weight: .medium))
+                                .font(.system(size: 13, weight: .semibold))
                                 .foregroundColor(Color.css(item.color))
                                 .frame(width: 16, height: 16)
                             Text(item.title)
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .tracking(-0.1)
-                                .foregroundColor(Color.css(0x24365a))
+                                .font(SchedStyle.font(13, .semibold))
+                                .foregroundColor(SchedStyle.heading)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.85)
                         }
-                        .padding(.horizontal, 4)
-                        .briefingChip()
+                        .padding(.horizontal, 8)
+                        .frame(maxWidth: .infinity, minHeight: 38, maxHeight: 38)
+                        .schedGlass(radius: 19, opacity: 0.7)
                     }
                     .buttonStyle(.plain)
                 }

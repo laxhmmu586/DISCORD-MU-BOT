@@ -122,7 +122,7 @@ enum BaggageGuide {
 // MARK: Helpers (service-common.js)
 
 private func bagArial(_ size: CGFloat, bold: Bool = false) -> Font {
-    .custom(bold ? "Arial-BoldMT" : "ArialMT", size: size)
+    .custom(bold ? "Arial-BoldMT" : "ArialMT", fixedSize: size)
 }
 
 private func bagAlpha(_ byte: UInt8) -> Double { Double(byte) / 255 }
