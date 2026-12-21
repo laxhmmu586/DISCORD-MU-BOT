@@ -2133,7 +2133,7 @@ struct SchedHeader: View {
                 .frame(width: 110, height: 40, alignment: .leading)
             Spacer(minLength: 8)
             HStack(spacing: 12) {
-                // The notification panel and the account menu are the web page's.
+                // The notification panel is the web page's; the account menu is native.
                 Button { nav.showWebVersion() } label: {
                     SchedImage(url: schedURL("/has/assets/notification-bell-blue-v1.webp"))
                         .frame(width: 26, height: 29)
@@ -2142,9 +2142,7 @@ struct SchedHeader: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Notifications")
-                Button { nav.showWebVersion() } label: { avatar }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Open account menu")
+                AccountMenu(nav: nav) { avatar }
             }
         }
         .frame(height: 60)

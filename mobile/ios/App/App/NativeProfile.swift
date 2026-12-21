@@ -197,13 +197,11 @@ private struct ProfileHeader: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Notifications")
-                Button { nav.showWebVersion() } label: {
+                AccountMenu(nav: nav) {
                     ProfileAvatar(model: model, size: 40, border: 2)
                         .padding(2)
                         .schedGlass(radius: 23, opacity: 0.6)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Open account menu")
             }
         }
         .frame(height: 60)
@@ -553,12 +551,13 @@ final class AccountAvatarStore: ObservableObject {
 }
 
 /// The round account photo in a glass ring (SchedHeader's), 60 pt tall row, 14 pt from the right.
+/// Tapping it opens the account menu (Profile, Change Password, Notifications, Log Out).
 struct AccountAvatarButton: View {
     @ObservedObject var nav: WebNavigator
     @ObservedObject private var store = AccountAvatarStore.shared
 
     var body: some View {
-        Button { nav.load(path: "/profile") } label: {
+        AccountMenu(nav: nav) {
             ZStack {
                 Circle().fill(LinearGradient(colors: [.css(0xfafbfe), .css(0xcbd7f0)], startPoint: .topLeading, endPoint: .bottomTrailing))
                 if let picture = store.avatar, let url = schedURL(picture) {
@@ -575,8 +574,148 @@ struct AccountAvatarButton: View {
             .padding(2)
             .schedGlass(radius: 23, opacity: 0.6)
         }
+    }
+}
+
+// MARK: - Account menu (the website's avatar menu, native)
+
+/// What the account menu opens: Change Password and the Log Out confirmation are shown once,
+/// at the app's root (`AccountActionsHost`), whichever page's menu asked for them.
+@MainActor
+final class AccountActions: ObservableObject {
+    static let shared = AccountActions()
+    @Published var changingPassword = false
+    @Published var confirmingSignOut = false
+
+    /// iPhone Settings → MUFC (Notifications are switched there).
+    func openNotificationSettings() {
+        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+    }
+}
+
+/// The website's account menu as a native menu on the account photo: who is signed in,
+/// Profile, Change Password, Notifications and Log Out (no web page is opened).
+struct AccountMenu<Content: View>: View {
+    @ObservedObject var nav: WebNavigator
+    @ObservedObject private var store = AccountAvatarStore.shared
+    private let content: Content
+
+    init(nav: WebNavigator, @ViewBuilder label: () -> Content) {
+        self.nav = nav
+        self.content = label()
+    }
+
+    var body: some View {
+        Menu {
+            if !store.name.isEmpty {
+                Section("Logged in as " + store.name) {}
+            }
+            Button { nav.load(path: "/profile") } label: { Label("Profile", systemImage: "person.crop.circle") }
+            Button { AccountActions.shared.changingPassword = true } label: { Label("Change Password", systemImage: "key") }
+            Button { AccountActions.shared.openNotificationSettings() } label: { Label("Notifications", systemImage: "bell") }
+            Button(role: .destructive) { AccountActions.shared.confirmingSignOut = true } label: {
+                Label("Log Out", systemImage: "rectangle.portrait.and.arrow.right")
+            }
+        } label: {
+            content
+        }
         .buttonStyle(.plain)
-        .accessibilityLabel("Open profile")
+        .accessibilityLabel("Open account menu")
         .task { await store.load() }
+    }
+}
+
+/// Shows Change Password and the Log Out confirmation for every page's account menu.
+struct AccountActionsHost: ViewModifier {
+    @ObservedObject var nav: WebNavigator
+    @ObservedObject private var actions = AccountActions.shared
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: $actions.changingPassword) { ChangePasswordSheet(nav: nav) }
+            .alert("Log out of MUFC?", isPresented: $actions.confirmingSignOut) {
+                Button("Cancel", role: .cancel) {}
+                Button("Log Out", role: .destructive) { nav.signOut() }
+            }
+    }
+}
+
+/// The website's Change Password dialog: new password twice; after the change the app signs out.
+private struct ChangePasswordSheet: View {
+    @ObservedObject var nav: WebNavigator
+    @Environment(\.dismiss) private var dismiss
+    @State private var password = ""
+    @State private var confirm = ""
+    @State private var status = ""
+    @State private var saving = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Change Password").font(.system(size: 20, weight: .bold)).foregroundColor(.css(0x172645))
+                Spacer()
+                Button { dismiss() } label: {
+                    Text("×").font(.system(size: 24, weight: .semibold)).foregroundColor(.css(0x3a4f7a)).frame(width: 36, height: 36)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close")
+                .disabled(saving)
+            }
+            field("New password", $password)
+            field("Confirm password", $confirm)
+            Text("After the change you will be signed out. Sign in again with the new password.")
+                .font(.system(size: 13)).foregroundColor(.css(0x4f6083))
+                .fixedSize(horizontal: false, vertical: true)
+            if !status.isEmpty {
+                Text(status).font(.system(size: 13, weight: .semibold)).foregroundColor(.css(0xc0392b))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Button { save() } label: {
+                Text(saving ? "Saving…" : "Save password")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.css(0x214fac)))
+            }
+            .buttonStyle(.plain)
+            .disabled(saving)
+            Spacer(minLength: 0)
+        }
+        .padding(20)
+        .background(Color.css(0xf3f6fc).ignoresSafeArea())
+        .environment(\.colorScheme, .light)
+        .interactiveDismissDisabled(saving)
+        .presentationDetents([.medium, .large])
+    }
+
+    private func field(_ title: String, _ text: Binding<String>) -> some View {
+        SecureField(title, text: text)
+            .textContentType(.newPassword)
+            .font(.system(size: 17))
+            .foregroundColor(.css(0x1e2c48))
+            .padding(.horizontal, 12)
+            .frame(minHeight: 46)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.css(0xd3d9e6)))
+            .disabled(saving)
+    }
+
+    private func save() {
+        guard !saving else { return }
+        guard password.count >= 6 else { status = "Password should be at least 6 characters."; return }
+        guard password == confirm else { status = "Passwords do not match."; return }
+        saving = true
+        status = ""
+        Task {
+            do {
+                try await NativeAuth.shared.changePassword(password)
+                saving = false
+                dismiss()
+                nav.signOut()
+            } catch {
+                status = error.localizedDescription
+                saving = false
+            }
+        }
     }
 }

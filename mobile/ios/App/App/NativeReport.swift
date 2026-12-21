@@ -1285,10 +1285,9 @@ struct NativeReportView: View {
                 }
                 .padding(18)
                 if model.profileAllowed { menuItem("PROFILE") { nav.load(path: "/profile") } }
-                // Password, notifications and logout run on the website's own account menu.
-                menuItem("CHANGE PASSWORD") { nav.showWebVersion() }
-                menuItem("Enable Notifications") { nav.showWebVersion() }
-                menuItem("LOGOUT") { nav.showWebVersion() }
+                menuItem("CHANGE PASSWORD") { AccountActions.shared.changingPassword = true }
+                menuItem("Notifications") { AccountActions.shared.openNotificationSettings() }
+                menuItem("LOGOUT") { AccountActions.shared.confirmingSignOut = true }
             }
             .frame(width: 270, alignment: .leading)
             .background(Color.css(0x020e18))

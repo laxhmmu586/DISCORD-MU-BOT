@@ -1,14 +1,15 @@
 import SwiftUI
 import QuickLook
 import UIKit
+import UniformTypeIdentifiers
 
 // MARK: - Native Read & Sign
 
 /// Read & Sign as it looks in the app (read-sign.css + portal-light / workspace-glass at phone
 /// width, plus the app's own rules: no "All memos" button, opens on "To sign"). Same calls as
 /// read-sign.js through people-api.js: GET /read-sign-api, GET /read-sign-api/:id, POST …/sign,
-/// …/recipients, …/completion, GET …/attachments/:file. Publishing a new memo and printing the
-/// register open the web version.
+/// …/recipients, …/completion, GET …/attachments/:file, and POST /read-sign-api to publish a new
+/// memo (ReadSignComposeSheet). Printing the register opens the web version.
 struct NativeReadSignView: View {
     @ObservedObject var nav: WebNavigator
     @StateObject private var model = ReadSignModel()
@@ -42,6 +43,7 @@ struct NativeReadSignView: View {
             .allowsHitTesting(false)
         }
         .environment(\.colorScheme, .light)
+        .sheet(isPresented: $model.composing) { ReadSignComposeSheet(model: model) }
         .onAppear { model.start(query: nav.nativeQuery) }
         .onDisappear { model.stop() }
     }
@@ -234,6 +236,10 @@ private final class ReadSignPad: ObservableObject {
 private final class ReadSignModel: ObservableObject {
     @Published var memos: [ReadSignMemo] = []
     @Published var canPublish = false
+    /// Recipient choices of the publisher (#memo-account options) and the default one.
+    @Published var publishOptions: [ReadSignPublishOption] = []
+    @Published var defaultPublishTarget = ""
+    @Published var composing = false
     @Published var subtitle = "Stay informed. Read, acknowledge and sign."
     @Published var loaded = false
     @Published var loadError: String?
@@ -355,6 +361,47 @@ private final class ReadSignModel: ObservableObject {
         if let main = object["mainAccount"] as? [String: Any] {
             subtitle = ReadSignMemo.string(main["station"]) + " / " + ReadSignMemo.string(main["account"]) + " · Read, acknowledge and sign."
         }
+        publishChoices(object)
+    }
+
+    static func accountJSON(_ station: String, _ account: String) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: [station, account]),
+              let text = String(data: data, encoding: .utf8) else { return "[\"\(station)\",\"\(account)\"]" }
+        return text
+    }
+
+    /// read-sign.js load(): the #memo-account options.
+    private func publishChoices(_ object: [String: Any]) {
+        let main = object["mainAccount"] as? [String: Any] ?? [:]
+        let mainStation = ReadSignMemo.string(main["station"]), mainAccount = ReadSignMemo.string(main["account"])
+        let all = (object["canSelectAccounts"] as? NSNumber)?.boolValue ?? false
+        var options: [ReadSignPublishOption] = all ? [ReadSignPublishOption(label: "All accounts", value: "ALL")] : []
+        var scopes = object["recipientAccounts"] as? [[String: Any]] ?? []
+        let isLaxMu = { (scope: [String: Any]) in ReadSignMemo.string(scope["station"]) == "LAX" && ReadSignMemo.string(scope["account"]) == "MU" }
+        if mainStation == "LAX" && mainAccount == "MU" && !scopes.contains(where: isLaxMu) { scopes.append(main) }
+        for scope in scopes {
+            let station = ReadSignMemo.string(scope["station"]), account = ReadSignMemo.string(scope["account"])
+            if isLaxMu(scope) { options.append(ReadSignPublishOption(label: "All LAX / MU (including Cross Account)", value: "LAX_MU_ALL")) }
+            options.append(ReadSignPublishOption(label: isLaxMu(scope) ? "Main Account LAX / MU" : station + " / " + account,
+                                                 value: Self.accountJSON(station, account)))
+        }
+        publishOptions = options
+        let preferred = all ? "ALL" : Self.accountJSON(mainStation, mainAccount)
+        defaultPublishTarget = options.contains(where: { $0.value == preferred }) ? preferred : (options.first?.value ?? preferred)
+    }
+
+    /// The publisher's Publish: POST /read-sign-api, then the new memo opens.
+    func publish(_ body: [String: Any]) async throws {
+        let response = try await NativeAPI.request("/read-sign-api", method: "POST", json: body).check(Self.fallback)
+        let id = ReadSignMemo.string(response.object["id"])
+        try await load()
+        if !id.isEmpty {
+            filter = "all"
+            expanded = true
+            pendingScroll = true
+            try await open(id)
+        }
+        status = "Published. Email reminders are queued; delivery status appears beside each employee in the register."
     }
 
     private func open(_ id: String) async throws {
@@ -582,6 +629,255 @@ private final class ReadSignModel: ObservableObject {
     }
 }
 
+// MARK: - New Read & Sign (read-sign.js publisher)
+
+/// A recipient choice of the publisher.
+private struct ReadSignPublishOption: Identifiable {
+    let label: String
+    let value: String
+    var id: String { value }
+}
+
+/// One attachment picked for a new memo.
+private struct ReadSignDraftFile: Identifiable {
+    let id = UUID()
+    let name: String
+    let type: String
+    let data: Data
+}
+
+/// The publisher: recipients, subject, memo #, deadline, message and up to five attachments
+/// (10 MB), then a review step, then POST /read-sign-api (same body as the web page).
+private struct ReadSignComposeSheet: View {
+    @ObservedObject var model: ReadSignModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var target = ""
+    @State private var subject = ""
+    @State private var memoNumber = ""
+    @State private var message = ""
+    @State private var deadline = Calendar.current.date(byAdding: .day, value: 7, to: Date()) ?? Date()
+    @State private var files: [ReadSignDraftFile] = []
+    @State private var picking = false
+    @State private var reviewing = false
+    @State private var busy = false
+    @State private var status = ""
+    @State private var requestId = UUID().uuidString.lowercased()
+
+    private static let allowedTypes: [UTType] = [.pdf, .png, .jpeg, .webP, .plainText,
+        UTType(filenameExtension: "docx") ?? .data, UTType(filenameExtension: "xlsx") ?? .data]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("New Read & Sign").font(ReadSignStyle.font(20, bold: true)).foregroundColor(ReadSignStyle.heading)
+                Spacer()
+                Button { if !busy { dismiss() } } label: {
+                    Text("×").font(.system(size: 24, weight: .semibold)).foregroundColor(ReadSignStyle.buttonText).frame(width: 36, height: 36)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close publisher")
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 16)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if reviewing { review } else { fields }
+                    if !status.isEmpty {
+                        Text(status).font(ReadSignStyle.font(13)).foregroundColor(ReadSignStyle.status)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(18)
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .background(ReadSignStyle.frame.ignoresSafeArea())
+        .environment(\.colorScheme, .light)
+        .interactiveDismissDisabled(busy)
+        .onAppear { if target.isEmpty { target = model.defaultPublishTarget } }
+        .fileImporter(isPresented: $picking, allowedContentTypes: Self.allowedTypes, allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result else { return }
+            add(urls)
+        }
+    }
+
+    private func label(_ text: String) -> some View {
+        Text(text).font(ReadSignStyle.font(13, bold: true)).foregroundColor(ReadSignStyle.text)
+    }
+
+    private func box<V: View>(_ content: V) -> some View {
+        content
+            .font(ReadSignStyle.font(16))
+            .foregroundColor(ReadSignStyle.inputText)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 44)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(ReadSignStyle.inputBorder))
+    }
+
+    private var targetLabel: String {
+        model.publishOptions.first { $0.value == target }?.label ?? "Main Account"
+    }
+
+    private var fields: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                label("Recipients")
+                Menu {
+                    ForEach(model.publishOptions) { option in
+                        Button(option.label) { target = option.value }
+                    }
+                } label: {
+                    box(HStack {
+                        Text(targetLabel).lineLimit(1)
+                        Spacer()
+                        Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold))
+                    })
+                }
+                Text("From: your employee account · To: the selected account scope")
+                    .font(ReadSignStyle.font(12)).foregroundColor(ReadSignStyle.muted)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                label("Subject")
+                box(TextField("What should everyone read and acknowledge?", text: limited($subject, 180)))
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                label("Memo #")
+                box(TextField("e.g. SOP-2026-018", text: limited($memoNumber, 100)))
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                label("Deadline · your local time")
+                DatePicker("Deadline", selection: $deadline, in: Date()..., displayedComponents: [.date, .hourAndMinute])
+                    .labelsHidden()
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                label("Message")
+                TextEditor(text: limited($message, 20000))
+                    .font(ReadSignStyle.font(16))
+                    .foregroundColor(ReadSignStyle.inputText)
+                    .frame(minHeight: 180)
+                    .padding(6)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(ReadSignStyle.inputBorder))
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                label("Attachments")
+                ForEach(files) { file in
+                    HStack {
+                        Text(file.name).font(ReadSignStyle.font(14)).foregroundColor(ReadSignStyle.text).lineLimit(1)
+                        Spacer()
+                        Button("Remove") { files.removeAll { $0.id == file.id }; status = "" }
+                            .font(ReadSignStyle.font(13, bold: true))
+                            .disabled(busy)
+                    }
+                }
+                Button("Add files") { picking = true }
+                    .buttonStyle(ReadSignButtonStyle(primary: false, padding: EdgeInsets(top: 9, leading: 12, bottom: 9, trailing: 12)))
+                    .disabled(busy || files.count >= 5)
+                Text("Up to 5 files · 10 MB total · PDF, images, TXT, Word or Excel")
+                    .font(ReadSignStyle.font(12)).foregroundColor(ReadSignStyle.muted)
+            }
+            Button("Review before publishing →") { startReview() }
+                .buttonStyle(ReadSignButtonStyle(primary: true, padding: EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)))
+                .disabled(busy)
+        }
+    }
+
+    private var reviewText: String {
+        "To: \(targetLabel)\nSubject: \(subject)\nMemo #: \(memoNumber.isEmpty ? "—" : memoNumber)\nDeadline: \(ReadSignDate.long(Self.iso.string(from: deadline)))\n\n\(message)\n\nAttachments: \(files.isEmpty ? "None" : files.map { $0.name }.joined(separator: ", "))"
+    }
+
+    private var review: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(reviewText)
+                .font(ReadSignStyle.font(14))
+                .foregroundColor(ReadSignStyle.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .rsGlass(radius: 14)
+            Text("Publishing will notify employees in the selected account scope and require their handwritten signature.")
+                .font(ReadSignStyle.font(12)).foregroundColor(ReadSignStyle.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Button("Back to edit") { reviewing = false; status = "" }
+                    .buttonStyle(ReadSignButtonStyle(primary: false, padding: EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)))
+                    .disabled(busy)
+                Button(busy ? "Publishing…" : "Publish & notify recipients") { publish() }
+                    .buttonStyle(ReadSignButtonStyle(primary: true, padding: EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)))
+                    .disabled(busy)
+            }
+        }
+    }
+
+    private func limited(_ text: Binding<String>, _ max: Int) -> Binding<String> {
+        Binding(get: { text.wrappedValue }, set: { text.wrappedValue = String($0.prefix(max)) })
+    }
+
+    private static let iso: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+
+    private func add(_ urls: [URL]) {
+        var next = files
+        for url in urls {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: url) else { status = "Could not read attachment."; return }
+            let name = url.lastPathComponent
+            if next.contains(where: { $0.name == name && $0.data.count == data.count }) { continue }
+            let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? (url.pathExtension.lowercased() == "txt" ? "text/plain" : "")
+            next.append(ReadSignDraftFile(name: name, type: type, data: data))
+        }
+        if next.count > 5 || next.reduce(0, { $0 + $1.data.count }) > 10 * 1024 * 1024 {
+            status = "Attach up to 5 files, totaling at most 10 MB."
+            return
+        }
+        files = next
+        status = ""
+    }
+
+    private func startReview() {
+        if subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { status = "Enter a subject."; return }
+        if message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { status = "Enter a message."; return }
+        if deadline <= Date() { status = "Choose a future deadline."; return }
+        if target.isEmpty { status = "Choose the recipients."; return }
+        status = ""
+        reviewing = true
+    }
+
+    private func publish() {
+        guard !busy else { return }
+        if deadline <= Date() { status = "Choose a future deadline."; reviewing = false; return }
+        let cross = target == "LAX_MU_ALL"
+        let body: [String: Any] = [
+            "requestId": requestId,
+            "targetAccount": cross ? ReadSignModel.accountJSON("LAX", "MU") : target,
+            "recipientMode": cross ? "all-memberships" : "main",
+            "subject": subject,
+            "memoNumber": memoNumber,
+            "body": message,
+            "deadline": Self.iso.string(from: deadline),
+            "attachments": files.map { ["name": $0.name, "type": $0.type, "data": $0.data.base64EncodedString()] }
+        ]
+        busy = true
+        status = ""
+        Task {
+            do {
+                try await model.publish(body)
+                requestId = UUID().uuidString.lowercased()
+                busy = false
+                dismiss()
+            } catch {
+                status = error.localizedDescription
+                busy = false
+            }
+        }
+    }
+}
+
 // MARK: - Header (MUFC logo, bell, account)
 
 private struct ReadSignHeader: View {
@@ -596,7 +892,7 @@ private struct ReadSignHeader: View {
             .frame(width: 100, height: 38, alignment: .leading)
             Spacer(minLength: 8)
             HStack(spacing: 10) {
-                // The notification panel and the account menu are the web page's.
+                // The notification panel is the web page's; the account menu is native.
                 Button { nav.showWebVersion() } label: {
                     AsyncImage(url: URL(string: AppScope.site + "/has/assets/notification-bell-blue-v1.webp")) { phase in
                         if let image = phase.image { image.resizable().scaledToFit() } else { Color.clear }
@@ -607,9 +903,7 @@ private struct ReadSignHeader: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Notifications")
-                Button { nav.showWebVersion() } label: { avatarButton }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Open account menu")
+                AccountMenu(nav: nav) { avatarButton }
             }
         }
         .frame(height: 64)
@@ -722,8 +1016,7 @@ private struct ReadSignContent: View {
             }
             Spacer(minLength: 0)
             if model.canPublish {
-                // The publisher (compose, attachments, preview) is the web page's.
-                Button("＋ New Read & Sign") { nav.showWebVersion() }
+                Button("＋ New Read & Sign") { model.composing = true }
                     .buttonStyle(ReadSignButtonStyle(primary: true, padding: EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10)))
             }
         }
