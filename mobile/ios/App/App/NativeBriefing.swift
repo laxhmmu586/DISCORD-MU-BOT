@@ -3164,10 +3164,20 @@ private struct BriefingDialogs: View {
                 }
             } else {
                 let full = model.quick == "gate"
+                let glass = !full && BriefingReferenceDialog.glassKeys.contains(key)
                 ZStack {
-                    (full ? Color.css(0xf7f9fd) : Color.css(0x14213d, 0.21))
+                    (full ? Color.css(0xf7f9fd) : glass ? Color.css(0x0c162a, 0.35) : Color.css(0x14213d, 0.21))
                         .ignoresSafeArea()
                         .onTapGesture { if !full { close() } }
+                    if glass {
+                        // Membership, Important Info and Price: the Schedule glass dialog.
+                        BriefingReferenceDialog(model: model, focus: focus, key: key, close: close)
+                            .environment(\.briefingGlass, true)
+                            .schedGlass(radius: 24, opacity: 0.85)
+                            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 24)
+                    } else {
                     BriefingReferenceDialog(model: model, focus: focus, key: key, close: close)
                         .background(Color.css(0xf7f9fd))
                         .clipShape(RoundedRectangle(cornerRadius: full ? 0 : 15, style: .continuous))
@@ -3175,6 +3185,7 @@ private struct BriefingDialogs: View {
                             .strokeBorder(full ? Color.clear : Color.css(0xd4dbea)))
                         .shadow(color: Color.css(0x192a4e, full ? 0 : 0.15), radius: 22, x: -6, y: 0)
                         .padding(full ? 0 : 8)
+                    }
                 }
             }
         }
@@ -3186,7 +3197,18 @@ private struct BriefingDialogs: View {
     }
 }
 
+private struct BriefingGlassKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    /// Set inside the glass reference dialogs (Membership, Important Info, Price).
+    var briefingGlass: Bool {
+        get { self[BriefingGlassKey.self] }
+        set { self[BriefingGlassKey.self] = newValue }
+    }
+}
+
 private struct BriefingReferenceDialog: View {
+    static let glassKeys: Set<String> = ["membership", "important", "price"]
+    @Environment(\.briefingGlass) private var glass
     @ObservedObject var model: BriefingModel
     var focus: FocusState<String?>.Binding
     let key: String
@@ -3207,6 +3229,12 @@ private struct BriefingReferenceDialog: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if glass {
+                SchedDialogTitle(title: title, close: close)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 20)
+                    .padding(.bottom, 8)
+            } else {
             HStack(spacing: 15) {
                 Text(title)
                     .font(BriefingStyle.arial(19, bold: true))
@@ -3217,10 +3245,11 @@ private struct BriefingReferenceDialog: View {
             .padding(14)
             .background(Color.white)
             .overlay(alignment: .bottom) { Color.css(0xe2e7f1).frame(height: 1) }
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 13) { content }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(13)
+                    .padding(glass ? 16 : 13)
             }
             .scrollDismissesKeyboard(.interactively)
             if editable { editor }
@@ -3343,11 +3372,26 @@ private struct BriefingReferenceDialog: View {
         }
         .padding(.vertical, 12)
         .padding(.horizontal, 20)
-        .background(Color.white)
-        .overlay(alignment: .top) { Color.css(0xe2e7f0).frame(height: 1) }
+        .background(glass ? Color.clear : Color.white)
+        .overlay(alignment: .top) { (glass ? Color.white.opacity(0.9) : Color.css(0xe2e7f0)).frame(height: 1) }
     }
 
+    @ViewBuilder
     private func editorLabel(_ text: String, dark: Bool) -> some View {
+        if glass {
+            if dark {
+                Text(text).font(SchedStyle.font(14, .semibold)).foregroundColor(.white)
+                    .padding(.horizontal, 16).frame(height: 36)
+                    .background(Capsule().fill(SchedStyle.blue))
+            } else {
+                Text(text).schedPill(height: 36)
+            }
+        } else {
+            plainEditorLabel(text, dark: dark)
+        }
+    }
+
+    private func plainEditorLabel(_ text: String, dark: Bool) -> some View {
         Text(text)
             .font(BriefingStyle.arial(13))
             .foregroundColor(dark ? .white : Color.css(0x1e3e7e))
@@ -3362,14 +3406,22 @@ private struct BriefingReferenceDialog: View {
 // MARK: Reference pieces
 
 private struct BriefingReferenceCard<Content: View>: View {
+    @Environment(\.briefingGlass) private var glass
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) { content() }
-            .padding(13)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 11).fill(Color.white))
-            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Color.css(0xe2e7f0)))
+        if glass {
+            VStack(alignment: .leading, spacing: 0) { content() }
+                .padding(15)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .schedGlass(radius: 18, opacity: 0.7)
+        } else {
+            VStack(alignment: .leading, spacing: 0) { content() }
+                .padding(13)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 11).fill(Color.white))
+                .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Color.css(0xe2e7f0)))
+        }
     }
 }
 

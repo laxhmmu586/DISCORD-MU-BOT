@@ -587,6 +587,15 @@ struct SchedAssignment {
     let remark: String
     let approvedOff: Bool
 
+    /// A chip for the manager's duty picker.
+    init(code: String, color: String) {
+        self.code = code
+        self.color = color
+        displayLabel = ""
+        remark = ""
+        approvedOff = false
+    }
+
     init(_ json: ReportJSON) {
         code = json["code"]?.textOrEmpty ?? ""
         color = json["color"]?.textOrEmpty ?? ""
@@ -603,8 +612,11 @@ struct SchedDay {
     let assignments: [String: SchedAssignment]
     let planned: Double?
     let budget: Double?
+    /// Sent back with a change so the server can refuse an edit made on an old copy of the day.
+    let revision: Any
 
     init(_ json: ReportJSON) {
+        if case .number(let raw)? = json["revision"] { revision = Int(raw) ?? Double(raw) ?? raw } else { revision = json["revision"]?.textOrEmpty ?? "" }
         date = json["date"]?.textOrEmpty ?? ""
         labels = (json["labels"]?.list ?? []).map { $0.textOrEmpty }.filter { !$0.isEmpty }
         dateColor = json["dateColor"]?.textOrEmpty ?? ""
@@ -944,6 +956,13 @@ enum SchedSummary {
 
 enum SchedDialog: Equatable {
     case requests, compose, requestOff, timesheet, attendance, rejection, offApproval, remark, rules, announcement, noticeEdit, reminder
+}
+
+struct SchedDutyChoice: Hashable {
+    let code: String?
+    let label: String
+    let color: String
+    let override: String?
 }
 
 struct SchedMenuState: Equatable {
@@ -1323,6 +1342,52 @@ final class ScheduleModel: ObservableObject {
         guard let data = data else { return false }
         guard let a = data.day(date)?.assignments[data.employeeId] else { return true }
         return a.code == "X"
+    }
+
+    /// The manager's duty choices, as the web's cell menu (openMenu in schedule.js):
+    /// every role but EK/TK, C also in red, "not scheduled", then X and A in red.
+    var dutyChoices: [SchedDutyChoice] {
+        guard let data = data else { return [] }
+        var list: [SchedDutyChoice] = []
+        for (code, label) in data.roles where !["EK", "TK"].contains(code) {
+            let red = ["C", "X", "A"].contains(code)
+            let base = data.colors[code] ?? "#eeeeee"
+            let color = red && base.lowercased() == "#ff0000" ? (["C": "#00ff00", "X": "#ffffff", "A": "#4f6200"][code] ?? base) : base
+            list.append(SchedDutyChoice(code: code, label: label, color: color, override: red ? color : nil))
+            if code == "C" { list.append(SchedDutyChoice(code: code, label: label + " (red)", color: "#ff0000", override: "#ff0000")) }
+        }
+        list.append(SchedDutyChoice(code: nil, label: "Not scheduled", color: "", override: nil))
+        for code in ["X", "A"] {
+            if let label = data.roles.first(where: { $0.0 == code })?.1 {
+                list.append(SchedDutyChoice(code: code, label: label + " (red)", color: "#ff0000", override: "#ff0000"))
+            }
+        }
+        return list
+    }
+
+    /// Saves one duty from the picker (saveDuty in schedule.js).
+    func saveDuty(employeeId: String, date: String, choice: SchedDutyChoice) {
+        menu = nil
+        guard let data = data, let day = data.day(date), !busy else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                if let code = choice.code {
+                    let old = day.assignments[employeeId]
+                    let color = choice.override ?? (old?.code == code ? old!.color : (data.colors[code] ?? "#eeeeee"))
+                    _ = try await api("", body: ["date": date, "revision": day.revision, "employeeId": employeeId, "code": code, "color": color])
+                } else {
+                    _ = try await api("/paste", body: ["changes": [["date": date, "employeeId": employeeId, "code": NSNull()]],
+                                                         "revisions": [date: day.revision]])
+                }
+                await load(quiet: true)
+                status = choice.code == nil ? "Duty cleared." : "Duty saved."
+            } catch {
+                await load(quiet: true)
+                if !signedOut(error) { status = error.localizedDescription }
+            }
+        }
     }
 
     func tapOwnCell(_ date: String, anchor: CGRect) {
@@ -2386,7 +2451,13 @@ struct SchedTable: View {
                 }
                 .padding(.bottom, 6)
                 .background(GeometryReader { proxy in
-                    Color.clear.preference(key: SchedGridOffsetKey.self, value: -proxy.frame(in: .named("schedGrid")).minX)
+                    // Read the scroll position here as well as through the preference: the
+                    // preference alone did not reach the title on some phones.
+                    let offset = -proxy.frame(in: .named("schedGrid")).minX
+                    Color.clear
+                        .preference(key: SchedGridOffsetKey.self, value: offset)
+                        .onAppear { showMonth(at: offset) }
+                        .onChange(of: offset) { showMonth(at: $0) }
                 })
                 .overlay(alignment: .topLeading) {
                     if let index = todayIndex {
@@ -2402,13 +2473,7 @@ struct SchedTable: View {
                 }
             }
             .coordinateSpace(name: "schedGrid")
-            .onPreferenceChange(SchedGridOffsetKey.self) { offset in
-                // The first column in view decides the month, like the web's phone view.
-                guard !dates.isEmpty else { return }
-                let index = min(dates.count - 1, max(0, Int((offset + 0.5) / dayWidth)))
-                let month = String(dates[index].prefix(7))
-                if model.visibleMonth != month { model.visibleMonth = month }
-            }
+            .onPreferenceChange(SchedGridOffsetKey.self) { showMonth(at: $0) }
         }
         .padding(.vertical, 4)
         .schedGlass(radius: 20)
@@ -2443,6 +2508,15 @@ struct SchedTable: View {
         .padding(.leading, 8)
         .padding(.trailing, 2)
         .accessibilityElement(children: .combine)
+    }
+
+    /// The first column in view decides the month in the title, like the web's phone view.
+    private func showMonth(at offset: CGFloat) {
+        let dates = model.dates
+        guard !dates.isEmpty, dayWidth > 0 else { return }
+        let index = min(dates.count - 1, max(0, Int((offset + 0.5) / dayWidth)))
+        let month = String(dates[index].prefix(7))
+        if model.visibleMonth != month { DispatchQueue.main.async { model.visibleMonth = month } }
     }
 
     private func dayHead(_ date: String) -> some View {
@@ -2696,9 +2770,10 @@ struct SchedRequestMenu: View {
             let choices = managing ? [] : model.menuChoices(menu.date)
             let marker = model.markers[me + "|" + menu.date]
             let remark = (model.data?.day(menu.date)?.assignments[me]?.remark ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let width: CGFloat = 210
-            let rowsCount = (managing ? 1 : 0) + choices.count + (marker == nil ? 0 : 1) + (remark.isEmpty ? 0 : 1)
-            let height = CGFloat(rowsCount) * 44 + 40
+            let duties = managing ? model.dutyChoices : []
+            let width: CGFloat = managing ? 5 * 48 + 20 : 210
+            let rowsCount = choices.count + (marker == nil ? 0 : 1) + (remark.isEmpty ? 0 : 1)
+            let height = CGFloat(rowsCount) * 44 + 40 + CGFloat((duties.count + 4) / 5) * 44
             let below = menu.anchor.maxY + 6 + height < size.height - 90
             let x = min(max(12, menu.anchor.midX - width / 2), size.width - width - 12)
             let y = below ? menu.anchor.maxY + 6 : max(12, menu.anchor.minY - height - 6)
@@ -2711,10 +2786,30 @@ struct SchedRequestMenu: View {
                         .font(SchedStyle.font(12, .semibold)).foregroundColor(SchedStyle.muted)
                         .padding(.horizontal, 14).frame(height: 36)
                     if managing {
-                        row("Edit duty", "square.and.pencil") {
-                            model.menu = nil
-                            nav.showWebVersion()
+                        // The duty picker, as on the web: tap a letter to save it.
+                        LazyVGrid(columns: Array(repeating: GridItem(.fixed(44), spacing: 4), count: 5), spacing: 6) {
+                            ForEach(duties, id: \.self) { choice in
+                                Button { model.saveDuty(employeeId: me, date: menu.date, choice: choice) } label: {
+                                    Group {
+                                        if let code = choice.code {
+                                            SchedChip(assignment: SchedAssignment(code: code, color: choice.color))
+                                        } else {
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.css(0xf3f6fa))
+                                                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.white.opacity(0.85), lineWidth: 1))
+                                                .frame(width: 33, height: 30)
+                                                .overlay(Text("—").font(SchedStyle.font(15, .medium)).foregroundColor(.css(0x8ba0bb)))
+                                        }
+                                    }
+                                    .frame(width: 44, height: 38)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(model.busy)
+                                .accessibilityLabel((choice.code ?? "—") + " · " + choice.label)
+                            }
                         }
+                        .padding(.horizontal, 10)
+                        .padding(.bottom, 8)
                     }
                     if let marker = marker {
                         row("Pending: " + (schedMarkerLabels[marker.type] ?? schedRequestTitle(marker)), "clock") { model.showInbox(marker.id) }

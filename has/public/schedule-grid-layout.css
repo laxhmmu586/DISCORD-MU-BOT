@@ -296,3 +296,5 @@ body.workspace-glass.profile-page[data-workspace-page=schedule] .sidebar-scrim{d
 
 /* Add/Edit: the same size as the other toolbar buttons. */
 @media(min-width:601px){.schedule-shell .schedule-toolbar #schedule-add-edit-tab{min-width:0;min-height:32px;height:auto;align-self:stretch;padding:6px 9px;gap:6px;font-size:11px;border-color:#e2e3e6}}
+/* The selection band is a span inside the team heading: keep the heading's own span rules (sticky label, min-height) off it, or selecting a cell makes the team rows taller. */
+.schedule-shell #schedule-table .team-heading .selection-gap-fill{position:absolute!important;display:block!important;top:0!important;bottom:0!important;min-height:0!important;margin:0!important;padding:0!important;background:#8b5cf62b!important;z-index:0!important}
