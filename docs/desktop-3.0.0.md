@@ -38,9 +38,9 @@ Every hotfix is applied to the bundled 3.0.0 web files, so `scripts/desktop-3.0.
 
 | Sequence | ID | Signed | Manifest expires | Uploaded | Changes |
 | --- | --- | --- | --- | --- | --- |
-| 2 | `3.0.0-1-flight-card-standby-columns` | 2026-12-21 | 2027-03-24 | not yet (2026-12-21) | Select Your Flight: "Arrival Time Record" and "Gate Lead Control Sheet" buttons removed (`flights.html` no longer loads `flight-briefing.js`). Forms, STANDBY LIST: Name 35 %, Ticket number 25 %, Class 8 %, Time 9 %, Remarks the rest; still one A4 page. |
+| 2 | `3.0.0-1-flight-card-standby-columns` | 2026-12-21 | 2027-03-24 | 2026-12-21 22:32 UTC | Select Your Flight: "Arrival Time Record" and "Gate Lead Control Sheet" buttons removed (`flights.html` no longer loads `flight-briefing.js`). Forms, STANDBY LIST: Name 35 %, Ticket number 25 %, Class 8 %, Time 9 %, Remarks the rest; still one A4 page. |
 
-Until the upload, /desktop-updates/stable/3.0.0/manifest.json returns 404 and clients stay on the bundled 3.0.0. Sequence 1 was only signed locally as a test; after sequence 2 is uploaded the next one is 3.
+Sequence 1 was only signed locally as a test and never uploaded; the next one is 3.
 
 Next hotfix: extract the installed 3.0.0 `resources/app.asar`, add the edit to `hotfix.cjs` and give it a new `ID`, then
 
