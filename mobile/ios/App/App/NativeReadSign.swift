@@ -784,7 +784,7 @@ private struct ReadSignComposeSheet: View {
     }
 
     private var reviewText: String {
-        "To: \(targetLabel)\nSubject: \(subject)\nMemo #: \(memoNumber.isEmpty ? "—" : memoNumber)\nDeadline: \(ReadSignMemo.long(Self.iso.string(from: deadline)))\n\n\(message)\n\nAttachments: \(files.isEmpty ? "None" : files.map { $0.name }.joined(separator: ", "))"
+        "To: \(targetLabel)\nSubject: \(subject)\nMemo #: \(memoNumber.isEmpty ? "—" : memoNumber)\nDeadline: \(ReadSignDate.long(Self.iso.string(from: deadline)))\n\n\(message)\n\nAttachments: \(files.isEmpty ? "None" : files.map { $0.name }.joined(separator: ", "))"
     }
 
     private var review: some View {
