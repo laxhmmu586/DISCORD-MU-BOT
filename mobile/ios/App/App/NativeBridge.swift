@@ -332,7 +332,15 @@ enum NativeRoute {
     static func intercepts(_ url: URL) -> Bool {
         guard AppScope.isSite(url) else { return false }
         let target = url.path.lowercased()
-        return NativePage(path: target) != nil && webVersionPath != target && NativeAuth.shared.hasSession
+        return NativePage(path: target) != nil && webVersionPath != target && NativeAuth.shared.hasSession && !webOnly(url)
+    }
+
+    /// Damaged-baggage PIR reports stay on the web page for now (its 3D damage marking).
+    static func webOnly(_ url: URL) -> Bool {
+        let target = url.path.lowercased()
+        guard target == "/pir-form.html" || target == "/pir-form" else { return false }
+        let type = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "type" }?.value
+        return type?.uppercased() == "DPR"
     }
 }
 

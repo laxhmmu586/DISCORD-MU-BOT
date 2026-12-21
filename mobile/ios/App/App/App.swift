@@ -379,6 +379,10 @@ final class WebNavigator: ObservableObject {
     /// switch to it now and leave the web view empty.
     func nativeSessionReady() {
         guard nativePath == nil, NativePage(path: path) != nil, webVersionPath != path else { return }
+        if let url = webView?.url, NativeRoute.webOnly(url) { return }
+        if let url = webView?.url, url.path.lowercased() == path {
+            nativeQuery = Dictionary((URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
+        }
         nativePath = path
         pageHidesTabs = false
         updateInset()
@@ -1056,7 +1060,7 @@ struct FlightServiceIcon: Shape {
 /// Pages of the site that have a native SwiftUI version in the app.
 enum NativePage: Hashable {
     case flights, boarding, bab, transit240, missFlight, cbsForm
-    case briefing, schedule, readSign, lbs, baggage, report, box
+    case briefing, schedule, readSign, lbs, baggage, report, box, pirForm
 
     init?(path: String) {
         switch path {
@@ -1067,6 +1071,7 @@ enum NativePage: Hashable {
         case "/240.html", "/240": self = .transit240
         case "/contact-form.html", "/contact-form": self = .missFlight
         case "/cbs-form.html", "/cbs-form": self = .cbsForm
+        case "/pir-form.html", "/pir-form": self = .pirForm
         case "/read-sign.html", "/read-sign": self = .readSign
         case "/report.html", "/report", "/reports.html", "/reports": self = .report
         case "/baggage.html", "/baggage": self = .baggage
@@ -1098,6 +1103,7 @@ struct NativePageView: View {
         case .transit240: NativeTransit240View(nav: nav)
         case .missFlight: NativeMissFlightView(nav: nav)
         case .cbsForm: NativeCBSFormView(nav: nav)
+        case .pirForm: NativePIRFormView(nav: nav)
         case .briefing: NativeBriefingView(nav: nav)
         case .schedule: NativeScheduleView(nav: nav)
         case .readSign: NativeReadSignView(nav: nav)
