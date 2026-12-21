@@ -18,13 +18,12 @@ public struct CapacitorView: UIViewControllerRepresentable {
 enum AppScope {
     static let site = "https://www.mufcapp.net"
 
-    /// Pages that stay web/desktop only: the flight preparation dashboard
-    /// (/index.html, Operations Overview), the desktop-only Notes and DA pages, Checklist,
+    /// Pages that stay web/desktop only: the desktop-only Notes and DA pages, Checklist,
     /// and the pages that have no native version (removed from the app 2026-12-21):
     /// Emergency Boarding (scan2 / m-board2), Wrong Baggage, Lounge, Request, Feedback, Home,
     /// Attendance, My Approvals, HR, QA, Info, Contact, Uniform, Admin, HAS Form and PBB.
     static let excludedNames = [
-        "index", "notes", "da", "da-report", "has-checklist",
+        "notes", "da", "da-report", "has-checklist",
         "scan2", "m-board2", "wrong-baggage-form", "lounge", "request", "feedback", "home",
         "attendance", "attendance-request", "my-approvals", "hr", "qa", "info", "contact", "uniform",
         "admin", "has-form", "has-pbb", "has-pbb-dashboard", "pbb"
@@ -41,6 +40,12 @@ enum AppScope {
     static func isSite(_ url: URL?) -> Bool {
         guard let host = url?.host?.lowercased() else { return false }
         return host == "www.mufcapp.net" || host == "mufcapp.net"
+    }
+
+    /// Flight Control (/index.html): native only, the website does not serve it.
+    static func isDashboard(_ url: URL?) -> Bool {
+        guard let url = url, isSite(url) else { return false }
+        return ["/index.html", "/index"].contains(url.path.lowercased())
     }
 
     static func isExcluded(_ url: URL?) -> Bool {
@@ -227,7 +232,8 @@ final class AppScopePlugin: CAPPlugin, CAPBridgedPlugin {
             }
             return true
         }
-        guard AppScope.isExcluded(url) else { return nil }
+        // The dashboard is native only: without a sign-in in the app, Flights opens (and signs in).
+        guard AppScope.isExcluded(url) || AppScope.isDashboard(url) else { return nil }
         if mainFrame {
             DispatchQueue.main.async { [weak self] in
                 self?.bridge?.webView?.load(URLRequest(url: AppScope.homeURL))
@@ -324,6 +330,14 @@ final class MUFCDevice {
         request.setValue(nonce, forHTTPHeaderField: "X-MUFC-Nonce")
         request.setValue(signature, forHTTPHeaderField: "X-MUFC-Signature")
         return request
+    }
+
+    /// A signed event stream (text/event-stream) of the protected API.
+    func stream(url: URL, headers: [String: String]) async throws -> (URLSession.AsyncBytes, HTTPURLResponse) {
+        guard url.scheme == "https", url.host == api else { throw URLError(.unsupportedURL) }
+        let (bytes, response) = try await URLSession.shared.bytes(for: signedRequest(url: url, method: "GET", headers: headers, body: Data()))
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        return (bytes, http)
     }
 
     private func perform(_ request: URLRequest) async throws -> (HTTPURLResponse, Data) {

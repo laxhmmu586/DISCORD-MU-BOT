@@ -551,7 +551,7 @@ final class AccountAvatarStore: ObservableObject {
 }
 
 /// The round account photo in a glass ring (SchedHeader's), 60 pt tall row, 14 pt from the right.
-/// Tapping it opens the account menu (Profile, Change Password, Notifications, Log Out).
+/// Tapping it opens the account menu (Profile, Change Password, Read & Sign, Notifications, Log Out).
 struct AccountAvatarButton: View {
     @ObservedObject var nav: WebNavigator
     @ObservedObject private var store = AccountAvatarStore.shared
@@ -594,34 +594,105 @@ final class AccountActions: ObservableObject {
 }
 
 /// The website's account menu as a native menu on the account photo: who is signed in,
-/// Profile, Change Password, Notifications and Log Out (no web page is opened).
+/// Profile, Change Password, Read & Sign, Notifications and Log Out (no web page is opened).
+/// From iOS 16.4 it is the app's own list, so every name stays on one line whatever the
+/// iPhone's text size is (the system menu broke "Change Password" over two lines).
 struct AccountMenu<Content: View>: View {
     @ObservedObject var nav: WebNavigator
     @ObservedObject private var store = AccountAvatarStore.shared
     private let content: Content
+    @State private var isOpen = false
+    /// What was picked, run once the list has closed (it may show a sheet or an alert).
+    @State private var picked: (() -> Void)?
 
     init(nav: WebNavigator, @ViewBuilder label: () -> Content) {
         self.nav = nav
         self.content = label()
     }
 
+    private struct Entry: Identifiable {
+        let title: String
+        let icon: String
+        var destructive = false
+        let action: () -> Void
+        var id: String { title }
+    }
+
+    private var entries: [Entry] {
+        [
+            Entry(title: "Profile", icon: "person.crop.circle") { nav.load(path: "/profile") },
+            Entry(title: "Change Password", icon: "key") { AccountActions.shared.changingPassword = true },
+            Entry(title: "Read & Sign", icon: "signature") { nav.load(path: "/read-sign") },
+            Entry(title: "Notifications", icon: "bell") { AccountActions.shared.openNotificationSettings() },
+            Entry(title: "Log Out", icon: "rectangle.portrait.and.arrow.right", destructive: true) { AccountActions.shared.confirmingSignOut = true }
+        ]
+    }
+
     var body: some View {
-        Menu {
-            if !store.name.isEmpty {
-                Section("Logged in as " + store.name) {}
+        menu
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open account menu")
+            .task { await store.load() }
+    }
+
+    @ViewBuilder private var menu: some View {
+        if #available(iOS 16.4, *) {
+            Button { isOpen = true } label: { content }
+                .popover(isPresented: $isOpen, arrowEdge: .top) {
+                    list
+                        .presentationCompactAdaptation(.popover)
+                        .onDisappear {
+                            let action = picked
+                            picked = nil
+                            action?()
+                        }
+                }
+        } else {
+            Menu {
+                if !store.name.isEmpty {
+                    Section("Logged in as " + store.name) {}
+                }
+                ForEach(entries) { entry in
+                    Button(role: entry.destructive ? .destructive : nil, action: entry.action) { Label(entry.title, systemImage: entry.icon) }
+                }
+            } label: {
+                content
             }
-            Button { nav.load(path: "/profile") } label: { Label("Profile", systemImage: "person.crop.circle") }
-            Button { AccountActions.shared.changingPassword = true } label: { Label("Change Password", systemImage: "key") }
-            Button { AccountActions.shared.openNotificationSettings() } label: { Label("Notifications", systemImage: "bell") }
-            Button(role: .destructive) { AccountActions.shared.confirmingSignOut = true } label: {
-                Label("Log Out", systemImage: "rectangle.portrait.and.arrow.right")
-            }
-        } label: {
-            content
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Open account menu")
-        .task { await store.load() }
+    }
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !store.name.isEmpty {
+                Text("Logged in as " + store.name)
+                    .font(.system(size: 13))
+                    .foregroundColor(.css(0x6b7891))
+                    .lineLimit(1)
+                    .padding(.horizontal, 18)
+                    .padding(.top, 14)
+                    .padding(.bottom, 6)
+            }
+            ForEach(entries) { entry in
+                Button {
+                    picked = entry.action
+                    isOpen = false
+                } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: entry.icon).font(.system(size: 18)).frame(width: 26)
+                        Text(entry.title).font(.system(size: 17)).lineLimit(1).fixedSize()
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundColor(entry.destructive ? .css(0xd92d3a) : .css(0x172645))
+                    .padding(.horizontal, 18)
+                    .frame(height: 46)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.vertical, 6)
+        .frame(width: 250)
+        .environment(\.colorScheme, .light)
     }
 }
 

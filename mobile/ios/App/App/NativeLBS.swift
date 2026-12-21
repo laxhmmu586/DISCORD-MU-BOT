@@ -2266,6 +2266,8 @@ struct NativeLBSView: View {
         .onAppear {
             model.onSignedOut = { nav.nativeSignedOutLocally() }
             model.start()
+            // Flight Control's MISSING BAG tile opens the report (cbs.html?section=missing).
+            if nav.nativeQuery["section"] == "missing" { model.openTool(.missing) }
         }
         .onDisappear { model.stop(); nav.setPageHidesTabs(false) }
         .onChange(of: scenePhase) { phase in
