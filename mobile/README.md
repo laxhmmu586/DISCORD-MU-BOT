@@ -205,6 +205,7 @@ TestFlight → Internal Testing → 建组、加自己 → iPhone 装 TestFlight
 想重新看到首次登录的询问，要删掉 App 再从 TestFlight 装一次。
 
 ### 7. 提交审核要填的
+- **Support URL**：`https://www.mufcapp.net/support.html`（`public/public/support.html`；部署网站后生效）
 - **Privacy Policy URL**：`https://www.mufcapp.net/privacy.html`（本次已加，部署网站后生效）
 - **App Privacy（隐私标签）**：收集 → Contact Info（Name, Email）、Identifiers（User ID）、User Content（Photos, Other User Content）；全部「Linked to user」，用途「App Functionality」；**不用于追踪**。
 - **Category**：Business
@@ -238,7 +239,7 @@ Demo account for review (demo data only):
   Password: <REVIEW ACCOUNT PASSWORD>
 
 Native features beyond the website:
-- Native tab bar navigation (Flights, Briefing, Schedule, Read & Sign, LBS) built in SwiftUI; the status bar follows each screen.
+- Native tab bar navigation (Flights, Briefing, Scan, Schedule, LBS) built in SwiftUI; the status bar follows each screen.
 - Face ID / passcode app lock: content is hidden in the app switcher and Face ID is required on launch and when returning after 30 seconds.
 - Face ID sign-in: after the first email/password sign-in the user can enable Face ID login; credentials are stored only in the iOS Keychain with biometric access control.
 - Native push notifications (APNs) for schedule approvals and new Read & Sign memos; permission is requested on first sign-in.
