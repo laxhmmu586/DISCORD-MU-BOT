@@ -22,3 +22,10 @@ test('blocks writes and masks JSON for the review account',()=>{
  let passed=false;review.middleware({headers:{authorization:token('test@hm.com')},method:'POST',path:'/notification-api/device'},res,()=>{passed=true;});
  assert.ok(passed);
 });
+test('hides airline record dumps and titled passenger names',()=>{
+ const dump='PR: MU583/20DEC26\n 1. LIAN/FENGMR WA3\nPSPT-EN6380587/CHN/26SEP81/M/';
+ const out=review.mask({updateEvents:[{fields:[['Record - PNR',dump],['Color','WT White']]}],history:['Update | Record - PNR: '+dump],line:'pax LIAN/FENGMR LAX/PVG'},review.ALL_WORDS);
+ const text=JSON.stringify(out);
+ assert.ok(!text.includes('EN6380587'));assert.ok(!text.includes('LIAN/FENG'));assert.ok(text.includes('LAX/PVG'));
+ assert.equal(out.updateEvents[0].fields[1][1],'WT White');
+});

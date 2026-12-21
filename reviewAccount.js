@@ -21,10 +21,26 @@ function maskText(value){
  if(/^[\d\s+()./-]+$/.test(value))return value.replace(/\d(?=[\d\s+()./-]{4})/g,'•');
  return value.split(/(\s+)/).map(part=>/\s/.test(part)||!part?part:part[0]+'•'.repeat(Math.min(Math.max(part.length-1,2),6))).join('');
 }
+// Airline record dumps (PNR / ticket text) carry passports, birthdays and addresses: hide them whole.
+const RECORD_DUMP=/\b(?:PSPT|PAXLST|PASSPORT|FOID|DOCS|PNR RL|CRS RL|ETKT|TKNE|CTCE|CTCM|DEST ADDR|ORIG ADDR|DOB)\b/;
+// Passenger names as airlines write them: SURNAME/GIVENMR (a title at the end keeps route codes like LAX/PVG out).
+const PAX_NAME=/\b[A-Z][A-Z'-]+\/[A-Z][A-Z'-]*(?:MR|MRS|MS|MSTR|MISS)\b/g;
+function scrub(text,set){
+ if(typeof text!=='string'||!text)return text;
+ if(RECORD_DUMP.test(text))return '[Hidden for the demo account]';
+ let out=text.replace(EMAIL,'•••@•••').replace(PAX_NAME,m=>m[0]+'•••/•••');
+ // "Label: value | Label: value" history lines.
+ if(out.includes('|'))out=out.split('|').map(piece=>{const at=piece.indexOf(':');if(at<0)return piece;const label=piece.slice(0,at);return sensitive(label,set)?label+': '+maskText(piece.slice(at+1).trim()):piece;}).join('|');
+ return out;
+}
 function mask(value,set,inside=false){
- if(Array.isArray(value))return value.map(item=>mask(item,set,inside));
- if(value&&typeof value==='object'){const out={};for(const [k,v] of Object.entries(value)){const hide=inside||sensitive(k,set);out[k]=typeof v==='string'?(hide?maskText(v):v.replace(EMAIL,'•••@•••')):mask(v,set,hide);}return out;}
- if(typeof value==='string'&&inside)return maskText(value);
+ if(Array.isArray(value)){
+  // [label, value] pairs, as in case history fields.
+  if(value.length===2&&typeof value[0]==='string'&&typeof value[1]==='string'&&sensitive(value[0],set))return [value[0],RECORD_DUMP.test(value[1])?'[Hidden for the demo account]':maskText(value[1])];
+  return value.map(item=>mask(item,set,inside));
+ }
+ if(value&&typeof value==='object'){const out={};for(const [k,v] of Object.entries(value)){const hide=inside||sensitive(k,set);out[k]=typeof v==='string'?(hide?(RECORD_DUMP.test(v)?'[Hidden for the demo account]':maskText(v)):scrub(v,set)):mask(v,set,hide);}return out;}
+ if(typeof value==='string')return inside?maskText(value):scrub(value,set);
  return value;
 }
 function reviewer(req){
