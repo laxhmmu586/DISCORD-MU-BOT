@@ -15,24 +15,28 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 
 ## 原生页面进度 / 交接（换账号或换会话继续时先看这里）
 
-> 先 `git fetch` 并切到分支 `claude/project-thread-5ebjxi`，看这一节和 `git log`，不要重做已完成的页面。每做完一步就更新这一节并推送。
+> 先 `git fetch`，切到 main 并更新到最新，从 main 开新分支，看这一节和 `git log`，不要重做已完成的页面。每做完一步就更新这一节并推送。
 
 ### 分支和 PR
-- 工作分支：`claude/project-thread-5ebjxi`。PR #2035–#2044 已合并到 main（#2044：Schedule、Briefing、LBS）。继续前用 `gh pr list` 看有没有开着的 PR。
-- 每次推送到有 PR 的分支，GitHub Actions「iOS app (MUFC)」都会在云端 Mac 上自动编译检查（不需要自己的 Mac）：`gh run list --workflow ios-app.yml --branch claude/project-thread-5ebjxi`，失败时看 `gh run view <id> --log-failed | grep error:`。
+- 每项工作从最新的 main 开一个新分支（最近的：`claude/lbs-native-rest`、`claude/native-next`）。PR #2035–#2049 已合并到 main。继续前用 `gh pr list` 看有没有开着的 PR。
+- 每次推送到有 PR 的分支，GitHub Actions「iOS app (MUFC)」都会在云端 Mac 上自动编译检查（不需要自己的 Mac）：`gh run list --workflow ios-app.yml --branch <分支>`，失败时看 `gh run view <id> --log-failed | grep error:`。
 
 ### 原生页面（SwiftUI，代码在 `mobile/ios/App/App/`）
-- **已完成并接上路由**：Flights、登机扫描 Scan（build 103 真机确认能识别登机牌）、BAB、240、Miss FLT、CBS Form、Read & Sign、Report、Baggage、Schedule（`NativeSchedule.swift`，还没在真机上试过）、Briefing（`NativeBriefing.swift`，还没在真机上试过；不能编辑的员工看到的表是服务器给的 HTML，用小网页视图显示）。
+- **已完成并接上路由**：Flights、登机扫描 Scan（build 103 真机确认能识别登机牌）、BAB、BOX（`NativeBox.swift`，build 132 之后，还没在真机上试过）、240、Miss FLT、CBS Form、Read & Sign、Report、Baggage、Schedule（`NativeSchedule.swift`，还没在真机上试过）、Briefing（`NativeBriefing.swift`，还没在真机上试过；不能编辑的员工看到的表是服务器给的 HTML，用小网页视图显示）。
 - **LBS**（`NativeLBS.swift`，已接路由，还没在真机上试过）：Open / Closed Case 的 AHL/DPR、OHL、Unload 三组卡片、Case Progress、Current Stage / Resolution、Case Activity、Records、改旅客资料都是原生。Rush Bag、Add Baggage、Missing Bag Report、Email、Baggage Chart、Shipment 和改行李资料也是原生（`LBSTool`，build 122 之后，还没在真机上试过）；只有 Logout 打开网页版。Shipment 里来自 On-hand 的记录只能看，要在 On-hand 列表里改。
-- **其他还不是原生的页面**：BOX、Emergency Boarding、CBS 扫描、PIR 表单、Wrong Baggage、Lounge、Request、Feedback、Home、Profile、Attendance、My Approvals、HR、QA、Info、Contact、Uniform、Admin、HAS Form、PBB、登录页。
+- **其他还不是原生的页面**：Emergency Boarding、CBS 扫描、PIR 表单、Wrong Baggage、Lounge、Request、Feedback、Home、Profile、Attendance、My Approvals、HR、QA、Info、Contact、Uniform、Admin、HAS Form、PBB、登录页。
 
 ### 下一步
-- **TestFlight build 122（2026-12-20，main `04f4f4da`）** 包含下面全部内容。先在真机上试 Schedule（只有 lake@mu.com）、Briefing、LBS 和 Flights 的两个新按钮：这些只通过了云端编译，没有在真机上运行过。有问题先修这些。
+- **TestFlight build 132（2026-12-21，main `31a6fc0a`，PR #2046 和 #2049）**：Schedule 的修复（下面「build 122 之后」那些）、Come Late / Call Off 新表单、LBS 全部分区原生（只剩 Logout 打开网页版）。这些只通过了云端编译，没有在真机上运行过；先在真机上试 Schedule（只有 lake@mu.com）、Briefing、LBS 和 Flights 的两个新按钮，有问题先修这些。
+- TestFlight build 122（2026-12-20，main `04f4f4da`）：Schedule、Briefing、LBS 第一版原生。
 - 没做：下面「其他还不是原生的页面」。
 - 发版：`gh workflow run ios-app.yml --ref main -f version=1.0.0 -f upload=true`（构建号自动加 1）。
 - 网站（`has/public`）的 Schedule 改动已经部署。
 
-### build 122 之后（下一个 TestFlight 才有）
+### build 132 之后（下一个 TestFlight 才有）
+- BOX（Boarding Pass Box，`/box.html`）是原生的了（`NativeBox.swift`）：深色页面照 `public/public/box.css`，总数卡片、20 个 BN 一格的四列方格（INFANT 在左下，缺号红框，点一下变绿 = 已核对）、ADD DELETE / Restore Number、Boarding Pass Details、SY / BND 数字。接口和网页一样：GET /boarding-box（Refresh 和下拉 = refresh=1）、POST /boarding-box/confirm、POST /boarding-box/number、/boarding-box/live-stream 实时更新（断开时每 15 秒重新读）。登机扫描页的 BOX 按钮直接打开原生页。
+
+### build 122 之后（都在 build 132 里）
 - Schedule（原生）：名字和日期之间的空白去掉了（名字列顶部的 `Color.clear` 没设宽度，把整列撑宽）；Today 字在蓝框上方；app 从后台回来后图标不再消失（`SchedImages` 缓存被系统清空后不会重新下载）；日期只显示一次，点开是日历（`SchedDateField`）；Come Late 和 Call Off / Sick 的表单和网站一样（时间大字、滑杆、金色 / 粉色按钮）。
 - 网站的 Come Late / Call Off 表单改成浅色框（`request-light.css`），已部署。以前的浅色样子只加在 app 的网页外壳里。
 
