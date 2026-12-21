@@ -481,7 +481,7 @@ enum FaceIDLogin {
     static func takePending() -> (String, String)? { lock.lock(); defer { pending = nil; lock.unlock() }; return pending }
 
     /// Runs on mufcapp.net login pages: removes Google sign-in (Google blocks it
-    /// inside apps), adds the Face ID button and remembers the attempt.
+    /// inside apps) and remembers the attempt for the Face ID offer.
     static let loginScript = """
     (function () {
       if (!/^(www\\.)?mufcapp\\.net$/i.test(location.hostname) || !/^\\/(?:has-)?login(?:\\.html)?$/i.test(location.pathname)) return;
@@ -518,34 +518,7 @@ enum FaceIDLogin {
         form.addEventListener('submit', function () {
           if (email.value && password.value) call('stash', { email: email.value.trim(), password: password.value }).catch(function () {});
         }, true);
-        var busy = false;
-        function signIn() {
-          if (busy) return;
-          busy = true;
-          call('unlock').then(function (result) {
-            busy = false;
-            if (!result || !result.email) return;
-            email.value = result.email;
-            password.value = result.password;
-            email.dispatchEvent(new Event('input', { bubbles: true }));
-            password.dispatchEvent(new Event('input', { bubbles: true }));
-            if (form.requestSubmit) form.requestSubmit(); else form.submit();
-          }, function () { busy = false; });
-        }
-        call('status').then(function (state) {
-          if (!state || !state.saved || !state.biometry || document.querySelector('.mufc-faceid-button')) return;
-          var submit = form.querySelector('button[type="submit"]');
-          var button = document.createElement('button');
-          button.type = 'button';
-          button.className = (submit ? submit.className + ' ' : '') + 'mufc-faceid-button';
-          button.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9v1.5M15 9v1.5M12 9v4h-1M9.5 16c1.5 1 3.5 1 5 0"/></svg><span>' +
-            (state.biometry === 'Touch ID' ? 'Sign in with Touch ID' : 'Sign in with Face ID') + '</span>';
-          button.addEventListener('click', signIn);
-          (submit ? submit.parentNode.insertBefore(button, submit.nextSibling) : form.appendChild(button));
-          if (!state.autoPrompted) setTimeout(function () {
-            if (!document.hidden && /login/i.test(location.pathname)) { call('markAutoPrompted').catch(function () {}); signIn(); }
-          }, 700);
-        }).catch(function () {});
+        // Face ID sign-in is a button on the native login page (NativeLogin.swift).
       });
     })();
     """

@@ -28,6 +28,10 @@ struct CapacitorApp: App {
                         NativePageView(page: page, nav: nav)
                             .id(page)
                             .transition(.opacity)
+                    } else if let login = nav.loginKind {
+                        NativeLoginView(kind: login, nav: nav)
+                            .id(login == .mufc ? "login" : "has-login")
+                            .transition(.opacity)
                     }
                     if nav.showsTabs {
                         MUFCTabBar(nav: nav)
@@ -335,6 +339,15 @@ final class WebNavigator: ObservableObject {
 
     /// The page on screen: the native page, or the web page.
     var currentPath: String { nativePath ?? path }
+
+    /// The sign-in page on screen, drawn natively over the web login page.
+    var loginKind: LoginKind? { nativePath == nil ? LoginKind(path: path) : nil }
+
+    /// Runs a script in the web page (mufcapp.net only) and returns its result.
+    func evaluateOnPage(_ source: String) async -> Any? {
+        guard let webView = webView, AppScope.isSite(webView.url) else { return nil }
+        return try? await webView.evaluateJavaScript(source)
+    }
 
     var nativePage: NativePage? {
         guard let native = nativePath else { return nil }
