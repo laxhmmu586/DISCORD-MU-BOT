@@ -2911,9 +2911,11 @@ private struct BriefingRosterDrawer: View {
             .background(RoundedRectangle(cornerRadius: 7).fill(on ? Color.css(0xebf0f9) : Color.css(0xf4f7fc)))
             .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(on ? Color.css(0x204da7) : Color.css(0xe4e9f4)))
             .contentShape(Rectangle())
-            .onTapGesture { model.selectedPerson = person.id; model.rosterStatus = "" }
+            // The long press must be the inner gesture: an inner tap takes priority over an outer
+            // gesture, so with the tap inside, a long press only selected the person and never dragged.
             .modifier(BriefingDraggable(drag: drag, enabled: true, text: person.display, employeeId: person.id, fromField: nil,
                                         onDrop: { point in model.drop(drag, at: point) }))
+            .onTapGesture { model.selectedPerson = person.id; model.rosterStatus = "" }
             shift(person)
         }
     }

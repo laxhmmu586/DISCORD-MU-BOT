@@ -27,6 +27,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - **其他还不是原生的页面**：Emergency Boarding、CBS 扫描、Wrong Baggage、Lounge、Request、Feedback、Home、Attendance、My Approvals、HR、QA、Info、Contact、Uniform、Admin、HAS Form、PBB。
 
 ### 下一步
+- **Briefing Today's Team 拖人修复（PR 待合并，还没有新 build）**：长按侧栏里的人以前只会选中（变蓝框），不能拖到右边的 assignment。原因是名字行的点按手势在长按拖动手势里面，SwiftUI 让里面的点按优先，长按一直等不到。现在拖动手势在里面、点按在外面：快点一下仍然是选中，按住 0.28 秒再移动就是拖动。合并后要发一个新 build 在真机上试。
 - **TestFlight build 159（2026-12-21，main `cf44b8e2`，PR #2065、#2066）**：Schedule 打开更快、锁屏 30 秒规则、Flights 和 LBS 右上角头像，加上 build 152 的全部内容。还没在真机上试过。
 - TestFlight build 157（main，PR #2065）：只有 Schedule 速度和锁屏规则。
 - TestFlight build 152（2026-12-21，main `c35c2f4b`，PR #2063）：Face ID 锁屏改成 Lake Horizon 样式，加上 build 149 的全部内容。还没在真机上试过。
