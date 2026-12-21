@@ -36,7 +36,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - LBS：Logout 去掉了（侧栏本来已经没有这个按钮，删了没用的 `openWeb`）。
   - 还会打开网页版的：铃铛（通知面板）、Schedule 经理的 Add/Edit、Read & Sign 的 Print / Save PDF。
 - **编辑权限（服务器 `has/public/employee-permissions.js`）**：Briefing 编辑只给 Business Manager、Supervisor、Lead；Schedule 编辑只给 Business Manager、Supervisor（用户 2026-12-21 要求）。管理员在权限页给个人单独开或关的设置仍然优先。
-- **TestFlight build 167（2026-12-21，main `b058580`，PR #2070，正在打包，号以 App Store Connect 为准）**：MUFC 登录页换成新设计（用户给的背景图 `LoginBackground` 和 MUFC 弧线 `LoginSwoosh`），打开 App 和登出后都显示，加上 build 166 的全部内容。还没在真机上试过。
+- **TestFlight build 170（2026-12-21，main `b058580`，PR #2070）**：MUFC 登录页换成新设计（用户给的背景图 `LoginBackground` 和 MUFC 弧线 `LoginSwoosh`），打开 App 和登出后都显示，加上 build 166 的全部内容。还没在真机上试过。
 - TestFlight build 166（2026-12-21，main `6628969`，PR #2069）：原生头像菜单（Profile / 改密码 / 通知 / 登出）、Briefing Express 原生、去掉 Checklist、新建 Read & Sign 原生、17 个非原生页面从 App 里去掉、员工看到同一个原生 Briefing（只读）。还没在真机上试过。
 - TestFlight build 162（2026-12-21，main `885062b`，PR #2068）：Today's Team 长按拖人修复。
 - **TestFlight build 159（2026-12-21，main `cf44b8e2`，PR #2065、#2066）**：Schedule 打开更快、锁屏 30 秒规则、Flights 和 LBS 右上角头像，加上 build 152 的全部内容。还没在真机上试过。
