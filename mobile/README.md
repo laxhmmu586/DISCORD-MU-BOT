@@ -27,14 +27,15 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - **其他还不是原生的页面**：Emergency Boarding、CBS 扫描、PIR 表单、Wrong Baggage、Lounge、Request、Feedback、Home、Profile、Attendance、My Approvals、HR、QA、Info、Contact、Uniform、Admin、HAS Form、PBB、登录页。
 
 ### 下一步
-- **TestFlight build 134（2026-12-21，main `c26ecc28`）**：原生 BOX，加上 build 132 的全部内容。
+- **TestFlight build 136（2026-12-21，main `2531f6e0`）**：Briefing 玻璃按钮、Report 表格不折行、LBS 侧栏图标，加上 build 134 的原生 BOX 和 build 132 的全部内容。都还没在真机上试过。
+- TestFlight build 134（2026-12-21，main `c26ecc28`）：原生 BOX。
 - TestFlight build 132（2026-12-21，main `31a6fc0a`，PR #2046 和 #2049）：Schedule 的修复（下面「build 122 之后」那些）、Come Late / Call Off 新表单、LBS 全部分区原生（只剩 Logout 打开网页版）。这些只通过了云端编译，没有在真机上运行过；先在真机上试 Schedule（只有 lake@mu.com）、Briefing、LBS 和 Flights 的两个新按钮，有问题先修这些。
 - TestFlight build 122（2026-12-20，main `04f4f4da`）：Schedule、Briefing、LBS 第一版原生。
 - 没做：下面「其他还不是原生的页面」。
 - 发版：`gh workflow run ios-app.yml --ref main -f version=1.0.0 -f upload=true`（构建号自动加 1）。
 - 网站（`has/public`）的 Schedule 改动已经部署。
 
-### build 134 之后（下一个 TestFlight 才有）
+### build 136（2026-12-21，main `2531f6e0`，PR #2051）
 - Briefing（原生和手机网页）：Membership / Important Info / Price 三个按钮改成 Schedule 的玻璃胶囊样子（`schedGlass`）；Arrival 只留 Contact Info（Instructions、Lost and Found 去掉；电脑网页不变）。
 - Report（Sales Details、PSM/MSG 等表格）：Arial 字不再跟着 iPhone 的「字体大小」设置变大（`Font.custom(_:fixedSize:)`，所有原生页面都改了），表格的列宽和字一致，日期、EMD、金额、BN 不再折成两行。
 - Sales Details 的 Flight 显示 Not recorded：数据源（Google 表「销售日报明细表」）没有航班号，只有 ROUTING，服务器存的每一行都没有 flightNo；不是 app 的问题。
