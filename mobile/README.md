@@ -18,22 +18,29 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 > 先 `git fetch`，切到 main 并更新到最新，从 main 开新分支，看这一节和 `git log`，不要重做已完成的页面。每做完一步就更新这一节并推送。
 
 ### 分支和 PR
-- 每项工作从最新的 main 开一个新分支（最近的：`claude/lbs-native-rest`、`claude/native-next`）。PR #2035–#2049 已合并到 main。继续前用 `gh pr list` 看有没有开着的 PR。
+- 每项工作从最新的 main 开一个新分支（最近的：`claude/lbs-native-rest`、`claude/native-next`）。PR #2035–#2054 已合并到 main。继续前用 `gh pr list` 看有没有开着的 PR。
 - 每次推送到有 PR 的分支，GitHub Actions「iOS app (MUFC)」都会在云端 Mac 上自动编译检查（不需要自己的 Mac）：`gh run list --workflow ios-app.yml --branch <分支>`，失败时看 `gh run view <id> --log-failed | grep error:`。
 
 ### 原生页面（SwiftUI，代码在 `mobile/ios/App/App/`）
-- **已完成并接上路由**：Flights、登机扫描 Scan（build 103 真机确认能识别登机牌）、BAB、BOX（`NativeBox.swift`，build 134，还没在真机上试过）、240、Miss FLT、CBS Form、Read & Sign、Report、Baggage、Schedule（`NativeSchedule.swift`，还没在真机上试过）、Briefing（`NativeBriefing.swift`，还没在真机上试过；不能编辑的员工看到的表是服务器给的 HTML，用小网页视图显示）。
+- **已完成并接上路由**：Flights、登机扫描 Scan（build 103 真机确认能识别登机牌）、BAB、BOX（`NativeBox.swift`，build 134，还没在真机上试过）、240、Miss FLT、CBS Form、PIR 表单（`NativePIRForm.swift`，build 142，还没在真机上试过；DPR 的 3D 破损标记用小网页框显示 `pir-damage.html`）、Read & Sign、Report、Baggage、Schedule（`NativeSchedule.swift`，还没在真机上试过）、Briefing（`NativeBriefing.swift`，还没在真机上试过；不能编辑的员工看到的表是服务器给的 HTML，用小网页视图显示）。
 - **LBS**（`NativeLBS.swift`，已接路由，还没在真机上试过）：Open / Closed Case 的 AHL/DPR、OHL、Unload 三组卡片、Case Progress、Current Stage / Resolution、Case Activity、Records、改旅客资料都是原生。Rush Bag、Add Baggage、Missing Bag Report、Email、Baggage Chart、Shipment 和改行李资料也是原生（`LBSTool`，build 122 之后，还没在真机上试过）；只有 Logout 打开网页版。Shipment 里来自 On-hand 的记录只能看，要在 On-hand 列表里改。
-- **其他还不是原生的页面**：Emergency Boarding、CBS 扫描、PIR 表单、Wrong Baggage、Lounge、Request、Feedback、Home、Profile、Attendance、My Approvals、HR、QA、Info、Contact、Uniform、Admin、HAS Form、PBB、登录页。
+- **其他还不是原生的页面**：Emergency Boarding、CBS 扫描、Wrong Baggage、Lounge、Request、Feedback、Home、Profile、Attendance、My Approvals、HR、QA、Info、Contact、Uniform、Admin、HAS Form、PBB、登录页。
 
 ### 下一步
-- **TestFlight build 136（2026-12-21，main `2531f6e0`）**：Briefing 玻璃按钮、Report 表格不折行、LBS 侧栏图标，加上 build 134 的原生 BOX 和 build 132 的全部内容。都还没在真机上试过。
+- **TestFlight build 142（2026-12-21，main `d542d6a8`，PR #2053）**：原生 PIR 表单（AHL 和 DPR）、Schedule 标题跟着滑到的月份变、日期表头每月不同底色，加上 build 136 及之前的全部内容。都还没在真机上试过。
+- TestFlight build 136（2026-12-21，main `2531f6e0`）：Briefing 玻璃按钮、Report 表格不折行、LBS 侧栏图标。
 - TestFlight build 134（2026-12-21，main `c26ecc28`）：原生 BOX。
 - TestFlight build 132（2026-12-21，main `31a6fc0a`，PR #2046 和 #2049）：Schedule 的修复（下面「build 122 之后」那些）、Come Late / Call Off 新表单、LBS 全部分区原生（只剩 Logout 打开网页版）。这些只通过了云端编译，没有在真机上运行过；先在真机上试 Schedule（只有 lake@mu.com）、Briefing、LBS 和 Flights 的两个新按钮，有问题先修这些。
 - TestFlight build 122（2026-12-20，main `04f4f4da`）：Schedule、Briefing、LBS 第一版原生。
 - 没做：下面「其他还不是原生的页面」。
 - 发版：`gh workflow run ios-app.yml --ref main -f version=1.0.0 -f upload=true`（构建号自动加 1）。
 - 网站（`has/public`）的 Schedule 改动已经部署。
+
+### build 142（2026-12-21，main `d542d6a8`，PR #2053）
+- PIR 表单（`/pir-form.html`，从 CBS Form 的 Delayed / Lost、Damaged 卡片打开）是原生的了（`NativePIRForm.swift`）：六步和网页一样（行李牌和照片、旅客、行李 IATA 识别、配送或破损、补充、附件和签名），提交 POST /cbs-cases 的内容和网页一样。照片压到最长边 1000、JPEG 0.6。测试时没有提交过。
+- DPR 的 3D 破损标记：原生页里放一个小网页框，打开新的 `public/public/pir-damage.html`（只有网页上的同一个 3D 模型和标记工具）；每件行李的标记留在网页框里，按「下一步」时读出六面图（`pirDamage.collect`）。
+- Schedule（原生）：标题按屏幕最左边那一天的月份显示，滑到 1 月就变 January。日期表头按月份上不同底色（`schedMonthTint`）；手机网页版同样的颜色（`schedule-glass.css`，已部署），电脑网页不变。
+- 服务器（不是 app）：LBS 的 PNR / TKT Record 自动导入恢复（PR #2054），从 Google Drive record 文件夹读；线上服务器已原地改好（备份 `*.bak-20261221-pnrsync`）。
 
 ### build 136（2026-12-21，main `2531f6e0`，PR #2051）
 - Briefing（原生和手机网页）：Membership / Important Info / Price 三个按钮改成 Schedule 的玻璃胶囊样子（`schedGlass`）；Arrival 只留 Contact Info（Instructions、Lost and Found 去掉；电脑网页不变）。
