@@ -2300,6 +2300,12 @@ private enum SchedRow: Identifiable {
     }
 }
 
+/// Each month's date headings get their own tint (schedule-glass.css has the same colors).
+func schedMonthTint(_ date: String) -> Color {
+    let tints: [UInt32] = [0xe8f1ff, 0xfde8ef, 0xe6f7ee, 0xfff4dc, 0xefe9ff, 0xe3f6f8, 0xffece3, 0xeef6e0, 0xe9eefc, 0xfff0e0, 0xf3ece6, 0xfbe9e9]
+    return Color.css(tints[max(0, min(11, SchedDates.month(date) - 1))])
+}
+
 private struct SchedGridOffsetKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
@@ -2361,7 +2367,7 @@ struct SchedTable: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 0) {
-                        ForEach(dates, id: \.self) { date in dayHead(date).frame(width: dayWidth, height: headHeight) }
+                        ForEach(dates, id: \.self) { date in dayHead(date).frame(width: dayWidth, height: headHeight).background(schedMonthTint(date)) }
                     }
                     ForEach(items) { row in
                         switch row {
