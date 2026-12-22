@@ -1,6 +1,28 @@
 'use strict';
 const {sections,discoverFlights,operationalDate,SUPPORTED_FLIGHTS} = require('./flightContext');
 const {createHash} = require('node:crypto');
+// Today's valid SY/BND sections of a terminal log, oldest first.
+function operationalRows(log,date,now) {
+  const rows=[];
+  for(const section of sections(log)) {
+    const kind=section.text.match(/(?:^|\n)\s*(?:>\s*)?(SY|BND):/i)?.[1]?.toUpperCase();
+    if(!kind||section.flightDate!==date||!SUPPORTED_FLIGHTS.includes(section.flightNo)||!section.ts)continue;
+    if(/(?:^|\n)\s*(?:>\s*)?(?:PR|PD|PNR|RT|ET):/i.test(section.text))continue;
+    // A future terminal clock must not permanently suppress subsequent updates.
+    if(section.ts>now+14*3600000)continue;
+    if(kind==='SY'&&!discoverFlights((section.stamp+'\n'+section.text),{date}).length)continue;
+    if(kind==='BND'&&!/BOARDING NUMBER RANGE:\s*\d+\s*--\s*\d+/i.test(section.text))continue;
+    const raw=section.stamp+'\n'+section.text;
+    rows.push([date,section.flightNo,kind,section.ts,raw,createHash('sha256').update(raw).digest('hex')]);
+  }
+  return rows;
+}
+// The newest SY and BND of each flight, as a small log that ingest() accepts.
+function latestSections(log,date,now) {
+  const latest=new Map();
+  for(const row of operationalRows(log,date,now)){const key=row[1]+row[2];if(!(latest.get(key)?.[3]>row[3]))latest.set(key,row);}
+  return [...latest.values()].map(row=>row[4]).join('\n');
+}
 class FlightDayStore {
   constructor({db,beforeAccess=()=>{},now=Date.now}) {
     Object.assign(this,{db,beforeAccess,now});
@@ -12,24 +34,13 @@ class FlightDayStore {
     this.put=db.prepare(`INSERT INTO flight_day_sections VALUES(?,?,?,?,?,?)
       ON CONFLICT(flight_date,flight_no,kind) DO UPDATE SET stamp=excluded.stamp,raw=excluded.raw,hash=excluded.hash
       WHERE excluded.stamp > flight_day_sections.stamp`);
-    this.write=db.transaction(rows=>{for(const row of rows)this.put.run(...row);});
+    this.write=db.transaction(rows=>rows.reduce((changes,row)=>changes+this.put.run(...row).changes,0));
   }
   ingest(log) {
     this.beforeAccess();const date=operationalDate(new Date(this.now()));
     if(typeof log!=='string'||Buffer.byteLength(log)>1024*1024)throw Error('Invalid flight-day log');
-    const rows=[];
-    for(const section of sections(log)) {
-      const kind=section.text.match(/(?:^|\n)\s*(?:>\s*)?(SY|BND):/i)?.[1]?.toUpperCase();
-      if(!kind||section.flightDate!==date||!SUPPORTED_FLIGHTS.includes(section.flightNo)||!section.ts)continue;
-      if(/(?:^|\n)\s*(?:>\s*)?(?:PR|PD|PNR|RT|ET):/i.test(section.text))continue;
-      // A future terminal clock must not permanently suppress subsequent updates.
-      if(section.ts>this.now()+14*3600000)continue;
-      if(kind==='SY'&&!discoverFlights((section.stamp+'\n'+section.text),{date}).length)continue;
-      if(kind==='BND'&&!/BOARDING NUMBER RANGE:\s*\d+\s*--\s*\d+/i.test(section.text))continue;
-      const raw=section.stamp+'\n'+section.text;
-      rows.push([date,section.flightNo,kind,section.ts,raw,createHash('sha256').update(raw).digest('hex')]);
-    }
-    this.write(rows);return {ok:true,date,accepted:rows.length,...this.snapshot()};
+    const rows=operationalRows(log,date,this.now());
+    const changes=this.write(rows);return {ok:true,date,accepted:rows.length,changes,...this.snapshot()};
   }
   log() { this.beforeAccess();return this.rows.all(operationalDate(new Date(this.now()))).map(row=>row.raw).join('\n'); }
   snapshot() {
@@ -65,4 +76,4 @@ function register(app,{store,onUpdate=()=>{},syncReports}) {
   });
 }
 let current;
-module.exports={FlightDayStore,register,setCurrent:store=>{current=store;},current:()=>current||(current=new FlightDayStore({db:require('./db')}))};
+module.exports={FlightDayStore,latestSections,register,setCurrent:store=>{current=store;},current:()=>current||(current=new FlightDayStore({db:require('./db')}))};

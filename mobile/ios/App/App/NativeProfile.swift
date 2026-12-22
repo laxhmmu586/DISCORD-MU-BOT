@@ -610,6 +610,8 @@ struct AccountMenu<Content: View>: View {
         self.content = label()
     }
 
+    private static var fill: Color { .css(0xeef4fa) }
+
     private struct Entry: Identifiable {
         let title: String
         let icon: String
@@ -640,6 +642,10 @@ struct AccountMenu<Content: View>: View {
             Button { isOpen = true } label: { content }
                 .popover(isPresented: $isOpen, arrowEdge: .top) {
                     list
+                        // The system's clear glass takes the page's colour: dark text on the dark blue pages.
+                        // The colour is set twice so that it also fills the arrow.
+                        .background(Self.fill.ignoresSafeArea())
+                        .presentationBackground(Self.fill)
                         .presentationCompactAdaptation(.popover)
                         .onDisappear {
                             let action = picked
@@ -666,7 +672,7 @@ struct AccountMenu<Content: View>: View {
             if !store.name.isEmpty {
                 Text("Logged in as " + store.name)
                     .font(.system(size: 13))
-                    .foregroundColor(.css(0x6b7891))
+                    .foregroundColor(.css(0x55637c))
                     .lineLimit(1)
                     .padding(.horizontal, 18)
                     .padding(.top, 14)

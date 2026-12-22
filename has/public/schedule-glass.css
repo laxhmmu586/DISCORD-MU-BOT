@@ -68,3 +68,56 @@ body.workspace-glass.profile-page[data-workspace-page=schedule] .sidebar-scrim:n
 @media(max-width:600px){.schedule-shell .team-week-table .duty.red-duty{background:#e85a5a!important;color:#fff!important}}
 /* Phone: each month's date headings get their own tint (same colors as the app). */
 @media(max-width:600px){#mobile-schedule .team-week-scroll th[data-month="01"]{background-color:#e8f1ff!important}#mobile-schedule .team-week-scroll th[data-month="02"]{background-color:#fde8ef!important}#mobile-schedule .team-week-scroll th[data-month="03"]{background-color:#e6f7ee!important}#mobile-schedule .team-week-scroll th[data-month="04"]{background-color:#fff4dc!important}#mobile-schedule .team-week-scroll th[data-month="05"]{background-color:#efe9ff!important}#mobile-schedule .team-week-scroll th[data-month="06"]{background-color:#e3f6f8!important}#mobile-schedule .team-week-scroll th[data-month="07"]{background-color:#ffece3!important}#mobile-schedule .team-week-scroll th[data-month="08"]{background-color:#eef6e0!important}#mobile-schedule .team-week-scroll th[data-month="09"]{background-color:#e9eefc!important}#mobile-schedule .team-week-scroll th[data-month="10"]{background-color:#fff0e0!important}#mobile-schedule .team-week-scroll th[data-month="11"]{background-color:#f3ece6!important}#mobile-schedule .team-week-scroll th[data-month="12"]{background-color:#fbe9e9!important}}
+
+/* Computers and tablets: the desktop layout stays, in the app's look (same colors as SchedStyle in NativeSchedule.swift). */
+@media(min-width:601px){
+body[data-workspace-page=schedule].workspace-glass{background:linear-gradient(180deg,#f1f5fc,#e2eaf7 50%,#d8e2f2) fixed!important;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",sans-serif}
+.schedule-shell{--today-column-fill:#e9effc;--today-column-depth:inset 2px 0 #2f63d8,inset -2px 0 #2f63d8;color:#1b2a4e}
+.schedule-shell .schedule-heading h1{color:#14254a;font-weight:700}
+.schedule-shell .schedule-eyebrow{color:#5d6c8a}
+.schedule-shell .schedule-quick-access{border:1px solid #fffffff2;border-radius:22px;background:linear-gradient(135deg,#ffffffbf,#ffffff59);box-shadow:0 6px 14px #3c578d1f;padding:16px 18px}
+.schedule-shell .schedule-quick-access h2{margin:0 0 12px;color:#14254a;font-size:17px;font-weight:700;letter-spacing:0}
+.schedule-shell .quick-access-actions button{border:1px solid #fffffff2;border-radius:16px;background:linear-gradient(135deg,#ffffffd9,#ffffff73);box-shadow:0 4px 10px #3c578d1a}
+.schedule-shell .quick-access-actions button span{color:#1b2a4e;font-size:14px;font-weight:500}
+.schedule-shell :is(.schedule-standing-notice,.clock-in-time,.schedule-legend){border:1px solid #fffffff2;border-radius:20px;background:linear-gradient(135deg,#ffffffbf,#ffffff59);box-shadow:0 6px 14px #3c578d1f}
+/* Glass pills */
+.schedule-shell .schedule-header-actions .schedule-rules-button,.schedule-shell .schedule-toolbar>:is(button:not(.schedule-undo),select,input),.schedule-shell .schedule-toolbar #schedule-add-edit-tab{min-height:34px;padding:6px 14px;border:1px solid #fffffff2;border-radius:17px;background-color:#ffffffb3;box-shadow:0 4px 12px #3c578d1f;color:#14254a;font-size:13px;font-weight:600}
+.schedule-shell .schedule-toolbar>:is(select,input){font-weight:500}
+.schedule-shell .schedule-toolbar{align-items:center;margin-bottom:14px}
+.schedule-shell .schedule-toolbar #schedule-add-edit-tab{align-self:center}
+.schedule-shell .schedule-desktop-month,.schedule-shell #coverage-title{color:#14254a;font-size:22px;font-weight:700;letter-spacing:-.4px}
+/* Tables */
+.workspace-glass .schedule-shell .schedule-grid{border:0;border-radius:20px;background:linear-gradient(135deg,#ffffffbf,#ffffff59);box-shadow:inset 0 0 0 1px #fffffff2,0 6px 14px #3c578d1f}
+.schedule-shell .schedule-ribbon-frame{margin-top:0!important}.schedule-shell .schedule-ribbon-frame .schedule-ribbon-overlay,.schedule-shell .schedule-grid .date-badges:before{display:none!important}
+.schedule-shell .schedule-grid .date-heading th{height:auto!important;vertical-align:bottom}
+.schedule-shell .schedule-grid .date-heading .date-review-button{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:auto;min-height:74px;padding:5px 1px 6px}
+.schedule-shell .schedule-grid .date-heading .date-number{color:#1b2a4e;font-size:17px;font-weight:700;line-height:20px}
+.schedule-shell .schedule-grid .date-heading small{color:#5d6c8a;font-size:12px;font-weight:500;line-height:16px}
+/* Day labels sit in the heading instead of hanging ribbons. */
+.schedule-shell .schedule-grid .date-badges{position:static!important;visibility:visible!important;display:flex!important;flex-direction:column;justify-content:flex-start;gap:2px;width:100%;min-width:0;margin:0 0 auto;transform:none!important;filter:none!important}
+.schedule-shell .schedule-grid .date-badges .date-status{position:static!important;display:block!important;box-sizing:border-box;width:100%!important;height:auto!important;margin:0!important;padding:0!important;overflow:visible;background:none!important;border:0!important;transform:none!important;filter:none!important;box-shadow:none!important;animation:none!important;clip-path:none!important}
+.schedule-shell .schedule-grid .date-badges .date-status:is(:before,:after){content:none!important;display:none!important}
+.schedule-shell .schedule-grid .date-badges .date-status-face{position:static!important;display:block!important;width:auto!important;height:auto!important;padding:0 1px!important;border:0!important;border-radius:7px!important;overflow:hidden;background:var(--ribbon-color,#264278)!important;color:#fff!important;font-size:8.5px!important;font-weight:700!important;line-height:13px!important;letter-spacing:0!important;text-align:center;text-shadow:none!important;text-transform:none!important;white-space:normal!important;overflow-wrap:anywhere;transform:none!important;clip-path:none!important;box-shadow:none!important}
+.schedule-shell .schedule-grid .date-badges .date-status-today .date-status-face{background:none!important;color:#2f63d8!important;font-size:11px!important}
+.schedule-shell .schedule-grid .date-badges .date-status-combined .date-status-face>span{display:block;overflow:hidden;border-radius:7px;text-overflow:ellipsis}
+.schedule-shell .schedule-grid .date-badges .date-status-combined .date-status-face>span+span{margin-top:2px;background:#ea7a12;color:#fff;font-size:8.5px}
+/* Rows */
+.workspace-glass .schedule-shell .schedule-grid :is(tbody tr[data-employee-row],.date-heading) .employee-cell{background:#eef3fb;color:#1b2a4e}
+.schedule-shell .schedule-grid .employee-identity b{color:#1b2a4e;font-size:11.5px;font-weight:600}
+.schedule-shell .schedule-grid .schedule-code{color:#5d6c8a}
+.schedule-shell .schedule-grid :is(#schedule-table,#coverage-table) .week-start{border-left-color:#b4c6ea}
+.workspace-glass .schedule-shell #schedule-table .team-heading th{background:#dce6f6;color:#14254a;border-color:transparent}
+.workspace-glass .schedule-shell #schedule-table .team-heading span:not(.selection-gap-fill),.schedule-shell #schedule-table.has-today-column.today-column-has-label .team-heading span:not(.selection-gap-fill){background:#dce6f6;color:#14254a;font-size:13px;font-weight:700}
+/* Pastel duty chips; red duties stay red. */
+.schedule-shell .schedule-grid #schedule-table .duty{border:1px solid #ffffffd9;border-radius:9px;background-image:linear-gradient(#ffffff73,#ffffff73);box-shadow:0 1.5px 3px #19294b1f;color:#1d2b57!important;font-weight:700}
+.schedule-shell .schedule-grid #schedule-table .duty.empty-duty{border-color:transparent;background:transparent!important;box-shadow:none;color:#8a96ad!important}
+.schedule-shell .schedule-grid #schedule-table .duty[title*='· Rest']:not(.red-duty){background-color:#f2efff!important;color:#3d3fb8!important}
+.schedule-shell .schedule-grid #schedule-table .duty.red-duty{background:#e85a5a!important;color:#fff!important}
+/* Today: one blue outline from the heading to the last row. */
+.schedule-shell .schedule-grid :is(#schedule-table,#coverage-table) .current-day{background:var(--today-column-fill);box-shadow:var(--today-column-depth);border-right-color:transparent;border-bottom-color:transparent}
+.schedule-shell .schedule-grid :is(#schedule-table,#coverage-table) thead .current-day{border-radius:10px 10px 0 0;box-shadow:inset 2px 0 #2f63d8,inset -2px 0 #2f63d8,inset 0 2px #2f63d8}
+.schedule-shell .schedule-grid :is(#schedule-table,#coverage-table) th.current-day :is(.date-number,small){color:#2f63d8!important;text-shadow:none!important}
+.schedule-shell .schedule-grid #schedule-table .current-day .duty{outline:0;box-shadow:0 1.5px 3px #19294b1f}
+.schedule-shell .schedule-grid #schedule-table .current-day .duty.empty-duty{box-shadow:none}
+.schedule-shell .schedule-grid #schedule-table tbody tr:last-child .current-day{border-radius:0 0 10px 10px;box-shadow:inset 2px 0 #2f63d8,inset -2px 0 #2f63d8,inset 0 -2px #2f63d8}
+}
