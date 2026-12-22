@@ -1,0 +1,47 @@
+name: Tab bar preview (temporary)
+on:
+  pull_request:
+    paths: [".github/workflows/tabbar-preview.yml", "mobile/ios/App/App/App.swift"]
+jobs:
+  render:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Render the bar from App.swift
+        run: |
+          {
+            cat <<'S'
+          import SwiftUI
+          import AppKit
+          final class WebNavigator: ObservableObject {
+            @Published var scanFlights: [[String: Any]] = []
+            var currentPath = "/flights.html"; var tabs = AppTab.all
+            var visibleTabs: [AppTab] { tabs }
+            func isCurrent(_ t: AppTab) -> Bool { t.matches.contains(currentPath) }
+            func open(_ t: AppTab) {}; func openScan() {}; func scan(_ f: [String: Any]) {}
+          }
+          S
+            tr -d '\r' < mobile/ios/App/App/App.swift | sed -n '/^struct AppTab: Identifiable/,/^\/\/ MARK: - Native Flights page/p'
+            cat <<'S'
+          @main struct Render {
+            @MainActor static func main() {
+              let paths = ["/flights.html", "/scan.html", "/cbs.html"]
+              let view = VStack(spacing: 34) {
+                ForEach(0..<3, id: \.self) { i in
+                  let nav = WebNavigator()
+                  let _ = { nav.currentPath = paths[i]; if i == 2 { nav.tabs = AppTab.all.filter { $0.title != "Schedule" } } }()
+                  MUFCTabBar(nav: nav).padding(.horizontal, 12)
+                }
+              }.padding(.vertical, 36).frame(width: 393)
+               .background(LinearGradient(colors: [Color(red: 0.05, green: 0.3, blue: 0.42), Color(red: 0.25, green: 0.65, blue: 0.8)], startPoint: .top, endPoint: .bottom))
+              let r = ImageRenderer(content: view); r.scale = 3
+              let rep = NSBitmapImageRep(cgImage: r.cgImage!)
+              try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "bar.png"))
+            }
+          }
+          S
+          } > preview.swift
+          swiftc -parse-as-library preview.swift -o preview && ./preview
+      - uses: actions/upload-artifact@v4
+        with: { name: bar, path: bar.png, retention-days: 1 }
