@@ -633,6 +633,7 @@ struct MUFCTabBar: View {
                                                           Color(red: 0.84, green: 0.91, blue: 0.99)],
                                                  startPoint: .top, endPoint: .bottom))
                             .shadow(color: Color.white.opacity(0.9), radius: 0, x: 0, y: 1)
+                            .frame(maxWidth: 84)
                             .opacity(selected ? 1 : 0)
                     )
                     .contentShape(Rectangle())
