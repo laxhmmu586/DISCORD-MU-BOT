@@ -500,7 +500,7 @@ struct NativeDashboardView: View {
                     .padding(.horizontal, 6)
             }
             grid(view.tiles ?? [], size)
-                .padding(.top, 16)
+                .padding(.top, gridTop(view.tiles ?? []))
         } else if let message = model.message {
             NativeErrorCard(title: "Flight Control unavailable", message: message) {
                 model.message = nil
@@ -574,10 +574,17 @@ struct NativeDashboardView: View {
         .accessibilityLabel("Open \(count) warnings")
     }
 
+    /// The page is laid out for five rows: CKIN/NBRD, DUP BAG and DUP NAME add a fifth one, and
+    /// all of it must stay above the tab bar and its raised SCAN button. Without a fifth row the
+    /// four rows take the same space, so they only grow. Very small iPhones scroll.
     private func grid(_ tiles: [DashTile], _ size: CGSize) -> some View {
-        // Four rows end above the tab bar on a full-size iPhone; smaller ones scroll.
-        let height = min(max((size.height - 60 - 50 - (size.width * 220 / 700 - 14) - 16 - 92 - 27) / 4, 94), 116)
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: 4), spacing: 9) {
+        let rows = max(4, (tiles.count + 3) / 4)
+        let gap: CGFloat = rows > 4 ? 7 : 9
+        // Title row, flight line and ribbon above; tab bar (83), SCAN's raised part (18) and air below.
+        let above = 64 + 50 + size.width * 220 / 700 - (size.width < 370 ? 0 : 14) + gridTop(tiles)
+        let room = size.height - above - 107
+        let height = min(max((room - gap * CGFloat(rows - 1)) / CGFloat(rows), rows > 4 ? 74 : 92), 122)
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: 4), spacing: gap) {
             ForEach(tiles) { tile in
                 Button { tap(tile) } label: { DashTileView(tile: tile, height: height) }
                     .buttonStyle(.plain)
@@ -585,6 +592,9 @@ struct NativeDashboardView: View {
             }
         }
     }
+
+    /// The space between the ribbon and the tiles.
+    private func gridTop(_ tiles: [DashTile]) -> CGFloat { tiles.count > 16 ? 8 : 16 }
 
     private func tap(_ tile: DashTile) {
         // Missing Bag opens the LBS report, like the web dashboard.
@@ -640,25 +650,31 @@ private struct DashTileView: View {
     let tile: DashTile
     let height: CGFloat
 
+    /// Between the low tile of a five-row page and the full-size one.
+    private func fit(_ low: CGFloat, _ full: CGFloat) -> CGFloat {
+        low + (full - low) * min(max((height - 76) / 20, 0), 1)
+    }
+
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         let color = DashStyle.tile(tile.status)
         let issue = tile.status == "issue"
         VStack(spacing: 0) {
             Image(systemName: DashStyle.symbol(tile.key))
-                .font(.system(size: 21, weight: .regular))
-                .frame(height: 27)
-                .padding(.top, 9)
+                .font(.system(size: fit(17, 21), weight: .regular))
+                .frame(height: fit(20, 27))
+                .padding(.top, fit(6, 9))
             Text(tile.label)
-                .font(.system(size: 11.5, weight: .semibold))
+                .font(.system(size: fit(10.5, 11.5), weight: .semibold))
                 .multilineTextAlignment(.center)
-                .lineLimit(2)
+                .lineLimit(height < 104 ? 1 : 2)
                 .minimumScaleFactor(0.75)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.horizontal, 3)
             mark(color)
-                .frame(height: 24)
-                .padding(.bottom, 13)
+                .scaleEffect(fit(0.8, 1))
+                .frame(height: fit(19, 24))
+                .padding(.bottom, fit(9, 13))
         }
         .foregroundColor(.white)
         .frame(height: height)
@@ -674,7 +690,7 @@ private struct DashTileView: View {
         .overlay(shape.strokeBorder(LinearGradient(colors: [issue ? .css(0xffe98a, 0.75) : .css(0x9fdcea, 0.7), color.opacity(0.55)],
                                                    startPoint: .top, endPoint: .bottom), lineWidth: 1))
         .overlay(alignment: .bottom) {
-            Capsule().fill(color).frame(height: 2).padding(.horizontal, 15).padding(.bottom, 5)
+            Capsule().fill(color).frame(height: 2).padding(.horizontal, 15).padding(.bottom, fit(3.5, 5))
                 .shadow(color: color, radius: 4)
                 .opacity(tile.status == "pending" ? 0.35 : 1)
         }
