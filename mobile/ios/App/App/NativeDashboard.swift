@@ -470,12 +470,16 @@ struct NativeDashboardView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .padding(.top, 5)
+                .layoutPriority(1)
             Spacer(minLength: 4)
+                .layoutPriority(-1)
             if let view = model.view, (view.openWarnings ?? 0) > 0 {
                 warning(view.warnings ?? 0)
                     .padding(.top, 5)
-                    .padding(.trailing, 8)
                     .layoutPriority(1)
+                // Up to 36 points further left of the account photo; less where the title needs the room.
+                Spacer(minLength: 0)
+                    .frame(maxWidth: 36)
             }
             AccountAvatarButton(nav: nav)
         }

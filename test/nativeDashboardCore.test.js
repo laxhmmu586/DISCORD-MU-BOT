@@ -76,6 +76,22 @@ test('all 20 tiles show on every flight, and WCH counts wheelchair passengers', 
   assert.deepEqual([listed.rows.length, waiting.rows], [2, [['-', 'TEST/LATE', '50A', 'WCHS']]]);
 });
 
+test('the review account sees the same tiles as staff, without names or document numbers', () => {
+  const { withoutDocuments } = require('../etermLog'), { mask, ALL_WORDS } = require('../reviewAccount');
+  const record = (bn, name, passportNo, more) => ({ bn, passengerRecord: passenger(bn, { name, passportNo, ...more }) });
+  const sy = { ...flight(), bnAudit: [
+    record('001', 'ZHANG/SANMR', 'E11111111', { specialServices: ['WCHR'] }), record('002', 'ZHANG/SAN', 'E22222222'),
+    record('003', 'WANG/WU', 'E33333333'), record('004', 'WANG/WU', 'E33333333'), record('005', 'LI/SI', 'E44444444', { psmLines: ['PSM-LI/SI WCHR'] }),
+  ] };
+  const shown = JSON.parse(JSON.stringify(mask(withoutDocuments(sy), ALL_WORDS)));
+  assert.doesNotMatch(JSON.stringify(shown), /ZHANG|WANG|LI\/SI|E\d{8}/);
+  const staff = dashboard(), review = dashboard();
+  staff.load(JSON.stringify({ sy })); review.load(JSON.stringify({ sy: shown }));
+  for (const key of ['DUP_NAME', 'CHD', 'WCH']) assert.deepEqual(tile(review, key), tile(staff, key), key);
+  assert.equal(tile(staff, 'WCH').value, '1');
+  assert.equal(tile(staff, 'DUP_NAME').count, '2');
+});
+
 test('acknowledging a warning closes it for this person only', () => {
   const dash = dashboard();
   dash.load(JSON.stringify({ sy: flight() }));

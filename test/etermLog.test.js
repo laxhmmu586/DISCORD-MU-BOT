@@ -72,7 +72,10 @@ test('the review account gets no document numbers', () => {
   const shown = withoutDocuments({ seats: [{ bn: '001', passportNo: 'E1234567', ticketNo: '7811234567890', infantTicketNo: '' }, { bn: '002', ticketNo: '7811234567890', tkReason: 'Adult ticket 7811234567890 is present' }], passport: 'E7654321', reservationTicketed: ['', '1'], gate: '207' });
   assert.doesNotMatch(JSON.stringify(shown), /1234567|7654321/);
   // Empty fields keep the demo warnings (NO TICKET); sentences keep their wording.
-  assert.deepEqual([shown.seats[0].ticketNo, shown.seats[0].passportNo, shown.passport], ['', '', '']);
+  assert.deepEqual([shown.seats[0].ticketNo, shown.seats[1].ticketNo], ['', '']);
+  // Passports become stand-ins: two passengers with one name can still be told apart.
+  assert.match(shown.seats[0].passportNo, /^•••[0-9A-F]{6}$/);
+  assert.match(shown.passport, /^•••[0-9A-F]{6}$/);
   assert.match(shown.seats[1].tkReason, /^Adult ticket •••[0-9A-F]{6} is present$/);
   assert.deepEqual([shown.reservationTicketed, shown.gate], [['', '1'], '207']);
   const index = fs.readFileSync(require.resolve('../index.js'), 'utf8');
