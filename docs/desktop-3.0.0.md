@@ -42,6 +42,7 @@ Every hotfix is applied to the bundled 3.0.0 web files, so `scripts/desktop-3.0.
 | 3 | `3.0.0-2-glass-header` | 2026-12-22 | 2027-03-25 | 2026-12-22 00:51 UTC | Flight Control header: the GATE / BDT / ETD rings become the supplied "K" glass header (`a1-glass-header.css` and `.svg`, loaded by `index.html`, live text on top). The flight number no longer stays invisible when MUFC opens behind another window. WARNING sits further right; in short windows the background wave stays below the header. Includes everything in sequence 2. |
 | 4 | `3.0.0-3-header-arc` | 2026-12-22 | 2027-03-25 | 2026-12-22 00:58 UTC | Header redrawn after the desktop mock-up: the light arc starts flat at the left, rises over the GATE lens with a gap and ends above the Telex card; straight base line, no divider, BDT / ETD left-aligned. Includes sequence 3. |
 | 5 | `3.0.0-4-sapphire-gate` | 2026-12-22 | 2027-03-25 | 2026-12-22 01:49 UTC | GATE lens replaced by the supplied `MUFC-Gate-Sapphire-Glass-V2`; the arc stays as in sequence 4. Includes sequence 4. |
+| 6 | `3.0.0-5-app-gate` | not yet | | not yet | GATE lens is the iOS app's one (owner's choice), in place of the V2 lens; arc unchanged. Includes sequence 5. |
 
 Sequence 1 was only signed locally as a test and never uploaded; the next one is 6. New files are in `scripts/desktop-3.0.0/hotfix/`. Clients refuse a hotfix that contains a file named `desktop-*`, `flight-session.js` or `assets/firebase/*`, so `desktop-a1.css` cannot be changed by one: style changes go in a new file that the page loads.
 

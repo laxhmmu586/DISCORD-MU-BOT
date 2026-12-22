@@ -7,58 +7,85 @@
     <linearGradient id="base" x1="50" y1="0" x2="1050" y2="0" gradientUnits="userSpaceOnUse">
       <stop stop-color="#5fd6de" stop-opacity="0"/><stop offset=".3" stop-color="#b9f4f4" stop-opacity=".9"/><stop offset=".6" stop-color="#e4ffff"/><stop offset="1" stop-color="#6fdfe8" stop-opacity=".35"/>
     </linearGradient>
-<radialGradient id="body" gradientUnits="userSpaceOnUse" cx="116" cy="101" r="152">
-<stop offset="0" stop-color="#071b30"/><stop offset=".58" stop-color="#081d33"/><stop offset=".77" stop-color="#0c3049"/><stop offset=".9" stop-color="#1a698b"/><stop offset="1" stop-color="#5bbdd9"/>
-</radialGradient>
-<linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="46" y1="20" x2="211" y2="243">
-<stop stop-color="#e6faff"/><stop offset=".17" stop-color="#81c9e2"/><stop offset=".37" stop-color="#28637e"/><stop offset=".63" stop-color="#26617e"/><stop offset=".82" stop-color="#79daee"/><stop offset="1" stop-color="#c7faff"/>
-</linearGradient>
-<radialGradient id="ringShine" gradientUnits="userSpaceOnUse" cx="54" cy="44" r="140" gradientTransform="matrix(1 0 0 .83 0 7)">
-<stop stop-color="#e6ffff" stop-opacity=".92"/><stop offset=".2" stop-color="#aad9ef" stop-opacity=".68"/><stop offset=".48" stop-color="#4b9ac4" stop-opacity=".23"/><stop offset="1" stop-color="#16456b" stop-opacity="0"/>
-</radialGradient>
-<radialGradient id="bottomShine" gradientUnits="userSpaceOnUse" cx="171" cy="256" r="159" gradientTransform="matrix(1 0 0 .72 0 72)">
-<stop stop-color="#d2ffff"/><stop offset=".22" stop-color="#55dcef" stop-opacity=".92"/><stop offset=".48" stop-color="#168bad" stop-opacity=".5"/><stop offset=".8" stop-color="#173e59" stop-opacity=".08"/><stop offset="1" stop-color="#071a31" stop-opacity="0"/>
-</radialGradient>
-<radialGradient id="face" gradientUnits="userSpaceOnUse" cx="115" cy="112" r="143">
-<stop offset="0" stop-color="#06162b"/><stop offset=".58" stop-color="#071b31"/><stop offset=".75" stop-color="#0a233b"/><stop offset=".88" stop-color="#133a54"/><stop offset="1" stop-color="#286e8b"/>
-</radialGradient>
-<radialGradient id="fineTop" gradientUnits="userSpaceOnUse" cx="65" cy="42" r="87" gradientTransform="matrix(1 0 0 .76 0 10)">
-<stop stop-color="#eaffff" stop-opacity=".88"/><stop offset=".2" stop-color="#b8ebfa" stop-opacity=".68"/><stop offset=".5" stop-color="#79b6d6" stop-opacity=".34"/><stop offset="1" stop-color="#315774" stop-opacity="0"/>
-</radialGradient>
-<radialGradient id="faceGlow" gradientUnits="userSpaceOnUse" cx="163" cy="226" r="102" gradientTransform="matrix(1 0 0 .69 0 70)">
-<stop stop-color="#2ba9ca" stop-opacity=".48"/><stop offset=".38" stop-color="#195d7c" stop-opacity=".24"/><stop offset="1" stop-color="#0b2640" stop-opacity="0"/>
-</radialGradient>
-<linearGradient id="faceBevel" gradientUnits="userSpaceOnUse" x1="49" y1="24" x2="207" y2="228">
-<stop stop-color="#e8fbff" stop-opacity=".66"/><stop offset=".2" stop-color="#8cc9e5" stop-opacity=".32"/><stop offset=".5" stop-color="#25516b" stop-opacity=".17"/><stop offset=".77" stop-color="#478da9" stop-opacity=".38"/><stop offset="1" stop-color="#98eff9" stop-opacity=".85"/>
-</linearGradient>
-<linearGradient id="upperSpec" gradientUnits="userSpaceOnUse" x1="23" y1="100" x2="123" y2="15">
-<stop stop-color="#93e6ff" stop-opacity="0"/><stop offset=".43" stop-color="#ebffff" stop-opacity=".93"/><stop offset=".72" stop-color="#bceaff" stop-opacity=".65"/><stop offset="1" stop-color="#71c8e6" stop-opacity="0"/>
-</linearGradient>
-<linearGradient id="lowerSpec" gradientUnits="userSpaceOnUse" x1="83" y1="245" x2="245" y2="135">
-<stop stop-color="#9feafa" stop-opacity="0"/><stop offset=".4" stop-color="#76e5f4" stop-opacity=".62"/><stop offset=".6" stop-color="#eaffff"/><stop offset=".8" stop-color="#98eff9" stop-opacity=".73"/><stop offset="1" stop-color="#44c9e4" stop-opacity="0"/>
-</linearGradient>
-<clipPath id="lensClip"><circle cx="128" cy="128" r="116"/></clipPath>
+    <radialGradient id="gateBody" cx=".47" cy=".38" r=".72" gradientTransform="translate(0 0)">
+      <stop stop-color="#06172E"/>
+      <stop offset=".55" stop-color="#061C36"/>
+      <stop offset=".77" stop-color="#0A385B"/>
+      <stop offset=".91" stop-color="#0983B8"/>
+      <stop offset="1" stop-color="#42DBFF"/>
+    </radialGradient>
+    <linearGradient id="outerRim" x1="500" y1="20" x2="650" y2="207" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#E5FCFF"/>
+      <stop offset=".19" stop-color="#7DD9F7"/>
+      <stop offset=".47" stop-color="#146589"/>
+      <stop offset=".74" stop-color="#1386C1"/>
+      <stop offset=".91" stop-color="#A5F7FF"/>
+      <stop offset="1" stop-color="#08BBF7"/>
+    </linearGradient>
+    <radialGradient id="shell" cx=".38" cy=".30" r=".78">
+      <stop stop-color="#0A2744" stop-opacity="0"/>
+      <stop offset=".55" stop-color="#082A49" stop-opacity=".05"/>
+      <stop offset=".8" stop-color="#115F93" stop-opacity=".65"/>
+      <stop offset=".96" stop-color="#23BDEB" stop-opacity=".95"/>
+      <stop offset="1" stop-color="#9AF9FF"/>
+    </radialGradient>
+    <linearGradient id="crescent" x1="560" y1="20" x2="600" y2="205" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#9DE8FF" stop-opacity=".55"/>
+      <stop offset=".28" stop-color="#2785B4" stop-opacity=".27"/>
+      <stop offset=".55" stop-color="#092643" stop-opacity=".1"/>
+      <stop offset=".82" stop-color="#076B9C" stop-opacity=".32"/>
+      <stop offset="1" stop-color="#4CE7FF" stop-opacity=".84"/>
+    </linearGradient>
+    <radialGradient id="center" cx=".47" cy=".40" r=".70">
+      <stop stop-color="#05172E"/>
+      <stop offset=".64" stop-color="#061C33"/>
+      <stop offset=".82" stop-color="#0B3D65"/>
+      <stop offset=".94" stop-color="#0A7BAB"/>
+      <stop offset="1" stop-color="#4BCFEF"/>
+    </radialGradient>
+    <linearGradient id="innerStroke" x1="500" y1="30" x2="640" y2="190" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#BDEFFF" stop-opacity=".8"/>
+      <stop offset=".28" stop-color="#2B92BD" stop-opacity=".55"/>
+      <stop offset=".56" stop-color="#0D355A" stop-opacity=".28"/>
+      <stop offset=".85" stop-color="#169ED2" stop-opacity=".75"/>
+      <stop offset="1" stop-color="#CEFFFF"/>
+    </linearGradient>
+    <linearGradient id="specular" x1="494" y1="60" x2="591" y2="17" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#68CFF4" stop-opacity="0"/>
+      <stop offset=".33" stop-color="#E8FEFF" stop-opacity=".96"/>
+      <stop offset=".52" stop-color="#BBF6FF" stop-opacity=".7"/>
+      <stop offset="1" stop-color="#49C2EC" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="baseHL" x1="535" y1="195" x2="670" y2="114" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0DD7FD" stop-opacity="0"/>
+      <stop offset=".34" stop-color="#5EEAFF" stop-opacity=".78"/>
+      <stop offset=".60" stop-color="#E0FFFF"/>
+      <stop offset=".80" stop-color="#4BDFFF" stop-opacity=".84"/>
+      <stop offset="1" stop-color="#1ED9FF" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="circleClip"><circle cx="580" cy="110" r="99"/></clipPath>
+    <filter id="soft" x="-20%" y="-40%" width="140%" height="180%"><feGaussianBlur stdDeviation="3.1"/></filter>
+    <filter id="smallSoft" x="-20%" y="-30%" width="140%" height="160%"><feGaussianBlur stdDeviation="1.35"/></filter>
     <filter id="glow" x="-20%" y="-60%" width="140%" height="220%"><feGaussianBlur stdDeviation="12"/></filter>
   </defs>
   <path d="M40 251C330 247 560 224 830 169C985 137 1125 78 1265 78C1360 78 1430 108 1492 146" stroke="url(#arc)" stroke-width="16" opacity=".45" filter="url(#glow)"/>
   <path d="M40 251C330 247 560 224 830 169C985 137 1125 78 1265 78C1360 78 1430 108 1492 146" stroke="url(#arc)" stroke-width="7" stroke-linecap="round"/>
   <path d="M50 582H1050V584H50Z" fill="url(#base)" opacity=".6" filter="url(#glow)"/>
   <path d="M50 580H1050V586H50Z" fill="url(#base)"/>
-  <!-- Supplied lens "MUFC-Gate-Sapphire-Glass-V2" (256 x 256), radius 116 scaled to 226. -->
-  <g transform="translate(891.62 134.62) scale(1.94828)"><g id="sapphire-lens">
-<circle cx="128" cy="128" r="116" fill="url(#body)"/>
-<g clip-path="url(#lensClip)">
-<circle cx="128" cy="128" r="116" fill="url(#ringShine)"/>
-<circle cx="128" cy="128" r="116" fill="url(#bottomShine)"/>
-<!-- Offset inner surface creates one continuous asymmetrical glass bevel. -->
-<circle cx="125.5" cy="122.5" r="106.5" fill="url(#face)" stroke="url(#faceBevel)" stroke-width="1"/>
-<circle cx="125.5" cy="122.5" r="106.5" fill="url(#fineTop)" opacity=".34"/>
-<circle cx="125.5" cy="122.5" r="106.5" fill="url(#faceGlow)"/>
-<!-- Restrained specular reflections; no strokes across the center. -->
-<path d="M19.3 103.4A111 111 0 0 1 116.5 17.6" fill="none" stroke="url(#upperSpec)" stroke-width="1.8" stroke-linecap="round"/>
-<path d="M85.5 235.6A114 114 0 0 0 239.8 149.4" fill="none" stroke="url(#lowerSpec)" stroke-width="2.0" stroke-linecap="round"/>
-<path d="M85.5 234.8A113 113 0 0 0 239 149.3" fill="none" stroke="url(#lowerSpec)" stroke-width="5.0" stroke-opacity=".23" stroke-linecap="round"/>
-</g>
-<circle cx="128" cy="128" r="115.4" fill="none" stroke="url(#rim)" stroke-width="1.2"/>
-</g></g>
+  <!-- The iOS app's lens (MUFC-K-Glass-Header-Background.svg, "gate-lens"), radius 99 scaled to 226. -->
+  <g transform="translate(-183.04 132.89) scale(2.28283)"><g id="gate-lens">
+    <circle cx="580" cy="110" r="99" fill="url(#gateBody)"/>
+    <g clip-path="url(#circleClip)">
+      <circle cx="580" cy="110" r="97" fill="url(#shell)"/>
+      <path d="M482 108C484 52 530 13 581 13C638 13 679 58 679 111C674 79 656 49 626 35C588 16 542 30 513 61C498 77 489 93 482 108Z" fill="url(#crescent)" opacity=".82"/>
+      <path d="M492 111C490 61 529 25 579 24C630 23 669 57 669 108C668 157 628 196 578 195C529 194 494 159 492 111Z" fill="url(#center)" stroke="url(#innerStroke)" stroke-width="1.05"/>
+      <path d="M493 93C506 57 533 31 572 23C604 17 628 26 649 43C619 28 590 28 561 40C531 51 510 72 493 93Z" fill="url(#crescent)" opacity=".53"/>
+      <path d="M494 141C516 177 561 197 607 184C636 176 659 155 670 125C665 169 632 198 588 207C548 211 509 185 494 141Z" fill="url(#crescent)" opacity=".70"/>
+      <path d="M499 70C513 42 543 21 573 17" stroke="url(#specular)" stroke-width="7" stroke-linecap="round" filter="url(#soft)" opacity=".85"/>
+      <path d="M498 73C514 43 540 24 574 17" stroke="url(#specular)" stroke-width="2.7" stroke-linecap="round"/>
+      <path d="M533 194C593 222 665 181 672 121" stroke="url(#baseHL)" stroke-width="7.5" filter="url(#smallSoft)" opacity=".84" stroke-linecap="round"/>
+      <path d="M533 194C593 222 665 181 672 121" stroke="url(#baseHL)" stroke-width="2.6" stroke-linecap="round"/>
+    </g>
+    <circle cx="580" cy="110" r="98.5" stroke="url(#outerRim)" stroke-width="1.6"/>
+  </g></g>
 </svg>
