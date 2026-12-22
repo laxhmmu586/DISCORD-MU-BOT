@@ -18,6 +18,10 @@ function date(value){if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(val
 function registerStaffSchedule(app,{employees,profiles,authenticate=require('./pbbAuth').authenticate,sync:provided,env=process.env,now=()=>new Date()}){
  const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'}).format(now());
  const db=employees.db;
+ // @mu.com logins without an employee record that may view the Schedule, by sign-in uid. The
+ // address alone is not enough.
+ const viewers=new Set(String(env.SCHEDULE_VIEWER_UIDS||'').split(',').map(uid=>uid.trim()).filter(Boolean));
+ const listedViewer=user=>externalMu(user)&&viewers.has(user.uid)&&!profiles.linked(user);
  db.exec('CREATE TABLE IF NOT EXISTS staff_schedule_days(date TEXT PRIMARY KEY,revision INTEGER NOT NULL,data TEXT NOT NULL)');
  require('./scheduleGateCode').migrateGateCode(db);
  let notices;
@@ -38,7 +42,7 @@ function registerStaffSchedule(app,{employees,profiles,authenticate=require('./p
  const decorated=day=>({...calculated(day),period:period(summary.periodStart(day.date))});
  const requireManager=req=>{if(!req.scheduleAccess.canEdit)fail('Only Supervisor and higher can edit schedules and settings.',403);};
  const handler=fn=>async(req,res)=>{try{res.json(await sync.run(()=>fn(req)));}catch(error){res.status(error.status||400).json({error:error.message});}};
- app.use('/staff-schedule-api',async(req,res,next)=>{res.set('Cache-Control','private, no-store');let user;try{user=await authenticate(req);}catch{return res.status(401).json({error:'Sign in required.'});}const viewOnly=externalMu(user);if(viewOnly&&req.method!=='GET')return res.status(403).json({error:'This account can only view the Schedule.'});let row;try{row=require('./workspaceScope').scopeOperationsEmployee(profiles.linked(user),req.get('X-Workspace-Account'));}catch(error){return res.status(error.status||403).json({error:error.message});}if(!allowed(row)&&!(isTestRosterAccount(row)&&groups.same(row,{station:'LAX',account:'MU'})&&!groups.isHeadquarter(row)))return res.status(403).json({error:'Schedule is available only for eligible LAX / MU employees.'});req.scheduleAccess={user,employeeId:row.id,canEdit:!viewOnly&&canEdit(user,row),viewOnly};next();});
+ app.use('/staff-schedule-api',async(req,res,next)=>{res.set('Cache-Control','private, no-store');let user;try{user=await authenticate(req);}catch{return res.status(401).json({error:'Sign in required.'});}const viewOnly=externalMu(user);if(viewOnly&&req.method!=='GET')return res.status(403).json({error:'This account can only view the Schedule.'});if(viewOnly&&listedViewer(user)){req.scheduleAccess={user,employeeId:'',canEdit:false,viewOnly};return next();}let row;try{row=require('./workspaceScope').scopeOperationsEmployee(profiles.linked(user),req.get('X-Workspace-Account'));}catch(error){return res.status(error.status||403).json({error:error.message});}if(!allowed(row)&&!(isTestRosterAccount(row)&&groups.same(row,{station:'LAX',account:'MU'})&&!groups.isHeadquarter(row)))return res.status(403).json({error:'Schedule is available only for eligible LAX / MU employees.'});req.scheduleAccess={user,employeeId:row.id,canEdit:!viewOnly&&canEdit(user,row),viewOnly};next();});
  require('./scheduleRules').register(app,{db,profiles,now});
  const liveConnections=new Set();let sharedRevisionAt=-1,sharedRevision='';
  const hash=value=>require('node:crypto').createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -56,7 +60,7 @@ function registerStaffSchedule(app,{employees,profiles,authenticate=require('./p
  app.get('/staff-schedule-api/stream',(req,res)=>{
   const initial=req.scheduleAccess;res.set({'Content-Type':'text/event-stream','Cache-Control':'private, no-cache, no-transform','Connection':'keep-alive','X-Accel-Buffering':'no'});res.flushHeaders();let last='',closed=false,interval,maxAge;
   const close=()=>{if(closed)return;closed=true;clearInterval(interval);clearTimeout(maxAge);liveConnections.delete(close);if(!res.writableEnded)res.end();};
-  const send=()=>{if(closed)return;try{const employee=require('./workspaceScope').scopeOperationsEmployee(profiles.linked(initial.user),req.get('X-Workspace-Account'));if(!employee||employee.id!==initial.employeeId||(!initial.viewOnly&&canEdit(initial.user,employee))!==initial.canEdit||(!allowed(employee)&&!(isTestRosterAccount(employee)&&groups.same(employee,{station:'LAX',account:'MU'})&&!groups.isHeadquarter(employee)))){close();return;}const revision=liveRevision(initial);if(revision!==last){last=revision;res.write('event: revision\ndata: '+JSON.stringify({revision})+'\n\n');}else res.write(': heartbeat\n\n');}catch{close();}};
+  const send=()=>{if(closed)return;try{const viewer=initial.viewOnly&&!initial.employeeId,employee=viewer?null:require('./workspaceScope').scopeOperationsEmployee(profiles.linked(initial.user),req.get('X-Workspace-Account'));if(viewer?!listedViewer(initial.user):!employee||employee.id!==initial.employeeId||(!initial.viewOnly&&canEdit(initial.user,employee))!==initial.canEdit||(!allowed(employee)&&!(isTestRosterAccount(employee)&&groups.same(employee,{station:'LAX',account:'MU'})&&!groups.isHeadquarter(employee)))){close();return;}const revision=liveRevision(initial);if(revision!==last){last=revision;res.write('event: revision\ndata: '+JSON.stringify({revision})+'\n\n');}else res.write(': heartbeat\n\n');}catch{close();}};
   interval=setInterval(send,1000);interval.unref?.();maxAge=setTimeout(close,50*60*1000);maxAge.unref?.();liveConnections.add(close);res.on('close',close);send();
  });
  const requestAccess=req=>req.query.view==='self'?{...req.scheduleAccess,canEdit:false}:req.scheduleAccess;
