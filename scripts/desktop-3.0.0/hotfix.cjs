@@ -3,7 +3,8 @@
 // the 3.0.0 hotfix changes, for publish.cjs (hotfix.root = OUTPUT/web). Keep every earlier
 // edit here: a hotfix is always applied to the bundled 3.0.0 web, not to the previous hotfix.
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
-const ID = '3.0.0-1-flight-card-standby-columns';
+const ID = '3.0.0-2-glass-header';
+const SOURCE = path.join(__dirname, 'hotfix');
 const EDITS = {
   // No "Arrival Time Record" / "Gate Lead Control Sheet" buttons on the flight card.
   'flights.html': [['<script defer src="/flight-briefing.js"></script>', '']],
@@ -18,14 +19,20 @@ const EDITS = {
 .flight-form-sheet[data-template="2"] thead th:nth-child(4) { width: 8%; }
 .flight-form-sheet[data-template="2"] thead th:nth-child(5) { width: 9%; }`]],
 };
+// Text added at the end of a 3.0.0 file, and new files.
+const APPEND = { 'desktop-a1.css': 'glass-header.css' };
+const ADD = ['assets/a1/glass-header.svg'];
 function build(web, out) {
+  const save = (name, data) => { const target = path.join(out, 'web', name); fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, data); };
   assert(!fs.existsSync(out), 'Output must be new');
   for (const [name, list] of Object.entries(EDITS)) {
     let text = fs.readFileSync(path.join(web, name), 'utf8');
     for (const [from, to] of list) { assert.equal(text.split(from).length, 2, name + ': 3.0.0 text not found once'); text = text.replace(from, () => to); }
-    const target = path.join(out, 'web', name); fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, text);
+    save(name, text);
   }
-  return { id: ID, files: Object.keys(EDITS) };
+  for (const [name, part] of Object.entries(APPEND)) save(name, fs.readFileSync(path.join(web, name), 'utf8') + fs.readFileSync(path.join(SOURCE, part), 'utf8').replace(/\r\n/g, '\n'));
+  for (const name of ADD) { assert(!fs.existsSync(path.join(web, name)), name + ': already in 3.0.0'); save(name, fs.readFileSync(path.join(SOURCE, name))); }
+  return { id: ID, files: [...Object.keys(EDITS), ...Object.keys(APPEND), ...ADD] };
 }
 if (require.main === module) console.log(JSON.stringify(build(...process.argv.slice(2, 4).map(p => path.resolve(p)))));
-module.exports = { build, ID, EDITS };
+module.exports = { build, ID, EDITS, APPEND, ADD };

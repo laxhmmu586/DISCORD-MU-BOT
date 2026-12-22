@@ -1,0 +1,21 @@
+
+/* 3.0.0-2: "K" glass header. BDT and ETD on the flowing light, GATE in the sapphire lens, in place
+   of the three rings. Positions and sizes are the supplied 700 x 220 drawing's, in % / cqw of its width. */
+body:has(.timeline) .mission-title{opacity:1!important;animation:none!important}
+body:has(.timeline) .status-strip{position:relative!important;display:block!important;flex:none!important;width:clamp(270px,25vw,420px)!important;aspect-ratio:700/220;container-type:inline-size;background:url("/assets/a1/glass-header.svg") center/100% 100% no-repeat}
+body:has(.timeline) .status-strip .status-metric{position:absolute!important;top:0!important;width:26%!important;height:100%!important;transform:translateX(-50%)!important;border-radius:0!important;background:none!important;box-shadow:none!important;overflow:visible!important}
+body:has(.timeline) .status-strip .status-metric:nth-child(1){left:82.86%!important}
+body:has(.timeline) .status-strip .status-metric:nth-child(2){left:20.43%!important}
+body:has(.timeline) .status-strip .status-metric:nth-child(3){left:53.86%!important}
+body:has(.timeline) .status-strip .status-metric>i{display:none!important}
+body:has(.timeline) .status-strip .status-metric>span,body:has(.timeline) .status-strip .status-metric>strong{position:absolute!important;left:0!important;right:0!important;width:auto!important;margin:0!important;transform:translateY(-50%)!important;text-align:center!important;white-space:nowrap;color:#f3faff!important;text-shadow:0 1px 6px #000a!important;font-family:'Segoe UI',Arial,sans-serif!important;line-height:1!important}
+body:has(.timeline) .status-strip .status-metric>span{top:41%!important;font-size:max(10px,3.5cqw)!important;font-weight:600!important;letter-spacing:.8px!important}
+body:has(.timeline) .status-strip .status-metric>strong{top:58.5%!important;font-size:7.6cqw!important;font-weight:600!important;letter-spacing:0!important}
+body:has(.timeline) .status-strip .status-metric:nth-child(1)>span{top:38%!important;font-size:max(10px,3.6cqw)!important}
+body:has(.timeline) .status-strip .status-metric:nth-child(1)>strong{top:57%!important;font-size:9cqw!important}
+body:has(.timeline) .flight-telex-position{border-inline-start:0!important}
+/* Short windows: keep the background's light wave below the header digits. */
+@media(max-height:820px){body.airport-scene:has(.timeline)::before{background-position:center top!important}}
+/* The header is wider than the rings were: WARNING moves right, and below the Telex card in narrow windows. */
+body:has(.timeline) .hero>#warning-action{right:clamp(44px,3.4vw,90px)!important}
+@media(max-width:1250px){body:has(.timeline) .hero>#warning-action{top:210px!important}}
