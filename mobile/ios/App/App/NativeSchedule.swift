@@ -1126,6 +1126,9 @@ final class ScheduleModel: ObservableObject {
     // Attendance
     @Published var attendance = SchedAttendance()
 
+    /// The month is being drawn as a picture.
+    @Published var savingPhoto = false
+
     // Reject / approve off
     @Published var rejecting: SchedRequest?
     @Published var rejectionReason = ""
@@ -1493,6 +1496,7 @@ final class ScheduleModel: ObservableObject {
             let result = try await requestsAPI()
             guard run == refreshRun else { return false }
             if inbox?.raw.stringified != result.stringified { inbox = SchedInbox(result) }
+            if !previewSelf, let inbox = inbox { NotificationStore.shared.update(inbox) }
             remindPending()
             if let id = linkedRequest {
                 linkedRequest = nil
@@ -2164,15 +2168,7 @@ struct SchedHeader: View {
                 .frame(width: 110, height: 40, alignment: .leading)
             Spacer(minLength: 8)
             HStack(spacing: 12) {
-                // The notification panel is the web page's; the account menu is native.
-                Button { nav.showWebVersion() } label: {
-                    SchedImage(url: schedURL("/has/assets/notification-bell-blue-v1.webp"))
-                        .frame(width: 26, height: 29)
-                        .frame(width: 44, height: 44)
-                        .schedGlass(radius: 22, opacity: 0.6)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Notifications")
+                NotificationBell(nav: nav, glass: true) { model.showInbox($0) }
                 AccountMenu(nav: nav) { avatar }
             }
         }
@@ -2445,6 +2441,7 @@ struct SchedTable: View {
     }
     let groupHeight: CGFloat = 26
     let rowHeight: CGFloat = 54
+    let coverHeight: CGFloat = 32
 
     private var rows: [SchedRow] {
         guard let data = model.data else { return [] }
@@ -2461,85 +2458,198 @@ struct SchedTable: View {
         return out
     }
 
+    /// Set for the saved photo: these days only, all drawn at once and without scrolling.
+    var photoDates: [String]?
+
     var body: some View {
-        let dates = model.dates, items = rows, markers = model.markers
-        let todayIndex = dates.firstIndex(of: SchedDates.today)
+        let dates = photoDates ?? model.dates, items = rows
+        let markers = photoDates == nil ? model.markers : [:]
+        let coverage = SchedCoverage(model.data, dates: dates)
         HStack(alignment: .top, spacing: 0) {
-            VStack(alignment: .leading, spacing: 0) {
-                // A width too: without one it grows and leaves an empty area beside the names.
-                Color.clear.frame(width: nameWidth, height: headHeight)
-                ForEach(items) { row in
-                    switch row {
-                    case .group(let name):
-                        Text(name)
-                            .font(SchedStyle.font(13, .bold))
-                            .foregroundColor(SchedStyle.heading)
-                            .lineLimit(1)
-                            .padding(.leading, 10)
-                            .frame(width: nameWidth, height: groupHeight, alignment: .leading)
-                            .background(SchedStyle.group)
-                    case .person(let employee, let own):
-                        nameCell(employee)
-                            .frame(width: nameWidth, height: rowHeight, alignment: .leading)
-                            .background(own ? Color.white.opacity(0.4) : Color.clear)
-                            .contentShape(Rectangle())
-                            .onTapGesture { model.openCode(employee.id) }
+            nameColumn(items, coverage)
+            if photoDates != nil {
+                HStack(alignment: .top, spacing: 0) {
+                    ForEach(dates, id: \.self) { dayColumn($0, items, markers, coverage) }
+                }
+                .padding(.bottom, 6)
+                .overlay(alignment: .bottomLeading) { periodRows(coverage) }
+                .overlay(alignment: .topLeading) { todayFrame(dates) }
+            } else {
+                scroller(dates, items, markers, coverage)
+            }
+        }
+        .padding(.vertical, 4)
+        .modifier(SchedTableCard(plain: photoDates != nil))
+        .id(model.dataVersion)
+    }
+
+    private func nameColumn(_ items: [SchedRow], _ coverage: SchedCoverage?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // A width too: without one it grows and leaves an empty area beside the names.
+            Color.clear.frame(width: nameWidth, height: headHeight)
+                .overlay { if photoDates == nil { photoButton } }
+            ForEach(items) { row in
+                switch row {
+                case .group(let name):
+                    band(name)
+                case .person(let employee, let own):
+                    nameCell(employee)
+                        .frame(width: nameWidth, height: rowHeight, alignment: .leading)
+                        .background(own ? Color.white.opacity(0.4) : Color.clear)
+                        .contentShape(Rectangle())
+                        .onTapGesture { model.openCode(employee.id) }
+                }
+            }
+            if let coverage = coverage {
+                band("Coverage")
+                ForEach(coverage.rows) { row in
+                    HStack(spacing: 6) {
+                        RoundedRectangle(cornerRadius: 2.5).fill(row.tint.map { schedColor($0) } ?? SchedStyle.muted)
+                            .frame(width: 5, height: 20)
+                        Text(row.label)
+                            .font(SchedStyle.font(11, .semibold)).foregroundColor(SchedStyle.text)
+                            .lineLimit(2).minimumScaleFactor(0.8)
                     }
+                    .padding(.leading, 8)
+                    .frame(width: nameWidth, height: coverHeight, alignment: .leading)
+                }
+                ForEach(["Period total (+40)", "Period budget", "Budget variance"], id: \.self) { label in
+                    Text(label)
+                        .font(SchedStyle.font(11, .semibold)).foregroundColor(SchedStyle.text)
+                        .lineLimit(2).minimumScaleFactor(0.8)
+                        .padding(.leading, 8)
+                        .frame(width: nameWidth, height: coverHeight, alignment: .leading)
+                }
+            }
+        }
+        .padding(.bottom, 6)
+        .frame(width: nameWidth, alignment: .leading)
+    }
+
+    private func band(_ name: String) -> some View {
+        Text(name)
+            .font(SchedStyle.font(13, .bold))
+            .foregroundColor(SchedStyle.heading)
+            .lineLimit(1)
+            .padding(.leading, 10)
+            .frame(width: nameWidth, height: groupHeight, alignment: .leading)
+            .background(SchedStyle.group)
+    }
+
+    private var photoButton: some View {
+        Button { model.savePhoto() } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "square.and.arrow.down").font(.system(size: 13, weight: .semibold))
+                Text("Photo").font(SchedStyle.font(12, .semibold)).lineLimit(1).fixedSize()
+            }
+            .foregroundColor(SchedStyle.heading)
+            .padding(.horizontal, 10)
+            .frame(height: 32)
+            .schedGlass(radius: 16, opacity: 0.7)
+        }
+        .buttonStyle(.plain)
+        .disabled(model.savingPhoto)
+        .opacity(model.savingPhoto ? 0.5 : 1)
+        .accessibilityLabel("Save this month as a photo")
+    }
+
+    private func dayColumn(_ date: String, _ items: [SchedRow], _ markers: [String: SchedRequest], _ coverage: SchedCoverage?) -> some View {
+        VStack(spacing: 0) {
+            dayHead(date).frame(width: dayWidth, height: headHeight).background(schedMonthTint(date))
+                .contentShape(Rectangle())
+                .onTapGesture { model.openDate(date) }
+            ForEach(items) { row in
+                switch row {
+                case .group:
+                    SchedStyle.group.frame(width: dayWidth, height: groupHeight)
+                case .person(let employee, let own):
+                    cell(employee, date, own: own, marker: markers[employee.id + "|" + date])
+                        .frame(width: dayWidth, height: rowHeight)
+                        .background(own ? Color.white.opacity(0.4) : Color.clear)
+                }
+            }
+            if let coverage = coverage {
+                SchedStyle.group.frame(width: dayWidth, height: groupHeight)
+                ForEach(coverage.rows) { row in
+                    coverCell(row.cells[date]).frame(width: dayWidth, height: coverHeight)
+                }
+                // The three period rows are drawn across their days by periodRows.
+                Color.clear.frame(width: dayWidth, height: coverHeight * 3)
+            }
+        }
+    }
+
+    private func coverCell(_ value: SchedCoverage.Cell?) -> some View {
+        Text(value?.text ?? "—")
+            .font(SchedStyle.font(13, .bold))
+            .foregroundColor(value?.color.map { schedInk($0) } ?? SchedStyle.text)
+            .lineLimit(1).minimumScaleFactor(0.6)
+            .frame(width: 33, height: 24)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(value?.color.map { schedColor($0) } ?? value?.tint.map { schedColor($0).opacity(0.13) } ?? Color.white.opacity(0.5)))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.white.opacity(0.85), lineWidth: 1))
+    }
+
+    /// Period total, budget and variance: one box across each Friday–Thursday period.
+    @ViewBuilder private func periodRows(_ coverage: SchedCoverage?) -> some View {
+        if let coverage = coverage {
+            HStack(spacing: 0) {
+                ForEach(coverage.periods) { period in
+                    VStack(spacing: 0) {
+                        ForEach(0..<3, id: \.self) { line in
+                            Text(period.lines[line])
+                                .font(SchedStyle.font(13, .bold))
+                                .foregroundColor(line < 2 || period.variance == 0 ? SchedStyle.text
+                                                 : period.variance > 0 ? .css(0xc0253b) : .css(0x1b7a48))
+                                .lineLimit(1).minimumScaleFactor(0.6)
+                                .frame(width: CGFloat(period.days) * dayWidth - 4, height: 24)
+                                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.7)))
+                                .frame(height: coverHeight)
+                        }
+                    }
+                    .frame(width: CGFloat(period.days) * dayWidth)
                 }
             }
             .padding(.bottom, 6)
-            .frame(width: nameWidth, alignment: .leading)
-            ScrollView(.horizontal, showsIndicators: false) {
-                // Column by column and lazy: only the days on screen (and a few beside them) are
-                // built, so months of dates no longer make the page slow to open.
-                LazyHStack(alignment: .top, spacing: 0) {
-                    ForEach(dates, id: \.self) { date in
-                        VStack(spacing: 0) {
-                            dayHead(date).frame(width: dayWidth, height: headHeight).background(schedMonthTint(date))
-                                .contentShape(Rectangle())
-                                .onTapGesture { model.openDate(date) }
-                            ForEach(items) { row in
-                                switch row {
-                                case .group:
-                                    SchedStyle.group.frame(width: dayWidth, height: groupHeight)
-                                case .person(let employee, let own):
-                                    cell(employee, date, own: own, marker: markers[employee.id + "|" + date])
-                                        .frame(width: dayWidth, height: rowHeight)
-                                        .background(own ? Color.white.opacity(0.4) : Color.clear)
-                                }
-                            }
-                        }
-                    }
-                }
-                .padding(.bottom, 6)
-                .background(GeometryReader { proxy in
-                    // Read the scroll position here as well as through the preference: the
-                    // preference alone did not reach the title on some phones.
-                    let offset = -proxy.frame(in: .named("schedGrid")).minX
-                    Color.clear
-                        .preference(key: SchedGridOffsetKey.self, value: offset)
-                        .onAppear { showMonth(at: offset) }
-                        .onChange(of: offset) { showMonth(at: $0) }
-                })
-                .overlay(alignment: .topLeading) {
-                    if let index = todayIndex {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(SchedStyle.today, lineWidth: 2)
-                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(SchedStyle.today.opacity(0.05)))
-                            .frame(width: dayWidth - 2)
-                            .padding(.top, 21) // below the word "Today"
-                            .padding(.bottom, 2)
-                            .offset(x: CGFloat(index) * dayWidth + 1)
-                            .allowsHitTesting(false)
-                    }
-                }
-            }
-            .coordinateSpace(name: "schedGrid")
-            .onPreferenceChange(SchedGridOffsetKey.self) { showMonth(at: $0) }
+            .allowsHitTesting(false)
         }
-        .padding(.vertical, 4)
-        .schedGlass(radius: 20)
-        .id(model.dataVersion)
+    }
+
+    @ViewBuilder private func todayFrame(_ dates: [String]) -> some View {
+        if let index = dates.firstIndex(of: SchedDates.today) {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(SchedStyle.today, lineWidth: 2)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(SchedStyle.today.opacity(0.05)))
+                .frame(width: dayWidth - 2)
+                .padding(.top, 21) // below the word "Today"
+                .padding(.bottom, 2)
+                .offset(x: CGFloat(index) * dayWidth + 1)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func scroller(_ dates: [String], _ items: [SchedRow], _ markers: [String: SchedRequest], _ coverage: SchedCoverage?) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            // Column by column and lazy: only the days on screen (and a few beside them) are
+            // built, so months of dates no longer make the page slow to open.
+            LazyHStack(alignment: .top, spacing: 0) {
+                ForEach(dates, id: \.self) { dayColumn($0, items, markers, coverage) }
+            }
+            .padding(.bottom, 6)
+            .background(GeometryReader { proxy in
+                // Read the scroll position here as well as through the preference: the
+                // preference alone did not reach the title on some phones.
+                let offset = -proxy.frame(in: .named("schedGrid")).minX
+                Color.clear
+                    .preference(key: SchedGridOffsetKey.self, value: offset)
+                    .onAppear { showMonth(at: offset) }
+                    .onChange(of: offset) { showMonth(at: $0) }
+            })
+            .overlay(alignment: .bottomLeading) { periodRows(coverage) }
+            .overlay(alignment: .topLeading) { todayFrame(dates) }
+        }
+        .coordinateSpace(name: "schedGrid")
+        .onPreferenceChange(SchedGridOffsetKey.self) { showMonth(at: $0) }
     }
 
     private func nameCell(_ employee: SchedEmployee) -> some View {
@@ -2645,6 +2755,119 @@ struct SchedTable: View {
         }
         .accessibilityLabel(employee.display + " · " + SchedDates.friendly(date) + " · "
                             + roleName(assignment))
+    }
+}
+
+/// The glass card on the page; nothing in the saved photo, which has its own white page.
+private struct SchedTableCard: ViewModifier {
+    let plain: Bool
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if plain { content } else { content.schedGlass(radius: 20) }
+    }
+}
+
+/// The website's "Coverage details" below the schedule: people per duty and day, the day's hours
+/// and budget, and each period's totals. Only for those who may edit the schedule (Supervisor and
+/// Business Manager), the same as on the website; the server sends hours and budget to them only.
+struct SchedCoverage {
+    struct Cell { let text: String; let color: String?; let tint: String? }
+    struct Row: Identifiable {
+        let label: String
+        let tint: String?
+        let cells: [String: Cell]
+        var id: String { label }
+    }
+    struct Period: Identifiable {
+        let id: String
+        var days: Int
+        let lines: [String]
+        let variance: Double
+    }
+    let rows: [Row]
+    let periods: [Period]
+
+    init?(_ data: SchedData?, dates: [String]) {
+        guard let data = data, data.canEdit else { return nil }
+        let days = dates.compactMap { data.day($0) }
+        var rows: [Row] = SchedSummary.counts(days, data.employees).map { item, counts in
+            var cells: [String: Cell] = [:]
+            for (day, count) in zip(days, counts) {
+                cells[day.date] = Cell(text: String(count), color: SchedSummary.coverageColor(item.codes[0], count), tint: item.color)
+            }
+            return Row(label: item.label, tint: item.color, cells: cells)
+        }
+        var hours: [String: Cell] = [:], budgets: [String: Cell] = [:]
+        for day in days {
+            hours[day.date] = Cell(text: day.planned.map(SchedSummary.format) ?? "—", color: SchedSummary.dailyHourColor(day.planned), tint: nil)
+            budgets[day.date] = Cell(text: SchedSummary.format(day.budget ?? data.dailyBudget), color: nil, tint: nil)
+        }
+        rows.append(Row(label: "Daily Hour", tint: nil, cells: hours))
+        rows.append(Row(label: "Daily budget", tint: nil, cells: budgets))
+        self.rows = rows
+
+        let known = Dictionary(SchedSummary.periods(data).map { ($0.start, $0) }, uniquingKeysWith: { first, _ in first })
+        var periods: [Period] = []
+        for day in days {
+            let start = SchedSummary.periodStart(day.date)
+            if periods.last?.id == start { periods[periods.count - 1].days += 1; continue }
+            let period = known[start]
+            periods.append(Period(id: start, days: 1,
+                                  lines: [period?.total ?? "—", period?.budget ?? "—", period?.variance.map(SchedSummary.format) ?? "—"],
+                                  variance: period?.variance ?? 0))
+        }
+        self.periods = periods
+    }
+}
+
+/// The month on screen as one picture: title, schedule and (for those who see it) the coverage.
+private struct SchedPhoto: View {
+    let model: ScheduleModel
+    let title: String
+    let dates: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(SchedStyle.font(24, .bold)).foregroundColor(SchedStyle.heading).padding(.leading, 10)
+            SchedTable(model: model, photoDates: dates)
+        }
+        .padding(16)
+        .fixedSize()
+        .background(Color.css(0xf4f7fc))
+        .environment(\.colorScheme, .light)
+    }
+}
+
+extension ScheduleModel {
+    /// Draws the month in the title and opens the iPhone's share sheet (Save Image, AirDrop…).
+    func savePhoto() {
+        guard !savingPhoto, data != nil else { return }
+        let month = !historyMonth.isEmpty ? historyMonth : !visibleMonth.isEmpty ? visibleMonth : String((dates.first ?? "").prefix(7))
+        let days = dates.filter { $0.hasPrefix(month) }
+        guard !days.isEmpty else { return }
+        savingPhoto = true
+        status = "Preparing photo…"
+        Task {
+            defer { savingPhoto = false }
+            // Lets the message show before the drawing, which takes a moment.
+            try? await Task.sleep(nanoseconds: 80_000_000)
+            let renderer = ImageRenderer(content: SchedPhoto(model: self, title: "Schedule · " + SchedDates.monthYear(month + "-01"), dates: days))
+            renderer.scale = 2
+            renderer.isOpaque = true
+            guard let image = renderer.uiImage else {
+                status = "Unable to create the photo. Please retry."
+                return
+            }
+            status = ""
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            var top = scenes.flatMap { $0.windows }.first { $0.isKeyWindow }?.rootViewController
+            while let next = top?.presentedViewController { top = next }
+            guard let host = top else { return }
+            let sheet = UIActivityViewController(activityItems: [image], applicationActivities: nil)
+            sheet.popoverPresentationController?.sourceView = host.view
+            sheet.popoverPresentationController?.sourceRect = CGRect(x: host.view.bounds.midX, y: host.view.bounds.midY, width: 1, height: 1)
+            host.present(sheet, animated: true)
+        }
     }
 }
 
