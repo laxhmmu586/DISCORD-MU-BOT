@@ -67,3 +67,10 @@ test('search uses the complete log and marks answers made from SY/BND only', () 
   assert.match(index, /eterm = await etermLog\.get\(selectedFlight, selectedDate\)/);
   assert.match(index, /syInfo\.logSource = eterm \? 'eterm' : 'sy-bnd'/);
 });
+test('the review account gets no document numbers', () => {
+  const { withoutDocuments } = require('../etermLog');
+  assert.deepEqual(withoutDocuments({ seats: [{ bn: '001', passportNo: 'E1', ticketNo: '781', infantTicketNo: '1' }], passport: 'E2', reservationTicketed: ['', '1'], gate: '207' }),
+    { seats: [{ bn: '001', passportNo: '', ticketNo: '', infantTicketNo: '' }], passport: '', reservationTicketed: ['', '1'], gate: '207' });
+  const index = fs.readFileSync(require.resolve('../index.js'), 'utf8');
+  assert.equal(index.match(/flightAnswer\(req,/g).length, 4);
+});

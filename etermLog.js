@@ -135,4 +135,11 @@ class MailChecks {
     else spml.email = { found: false, source: 'gmail', reason: 'Checking the meal order email.' };
   }
 }
-module.exports = { EtermLog, MailChecks, driveSource, FOLDER_ID };
+// The App Store review account never sees document numbers, whatever its other masking does.
+function withoutDocuments(value) {
+  if (Array.isArray(value)) return value.map(withoutDocuments);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) =>
+    [key, typeof item !== 'object' && /(?:passport|ticket|tkt|document|doc)s?_?(?:no|number|num)?$/i.test(key) ? '' : withoutDocuments(item)]));
+}
+module.exports = { EtermLog, MailChecks, driveSource, withoutDocuments, FOLDER_ID };

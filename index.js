@@ -134,7 +134,8 @@ boardingLive.startCleanup();
 const flightDayStore=new (require('./flightDayStore').FlightDayStore)({db:require('./db'),beforeAccess:()=>boardingLive.cleanupIfDue()});
 require('./flightDayStore').setCurrent(flightDayStore);
 // Flight Control reads the complete Eterm log from Google Drive (etermLog.js).
-const { EtermLog, MailChecks, driveSource } = require('./etermLog');
+const { EtermLog, MailChecks, driveSource, withoutDocuments } = require('./etermLog');
+const flightAnswer = (req, sy) => req.reviewAccount ? withoutDocuments(sy) : sy;
 const etermLog = new EtermLog({ source: driveSource(require('./googleDrive').drive), operationalLog: () => flightDayStore.log(),
   completed: (flight, date) => flightModules.get(flight, date), onChange: (_date, flights) => flights.forEach(notifyFlightControl) });
 const mailChecks = new MailChecks({ ...require('./googleDrive'), onChange: flight => notifyFlightControl(flight) });
@@ -4806,7 +4807,7 @@ app.get('/dashboard-snapshot',async(req,res)=>{
     const saved=dashboardSySnapshot.get(flight,date);
     const sy=operational?{...(saved||{}),...operational}:complete?{flightNo:flight,flightDate:date,crewApis:{steps:Object.values(modules).filter(step=>step.key!=='fsc')}}:null;
     if(sy){flightModules.apply(sy,require('./flightModuleState').isoDate(date));const authContext=await resolveAuthContextFromRequest(req);sy.permissions=authContext.permissions;}
-    return res.json({sy,allModulesComplete:complete});
+    return res.json({sy:flightAnswer(req,sy),allModulesComplete:complete});
   }catch(error){res.status(503).json({error:'Saved flight data is unavailable.'});}
 });
 
@@ -4890,7 +4891,7 @@ app.get(
       const selectedDate = date ? date + yearSuffix : String(req.query.flightDate || operationalDate()).toUpperCase();
       if(req.query.core==='1'&&!date&&!syRawMatch?.[1]){
         const cached=dashboardSySnapshot.get(selectedFlight,selectedDate);
-        if(cached){const authContext=await resolveAuthContextFromRequest(req);flightModules.apply(cached,require('./flightModuleState').isoDate(cached.flightDate));return res.json({sy:{...cached,permissions:authContext.permissions},core:true,cached:true});}
+        if(cached){const authContext=await resolveAuthContextFromRequest(req);flightModules.apply(cached,require('./flightModuleState').isoDate(cached.flightDate));return res.json({sy:flightAnswer(req,{...cached,permissions:authContext.permissions}),core:true,cached:true});}
       }
 
       // =========================
@@ -5002,7 +5003,7 @@ app.get(
         if(req.query.core==='1'){
           const authContext=await resolveAuthContextFromRequest(req);
           const syPayload={...syInfo,spml,boardingNbrdVersion,permissions:authContext.permissions};dashboardSySnapshot.put(syPayload);
-          return res.json({sy:syPayload,core:true});
+          return res.json({sy:flightAnswer(req,syPayload),core:true});
         }
         const bagInfoPromise = isoDate ? getSyBagInfoByDate(isoDate, syInfo.flightDate, syInfo.flightNo) : Promise.resolve(null);
         const outboundRushPromise = isoDate && syInfo.flightNo === 'MU586' && syInfo.flightDate === operationalDate()
@@ -5055,7 +5056,7 @@ app.get(
         // Exclude per-user permissions from the shared change signature.  The
         // event contains no flight data and merely asks clients to reconcile.
         publishSyRefresh(rawQuery, { ...syPayload, permissions: undefined });
-        return res.json({ sy: syPayload });
+        return res.json({ sy: flightAnswer(req, syPayload) });
       }
       if (isSYRawQuery) {
         return res.json({ error: 'SY query did not return SY payload.' });
