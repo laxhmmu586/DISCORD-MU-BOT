@@ -676,6 +676,29 @@ var dash = (function () {
   // updateFlightFromSy + applyExceptionAcknowledgementState: one tile per dashboard key, in the
   // order of the app's design. `value` is what the web node shows; `count` is the number an
   // open issue shows on the tile.
+  // All 20 tiles are always there, in the owner's order (2026-12-22), on every flight.
+  const TILE_ORDER = [
+    "CREW_APIS", "GD_CHECK", "MEAL_ORDER", "FSC",
+    "NEXTDAY_INFO", "NET", "TKT", "INF_TKT",
+    "MISSING_BAG", "CHD", "GOV", "WEBEDI",
+    "DUP_NAME", "DUP_BAG", "NBRD", "WCH",
+    "CCL", "CC", "INITIAL_FLIGHT", "BDT_CHG",
+  ];
+  const WCH_CODES = ["WCHR", "WCHS", "WCHC"];
+
+  // The server's wchList is always empty; the codes are in the passenger records.
+  const withWch = (rows) => rows
+    .map((row) => ({ ...row, wch: WCH_CODES.find((code) => list(row.specialServices).includes(code)) }))
+    .filter((row) => row.wch);
+  // As before, the number counts passengers with a boarding number.
+  function wchRows(sy = currentSy) {
+    return withWch(allPassengerRecords(sy)).sort((a, b) => String(a.bn).localeCompare(String(b.bn)));
+  }
+  function wchRowsWithoutBn(sy = currentSy) {
+    const known = new Set(allPassengerRecords(sy).map(passengerName));
+    return withWch(list(sy?.seatMapRecords).filter((row) => !Number(row.bn) && !known.has(passengerName(row))));
+  }
+
   function tiles() {
     const sy = currentSy;
     const result = [];
@@ -728,10 +751,8 @@ var dash = (function () {
     countTile("WEBEDI", "WEB/EDI/RS", records && Boolean(sy.govAqq), webCount, webCount);
     stepTile("CCL", "CCL");
     stepTile("CC", "CC");
-    if (["MU586", "MU578"].includes(text(sy.flightNo).trim().toUpperCase())) {
-      stepTile("INITIAL_FLIGHT", "INITIAL FLIGHT");
-      stepTile("BDT_CHG", "BDT CHG");
-    }
+    stepTile("INITIAL_FLIGHT", "INITIAL FLIGHT");
+    stepTile("BDT_CHG", "BDT CHG");
     const meal = mealOrder(sy);
     if (meal.shortage) {
       const own = exceptionAcknowledged(mealExceptionKey(sy));
@@ -744,15 +765,17 @@ var dash = (function () {
     const mismatch = audit.ready ? audit.differences.reduce((sum, value) => sum + Math.abs(value), 0) : 0;
     countTile("TKT", "TKT", audit.ready, mismatch, mismatch || "MATCH");
     const nbrd = nbrdRowsWithAcknowledgements(sy);
-    if (nbrd.length) countTile("NBRD", "CKIN/NBRD", true, unacknowledgedNbrdCount(sy, nbrd) ? nbrd.length : 0, nbrd.length);
+    countTile("NBRD", "CKIN/NBRD", records, unacknowledgedNbrdCount(sy, nbrd) ? nbrd.length : 0, nbrd.length);
     for (const [key, label, rows, field] of [["DUP_BAG", "DUP BAG", duplicateBagRows(sy), "bagKey"], ["DUP_NAME", "DUP NAME", duplicateNameRows(sy), "nameKey"]]) {
-      if (!rows.length) continue;
       const pending = duplicateExceptionGroups(key, rows, field).filter((group) => !exceptionAcknowledged(group.key));
       const open = pending.reduce((sum, group) => sum + group.rows.length, 0);
-      if (key === "DUP_NAME") add(key, label, "done", pending.length ? rows.length : "ACK");
-      else countTile(key, label, true, open, pending.length ? rows.length : "ACK");
+      const value = !rows.length ? "CLEAR" : pending.length ? rows.length : "ACK";
+      if (key === "DUP_NAME") add(key, label, records ? "done" : "pending", records ? value : "----", records ? rows.length : 0);
+      else countTile(key, label, records, open, value);
     }
-    return result;
+    const wch = wchRows(sy).length;
+    add("WCH", "WCH", records ? "done" : "pending", records ? wch : "----", records ? wch : 0);
+    return result.sort((a, b) => TILE_ORDER.indexOf(a.key) - TILE_ORDER.indexOf(b.key));
   }
 
   // syncCkinNbrdBnsToBoardingSheet: what the dashboard sends to the boarding list.
@@ -832,6 +855,17 @@ var dash = (function () {
         { type: "stats", items: [stat(`Total ${rows.length}`), stat(`OK ${rows.length - missing}`, "ok"), stat(`Missing CHD1/# ${missing}`, missing ? "fail" : "")] },
         rows.length ? { type: "bns", items: bnItems(rows, (row) => (row.hasChdCode === false ? "fail" : "ok")) } : { type: "text", text: "No CHD passenger found." },
       ] };
+    },
+    WCH() {
+      const rows = wchRows();
+      const waiting = wchRowsWithoutBn();
+      const columns = [["BN", (row) => (Number(row.bn) ? `BN${row.bn}` : "")], ["Name", passengerName], ["Seat", (row) => row.seat], ["WCH", (row) => row.wch]];
+      const blocks = [
+        { type: "stats", items: [stat(`Total ${rows.length}`), ...WCH_CODES.map((code) => stat(`${code} ${rows.filter((row) => row.wch === code).length}`))] },
+        table(rows, columns, "No WCH records found."),
+      ];
+      if (waiting.length) blocks.push({ type: "text", text: `No boarding number yet, not in the total: ${waiting.length}` }, table(waiting, columns, ""));
+      return { title: "WCH", blocks };
     },
     GOV() {
       const gov = currentSy.govAqq || {};
