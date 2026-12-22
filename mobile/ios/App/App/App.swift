@@ -525,6 +525,43 @@ struct AppTab: Identifiable {
     static let scanPaths = ["/scan.html", "/scan", "/m-board.html", "/m-board"]
 }
 
+/// The bar's outline: a rounded bar whose top edge curves up and around the SCAN button
+/// (the owner's picture, 2026-12-22). The rectangle includes the raised part on top.
+struct TabBarOutline: Shape {
+    /// How far the raised part stands above the bar's top edge.
+    let lift: CGFloat
+    /// The radius of the raised part, and of the soft curve that leads into it.
+    let radius: CGFloat
+    let curve: CGFloat
+    let corner: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let top = rect.minY + lift
+        let center = CGPoint(x: rect.midX, y: rect.minY + radius)
+        // The curve's circle touches the top edge and the raised circle.
+        let dy = center.y - top + curve
+        let dx = sqrt(max(0, (radius + curve) * (radius + curve) - dy * dy))
+        let angle = Angle(radians: Double(atan2(dy, dx)))
+        let quarter = Angle.degrees(90)
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX + corner, y: top))
+        path.addLine(to: CGPoint(x: center.x - dx, y: top))
+        path.addRelativeArc(center: CGPoint(x: center.x - dx, y: top - curve), radius: curve, startAngle: quarter, delta: angle - quarter)
+        path.addRelativeArc(center: center, radius: radius, startAngle: .degrees(180) + angle, delta: .degrees(180) - angle - angle)
+        path.addRelativeArc(center: CGPoint(x: center.x + dx, y: top - curve), radius: curve, startAngle: .degrees(180) - angle, delta: angle - quarter)
+        path.addLine(to: CGPoint(x: rect.maxX - corner, y: top))
+        path.addRelativeArc(center: CGPoint(x: rect.maxX - corner, y: top + corner), radius: corner, startAngle: .degrees(-90), delta: quarter)
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - corner))
+        path.addRelativeArc(center: CGPoint(x: rect.maxX - corner, y: rect.maxY - corner), radius: corner, startAngle: .degrees(0), delta: quarter)
+        path.addLine(to: CGPoint(x: rect.minX + corner, y: rect.maxY))
+        path.addRelativeArc(center: CGPoint(x: rect.minX + corner, y: rect.maxY - corner), radius: corner, startAngle: quarter, delta: quarter)
+        path.addLine(to: CGPoint(x: rect.minX, y: top + corner))
+        path.addRelativeArc(center: CGPoint(x: rect.minX + corner, y: top + corner), radius: corner, startAngle: .degrees(180), delta: quarter)
+        path.closeSubpath()
+        return path
+    }
+}
+
 /// Floating glass tab bar with the raised SCAN button in the middle. The bar, its icons and its
 /// colours are the app's own (the owner did not like the line icons of the SVG design,
 /// 2026-12-22). Without Schedule, LBS has the right half to itself, so SCAN stays in the middle.
@@ -533,27 +570,30 @@ struct MUFCTabBar: View {
 
     private let selectedBlue = Color(red: 0.18, green: 0.45, blue: 0.78)
     private let idleGray = Color(red: 0.36, green: 0.40, blue: 0.46)
-    private let orb: CGFloat = 70
+    private let orb: CGFloat = 76
+    /// The glass rim around the button, and how far the rim stands above the bar.
+    private let rim: CGFloat = 3
+    private let lift: CGFloat = 18
 
     var body: some View {
         let tabs = nav.visibleTabs
         HStack(spacing: 2) {
             half(Array(tabs.prefix(2)))
-            Color.clear.frame(width: orb, height: 1)
+            Color.clear.frame(width: orb + 4, height: 1)
             half(Array(tabs.dropFirst(2)))
         }
         .padding(8)
         .background(
             ZStack {
-                RoundedRectangle(cornerRadius: 28, style: .continuous).fill(.ultraThinMaterial)
-                RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Color.white.opacity(0.72))
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .strokeBorder(LinearGradient(colors: [Color.white, Color.white.opacity(0.35)],
-                                                 startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                outline.fill(.ultraThinMaterial)
+                outline.fill(Color.white.opacity(0.72))
+                outline.stroke(LinearGradient(colors: [Color.white, Color.white.opacity(0.35)],
+                                              startPoint: .top, endPoint: .bottom), lineWidth: 1.2)
             }
             .shadow(color: Color(red: 0.10, green: 0.20, blue: 0.40).opacity(0.22), radius: 18, x: 0, y: 8)
+            .padding(.top, -lift)
         )
-        .overlay(scanButton.offset(y: -12))
+        .overlay(alignment: .top) { scanButton.offset(y: rim - lift) }
         .environment(\.colorScheme, .light)
         .animation(.easeOut(duration: 0.18), value: nav.currentPath)
         .confirmationDialog("Scan which flight?", isPresented: Binding(get: { !nav.scanFlights.isEmpty }, set: { if !$0 { nav.scanFlights = [] } }),
@@ -564,6 +604,10 @@ struct MUFCTabBar: View {
             }
             Button("Cancel", role: .cancel) {}
         }
+    }
+
+    private var outline: TabBarOutline {
+        TabBarOutline(lift: lift, radius: orb / 2 + rim, curve: 18, corner: 28)
     }
 
     private func half(_ tabs: [AppTab]) -> some View {
@@ -601,7 +645,7 @@ struct MUFCTabBar: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// The same glass as the bar, round and raised, in the bar's blue.
+    /// Light blue glowing glass, as in the owner's picture; its words and icon match the tabs.
     private var scanButton: some View {
         let selected = AppTab.scanPaths.contains(nav.currentPath)
         return Button { nav.openScan() } label: {
@@ -615,14 +659,15 @@ struct MUFCTabBar: View {
             .foregroundColor(selectedBlue)
             .frame(width: orb, height: orb)
             .background(
-                Circle()
-                    .fill(LinearGradient(colors: selected
-                                            ? [Color(red: 0.89, green: 0.94, blue: 1.0), Color(red: 0.76, green: 0.87, blue: 0.99)]
-                                            : [Color.white, Color(red: 0.88, green: 0.94, blue: 1.0)],
-                                         startPoint: .top, endPoint: .bottom))
-                    .shadow(color: Color(red: 0.10, green: 0.20, blue: 0.40).opacity(0.24), radius: 8, x: 0, y: 4)
+                Circle().fill(RadialGradient(stops: [
+                    .init(color: .css(0xf3faff), location: 0), .init(color: .css(0xd7edff), location: 0.43), .init(color: .css(0xa7d8ff), location: 0.77),
+                    .init(color: .css(0xbcefff), location: 0.94), .init(color: .css(0xecffff), location: 1)
+                ], center: UnitPoint(x: 0.36, y: 0.23), startRadius: 0, endRadius: orb * 0.82))
+                .shadow(color: Color.css(0x9fdcff, selected ? 0.95 : 0.6), radius: 5)
             )
-            .overlay(Circle().strokeBorder(Color.white, lineWidth: 1.5))
+            .overlay(Circle().strokeBorder(LinearGradient(colors: [.white, .css(0xa8e7ff, 0.93), .css(0xe5ffff)],
+                                                          startPoint: .top, endPoint: .bottom), lineWidth: 1.6))
+            .overlay(Circle().strokeBorder(selectedBlue.opacity(selected ? 0.55 : 0), lineWidth: 1.6))
             .contentShape(Circle())
         }
         .buttonStyle(.plain)

@@ -14,6 +14,7 @@ jobs:
             cat <<'S'
           import SwiftUI
           import AppKit
+          extension Color { static func css(_ v: UInt32, _ a: Double = 1) -> Color { Color(.sRGB, red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255, opacity: a) } }
           final class WebNavigator: ObservableObject {
             @Published var scanFlights: [[String: Any]] = []
             var currentPath = "/flights.html"; var tabs = AppTab.all

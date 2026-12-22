@@ -28,7 +28,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 
 ### 下一步
 - **SCAN 底部条和原生 Flight Control（2026-12-21，用户要求，PR 2073 已合并，TestFlight 构建 177，还没在真机上试过）**：
-  - 底部条（`MUFCTabBar`，App.swift）：玻璃条、图标和颜色用 app 原来的（2026-12-22 用户说 SVG 那套线条图标很奇怪，已换回；**不要**再改图标）。Flights / Briefing / 中间凸起的 SCAN / Schedule / LBS，Read & Sign 去掉了。看不到 Schedule 的账号右半边只有 LBS，SCAN 仍在正中。SCAN 打开原生登机扫描；还没选航班时，今天只有一班就直接用，有几班先问，没有就去 Flights（`WebNavigator.openScan`）。
+  - 底部条（`MUFCTabBar`，App.swift）：玻璃条、图标和颜色用 app 原来的（2026-12-22 用户说 SVG 那套线条图标很奇怪，已换回；**不要**再改图标）。条的上沿在 SCAN 两侧有弧度地升起来包住圆钮（`TabBarOutline`，用户要求）。Flights / Briefing / 中间凸起的 SCAN / Schedule / LBS，Read & Sign 去掉了。看不到 Schedule 的账号右半边只有 LBS，SCAN 仍在正中。SCAN 打开原生登机扫描；还没选航班时，今天只有一班就直接用，有几班先问，没有就去 Flights（`WebNavigator.openScan`）。
   - 头像菜单（`AccountMenu`）：Read & Sign 在 Notifications 上面。iOS 16.4 起是 app 自己画的列表（popover），每一项都是一行；更旧的系统仍用系统菜单。
   - Flights 卡片的 Enter Boarding 改成 Flight Control Dashboard，选中航班并打开原生 Flight Control（`/index.html`，`NativeDashboard.swift`；`index` 已从 `AppScope.excludedNames` 拿掉）。
   - Flight Control：样式照用户的「4×4 Glass Matrix」图，背景图是 `Assets.xcassets/DashboardBackground`。**不要**那张图的底部条和 Telex Checklist（用户说没有这个 checklist）。右边只有在有没确认的告警时出现红色 WARNING。CKIN/NBRD、DUP BAG、DUP NAME 有记录时才多出方块。
