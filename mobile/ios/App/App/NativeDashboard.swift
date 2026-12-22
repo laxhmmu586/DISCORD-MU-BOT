@@ -460,15 +460,22 @@ struct NativeDashboardView: View {
                     .font(.system(size: 24, weight: .black))
                     .italic()
                     .foregroundColor(.white)
+                    .fixedSize()
                     .padding(.top, 5)
             }
             Text("/ Flight Control")
                 .font(.system(size: 17, weight: .medium))
                 .foregroundColor(.white)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.7)
                 .padding(.top, 5)
-            Spacer(minLength: 0)
+            Spacer(minLength: 4)
+            if let view = model.view, (view.openWarnings ?? 0) > 0 {
+                warning(view.warnings ?? 0)
+                    .padding(.top, 5)
+                    .padding(.trailing, 8)
+                    .layoutPriority(1)
+            }
             AccountAvatarButton(nav: nav)
         }
         .frame(height: 60)
@@ -478,12 +485,8 @@ struct NativeDashboardView: View {
 
     @ViewBuilder private func content(_ size: CGSize) -> some View {
         if let view = model.view {
-            HStack(spacing: 10) {
-                flight(view)
-                Spacer(minLength: 0)
-                if (view.openWarnings ?? 0) > 0 { warning(view.warnings ?? 0) }
-            }
-            .zIndex(1)
+            flight(view)
+                .zIndex(1)
             // The ribbon rises behind the flight line and runs to both edges of the screen.
             DashGlassHeader(gate: view.gate, bdt: view.bdt, etd: view.etd)
                 .padding(.horizontal, -14)
@@ -542,23 +545,30 @@ struct NativeDashboardView: View {
         .accessibilityLabel("\(view.flight ?? ""), switch flight")
     }
 
-    /// The page's WARNING button: shown while this person has warnings to acknowledge.
+    /// The page's WARNING button, beside the page title: shown while this person has warnings to
+    /// acknowledge. The badge and its symbol are the user's MUFC-Warning-Red-Glass.svg (224 x 116
+    /// with its glow, the glass itself 188 x 80); only the count is drawn here.
     private func warning(_ count: Int) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let unit: CGFloat = 76.0 / 188.0
         return Button { model.show("WARNING") } label: {
-            VStack(spacing: 1) {
-                HStack(spacing: 4) {
-                    Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 12, weight: .bold))
-                    Text("\(count)").font(.system(size: 17, weight: .bold).monospacedDigit())
-                }
-                Text("WARNING").font(.system(size: 9, weight: .bold)).tracking(0.5)
+            HStack(spacing: 5.5) {
+                Image("DashboardWarningIcon")
+                    .resizable()
+                    .frame(width: 54 * unit, height: 51 * unit)
+                    .padding(-6 * unit)
+                Text("\(count)")
+                    .font(.system(size: 17.5, weight: .bold))
+                    .tracking(-0.4)
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
             }
-            .foregroundColor(.css(0xff8593))
-            .padding(.horizontal, 10)
-            .frame(minWidth: 72, minHeight: 46)
-            .background(shape.fill(LinearGradient(colors: [.css(0x5a1024, 0.85), .css(0x1d0510, 0.9)], startPoint: .top, endPoint: .bottom)))
-            .overlay(shape.strokeBorder(Color.css(0xff4a60, 0.85), lineWidth: 1))
-            .shadow(color: Color.css(0xff2745, 0.5), radius: 8)
+            .padding(.horizontal, 7)
+            .frame(width: 188 * unit, height: 80 * unit)
+            .background(Image("DashboardWarningBadge").resizable().frame(width: 224 * unit, height: 116 * unit))
+            // The glass is 32 points high; the touch area is the full 44.
+            .frame(height: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Open \(count) warnings")
