@@ -406,7 +406,8 @@ private enum DashStyle {
             "NEXTDAY_INFO": "calendar.badge.plus", "NET": "globe", "MISSING_BAG": "suitcase", "CHD": "figure.and.child.holdinghands",
             "GOV": "checkmark.shield", "WEBEDI": "laptopcomputer", "CCL": "doc.badge.arrow.up", "CC": "door.left.hand.closed",
             "INITIAL_FLIGHT": "airplane", "BDT_CHG": "clock.arrow.circlepath", "MEAL_ORDER": "fork.knife", "INF_TKT": "ticket",
-            "TKT": "ticket", "NBRD": "person.text.rectangle", "DUP_BAG": "square.on.square", "DUP_NAME": "person.2"
+            "TKT": "ticket", "NBRD": "person.text.rectangle", "DUP_BAG": "square.on.square", "DUP_NAME": "person.2",
+            "WCH": "figure.roll"
         ]
         let name = names[key] ?? "square"
         return UIImage(systemName: name) == nil ? "square" : name
@@ -500,7 +501,7 @@ struct NativeDashboardView: View {
                     .padding(.horizontal, 6)
             }
             grid(view.tiles ?? [], size)
-                .padding(.top, gridTop(view.tiles ?? []))
+                .padding(.top, 8)
         } else if let message = model.message {
             NativeErrorCard(title: "Flight Control unavailable", message: message) {
                 model.message = nil
@@ -574,16 +575,14 @@ struct NativeDashboardView: View {
         .accessibilityLabel("Open \(count) warnings")
     }
 
-    /// The page is laid out for five rows: CKIN/NBRD, DUP BAG and DUP NAME add a fifth one, and
-    /// all of it must stay above the tab bar and its raised SCAN button. Without a fifth row the
-    /// four rows take the same space, so they only grow. Very small iPhones scroll.
+    /// Five rows of four tiles, always all of them; the last row stays above the tab bar and its
+    /// raised SCAN button. Very small iPhones scroll.
     private func grid(_ tiles: [DashTile], _ size: CGSize) -> some View {
-        let rows = max(4, (tiles.count + 3) / 4)
-        let gap: CGFloat = rows > 4 ? 7 : 9
+        let gap: CGFloat = 7
         // Title row, flight line and ribbon above; tab bar (83), SCAN's raised part (18) and air below.
-        let above = 64 + 50 + size.width * 220 / 700 - (size.width < 370 ? 0 : 14) + gridTop(tiles)
+        let above = 64 + 50 + size.width * 220 / 700 - (size.width < 370 ? 0 : 14) + 8
         let room = size.height - above - 107
-        let height = min(max((room - gap * CGFloat(rows - 1)) / CGFloat(rows), rows > 4 ? 74 : 92), 122)
+        let height = min(max((room - gap * 4) / 5, 74), 122)
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: 4), spacing: gap) {
             ForEach(tiles) { tile in
                 Button { tap(tile) } label: { DashTileView(tile: tile, height: height) }
@@ -592,9 +591,6 @@ struct NativeDashboardView: View {
             }
         }
     }
-
-    /// The space between the ribbon and the tiles.
-    private func gridTop(_ tiles: [DashTile]) -> CGFloat { tiles.count > 16 ? 8 : 16 }
 
     private func tap(_ tile: DashTile) {
         // Missing Bag opens the LBS report, like the web dashboard.
@@ -650,7 +646,7 @@ private struct DashTileView: View {
     let tile: DashTile
     let height: CGFloat
 
-    /// Between the low tile of a five-row page and the full-size one.
+    /// Between the low tile of a small iPhone and the full-size one.
     private func fit(_ low: CGFloat, _ full: CGFloat) -> CGFloat {
         low + (full - low) * min(max((height - 76) / 20, 0), 1)
     }
@@ -700,20 +696,26 @@ private struct DashTileView: View {
     @ViewBuilder private func mark(_ color: Color) -> some View {
         if tile.value == "SENDING" {
             ProgressView().tint(.white)
+        } else if tile.status == "done" && !tile.count.isEmpty {
+            number(DashStyle.done)
         } else if tile.status == "done" {
             badge("checkmark", DashStyle.done)
         } else if tile.status == "issue" {
             if tile.count.isEmpty {
                 badge("exclamationmark", DashStyle.issue)
             } else {
-                Text(tile.count)
-                    .font(.system(size: 22, weight: .bold).monospacedDigit())
-                    .foregroundColor(DashStyle.issue)
-                    .shadow(color: DashStyle.issue.opacity(0.6), radius: 5)
+                number(DashStyle.issue)
             }
         } else {
             Circle().strokeBorder(color, style: StrokeStyle(lineWidth: 2, dash: [2.5, 3])).frame(width: 21, height: 21)
         }
+    }
+
+    private func number(_ color: Color) -> some View {
+        Text(tile.count)
+            .font(.system(size: 22, weight: .bold).monospacedDigit())
+            .foregroundColor(color)
+            .shadow(color: color.opacity(0.6), radius: 5)
     }
 
     private func badge(_ name: String, _ color: Color) -> some View {

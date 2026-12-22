@@ -49,7 +49,7 @@ test('tiles show the flight state', () => {
   assert.equal(dash.load(JSON.stringify({ sy: flight() })), 'same');
   const shown = view(dash);
   assert.deepEqual([shown.kicker, shown.flight, shown.gate, shown.bdt, shown.etd], ['777-773L | B7349', 'MU586 / 21DEC26', '207', '1045', '1130']);
-  assert.deepEqual(shown.tiles.slice(0, 16).map((item) => item.key), ['CREW_APIS', 'GD_CHECK', 'FSC', 'NEXTDAY_INFO', 'NET', 'MISSING_BAG', 'CHD', 'GOV', 'WEBEDI', 'CCL', 'CC', 'INITIAL_FLIGHT', 'BDT_CHG', 'MEAL_ORDER', 'INF_TKT', 'TKT']);
+  assert.deepEqual(shown.tiles.map((item) => item.key), ['CREW_APIS', 'GD_CHECK', 'MEAL_ORDER', 'FSC', 'NEXTDAY_INFO', 'NET', 'TKT', 'INF_TKT', 'MISSING_BAG', 'CHD', 'GOV', 'WEBEDI', 'DUP_NAME', 'DUP_BAG', 'NBRD', 'WCH', 'CCL', 'CC', 'INITIAL_FLIGHT', 'BDT_CHG']);
   const status = Object.fromEntries(shown.tiles.map((item) => [item.key, item.status]));
   assert.deepEqual([status.CREW_APIS, status.GD_CHECK, status.FSC, status.NEXTDAY_INFO, status.CHD, status.GOV, status.WEBEDI, status.MEAL_ORDER, status.INF_TKT],
     ['done', 'issue', 'done', 'pending', 'done', 'done', 'issue', 'done', 'done']);
@@ -59,6 +59,21 @@ test('tiles show the flight state', () => {
   dash.setMissingBags(JSON.stringify({ rows: [{ bagTag: 'MU1' }, { bagTag: 'mu1', acknowledgedAt: 'x' }, { bagTag: 'MU2' }] }));
   assert.equal(tile(dash, 'MISSING_BAG').count, '1');
   assert.deepEqual(shown.nbrdSync.body, { entries: [{ bn: '0003', detail: 'CKIN NBRD DOCS' }], replace: true, version: 3 });
+});
+
+test('all 20 tiles show on every flight, and WCH counts wheelchair passengers', () => {
+  const dash = dashboard(), sy = flight();
+  sy.flightNo = 'MU5001';
+  sy.bnAudit[0].specialServices = ['VIP', 'WCHR'];
+  sy.bnAudit[1].passengerRecord = passenger('002', { specialServices: ['WCHC'] });
+  sy.seatMapRecords = [passenger('001', { specialServices: ['WCHR'] }), { bn: '', name: 'TEST/LATE', seat: '50A', specialServices: ['WCHS'] }];
+  dash.load(JSON.stringify({ sy }));
+  assert.equal(view(dash).tiles.length, 20);
+  assert.deepEqual([tile(dash, 'INITIAL_FLIGHT').status, tile(dash, 'DUP_NAME').status, tile(dash, 'DUP_BAG').value], ['pending', 'done', 'CLEAR']);
+  assert.deepEqual([tile(dash, 'WCH').status, tile(dash, 'WCH').count], ['done', '2']);
+  assert.deepEqual(blocks(dash, 'WCH', 'stats')[0].items.map((item) => item.text), ['Total 2', 'WCHR 1', 'WCHS 0', 'WCHC 1']);
+  const [listed, waiting] = blocks(dash, 'WCH', 'table');
+  assert.deepEqual([listed.rows.length, waiting.rows], [2, [['-', 'TEST/LATE', '50A', 'WCHS']]]);
 });
 
 test('acknowledging a warning closes it for this person only', () => {
@@ -117,7 +132,7 @@ test('a server without the complete log shows no data, not a problem or a clear 
   sy.crewApis.steps[1] = { key: 'gdCheck', searched: true, source: 'local-client' };
   sy.spml.email = { found: false, source: 'local-client' };
   dash.load(JSON.stringify({ sy }));
-  for (const key of ['GD_CHECK', 'CHD', 'GOV', 'WEBEDI', 'INF_TKT', 'MEAL_ORDER']) assert.equal(tile(dash, key).status, 'pending', key);
+  for (const key of ['GD_CHECK', 'CHD', 'GOV', 'WEBEDI', 'INF_TKT', 'MEAL_ORDER', 'NBRD', 'DUP_BAG', 'DUP_NAME', 'WCH']) assert.equal(tile(dash, key).status, 'pending', key);
   sy.logSource = 'eterm'; dash.load(JSON.stringify({ sy }));
   assert.equal(tile(dash, 'CHD').status, 'done');
 });
