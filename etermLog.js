@@ -167,6 +167,7 @@ function withoutDocuments(value) {
   if (typeof value === 'string') return value.replace(/(?<!\d)\d{13}(?!\d)/g, standIn);
   if (!value || typeof value !== 'object') return value;
   return Object.fromEntries(Object.entries(value).map(([key, item]) =>
-    [key, typeof item !== 'object' && /(?:passport|ticket|tkt|document|doc)s?_?(?:no|number|num)?$/i.test(key) ? '' : withoutDocuments(item)]));
+    [key, typeof item === 'string' && item.trim() && /passports?_?(?:no|number|num)?$/i.test(key) ? standIn(item.trim().toUpperCase())
+      : typeof item !== 'object' && /(?:passport|ticket|tkt|document|doc)s?_?(?:no|number|num)?$/i.test(key) ? '' : withoutDocuments(item)]));
 }
 module.exports = { EtermLog, MailChecks, driveSource, withoutDocuments, FOLDER_ID };

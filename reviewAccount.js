@@ -34,7 +34,9 @@ const TICKET=/(?<!\d)\d{3}-?\d{10}(?!\d)/g;
 const EMAIL=/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 
 function words(key){return String(key).replace(/([a-z0-9])([A-Z])/g,'$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);}
-function sensitive(key,set){const w=words(key);if(!w.some(x=>set.has(x)))return false;const last=w[w.length-1];if((last==='number'||last==='no')&&w.some(x=>NUMBERED.has(x)))return true;return !SAFE_WORDS.has(last)||w.length===1;}
+// Free text and numbers that belong to one passenger, though the key does not say so.
+const PERSONAL_KEYS=/^(?:psmLines|checkinDetails|ffNumber)$/;
+function sensitive(key,set){if(set===ALL_WORDS&&PERSONAL_KEYS.test(key))return true;const w=words(key);if(!w.some(x=>set.has(x)))return false;const last=w[w.length-1];if((last==='number'||last==='no')&&w.some(x=>NUMBERED.has(x)))return true;return !SAFE_WORDS.has(last)||w.length===1;}
 function maskText(value){
  if(typeof value!=='string'||!value.trim())return value;
  if(/^[\d\s+()./-]+$/.test(value))return value.replace(/\d(?=[\d\s+()./-]{4})/g,'•');
@@ -52,6 +54,17 @@ function scrub(text,set){
  if(out.includes('|'))out=out.split('|').map(piece=>{const at=piece.indexOf(':');if(at<0)return piece;const label=piece.slice(0,at);return sensitive(label,set)?label+': '+maskText(piece.slice(at+1).trim()):piece;}).join('|');
  return out;
 }
+// A name written SURNAME/GIVEN gets a made-up one, the same each time: with every name masked alike,
+// Flight Control took nearly all passengers for duplicate names.
+const FULL_NAME=/^\s*[A-Z][A-Z' -]*\/[A-Z][A-Z' -]*$/i;
+function alias(value){const plain=value.toUpperCase().replace(/[\s+]+/g,'').split('/').map(part=>part.replace(/(MSTR|MISS|MRS|MR|MS)$/,'')).join('/');const hash=require('crypto').createHmac('sha256',KEY_SECRET).update(plain).digest();return 'DEMO/'+[...hash.subarray(0,7)].map(byte=>String.fromCharCode(65+byte%26)).join('');}
+// Stand-ins from etermLog.js (withoutDocuments): already unreadable, and they tell two people apart.
+const STAND_IN=/^•••[0-9A-F]{6}$/;
+const hideText=value=>STAND_IN.test(value)?value:RECORD_DUMP.test(value)?'[Hidden for the demo account]':FULL_NAME.test(value)?alias(value):maskText(value);
+// Keys that only hold a passenger's record or a list of them: their own fields decide what is hidden,
+// so codes such as WCHR stay readable.
+const HOLDER=new Set(['record','records','row','rows','list','audit','map']);
+const holder=(key,value)=>value&&typeof value==='object'&&HOLDER.has(words(key).pop());
 // Report rows are identified by a text made of the passenger's name and ticket: keep it unique, not readable.
 function rowKey(value){return /[|/]|\d{10}/.test(value)?'demo-'+require('crypto').createHmac('sha256',KEY_SECRET).update(value).digest('hex').slice(0,16).replace(/\d/g,d=>'ghijklmnop'[d]):value;}
 const KEY_SECRET=require('crypto').randomBytes(32);
@@ -61,8 +74,8 @@ function mask(value,set,inside=false){
   if(value.length===2&&typeof value[0]==='string'&&typeof value[1]==='string'&&sensitive(value[0],set))return [value[0],RECORD_DUMP.test(value[1])?'[Hidden for the demo account]':maskText(value[1])];
   return value.map(item=>mask(item,set,inside));
  }
- if(value&&typeof value==='object'){const out={};for(const [k,v] of Object.entries(value)){const hide=inside||sensitive(k,set);out[k]=k==='key'&&typeof v==='string'?rowKey(v):typeof v==='string'?(hide?(RECORD_DUMP.test(v)?'[Hidden for the demo account]':maskText(v)):scrub(v,set)):mask(v,set,hide);}return out;}
- if(typeof value==='string')return inside?maskText(value):scrub(value,set);
+ if(value&&typeof value==='object'){const out={};for(const [k,v] of Object.entries(value)){const hide=inside||sensitive(k,set)&&!holder(k,v);out[k]=k==='key'&&typeof v==='string'?rowKey(v):typeof v==='string'?(hide?hideText(v):scrub(v,set)):mask(v,set,hide);}return out;}
+ if(typeof value==='string')return inside?hideText(value):scrub(value,set);
  return value;
 }
 function reviewer(req){
