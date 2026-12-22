@@ -47,6 +47,12 @@ function createApiGuard({devicesFile=process.env.MUFC_DESKTOP_DEVICES_FILE||path
       catch { return res.status(401).json({error:'Employee sign-in required.',code:'SIGN_IN_REQUIRED'}); }
       return next();
     }
+    // The App Store review account reads Flight Control and Report without an approved device.
+    // Its sign-in is verified here; it stays read-only and masked (reviewAccount.js).
+    if(req.reviewAccount){
+      const user=await authenticate(req).catch(()=>null);
+      if(user&&require('./reviewAccount').deviceFree(req,user.email)){req.desktopUser=user;return next();}
+    }
     try {
       // A web login, Origin or User-Agent is never proof of an approved device.
       const id=req.get('X-MUFC-Device'),time=req.get('X-MUFC-Time'),nonce=req.get('X-MUFC-Nonce'),signature=req.get('X-MUFC-Signature');

@@ -119,10 +119,30 @@ final class NativeAuth {
         return token
     }
 
+    /// The App Store review account (reviewAccount.js on the server). Its forms are sent with the
+    /// sign-in, so the server can answer them without sending or saving anything, and it cannot
+    /// change its password. The last answer is kept: a failed refresh must not turn it off.
+    func isReviewAccount() async -> Bool {
+        let key = "mufc-review-account"
+        guard let uid = UserDefaults.standard.string(forKey: Self.uidKey) else { return false }
+        guard let value = try? await token() else { return UserDefaults.standard.string(forKey: key) == uid }
+        let parts = value.split(separator: ".")
+        guard parts.count == 3 else { return false }
+        var text = parts[1].replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while text.count % 4 != 0 { text += "=" }
+        let claims = Data(base64Encoded: text).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+        let review = (claims?["email"] as? String)?.lowercased() == "test@hm.com"
+        if review { UserDefaults.standard.set(uid, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+        return review
+    }
+
     /// The account menu's Change Password (the website calls updatePassword): Firebase's
     /// accounts:update with the current ID token. Firebase then ends the other sessions, so the
     /// caller signs out afterwards, as the website does.
     func changePassword(_ password: String) async throws {
+        if await isReviewAccount() {
+            throw NativeAPI.Failure.message("This is a demo account. Its password cannot be changed.")
+        }
         let id = try await token()
         var request = URLRequest(url: URL(string: "https://identitytoolkit.googleapis.com/v1/accounts:update?key=\(Self.apiKey)")!)
         request.httpMethod = "POST"

@@ -509,8 +509,8 @@ final class Transit240Model: ObservableObject {
                 payload["attachments"] = encoded
                 let response: NativeAPI.Response
                 do {
-                    // The web page posts without sign-in headers; so does the app.
-                    response = try await NativeAPI.request("/transit-240", method: "POST", json: payload, auth: false)
+                    // The web page posts without sign-in headers; so does the app, but for the review account.
+                    response = try await NativeAPI.request("/transit-240", method: "POST", json: payload, auth: await NativeAuth.shared.isReviewAccount())
                 } catch {
                     throw Transit240Failure(text: "Load failed")
                 }

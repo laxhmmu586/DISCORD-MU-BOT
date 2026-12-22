@@ -244,8 +244,8 @@ private final class MissFlightModel: ObservableObject {
             saving = true
             let response: NativeAPI.Response
             do {
-                // The page posts with no Authorization header.
-                response = try await NativeAPI.request("/contact-form-submissions", method: "POST", json: fields, auth: false)
+                // The page posts with no Authorization header; only the review account sends one.
+                response = try await NativeAPI.request("/contact-form-submissions", method: "POST", json: fields, auth: await NativeAuth.shared.isReviewAccount())
             } catch {
                 saving = false
                 throw MissFlightError(message: english ? "Unable to reach the server. Please check your connection and try again."
