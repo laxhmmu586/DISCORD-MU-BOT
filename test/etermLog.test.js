@@ -11,7 +11,7 @@ function setup(files) {
   state.log = new EtermLog({
     source: { list: async () => { if (state.fail) throw Error('File not found'); return state.files; }, read: async id => { state.reads.push(id); return 'text ' + id; } },
     operationalLog: () => state.op, onChange: () => { state.changes++; }, now: () => state.now,
-    parse: async input => { state.parsed.push(input); return { MU586: { sy: { flightNo: 'MU586' }, crew: [] } }; },
+    parse: async input => { state.parsed.push(input); return { flights: { MU586: { sy: { flightNo: 'MU586' }, crew: [] } }, sections: 'SY+BND' }; },
   });
   return state;
 }
@@ -73,4 +73,27 @@ test('the review account gets no document numbers', () => {
     { seats: [{ bn: '001', passportNo: '', ticketNo: '', infantTicketNo: '' }], passport: '', reservationTicketed: ['', '1'], gate: '207' });
   const index = fs.readFileSync(require.resolve('../index.js'), 'utf8');
   assert.equal(index.match(/flightAnswer\(req,/g).length, 4);
+});
+test('SY and BND of the Drive log fill the day store, come back after a cleanup and never replace a newer one', async () => {
+  const Database = require('better-sqlite3'), { FlightDayStore, latestSections } = require('../flightDayStore');
+  const at = time => `2026 December 21, Monday, ${time}\n`;
+  const sy = (time, gate) => `${at(time)}>SY\n SY: MU586/21DEC26 LAX/0 OP\n 777/77L/B7349 GTD/${gate} BDT1045 SD1130 ED1130\n *LAXPVG R\n`;
+  const bnd = `${at('08:00:00')}>BND\n BND: MU586/21DEC26\n BOARDING NUMBER RANGE: 1 -- 300\n`;
+  const drive = sy('07:30:00', '????') + sy('08:10:00', '207') + bnd + `${at('08:20:00')}>PR\n PR: MU586/21DEC26\n SECRET\n`;
+  const picked = latestSections(drive, DATE, NOW);
+  assert.match(picked, /GTD\/207/); assert.doesNotMatch(picked, /\?\?\?\?|SECRET/);
+  const db = new Database(':memory:'), store = new FlightDayStore({ db, now: () => NOW });
+  let now = NOW, updates = 0;
+  const log = new EtermLog({ now: () => now, operationalLog: () => store.log(), interval: 30000,
+    source: { list: async () => [{ id: '1', name: 'Flight Control.log', modifiedTime: new Date(NOW).toISOString(), size: 9 }], read: async () => drive },
+    parse: async input => ({ flights: {}, sections: latestSections(input.log, input.date, input.now) }),
+    onSections: text => { if (store.ingest(text).changes) updates++; } });
+  await log.touch(1000);
+  assert.deepEqual([store.snapshot().flights.length, store.snapshot().flights[0].gate, updates], [1, '207', 1]);
+  now += 31000; await log.touch(1000); assert.equal(updates, 1);
+  store.ingest(sy('08:30:00', '209'));
+  now += 31000; await log.touch(1000); assert.deepEqual([store.snapshot().flights[0].gate, updates], ['209', 1]);
+  db.exec('DELETE FROM flight_day_sections');
+  now += 31000; await log.touch(1000); assert.equal(store.snapshot().flights.length, 1); assert.equal(updates, 2);
+  db.close();
 });

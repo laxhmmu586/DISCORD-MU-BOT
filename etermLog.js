@@ -43,8 +43,8 @@ function runWorker(workerData) {
 }
 
 class EtermLog {
-  constructor({ source, operationalLog = () => '', completed = () => ({}), onChange = () => {}, parse = runWorker, now = Date.now, interval = 30000 }) {
-    Object.assign(this, { source, operationalLog, completed, onChange, parse, now, interval });
+  constructor({ source, operationalLog = () => '', completed = () => ({}), onChange = () => {}, onSections = () => {}, parse = runWorker, now = Date.now, interval = 30000 }) {
+    Object.assign(this, { source, operationalLog, completed, onChange, onSections, parse, now, interval });
     this.texts = new Map(); this.at = -Infinity; this.pending = null; this.current = null; this.error = '';
   }
   refresh() {
@@ -71,10 +71,30 @@ class EtermLog {
     // SY/BND published by desktops can be newer than the Drive copy; the latest section wins.
     const log = [...texts.values()].map(item => item.text).concat(this.operationalLog() || []).join(FILE_BOUNDARY);
     const signature = createHash('sha256').update(date).update(log).digest('hex');
-    if (this.current?.signature === signature) return;
+    // Handed over every time: the day store may have been emptied in between.
+    if (this.current?.signature === signature) return this.publish();
     const completed = Object.fromEntries(SUPPORTED_FLIGHTS.map(flight => [flight, this.completed(flight, date)]));
-    this.current = { date, signature, flights: await this.parse({ log, date, completed }) };
+    this.current = { date, signature, ...await this.parse({ log, date, completed, now: this.now() }) };
+    this.publish();
     this.onChange(date, Object.keys(this.current.flights));
+  }
+  publish() {
+    if (!this.current?.sections || this.current.date !== operationalDate(new Date(this.now()))) return;
+    try { this.onSections(this.current.sections); } catch (error) { console.warn('Eterm log SY/BND:', error.message); }
+  }
+  // Keeps the flight list current when no desktop is open.
+  start(every = 60000) {
+    const run = () => { if (this.now() - this.at >= this.interval) this.refresh(); };
+    run(); this.timer = setInterval(run, every); this.timer.unref?.();
+  }
+  // Starts a refresh when due; `wait` > 0 also waits for it, for that long at most.
+  async touch(wait = 0) {
+    if (!this.pending && this.now() - this.at < this.interval) return;
+    const refresh = this.refresh();
+    if (!wait) return;
+    let timer;
+    await Promise.race([refresh, new Promise(resolve => { timer = setTimeout(resolve, wait); })]);
+    clearTimeout(timer);
   }
   peek(flight, date) {
     const found = this.current?.date === date ? this.current.flights[flight] : null;

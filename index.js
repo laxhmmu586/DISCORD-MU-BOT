@@ -137,16 +137,20 @@ require('./flightDayStore').setCurrent(flightDayStore);
 const { EtermLog, MailChecks, driveSource, withoutDocuments } = require('./etermLog');
 const flightAnswer = (req, sy) => req.reviewAccount ? withoutDocuments(sy) : sy;
 const etermLog = new EtermLog({ source: driveSource(require('./googleDrive').drive), operationalLog: () => flightDayStore.log(),
-  completed: (flight, date) => flightModules.get(flight, date), onChange: (_date, flights) => flights.forEach(notifyFlightControl) });
+  completed: (flight, date) => flightModules.get(flight, date), onChange: (_date, flights) => flights.forEach(notifyFlightControl),
+  onSections: text => { if (flightDayStore.ingest(text).changes) operationalLogUpdated(flightDayStore.log()); } });
 const mailChecks = new MailChecks({ ...require('./googleDrive'), onChange: flight => notifyFlightControl(flight) });
 // Tells open Flight Control pages to load the flight again; carries no flight data.
 function notifyFlightControl(flight) { publishSyRefresh('SY ' + flight, { changed: Date.now() }); }
-// Operational SY/BND reads never download Drive logs. Approved desktops publish
-// only today's terminal sections; BAB cleanup owns their retention.
-const flightListCache={read:async()=>flightDayStore.snapshot()};
+// Today's SY/BND come from the Eterm log on Google Drive (checked every minute, and when
+// someone opens Flights) and from approved desktops; the newest section of a flight wins.
+// BAB cleanup owns their retention.
+function operationalLogUpdated(log){boardingBoxCache.updateFromLog(log);warmDashboardSnapshot(log);}
+const flightListCache={read:async()=>{await etermLog.touch(flightDayStore.snapshot().flights.length?0:8000);return flightDayStore.snapshot();}};
 boardingBoxCache = new (require('./boardingBoxCache').BoardingBoxCache)({ db:require('./db'),
   loadLog:async()=>flightDayStore.log(), beforeAccess:() => boardingLive.cleanupIfDue() });
 boardingBoxCache.start();
+etermLog.start();
 async function getLatestFlightLog() {
   const log = await downloadLatestFlightLog();
   return log;
@@ -3295,9 +3299,7 @@ app.use(['/cbs-scan', '/cbs-scan2'], (req, res, next) => {
 require('./flightListCache').register(app,flightListCache);
 require('./flightDayStore').register(app,{store:flightDayStore,
   syncReports: require('./desktopReportSync').createSync(appendStoredReportRows),
-  onUpdate:log=>{
-  boardingBoxCache.updateFromLog(log);warmDashboardSnapshot(log);
-}});
+  onUpdate:operationalLogUpdated});
 
 app.get('/boarding-box', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');

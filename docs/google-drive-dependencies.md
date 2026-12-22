@@ -37,3 +37,4 @@ Firebase 员工登录、令牌验证、移动推送 FCM 和其他 Gmail 邮件�
 - CREW APIS、FSC、NET、CCL、INITIAL FLIGHT、BDT CHG、CHD LIST、INF TKT、GOV/AQQ、WEB/EDI/RS 都按完整 log 算。GD CHECK 和 MEAL ORDER 在后台对照 Gmail；还没收到邮件是“没数据”，对不上才是黄色警告。NEXTDAY INFO 仍以服务器发送记录为准。
 - 读不到文件夹时退回 SY/BND，答案带 `logSource: "sy-bnd"`，app 把没有旅客记录的几项显示成待处理，不显示绿勾。
 - 报告行（INAD、VIP、PSM）仍只来自电脑客户端上传的内容，航班卡片、登机牌和 Boarding Box 仍用 SY/BND。电脑客户端没有改。
+- 当天的 SY / BND（Flights 航班卡片、登机号范围）也从这份 log 取：服务器每分钟查一次，有人打开 Flights 时最多 30 秒一次，写进和电脑上传相同的 `flight_day_sections`；每个航班时间最新的一份生效。电脑上传保留作为补充，早上 7 点清空后会自动重新读回，读不到 Google 时和以前一样。
