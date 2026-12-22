@@ -487,7 +487,7 @@ struct NativeDashboardView: View {
             // The ribbon rises behind the flight line and runs to both edges of the screen.
             DashGlassHeader(gate: view.gate, bdt: view.bdt, etd: view.etd)
                 .padding(.horizontal, -14)
-                .padding(.top, -14)
+                .padding(.top, size.width < 370 ? 0 : -14)
             if let message = model.message {
                 Text(message)
                     .font(.system(size: 13, weight: .medium))
