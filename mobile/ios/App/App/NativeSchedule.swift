@@ -2580,14 +2580,38 @@ struct SchedTable: View {
     }
 
     private func coverCell(_ value: SchedCoverage.Cell?) -> some View {
-        Text(value?.text ?? "—")
+        let ink: Color
+        let fill: Color
+        if let color = value?.color {
+            ink = schedInk(color)
+            fill = schedColor(color)
+        } else {
+            ink = SchedStyle.text
+            if let tint = value?.tint { fill = schedColor(tint).opacity(0.13) } else { fill = Color.white.opacity(0.5) }
+        }
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        return Text(value?.text ?? "—")
             .font(SchedStyle.font(13, .bold))
-            .foregroundColor(value?.color.map { schedInk($0) } ?? SchedStyle.text)
+            .foregroundColor(ink)
             .lineLimit(1).minimumScaleFactor(0.6)
             .frame(width: 33, height: 24)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(value?.color.map { schedColor($0) } ?? value?.tint.map { schedColor($0).opacity(0.13) } ?? Color.white.opacity(0.5)))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.white.opacity(0.85), lineWidth: 1))
+            .background(shape.fill(fill))
+            .overlay(shape.strokeBorder(Color.white.opacity(0.85), lineWidth: 1))
+    }
+
+    private func varianceColor(_ value: Double) -> Color {
+        if value > 0 { return .css(0xc0253b) }
+        return value < 0 ? .css(0x1b7a48) : SchedStyle.text
+    }
+
+    private func periodCell(_ text: String, color: Color, width: CGFloat) -> some View {
+        Text(text)
+            .font(SchedStyle.font(13, .bold))
+            .foregroundColor(color)
+            .lineLimit(1).minimumScaleFactor(0.6)
+            .frame(width: width - 4, height: 24)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.7)))
+            .frame(width: width, height: coverHeight)
     }
 
     /// Period total, budget and variance: one box across each Friday–Thursday period.
@@ -2595,19 +2619,12 @@ struct SchedTable: View {
         if let coverage = coverage {
             HStack(spacing: 0) {
                 ForEach(coverage.periods) { period in
+                    let width = CGFloat(period.days) * dayWidth
                     VStack(spacing: 0) {
-                        ForEach(0..<3, id: \.self) { line in
-                            Text(period.lines[line])
-                                .font(SchedStyle.font(13, .bold))
-                                .foregroundColor(line < 2 || period.variance == 0 ? SchedStyle.text
-                                                 : period.variance > 0 ? .css(0xc0253b) : .css(0x1b7a48))
-                                .lineLimit(1).minimumScaleFactor(0.6)
-                                .frame(width: CGFloat(period.days) * dayWidth - 4, height: 24)
-                                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.7)))
-                                .frame(height: coverHeight)
-                        }
+                        periodCell(period.lines[0], color: SchedStyle.text, width: width)
+                        periodCell(period.lines[1], color: SchedStyle.text, width: width)
+                        periodCell(period.lines[2], color: varianceColor(period.variance), width: width)
                     }
-                    .frame(width: CGFloat(period.days) * dayWidth)
                 }
             }
             .padding(.bottom, 6)
