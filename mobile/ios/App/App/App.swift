@@ -285,7 +285,7 @@ final class WebNavigator: ObservableObject {
                 let previous = self.path
                 self.path = AppScope.isSite(current) ? (current?.path.lowercased() ?? "") : ""
                 if self.path != previous { self.pageHidesTabs = false }
-                if self.webVersionPath != self.path { self.webVersionPath = nil }
+                if self.webVersionPath != nil, !NativeRoute.isWebVersion(self.path) { self.webVersionPath = nil }
                 if Self.isLogin(self.path), self.nativePath != nil { self.nativePath = nil }
                 if Self.isLogin(previous), !self.path.isEmpty, !Self.isLogin(self.path) {
                     self.offerFaceIDLogin()
@@ -451,7 +451,7 @@ final class WebNavigator: ObservableObject {
     /// The site reported a signed-in user. If the web page on screen has a native version,
     /// switch to it now and leave the web view empty.
     func nativeSessionReady() {
-        guard nativePath == nil, NativePage(path: path) != nil, webVersionPath != path else { return }
+        guard nativePath == nil, NativePage(path: path) != nil, !NativeRoute.isWebVersion(path) else { return }
         if let url = webView?.url, url.path.lowercased() == path {
             nativeQuery = Dictionary((URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
         }

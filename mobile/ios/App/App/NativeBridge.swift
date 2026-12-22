@@ -351,11 +351,19 @@ enum NativeRoute {
         set { lock.withLock { _webVersionPath = newValue } }
     }
 
+    /// Whether `path` is the page shown as its web version. Compared as pages, not addresses:
+    /// the site redirects /schedule.html to /schedule (also briefing, read-sign, profile), and
+    /// that redirect must not send the web version back to the native page.
+    static func isWebVersion(_ path: String) -> Bool {
+        guard let shown = webVersionPath, let page = NativePage(path: path.lowercased()) else { return false }
+        return NativePage(path: shown) == page
+    }
+
     /// A site page with a native version, while the app holds a sign-in.
     static func intercepts(_ url: URL) -> Bool {
         guard AppScope.isSite(url) else { return false }
         let target = url.path.lowercased()
-        return NativePage(path: target) != nil && webVersionPath != target && NativeAuth.shared.hasSession
+        return NativePage(path: target) != nil && !isWebVersion(target) && NativeAuth.shared.hasSession
     }
 }
 
