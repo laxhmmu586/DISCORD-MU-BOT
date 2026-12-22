@@ -8625,6 +8625,7 @@
         passwordStatus.textContent = "Updating password...";
         try {
           if (!auth?.currentUser) throw new Error("You are not signed in.");
+          if (String(auth.currentUser.email || "").toLowerCase() === "test@hm.com") throw new Error("This is a demo account. Its password cannot be changed.");
           await auth.currentUser.updatePassword(newPasswordInput.value.trim());
           passwordStatus.textContent = "Password changed. Please sign in again.";
           await auth.signOut();

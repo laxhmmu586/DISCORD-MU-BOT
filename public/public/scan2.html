@@ -247,6 +247,7 @@
       const nextPassword = newPasswordInput.value;
       if (nextPassword !== confirmPasswordInput.value) { showMessage('Passwords do not match.', 'Change password', 'error'); return; }
       try {
+        if (String(auth.currentUser.email || '').toLowerCase() === 'test@hm.com') throw new Error('This is a demo account. Its password cannot be changed.');
         await auth.currentUser.updatePassword(nextPassword);
         passwordDialog.hidden = true;
         showMessage('Password updated successfully.', 'Success', 'success');

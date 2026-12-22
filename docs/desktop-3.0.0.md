@@ -43,8 +43,10 @@ Every hotfix is applied to the bundled 3.0.0 web files, so `scripts/desktop-3.0.
 | 4 | `3.0.0-3-header-arc` | 2026-12-22 | 2027-03-25 | 2026-12-22 00:58 UTC | Header redrawn after the desktop mock-up: the light arc starts flat at the left, rises over the GATE lens with a gap and ends above the Telex card; straight base line, no divider, BDT / ETD left-aligned. Includes sequence 3. |
 | 5 | `3.0.0-4-sapphire-gate` | 2026-12-22 | 2027-03-25 | 2026-12-22 01:49 UTC | GATE lens replaced by the supplied `MUFC-Gate-Sapphire-Glass-V2`; the arc stays as in sequence 4. Includes sequence 4. |
 | 6 | `3.0.0-5-app-gate` | 2026-12-22 | 2027-03-25 | 2026-12-22 01:53 UTC | GATE lens is the iOS app's one (owner's choice), in place of the V2 lens; arc unchanged. Includes sequence 5. |
+| 7 | `3.0.0-6-wch` | 2026-12-22 | 2027-03-25 | 2026-12-22 02:16 UTC | Timeline: a permanent WCH card, fourth above the rail, between CHD LIST and GOV/AQQ. It counts passengers with a boarding number and WCHR, WCHS or WCHC, like the iOS app's tile, and opens the counts and the list; passengers without a boarding number are listed separately. Includes sequence 6. |
+| 8 | `3.0.0-7-app-icons` | 2026-12-22 | 2027-03-25 | 2026-12-22 02:19 UTC | Timeline icons look like the iOS app's Flight Control tiles (`a1-app-icons.js`). They are drawn for MUFC: Apple's SF Symbols may not be used on Windows. Includes sequence 7. |
 
-Sequence 1 was only signed locally as a test and never uploaded; the next one is 7. New files are in `scripts/desktop-3.0.0/hotfix/`. Clients refuse a hotfix that contains a file named `desktop-*`, `flight-session.js` or `assets/firebase/*`, so `desktop-a1.css` cannot be changed by one: style changes go in a new file that the page loads.
+Sequence 1 was only signed locally as a test and never uploaded; the next one is 9. New files are in `scripts/desktop-3.0.0/hotfix/`. Clients refuse a hotfix that contains a file named `desktop-*`, `flight-session.js` or `assets/firebase/*`, so `desktop-a1.css` cannot be changed by one: style changes go in a new file that the page loads.
 
 Next hotfix: extract the installed 3.0.0 `resources/app.asar`, add the edit to `hotfix.cjs` and give it a new `ID`, then
 

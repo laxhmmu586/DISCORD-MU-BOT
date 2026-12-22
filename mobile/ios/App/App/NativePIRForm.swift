@@ -515,7 +515,7 @@ final class PIRModel: ObservableObject {
         defer { submitting = false }
         do {
             let body = try await payload()
-            let response = try await NativeAPI.request("/cbs-cases", method: "POST", json: body, auth: false)
+            let response = try await NativeAPI.request("/cbs-cases", method: "POST", json: body, auth: await NativeAuth.shared.isReviewAccount())
             if response.status == 413 {
                 throw PIRFailure(t("Upload failed: attachments are too large. Please use smaller files and try again. Your report was not saved.",
                                    "上传失败：附件过大，请缩小文件后重试。报告尚未保存。"))

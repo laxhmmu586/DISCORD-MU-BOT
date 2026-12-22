@@ -102,6 +102,7 @@
     const save=dialog.querySelector('#flight-save-password');save.disabled=true;
     try {
       if(!auth?.currentUser)throw new Error('Please sign in first.');
+      if(String(auth.currentUser.email||'').toLowerCase()==='test@hm.com')throw new Error('This is a demo account. Its password cannot be changed.');
       await auth.currentUser.updatePassword(password);await logout();
     } catch(error) {status.textContent=error.code==='auth/requires-recent-login'?'Please sign in again before changing your password.':error.message;}
     finally{save.disabled=false;}

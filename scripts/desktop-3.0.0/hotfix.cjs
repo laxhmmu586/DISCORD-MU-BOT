@@ -3,8 +3,49 @@
 // the 3.0.0 hotfix changes, for publish.cjs (hotfix.root = OUTPUT/web). Keep every earlier
 // edit here: a hotfix is always applied to the bundled 3.0.0 web, not to the previous hotfix.
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
-const ID = '3.0.0-5-app-gate';
+const ID = '3.0.0-7-app-icons';
 const SOURCE = path.join(__dirname, 'hotfix');
+// WCH: a permanent fourth card above the rail (placed by a1-glass-header.css). It counts like the
+// iOS app's WCH tile: passengers with a boarding number and WCHR, WCHS or WCHC in their record.
+// data-index 14 was free, so the other cards keep their numbers.
+const WCH_NODE = `              <button class="node" type="button" data-index="14" data-key="WCH" data-timeline-side="top" data-label="WCH" data-status="pending" data-time="----"><span class="node-icon" aria-hidden="true"><svg class="a1-icon" viewBox="0 0 24 24"><path d="M10 2.5a1.6 1.6 0 1 1 0 3.2 1.6 1.6 0 0 1 0-3.2z M10 8.5v6.5h5.5l2.5 5h2 M10 11h5 M7.2 11.6a5.2 5.2 0 1 0 7.3 6.9"/></svg></span><span class="node-label">WCH</span><span class="node-value" aria-hidden="true"></span></button>
+`;
+const WCH_ROWS = `      const WCH_CODES = ["WCHR", "WCHS", "WCHC"];
+      const withWch = (rows) => rows
+        .map((row) => ({ ...row, wch: WCH_CODES.find((code) => (row.specialServices || []).includes(code)) }))
+        .filter((row) => row.wch);
+      function wchRows(sy = currentSy) {
+        return withWch(allPassengerRecords(sy)).sort((a, b) => String(a.bn).localeCompare(String(b.bn)));
+      }
+      function wchRowsWithoutBn(sy = currentSy) {
+        const known = new Set(allPassengerRecords(sy).map(passengerName));
+        return withWch((sy?.seatMapRecords || []).filter((row) => !Number(row.bn) && !known.has(passengerName(row))));
+      }
+
+      function renderWchPanel() {
+        const rows = wchRows();
+        const waiting = wchRowsWithoutBn();
+        const columns = [{ label: "BN", value: (row) => (Number(row.bn) ? \`BN\${row.bn}\` : "") }, { label: "Name", value: passengerName }, { label: "Seat", value: (row) => row.seat }, { label: "WCH", value: (row) => row.wch }];
+        const stats = [\`Total \${rows.length}\`, ...WCH_CODES.map((code) => \`\${code} \${rows.filter((row) => row.wch === code).length}\`)].map((text) => \`<span>\${text}</span>\`).join("");
+        renderPanel("WCH", currentSy?.flightNo || "SY", \`<div class="panel-stats">\${stats}</div>\${rowsTable(rows, columns, "No WCH records found.")}\${waiting.length ? \`<p class="panel-muted">No boarding number yet, not in the total: \${waiting.length}</p>\${rowsTable(waiting, columns)}\` : ""}\`);
+        setPanelPassengerRows(rows);
+      }
+`;
+const WCH_EDITS = [
+  ['              <button class="node" type="button" data-index="15" data-key="DUP_NAME"', WCH_NODE + '              <button class="node" type="button" data-index="15" data-key="DUP_NAME"'],
+  [/      function renderWchPanel\(\) \{\r?\n[\s\S]*?\r?\n      \}\r?\n/, WCH_ROWS],
+  ['          if (key === "NBRD") node.hidden = nbrdCount === 0;', `          if (key === "WCH") {
+            const ready = Boolean(sy.seatMapRecords?.length || sy.bnAudit?.length);
+            node.dataset.status = ready ? "done" : "pending";
+            node.dataset.time = ready ? String(wchRows(sy).length) : "----";
+            return;
+          }
+          if (key === "NBRD") node.hidden = nbrdCount === 0;`],
+  ['        if (key === "NBRD") { hideTimelineNodeCard(); return renderNbrdPanel(); }', `        if (key === "NBRD") { hideTimelineNodeCard(); return renderNbrdPanel(); }
+        if (key === "WCH") { hideTimelineNodeCard(); return renderWchPanel(); }`],
+  // Without this the count would not follow a refresh that changes nothing else.
+  ['sy.wchList || [], sy.infTicketAudit', 'wchRows(sy).map((row) => [row.bn, row.wch]), sy.infTicketAudit'],
+];
 const EDITS = {
   // No "Arrival Time Record" / "Gate Lead Control Sheet" buttons on the flight card.
   'flights.html': [['<script defer src="/flight-briefing.js"></script>', '']],
@@ -19,16 +60,18 @@ const EDITS = {
 .flight-form-sheet[data-template="2"] thead th:nth-child(4) { width: 8%; }
 .flight-form-sheet[data-template="2"] thead th:nth-child(5) { width: 9%; }`]],
   // Flight Control header: in <body>, so it follows desktop-a1.css, which the client adds last in <head>.
-  'index.html': [['<body class="is-loading airport-scene">', '<body class="is-loading airport-scene"><link rel="stylesheet" href="/a1-glass-header.css">']],
+  'index.html': [['<body class="is-loading airport-scene">', '<body class="is-loading airport-scene"><link rel="stylesheet" href="/a1-glass-header.css">'], ...WCH_EDITS,
+    // Timeline icons like the iOS app's tiles.
+    ['</body>', '<script defer src="/a1-app-icons.js"></script></body>']],
 };
 // New files. Clients refuse a hotfix with a file named desktop-*, flight-session.js or assets/firebase/*.
-const ADD = ['a1-glass-header.css', 'a1-glass-header.svg'];
+const ADD = ['a1-glass-header.css', 'a1-glass-header.svg', 'a1-app-icons.js'];
 function build(web, out) {
   const save = (name, data) => { const target = path.join(out, 'web', name); fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, data); };
   assert(!fs.existsSync(out), 'Output must be new');
   for (const [name, list] of Object.entries(EDITS)) {
     let text = fs.readFileSync(path.join(web, name), 'utf8');
-    for (const [from, to] of list) { assert.equal(text.split(from).length, 2, name + ': 3.0.0 text not found once'); text = text.replace(from, () => to); }
+    for (const [from, to] of list) { assert.equal(text.split(from).length, 2, name + ': 3.0.0 text not found once: ' + from); text = text.replace(from, () => to); }
     save(name, text);
   }
   for (const name of ADD) { assert(!fs.existsSync(path.join(web, name)), name + ': already in 3.0.0'); save(name, fs.readFileSync(path.join(SOURCE, name))); }

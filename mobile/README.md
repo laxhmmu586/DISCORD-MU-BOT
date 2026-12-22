@@ -47,6 +47,9 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - LBS：Logout 去掉了（侧栏本来已经没有这个按钮，删了没用的 `openWeb`）。
   - 还会打开网页版的：铃铛（通知面板）、Schedule 经理的 Add/Edit、Read & Sign 的 Print / Save PDF。
 - **编辑权限（服务器 `has/public/employee-permissions.js`）**：Briefing 编辑只给 Business Manager、Supervisor、Lead；Schedule 编辑只给 Business Manager、Supervisor（用户 2026-12-21 要求）。管理员在权限页给个人单独开或关的设置仍然优先。
+- **TestFlight build 170（2026-12-21，main `b058580`，PR #2070）**：MUFC 登录页换成新设计（用户给的背景图 `LoginBackground` 和 MUFC 弧线 `LoginSwoosh`），打开 App 和登出后都显示，加上 build 166 的全部内容。还没在真机上试过。
+- TestFlight build 166（2026-12-21，main `6628969`，PR #2069）：原生头像菜单（Profile / 改密码 / 通知 / 登出）、Briefing Express 原生、去掉 Checklist、新建 Read & Sign 原生、17 个非原生页面从 App 里去掉、员工看到同一个原生 Briefing（只读）。还没在真机上试过。
+- TestFlight build 162（2026-12-21，main `885062b`，PR #2068）：Today's Team 长按拖人修复。
 - **TestFlight build 159（2026-12-21，main `cf44b8e2`，PR #2065、#2066）**：Schedule 打开更快、锁屏 30 秒规则、Flights 和 LBS 右上角头像，加上 build 152 的全部内容。还没在真机上试过。
 - TestFlight build 157（main，PR #2065）：只有 Schedule 速度和锁屏规则。
 - TestFlight build 152（2026-12-21，main `c35c2f4b`，PR #2063）：Face ID 锁屏改成 Lake Horizon 样式，加上 build 149 的全部内容。还没在真机上试过。
@@ -207,13 +210,19 @@ TestFlight → Internal Testing → 建组、加自己 → iPhone 装 TestFlight
 想重新看到首次登录的询问，要删掉 App 再从 TestFlight 装一次。
 
 ### 7. 提交审核要填的
+- **App 名称**：App Store 上的名字要全球唯一，`MUFC` 很可能已被占用，而且 MUFC 是曼联（Manchester United Football Club）的常用简称和注册商标，用它单独作名字有被拒（5.2.1）或被投诉的风险。建议名称用 `MUFC Station Ops` 这类带说明的名字；手机桌面上显示的名字（`CFBundleDisplayName`）可以继续是 MUFC。
 - **Support URL**：`https://www.mufcapp.net/support.html`（`public/public/support.html`，2026-12-21 已上线）
 - **Privacy Policy URL**：`https://www.mufcapp.net/privacy.html`（已上线，2026-12-21 加了旅客信息和数据存放位置；App Privacy 标签要和它一致）
-- **App Privacy（隐私标签）**：收集 → Contact Info（Name, Email）、Identifiers（User ID）、User Content（Photos, Other User Content）；全部「Linked to user」，用途「App Functionality」；**不用于追踪**。
+- **隐私清单**：`ios/App/App/PrivacyInfo.xcprivacy`（2026-12-21 加）：不追踪；声明 UserDefaults（原因 CA92.1）。里面目前只列了 Name、Email、User ID、Photos、Other User Content。
+- **App Privacy（隐私标签）**（2026-12-21 按代码核对）：Name、Email Address、Phone Number、Physical Address、Photos or Videos、Other User Content、User ID、Device ID、Health（请病假）、Other Data Types（护照、票号、座位等旅客资料）；全部「Linked to user」，用途「App Functionality」；**不用于追踪**。
 - **Category**：Business
 - **Age rating**：全部选 None
 - **截图**：6.9 寸 iPhone（1320×2868）至少 3 张。没有大屏 iPhone 的话，用 TestFlight 装好后手机截图，再按尺寸缩放即可。截图不能出现真实旅客姓名、票号等个人信息。
-- **App Review Information → Sign-in required**：务必给一个**审核专用账号**（只有演示数据、不能看到真实旅客信息），否则必被拒（2.1）。
+- **App Review Information → Sign-in required**：务必给一个**审核专用账号**（只有演示数据、不能看到真实旅客信息），否则必被拒（2.1）。注意现有的 DEMO HAS 类账号打不开 Briefing（服务器只给 LAX / MU 员工账号），审核员点到会看到报错，也可能被拒（2.1 功能不完整）。审核账号要能打开全部 5 个标签：Flights、Briefing、Schedule、Read & Sign、LBS，而且 LBS 里不能出现真实旅客姓名、电话、行李牌号。
+- **审核账号已准备（2026-12-21）**：test@hm.com（LAX / MU Agent，密码只填在 App Store Connect，不写进仓库）。服务器 `reviewAccount.js` 只对这个账号生效：旅客姓名、电话、邮箱、票号、护照、地址、备注打码；除登录、通知注册、读通知、LBS 设备登记外，所有提交都返回 403「read-only demo account」。排班、Read & Sign、Profile 不打码；Briefing 只打旅客相关字段。别的账号不受影响。审核备注里要写明这是只读演示账号。
+- **审核账号的三处例外（2026-12-21，要部署服务器并发新版 App 才生效）**：① 不用管理员批准 iPhone 就能读 Flight Control 和 Report（`desktopProtection.js` 先验证登录，再按 `reviewAccount.js` 的 `DEVICE_FREE` 名单放行，只读、资料照样遮挡；下载和 SY 以外的查询仍要批准）。② 240、Miss Flight、行李报告（PIR）：App 对这个账号带上登录信息，服务器直接回答成功，不保存、不发 Discord、不发邮件、不建 case。③ 不能改密码（App 和网页都拦；Firebase 本身拦不住）。注意：没登录时从登录页打开的公开表单仍会真的提交。
+- **Export Compliance**：Info.plist 已写 `ITSAppUsesNonExemptEncryption = false`（只用 HTTPS），提交时不会再问。
+- **Content Rights**：选「不包含第三方内容」，或者说明航班数据来自公司自己的系统。
 - **Notes**：贴下面的英文说明。
 
 ## 关于审核的重点风险
@@ -236,7 +245,7 @@ TestFlight → Internal Testing → 建组、加自己 → iPhone 装 TestFlight
 ```
 MUFC is an internal operations tool for authorised ground-handling staff at our airport station (flight, baggage, rostering and incident reporting). Accounts are issued and removed by station administrators; there is no public sign-up and no in-app purchase.
 
-Demo account for review (demo data only):
+Demo account for review (read-only; passenger details are masked, and submitting forms, sending emails or editing cases shows "read-only demo account"):
   Email: <REVIEW ACCOUNT EMAIL>
   Password: <REVIEW ACCOUNT PASSWORD>
 
@@ -248,6 +257,7 @@ Native features beyond the website:
 - Baggage (LBS) and Report screens are bundled in the app and authenticate with a per-device key held in the iOS Keychain.
 - Briefing: open the Today's Team panel from the edge tab and long-press to drag staff onto assignments.
 - Sales reports are exported through the iOS share sheet.
+- Native account menu (profile, change password, notification settings, sign out), native Read & Sign memo composer with file attachments, and native Briefing express / PDF preview with the iOS share sheet.
 - Native offline screen with automatic reconnect; external links open in Safari.
 
 Camera / photo access is used only to scan bag tags and attach photos to reports. Face ID data never leaves the device.
