@@ -327,7 +327,9 @@ enum NativeAPI {
                 throw error
             } catch {
                 attempt += 1
-                guard isRead, attempt < 3, (error as? URLError)?.code != .cancelled else {
+                // iOS's own text for this is just "cancelled".
+                if (error as? URLError)?.code == .cancelled { throw Failure.message("The request was interrupted. Please retry.") }
+                guard isRead, attempt < 3 else {
                     throw Failure.message(error.localizedDescription)
                 }
                 try? await Task.sleep(nanoseconds: UInt64(attempt) * 1_000_000_000)
@@ -492,5 +494,13 @@ struct NativeErrorCard: View {
             .fill(dark ? Color.css(0x070f1f, 0.93) : Color.white))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
             .strokeBorder(dark ? Color.css(0x4c69a2, 0.4) : Color.css(0xd6e0ee)))
+    }
+}
+
+extension View {
+    /// Pull to refresh in a task of its own. The system cancels the pull's task when the page
+    /// redraws during it, which stopped the request ("cancelled") and left the old data on screen.
+    func pullToRefresh(_ action: @escaping @MainActor () async -> Void) -> some View {
+        refreshable { await Task { @MainActor in await action() }.value }
     }
 }

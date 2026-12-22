@@ -867,7 +867,7 @@ struct NativeFlightsView: View {
                             .padding(.top, 4)
                     }
                 }
-                .refreshable { await model.refresh(force: true) }
+                .pullToRefresh { await model.refresh(force: true) }
             }
         }
         .environment(\.colorScheme, .dark)

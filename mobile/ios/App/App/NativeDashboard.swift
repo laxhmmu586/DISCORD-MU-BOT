@@ -437,7 +437,7 @@ struct NativeDashboardView: View {
                     .padding(.horizontal, 14)
                     .padding(.bottom, 120)
                 }
-                .refreshable { await model.pull() }
+                .pullToRefresh { await model.pull() }
             }
         }
         .environment(\.colorScheme, .dark)

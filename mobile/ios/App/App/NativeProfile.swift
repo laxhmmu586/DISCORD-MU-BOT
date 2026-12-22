@@ -166,7 +166,7 @@ struct NativeProfileView: View {
                     .padding(.bottom, 28 + 90)
                 }
             }
-            .refreshable { await model.load() }
+            .pullToRefresh { await model.load() }
             if model.editing {
                 ProfileEditDialog(model: model)
             }

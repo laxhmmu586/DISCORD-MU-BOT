@@ -38,7 +38,7 @@ struct NativeScheduleView: View {
                     }
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .refreshable { await model.refreshAll() }
+                .pullToRefresh { await model.refreshAll() }
                 if model.menu != nil {
                     SchedRequestMenu(model: model, nav: nav, size: proxy.size)
                 }
