@@ -6,7 +6,7 @@ import UIKit
 // The web page is a chooser: a hero banner and two artwork cards that open the passenger
 // report (/pir-form.html?type=AHL|DPR&lang=zh|en). It makes no API calls. Sizes and colours are
 // the computed values of the page at 390 px wide with the app's overrides (CapacitorView: the
-// `mufc-form` class hides the page header — and with it the language toggle — and pads main 14 px):
+// `mufc-form` class hides the page header and pads main 14 px; the language toggle sits on the hero):
 // aviation-glass.css, cbs-service-cards.css, cbs-report.css, cbs-3d-artwork.css, pearl-white.css.
 
 /// One of the two report cards.
@@ -123,9 +123,6 @@ struct NativeCBSFormView: View {
             }
         }
         .environment(\.colorScheme, .light)
-        // The app hides the page header, so the English / 中文 toggle has no visible button;
-        // VoiceOver still offers it.
-        .accessibilityAction(named: Text(english ? "中文" : "English")) { model.english.toggle() }
         .onAppear { model.load([Self.heroArt] + Self.choices.map { $0.art }) }
     }
 
@@ -169,7 +166,24 @@ struct NativeCBSFormView: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: 26))
         .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(Color.css(0x53c7ff), lineWidth: 1))
+        .overlay(alignment: .topTrailing) { languageToggle.padding(14) }
         .shadow(color: .css(0x169dff, 0.19), radius: 10, x: 0, y: 0)
+    }
+
+    /// The web page's .language-toggle (English / 中文). The app hides the web header that holds it,
+    /// so the native page puts it on the hero's top-right corner.
+    private var languageToggle: some View {
+        Button { model.english.toggle() } label: {
+            Text(english ? "中文" : "English")
+                .font(.system(size: 14, weight: .heavy))
+                .foregroundColor(.css(0x092d57))
+                .padding(.horizontal, 15)
+                .padding(.vertical, 9)
+                .background(Capsule().fill(Color.white))
+                .overlay(Capsule().strokeBorder(Color.css(0xd7e1ec), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(english ? "切换到中文" : "Switch to English"))
     }
 
     // MARK: Cards (.choice)
