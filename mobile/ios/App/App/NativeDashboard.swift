@@ -478,9 +478,16 @@ struct NativeDashboardView: View {
 
     @ViewBuilder private func content(_ size: CGSize) -> some View {
         if let view = model.view {
-            flight(view)
-            rings(view)
-                .padding(.top, 14)
+            HStack(spacing: 10) {
+                flight(view)
+                Spacer(minLength: 0)
+                if (view.openWarnings ?? 0) > 0 { warning(view.warnings ?? 0) }
+            }
+            .zIndex(1)
+            // The ribbon rises behind the flight line and runs to both edges of the screen.
+            DashGlassHeader(gate: view.gate, bdt: view.bdt, etd: view.etd)
+                .padding(.horizontal, -14)
+                .padding(.top, size.width < 370 ? 0 : -14)
             if let message = model.message {
                 Text(message)
                     .font(.system(size: 13, weight: .medium))
@@ -490,7 +497,7 @@ struct NativeDashboardView: View {
                     .padding(.horizontal, 6)
             }
             grid(view.tiles ?? [], size)
-                .padding(.top, 26)
+                .padding(.top, 16)
         } else if let message = model.message {
             NativeErrorCard(title: "Flight Control unavailable", message: message) {
                 model.message = nil
@@ -535,50 +542,20 @@ struct NativeDashboardView: View {
         .accessibilityLabel("\(view.flight ?? ""), switch flight")
     }
 
-    private func rings(_ view: DashView) -> some View {
-        HStack(spacing: 14) {
-            ring("GATE", view.gate, .css(0x35b8ff))
-            ring("BDT", view.bdt, .css(0xb026ff))
-            ring("ETD", view.etd, .css(0xffb800))
-            Spacer(minLength: 0)
-            if (view.openWarnings ?? 0) > 0 { warning(view.warnings ?? 0) }
-        }
-        .padding(.leading, 6)
-    }
-
-    private func ring(_ title: String, _ value: String?, _ color: Color) -> some View {
-        VStack(spacing: 1) {
-            Text(title)
-                .font(.system(size: 10, weight: .bold))
-            Text(value ?? "---")
-                .font(.system(size: 20, weight: .semibold).monospacedDigit())
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-        }
-        .foregroundColor(.white)
-        .padding(.horizontal, 7)
-        .frame(width: 70, height: 70)
-        .background(Circle().fill(Color.black.opacity(0.82)))
-        .overlay(Circle().strokeBorder(color, lineWidth: 2.5))
-        .overlay(Circle().inset(by: 1).stroke(Color.white.opacity(0.45), lineWidth: 0.6))
-        .shadow(color: color.opacity(0.75), radius: 7)
-        .accessibilityElement(children: .combine)
-    }
-
     /// The page's WARNING button: shown while this person has warnings to acknowledge.
     private func warning(_ count: Int) -> some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         return Button { model.show("WARNING") } label: {
-            VStack(spacing: 3) {
-                HStack(spacing: 5) {
-                    Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 15, weight: .bold))
-                    Text("\(count)").font(.system(size: 22, weight: .bold).monospacedDigit())
+            VStack(spacing: 1) {
+                HStack(spacing: 4) {
+                    Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 12, weight: .bold))
+                    Text("\(count)").font(.system(size: 17, weight: .bold).monospacedDigit())
                 }
-                Text("WARNING").font(.system(size: 10, weight: .bold)).tracking(0.5)
+                Text("WARNING").font(.system(size: 9, weight: .bold)).tracking(0.5)
             }
             .foregroundColor(.css(0xff8593))
             .padding(.horizontal, 10)
-            .frame(minWidth: 82, minHeight: 66)
+            .frame(minWidth: 72, minHeight: 46)
             .background(shape.fill(LinearGradient(colors: [.css(0x5a1024, 0.85), .css(0x1d0510, 0.9)], startPoint: .top, endPoint: .bottom)))
             .overlay(shape.strokeBorder(Color.css(0xff4a60, 0.85), lineWidth: 1))
             .shadow(color: Color.css(0xff2745, 0.5), radius: 8)
@@ -589,7 +566,7 @@ struct NativeDashboardView: View {
 
     private func grid(_ tiles: [DashTile], _ size: CGSize) -> some View {
         // Four rows end above the tab bar on a full-size iPhone; smaller ones scroll.
-        let height = min(max((size.height - 60 - 64 - 84 - 30 - 92 - 27) / 4, 94), 116)
+        let height = min(max((size.height - 60 - 50 - (size.width * 220 / 700 - 14) - 16 - 92 - 27) / 4, 94), 116)
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: 4), spacing: 9) {
             ForEach(tiles) { tile in
                 Button { tap(tile) } label: { DashTileView(tile: tile, height: height) }
@@ -602,6 +579,50 @@ struct NativeDashboardView: View {
     private func tap(_ tile: DashTile) {
         // Missing Bag opens the LBS report, like the web dashboard.
         if tile.key == "MISSING_BAG" { nav.load(path: "/cbs.html?section=missing") } else { model.show(tile.key) }
+    }
+}
+
+/// The ribbon and sapphire GATE lens. The picture is the 700 x 220 design without its labels
+/// (MUFC-K-Glass-Header-Background.svg); the labels sit at the design's own coordinates.
+struct DashGlassHeader: View {
+    let gate: String?
+    let bdt: String?
+    let etd: String?
+
+    var body: some View {
+        Image("DashboardGlassHeader")
+            .resizable()
+            .aspectRatio(700.0 / 220.0, contentMode: .fit)
+            .overlay(GeometryReader { proxy in
+                let unit = proxy.size.width / 700
+                ZStack {
+                    label("BDT", bdt ?? "----", x: 143, title: (21, 93.5), value: (43, 125.5), width: 200, unit)
+                    label("ETD", etd ?? "----", x: 377, title: (21, 93.5), value: (43, 125.5), width: 200, unit)
+                    label("GATE", gate ?? "---", x: 580, title: (24, 85.5), value: (60, 125.5), width: 150, unit)
+                }
+            })
+            .frame(maxWidth: 700)
+            .frame(maxWidth: .infinity)
+    }
+
+    /// `title` and `value` are (font size, vertical centre) in the design's units.
+    private func label(_ name: String, _ text: String, x: CGFloat, title: (CGFloat, CGFloat), value: (CGFloat, CGFloat),
+                       width: CGFloat, _ unit: CGFloat) -> some View {
+        ZStack {
+            Text(name)
+                .font(.system(size: max(title.0 * unit, 11), weight: .semibold))
+                .tracking(0.8 * unit)
+                .position(x: x * unit, y: title.1 * unit)
+            Text(text)
+                .font(.system(size: value.0 * unit, weight: .bold).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .frame(width: width * unit)
+                .position(x: x * unit, y: value.1 * unit)
+        }
+        .foregroundColor(.css(0xf3faff))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(name) \(text)")
     }
 }
 

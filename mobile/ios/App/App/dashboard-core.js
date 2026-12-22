@@ -689,7 +689,8 @@ var dash = (function () {
       let started = Boolean(step?.complete || step?.time);
       let time = step?.time || "----";
       if (key === "GD_CHECK" || key === "NEXTDAY_INFO") {
-        started = Boolean(step?.searched || step?.complete || step?.time);
+        // "local-client": the server has no data for this step, which is not a problem to report.
+        started = Boolean((step?.searched && step?.source !== "local-client") || step?.complete || step?.time);
         time = complete ? (step?.time || (key === "GD_CHECK" ? "MATCH" : "SENT")) : (started ? (key === "GD_CHECK" ? "ISSUE" : "MISSING") : "----");
       }
       if (key === "FSC") {
@@ -716,13 +717,15 @@ var dash = (function () {
     stepTile("NEXTDAY_INFO", "NEXTDAY INFO");
     stepTile("NET", "NET");
     countTile("MISSING_BAG", "MISSING BAG", missingBags !== null, missingBags || 0, missingBags || "CLEAR");
+    // SY/BND alone has no passenger records: an empty list then means "no data", not "clear".
+    const records = sy.logSource !== "sy-bnd";
     const chd = list(sy.chdList);
-    countTile("CHD", "CHD LIST", Array.isArray(sy.chdList), chd.filter((row) => row.hasChdCode === false).length, chd.length);
+    countTile("CHD", "CHD LIST", records && Array.isArray(sy.chdList), chd.filter((row) => row.hasChdCode === false).length, chd.length);
     const pass = securityReviewPassBnSet(sy);
     const govCount = govGroups(sy).reduce((sum, value) => sum + unresolvedReviewedBnCount(value, pass), 0);
-    countTile("GOV", "GOV/AQQ", Boolean(sy.govAqq), govCount, govCount);
+    countTile("GOV", "GOV/AQQ", records && Boolean(sy.govAqq), govCount, govCount);
     const webCount = unresolvedReviewedBnCount(webEdiIssueBnList(sy), pass);
-    countTile("WEBEDI", "WEB/EDI/RS", Boolean(sy.govAqq), webCount, webCount);
+    countTile("WEBEDI", "WEB/EDI/RS", records && Boolean(sy.govAqq), webCount, webCount);
     stepTile("CCL", "CCL");
     stepTile("CC", "CC");
     if (["MU586", "MU578"].includes(text(sy.flightNo).trim().toUpperCase())) {
@@ -736,7 +739,7 @@ var dash = (function () {
     } else add("MEAL_ORDER", "MEAL ORDER", meal.found ? "done" : "pending", meal.found ? "READY" : "----");
     const infants = list(sy.infTicketAudit);
     const missingInfants = infants.filter((row) => !row.infantTicketNo).length;
-    countTile("INF_TKT", "INF TKT", true, missingInfants, infants.length - missingInfants);
+    countTile("INF_TKT", "INF TKT", records, missingInfants, infants.length - missingInfants);
     const audit = ticketMatchAudit(sy);
     const mismatch = audit.ready ? audit.differences.reduce((sum, value) => sum + Math.abs(value), 0) : 0;
     countTile("TKT", "TKT", audit.ready, mismatch, mismatch || "MATCH");
@@ -886,6 +889,7 @@ var dash = (function () {
     MEAL_ORDER() {
       const meal = mealOrder(currentSy);
       const blocks = [{ type: "meal", date: formatMealFlightDate(currentSy.flightDate), meals: meal.rows }];
+      if (!meal.found) blocks.push({ type: "text", text: text(currentSy.spml?.email?.reason || "No meal order received yet.") });
       if (meal.shortage) blocks.unshift(ackBlock(mealExceptionKey(currentSy), "Meal difference checked (e.g. passenger offloaded)"));
       return { title: "Meal Order", blocks };
     },
@@ -928,7 +932,7 @@ var dash = (function () {
     const entered = time !== "----";
     const done = tile?.status === "done";
     const blocks = [
-      { type: "rows", rows: [["Time", entered ? text(time) : "Not entered"], ["Status", key === "GD_CHECK" ? (done ? "Matched" : "Not matched") : (done ? "Complete" : "Not complete")]] },
+      { type: "rows", rows: [["Time", entered ? text(time) : "Not entered"], ["Status", key === "GD_CHECK" && tile?.status !== "pending" ? (done ? "Matched" : "Not matched") : (done ? "Complete" : "Not complete")]] },
       { type: "text", text: text(step?.tooltip || (entered ? `${label} entered at ${time}` : `${label} not entered`)) },
     ];
     if (step?.detailText) blocks.push({ type: "text", text: text(step.detailText) });

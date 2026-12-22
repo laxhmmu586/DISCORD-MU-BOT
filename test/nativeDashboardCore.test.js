@@ -110,3 +110,14 @@ test('every tile opens, and a missing flight gives the reason', () => {
   }
   assert.equal(dash.load('{"error":"No SY"}'), 'error:No SY');
 });
+
+test('a server without the complete log shows no data, not a problem or a clear result', () => {
+  const dash = dashboard(), sy = flight();
+  Object.assign(sy, { logSource: 'sy-bnd', chdList: [], govAqq: {}, bnAudit: [] });
+  sy.crewApis.steps[1] = { key: 'gdCheck', searched: true, source: 'local-client' };
+  sy.spml.email = { found: false, source: 'local-client' };
+  dash.load(JSON.stringify({ sy }));
+  for (const key of ['GD_CHECK', 'CHD', 'GOV', 'WEBEDI', 'INF_TKT', 'MEAL_ORDER']) assert.equal(tile(dash, key).status, 'pending', key);
+  sy.logSource = 'eterm'; dash.load(JSON.stringify({ sy }));
+  assert.equal(tile(dash, 'CHD').status, 'done');
+});

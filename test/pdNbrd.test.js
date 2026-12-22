@@ -67,7 +67,7 @@ test('search ingestion overwrites manual NBRD by scoped BN while preserving reso
   const block = source.match(/      if \(normalizeBoardingFlight\(selectedFlight\)\) \{\n?\r?[\s\S]*?const pdNbrd[\s\S]*?\n      \}/)?.[0];
   assert.ok(block, 'search contains the PD NBRD ingestion hook');
   const ctx = vm.createContext({ normalizeBoardingFlight, nbrdEntriesFromPd, boardingLive: live,
-    preparationLog: sample, selectedFlight: flight, selectedDate: date });
+    eterm: null, preparationLog: sample, selectedFlight: flight, selectedDate: date });
   vm.runInContext(block, ctx);
   const first = live.nbrdRecords(flight, date);
   assert.equal(first.length, 7);
