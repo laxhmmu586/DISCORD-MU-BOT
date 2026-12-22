@@ -156,17 +156,17 @@ class MailChecks {
   }
 }
 // The App Store review account never sees document numbers, whatever its other masking does.
-// A number becomes a stand-in instead of an empty text: the pages would otherwise report every
-// passenger as NO TICKET. Equal numbers get equal stand-ins, so comparisons still work; the
-// random key exists only in this process, so a stand-in cannot be traced back.
+// The fields are empty on purpose: the pages then list NO TICKET warnings, and the owner wants
+// reviewers to see warnings. Numbers inside sentences become stand-ins; the random key exists
+// only in this process, so a stand-in cannot be traced back.
 const STAND_IN_KEY = randomBytes(32);
-const standIn = value => value ? '•••' + createHash('sha256').update(STAND_IN_KEY).update(String(value)).digest('hex').slice(0, 6).toUpperCase() : value;
+const standIn = value => '•••' + createHash('sha256').update(STAND_IN_KEY).update(value).digest('hex').slice(0, 6).toUpperCase();
 function withoutDocuments(value) {
   if (Array.isArray(value)) return value.map(withoutDocuments);
   // Sentences carry ticket numbers too ("Adult ticket 781… is present").
   if (typeof value === 'string') return value.replace(/(?<!\d)\d{13}(?!\d)/g, standIn);
   if (!value || typeof value !== 'object') return value;
   return Object.fromEntries(Object.entries(value).map(([key, item]) =>
-    [key, typeof item !== 'object' && /(?:passport|ticket|tkt|document|doc)s?_?(?:no|number|num)?$/i.test(key) ? standIn(item) : withoutDocuments(item)]));
+    [key, typeof item !== 'object' && /(?:passport|ticket|tkt|document|doc)s?_?(?:no|number|num)?$/i.test(key) ? '' : withoutDocuments(item)]));
 }
 module.exports = { EtermLog, MailChecks, driveSource, withoutDocuments, FOLDER_ID };
