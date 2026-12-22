@@ -39,9 +39,9 @@ Every hotfix is applied to the bundled 3.0.0 web files, so `scripts/desktop-3.0.
 | Sequence | ID | Signed | Manifest expires | Uploaded | Changes |
 | --- | --- | --- | --- | --- | --- |
 | 2 | `3.0.0-1-flight-card-standby-columns` | 2026-12-21 | 2027-03-24 | 2026-12-21 22:32 UTC | Select Your Flight: "Arrival Time Record" and "Gate Lead Control Sheet" buttons removed (`flights.html` no longer loads `flight-briefing.js`). Forms, STANDBY LIST: Name 35 %, Ticket number 25 %, Class 8 %, Time 9 %, Remarks the rest; still one A4 page. |
-| 3 | `3.0.0-2-glass-header` | not yet | | not yet | Flight Control header: the GATE / BDT / ETD rings become the supplied "K" glass header (`assets/a1/glass-header.svg`, live text on top). The flight number no longer stays invisible when MUFC opens behind another window. WARNING sits further right; in short windows the background wave stays below the header. Includes everything in sequence 2. |
+| 3 | `3.0.0-2-glass-header` | not yet | | not yet | Flight Control header: the GATE / BDT / ETD rings become the supplied "K" glass header (`a1-glass-header.css` and `.svg`, loaded by `index.html`, live text on top). The flight number no longer stays invisible when MUFC opens behind another window. WARNING sits further right; in short windows the background wave stays below the header. Includes everything in sequence 2. |
 
-Sequence 1 was only signed locally as a test and never uploaded; the next one is 3. Additions to 3.0.0 files and new files are in `scripts/desktop-3.0.0/hotfix/`.
+Sequence 1 was only signed locally as a test and never uploaded; the next one is 3. New files are in `scripts/desktop-3.0.0/hotfix/`. Clients refuse a hotfix that contains a file named `desktop-*`, `flight-session.js` or `assets/firebase/*`, so `desktop-a1.css` cannot be changed by one: style changes go in a new file that the page loads.
 
 Next hotfix: extract the installed 3.0.0 `resources/app.asar`, add the edit to `hotfix.cjs` and give it a new `ID`, then
 

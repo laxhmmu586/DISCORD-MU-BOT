@@ -18,10 +18,11 @@ const EDITS = {
 .flight-form-sheet[data-template="2"] thead th:nth-child(3) { width: 25%; }
 .flight-form-sheet[data-template="2"] thead th:nth-child(4) { width: 8%; }
 .flight-form-sheet[data-template="2"] thead th:nth-child(5) { width: 9%; }`]],
+  // Flight Control header: in <body>, so it follows desktop-a1.css, which the client adds last in <head>.
+  'index.html': [['<body class="is-loading airport-scene">', '<body class="is-loading airport-scene"><link rel="stylesheet" href="/a1-glass-header.css">']],
 };
-// Text added at the end of a 3.0.0 file, and new files.
-const APPEND = { 'desktop-a1.css': 'glass-header.css' };
-const ADD = ['assets/a1/glass-header.svg'];
+// New files. Clients refuse a hotfix with a file named desktop-*, flight-session.js or assets/firebase/*.
+const ADD = ['a1-glass-header.css', 'a1-glass-header.svg'];
 function build(web, out) {
   const save = (name, data) => { const target = path.join(out, 'web', name); fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, data); };
   assert(!fs.existsSync(out), 'Output must be new');
@@ -30,9 +31,8 @@ function build(web, out) {
     for (const [from, to] of list) { assert.equal(text.split(from).length, 2, name + ': 3.0.0 text not found once'); text = text.replace(from, () => to); }
     save(name, text);
   }
-  for (const [name, part] of Object.entries(APPEND)) save(name, fs.readFileSync(path.join(web, name), 'utf8') + fs.readFileSync(path.join(SOURCE, part), 'utf8').replace(/\r\n/g, '\n'));
   for (const name of ADD) { assert(!fs.existsSync(path.join(web, name)), name + ': already in 3.0.0'); save(name, fs.readFileSync(path.join(SOURCE, name))); }
-  return { id: ID, files: [...Object.keys(EDITS), ...Object.keys(APPEND), ...ADD] };
+  return { id: ID, files: [...Object.keys(EDITS), ...ADD] };
 }
 if (require.main === module) console.log(JSON.stringify(build(...process.argv.slice(2, 4).map(p => path.resolve(p)))));
-module.exports = { build, ID, EDITS, APPEND, ADD };
+module.exports = { build, ID, EDITS, ADD };

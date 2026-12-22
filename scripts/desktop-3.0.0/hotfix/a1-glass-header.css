@@ -2,7 +2,7 @@
 /* 3.0.0-2: "K" glass header. BDT and ETD on the flowing light, GATE in the sapphire lens, in place
    of the three rings. Positions and sizes are the supplied 700 x 220 drawing's, in % / cqw of its width. */
 body:has(.timeline) .mission-title{opacity:1!important;animation:none!important}
-body:has(.timeline) .status-strip{position:relative!important;display:block!important;flex:none!important;width:clamp(270px,25vw,420px)!important;aspect-ratio:700/220;container-type:inline-size;background:url("/assets/a1/glass-header.svg") center/100% 100% no-repeat}
+body:has(.timeline) .status-strip{position:relative!important;display:block!important;flex:none!important;width:clamp(270px,25vw,420px)!important;aspect-ratio:700/220;container-type:inline-size;background:url("/a1-glass-header.svg") center/100% 100% no-repeat}
 body:has(.timeline) .status-strip .status-metric{position:absolute!important;top:0!important;width:26%!important;height:100%!important;transform:translateX(-50%)!important;border-radius:0!important;background:none!important;box-shadow:none!important;overflow:visible!important}
 body:has(.timeline) .status-strip .status-metric:nth-child(1){left:82.86%!important}
 body:has(.timeline) .status-strip .status-metric:nth-child(2){left:20.43%!important}
