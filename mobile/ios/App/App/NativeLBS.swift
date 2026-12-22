@@ -2255,7 +2255,7 @@ struct NativeLBSView: View {
                     .padding(.bottom, 110)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .refreshable { await model.refresh() }
+                .pullToRefresh { await model.refresh() }
                 .simultaneousGesture(swipe(proxy.size.width))
                 handle(proxy.size.height)
                 drawer(proxy)

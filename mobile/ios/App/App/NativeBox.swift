@@ -517,7 +517,7 @@ private struct BoxScreen: View {
                     .frame(maxWidth: .infinity)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .refreshable { await model.load(force: true) }
+                .pullToRefresh { await model.load(force: true) }
             }
         }
         .foregroundColor(BoxLook.text)
