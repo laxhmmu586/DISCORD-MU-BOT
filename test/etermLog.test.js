@@ -69,8 +69,12 @@ test('search uses the complete log and marks answers made from SY/BND only', () 
 });
 test('the review account gets no document numbers', () => {
   const { withoutDocuments } = require('../etermLog');
-  assert.deepEqual(withoutDocuments({ seats: [{ bn: '001', passportNo: 'E1', ticketNo: '781', infantTicketNo: '1' }], passport: 'E2', reservationTicketed: ['', '1'], gate: '207' }),
-    { seats: [{ bn: '001', passportNo: '', ticketNo: '', infantTicketNo: '' }], passport: '', reservationTicketed: ['', '1'], gate: '207' });
+  const shown = withoutDocuments({ seats: [{ bn: '001', passportNo: 'E1234567', ticketNo: '7811234567890', infantTicketNo: '' }, { bn: '002', ticketNo: '7811234567890', tkReason: 'Adult ticket 7811234567890 is present' }], passport: 'E7654321', reservationTicketed: ['', '1'], gate: '207' });
+  assert.doesNotMatch(JSON.stringify(shown), /1234567|7654321/);
+  assert.match(shown.seats[0].ticketNo, /^•••[0-9A-F]{6}$/); assert.match(shown.passport, /^•••/);
+  // A missing number stays missing, and the same number keeps the same stand-in.
+  assert.equal(shown.seats[0].infantTicketNo, ''); assert.equal(shown.seats[0].ticketNo, shown.seats[1].ticketNo);
+  assert.deepEqual([shown.reservationTicketed, shown.gate], [['', '1'], '207']);
   const index = fs.readFileSync(require.resolve('../index.js'), 'utf8');
   assert.equal(index.match(/flightAnswer\(req,/g).length, 4);
 });
