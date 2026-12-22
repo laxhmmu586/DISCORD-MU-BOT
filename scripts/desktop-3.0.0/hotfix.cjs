@@ -3,7 +3,7 @@
 // the 3.0.0 hotfix changes, for publish.cjs (hotfix.root = OUTPUT/web). Keep every earlier
 // edit here: a hotfix is always applied to the bundled 3.0.0 web, not to the previous hotfix.
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
-const ID = '3.0.0-6-wch';
+const ID = '3.0.0-7-app-icons';
 const SOURCE = path.join(__dirname, 'hotfix');
 // WCH: a permanent fourth card above the rail (placed by a1-glass-header.css). It counts like the
 // iOS app's WCH tile: passengers with a boarding number and WCHR, WCHS or WCHC in their record.
@@ -60,10 +60,12 @@ const EDITS = {
 .flight-form-sheet[data-template="2"] thead th:nth-child(4) { width: 8%; }
 .flight-form-sheet[data-template="2"] thead th:nth-child(5) { width: 9%; }`]],
   // Flight Control header: in <body>, so it follows desktop-a1.css, which the client adds last in <head>.
-  'index.html': [['<body class="is-loading airport-scene">', '<body class="is-loading airport-scene"><link rel="stylesheet" href="/a1-glass-header.css">'], ...WCH_EDITS],
+  'index.html': [['<body class="is-loading airport-scene">', '<body class="is-loading airport-scene"><link rel="stylesheet" href="/a1-glass-header.css">'], ...WCH_EDITS,
+    // Timeline icons like the iOS app's tiles.
+    ['</body>', '<script defer src="/a1-app-icons.js"></script></body>']],
 };
 // New files. Clients refuse a hotfix with a file named desktop-*, flight-session.js or assets/firebase/*.
-const ADD = ['a1-glass-header.css', 'a1-glass-header.svg'];
+const ADD = ['a1-glass-header.css', 'a1-glass-header.svg', 'a1-app-icons.js'];
 function build(web, out) {
   const save = (name, data) => { const target = path.join(out, 'web', name); fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, data); };
   assert(!fs.existsSync(out), 'Output must be new');
