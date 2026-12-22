@@ -189,14 +189,7 @@ private struct ProfileHeader: View {
                 .frame(width: 110, height: 40, alignment: .leading)
             Spacer(minLength: 8)
             HStack(spacing: 12) {
-                Button { nav.showWebVersion() } label: {
-                    SchedImage(url: schedURL("/has/assets/notification-bell-blue-v1.webp"))
-                        .frame(width: 26, height: 29)
-                        .frame(width: 44, height: 44)
-                        .schedGlass(radius: 22, opacity: 0.6)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Notifications")
+                NotificationBell(nav: nav, glass: true)
                 AccountMenu(nav: nav) {
                     ProfileAvatar(model: model, size: 40, border: 2)
                         .padding(2)
@@ -794,5 +787,294 @@ private struct ChangePasswordSheet: View {
                 saving = false
             }
         }
+    }
+}
+
+// MARK: - Notifications (the bell)
+
+/// What the bell lists, as request-inbox.js and workspace-header.js do on the website: reminders,
+/// Schedule requests to act on, answers to one's own requests, and documents to sign.
+/// Requests of the web-only HR forms are left out: the app has no page to open them.
+///   GET /notification-api/messages, POST /notification-api/messages/read,
+///   GET /staff-schedule-api/requests, GET /read-sign-api
+@MainActor
+final class NotificationStore: ObservableObject {
+    static let shared = NotificationStore()
+
+    struct Reminder: Identifiable {
+        let id: String
+        let title: String
+        let body: String
+    }
+    struct Item: Identifiable {
+        let id: String
+        let requestId: String
+        let label: String
+    }
+
+    @Published private(set) var reminders: [Reminder] = []
+    @Published private(set) var schedule: [Item] = []
+    @Published private(set) var signCount = 0
+    @Published private(set) var loaded = false
+    @Published private(set) var failed = false
+    @Published private(set) var marking: Set<String> = []
+
+    private var uid = ""
+    private var running = false
+
+    var total: Int { reminders.count + schedule.count + signCount }
+
+    func refresh() {
+        let user = NativeAuth.shared.uid ?? ""
+        if user != uid {
+            uid = user
+            reminders = []
+            schedule = []
+            signCount = 0
+            loaded = false
+            failed = false
+        }
+        guard !running, !user.isEmpty else { return }
+        running = true
+        Task {
+            async let messages = Self.get("/notification-api/messages")
+            async let requests = Self.get("/staff-schedule-api/requests")
+            async let memos = Self.get("/read-sign-api")
+            let answers = await (messages, requests, memos)
+            running = false
+            // Somebody else signed in meanwhile: their own list is loaded instead.
+            guard uid == (NativeAuth.shared.uid ?? "") else { refresh(); return }
+            if let json = answers.0 { reminders = Self.reminders(json) }
+            if let json = answers.1 { schedule = Self.entries(SchedInbox(json)) }
+            if let json = answers.2 {
+                signCount = (json["memos"]?.list ?? []).filter { ["pending", "overdue"].contains($0["myStatus"]?.textOrEmpty ?? "") }.count
+            }
+            failed = answers.0 == nil || answers.1 == nil || answers.2 == nil
+            loaded = true
+        }
+    }
+
+    /// The Schedule page's own copy, so the bell follows an approval at once.
+    func update(_ inbox: SchedInbox) {
+        guard loaded, uid == (NativeAuth.shared.uid ?? "") else { return }
+        schedule = Self.entries(inbox)
+    }
+
+    func markRead(_ reminder: Reminder) {
+        guard !marking.contains(reminder.id) else { return }
+        marking.insert(reminder.id)
+        Task {
+            defer { marking.remove(reminder.id) }
+            guard let response = try? await NativeAPI.request("/notification-api/messages/read", method: "POST", json: ["ids": [reminder.id]]),
+                  response.ok else {
+                failed = true
+                return
+            }
+            reminders.removeAll { $0.id == reminder.id }
+        }
+    }
+
+    /// nil: could not be loaded. No access (403) is an empty list.
+    private static func get(_ path: String) async -> ReportJSON? {
+        guard let response = try? await NativeAPI.request(path) else { return nil }
+        if response.status == 403 { return .object([]) }
+        return response.ok ? ReportJSONParser.parse(response.body) : nil
+    }
+
+    private static func reminders(_ json: ReportJSON) -> [Reminder] {
+        (json["messages"]?.list ?? []).filter { !($0["readAt"]?.truthy ?? false) }.map {
+            Reminder(id: $0["id"]?.textOrEmpty ?? "", title: $0["title"]?.textOrEmpty ?? "", body: $0["body"]?.textOrEmpty ?? "")
+        }
+    }
+
+    /// scheduleEntries() of request-inbox.js.
+    private static func entries(_ inbox: SchedInbox) -> [Item] {
+        func dates(_ start: String, _ end: String) -> String { start + (end.isEmpty || end == start ? "" : " – " + end) }
+        func title(_ type: String) -> String { schedTitles[type] ?? "Schedule request" }
+        var items: [Item] = []
+        for request in inbox.requests where request.canApprove || request.canConfirm || request.canDecline {
+            items.append(Item(id: request.id, requestId: request.id,
+                              label: title(request.type) + " · " + request.employeeName + " · " + dates(request.date, request.endDate)))
+        }
+        for notice in inbox.notifications where !notice.seen {
+            func value(_ key: String) -> String { notice.raw[key]?.textOrEmpty ?? "" }
+            let name = value("category") == "cross_account_call_in" ? "Cross-Account Call-In · " + value("employeeName") : title(value("type"))
+            let action = value("action")
+            let result = action == "notified" ? "Notification · No approval required" : action == "approved" ? "Approved" : "Denied"
+            items.append(Item(id: "notice-" + notice.id, requestId: notice.requestId,
+                              label: name + " · " + dates(value("date"), value("endDate")) + " · " + result))
+        }
+        return items
+    }
+}
+
+/// The bell of the workspace pages: red with a count when something waits; a tap lists it.
+struct NotificationBell: View {
+    @ObservedObject var nav: WebNavigator
+    /// The glass circle of the Schedule and Profile headers.
+    var glass = false
+    /// Set on the Schedule page itself, which opens the request without leaving.
+    var openRequest: ((String) -> Void)?
+    @ObservedObject private var store = NotificationStore.shared
+    @State private var isOpen = false
+    /// What was picked, run once the list has closed.
+    @State private var picked: (() -> Void)?
+
+    private static var fill: Color { .css(0xeef4fa) }
+
+    var body: some View {
+        bell
+            .buttonStyle(.plain)
+            .accessibilityLabel(store.total > 0 ? "Notifications, \(store.total) items requiring attention" : "Notifications")
+            .task {
+                while !Task.isCancelled {
+                    store.refresh()
+                    try? await Task.sleep(nanoseconds: 60_000_000_000)
+                }
+            }
+    }
+
+    private var button: some View {
+        Button {
+            store.refresh()
+            isOpen = true
+        } label: {
+            if glass {
+                art.frame(width: 44, height: 44).schedGlass(radius: 22, opacity: 0.6)
+            } else {
+                art.frame(width: 30, height: 38).contentShape(Rectangle())
+            }
+        }
+    }
+
+    @ViewBuilder private var bell: some View {
+        if #available(iOS 16.4, *) {
+            button.popover(isPresented: $isOpen, arrowEdge: .top) {
+                list.frame(width: 320)
+                    .background(Self.fill.ignoresSafeArea())
+                    .presentationBackground(Self.fill)
+                    .presentationCompactAdaptation(.popover)
+                    .onDisappear(perform: runPicked)
+            }
+        } else {
+            button.sheet(isPresented: $isOpen, onDismiss: runPicked) {
+                list.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .background(Self.fill.ignoresSafeArea())
+                    .presentationDetents([.medium, .large])
+            }
+        }
+    }
+
+    private func runPicked() {
+        let action = picked
+        picked = nil
+        action?()
+    }
+
+    private func pick(_ action: @escaping () -> Void) {
+        picked = action
+        isOpen = false
+    }
+
+    private var art: some View {
+        SchedImage(url: schedURL("/has/assets/notification-bell-" + (store.total > 0 ? "red" : "blue") + "-v1.webp"))
+            .frame(width: 26, height: 29)
+            .shadow(color: Color.css(0x334c7f, 0.14), radius: 1.5, x: 0, y: 2)
+            .overlay(alignment: .topTrailing) {
+                if store.total > 0 {
+                    Text(store.total > 99 ? "99+" : String(store.total))
+                        .font(.system(size: 10, weight: .bold)).foregroundColor(.white)
+                        .padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16)
+                        .background(Capsule().fill(Color.css(0xe0283f)))
+                        .overlay(Capsule().strokeBorder(Color.white, lineWidth: 1))
+                        .fixedSize()
+                        .offset(x: 7, y: -4)
+                }
+            }
+    }
+
+    // MARK: The list
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Notifications").font(.system(size: 18, weight: .bold)).foregroundColor(.css(0x14254a))
+            ViewThatFits(in: .vertical) {
+                rows
+                ScrollView { rows }
+            }
+            .frame(maxHeight: 420)
+        }
+        .padding(16)
+        .environment(\.colorScheme, .light)
+    }
+
+    private var rows: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(store.reminders) { item in reminder(item) }
+            ForEach(store.schedule) { item in
+                link(item.label, "calendar") {
+                    if let open = openRequest { open(item.requestId); return }
+                    let id = item.requestId.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? item.requestId
+                    nav.load(path: "/schedule?request=" + id)
+                }
+            }
+            if store.signCount > 0 {
+                link("\(store.signCount) document" + (store.signCount == 1 ? "" : "s") + " awaiting your signature", "signature") {
+                    nav.load(path: "/read-sign")
+                }
+            }
+            if store.failed {
+                note("Some notifications could not be loaded. Please retry.")
+            }
+            if store.total == 0, !store.failed {
+                note(store.loaded ? "No pending notifications." : "Loading notifications…")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.system(size: 14)).foregroundColor(.css(0x55637c)).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func link(_ text: String, _ icon: String, action: @escaping () -> Void) -> some View {
+        Button { pick(action) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: icon).font(.system(size: 16, weight: .semibold)).foregroundColor(.css(0x2f63d8)).frame(width: 22)
+                Text(text).font(.system(size: 14, weight: .medium)).foregroundColor(.css(0x172645))
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundColor(.css(0x8a97ab))
+            }
+            .notificationCard()
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func reminder(_ item: NotificationStore.Reminder) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(item.title).font(.system(size: 14, weight: .semibold)).foregroundColor(.css(0x172645))
+                .fixedSize(horizontal: false, vertical: true)
+            Text(item.body).font(.system(size: 13)).foregroundColor(.css(0x55637c))
+                .fixedSize(horizontal: false, vertical: true)
+            Button { store.markRead(item) } label: {
+                Text("Mark read").font(.system(size: 13, weight: .semibold)).foregroundColor(.css(0x2f63d8))
+                    .frame(height: 30).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(store.marking.contains(item.id))
+            .opacity(store.marking.contains(item.id) ? 0.5 : 1)
+        }
+        .notificationCard()
+    }
+}
+
+private extension View {
+    func notificationCard() -> some View {
+        padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.92)))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.css(0xdbe3ef)))
+            .contentShape(Rectangle())
     }
 }

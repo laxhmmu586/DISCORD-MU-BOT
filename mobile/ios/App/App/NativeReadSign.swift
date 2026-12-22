@@ -503,6 +503,7 @@ private final class ReadSignModel: ObservableObject {
                 try await load()
                 try await open(id)
                 status = "Your signature and acknowledgement date have been saved."
+                NotificationStore.shared.refresh()
             } catch {
                 report(error)
             }
@@ -892,17 +893,7 @@ private struct ReadSignHeader: View {
             .frame(width: 100, height: 38, alignment: .leading)
             Spacer(minLength: 8)
             HStack(spacing: 10) {
-                // The notification panel is the web page's; the account menu is native.
-                Button { nav.showWebVersion() } label: {
-                    AsyncImage(url: URL(string: AppScope.site + "/has/assets/notification-bell-blue-v1.webp")) { phase in
-                        if let image = phase.image { image.resizable().scaledToFit() } else { Color.clear }
-                    }
-                    .frame(width: 26, height: 29)
-                    .shadow(color: Color.css(0x334c7f, 0.14), radius: 1.5, x: 0, y: 2)
-                    .frame(width: 30, height: 38)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Notifications")
+                NotificationBell(nav: nav)
                 AccountMenu(nav: nav) { avatarButton }
             }
         }
