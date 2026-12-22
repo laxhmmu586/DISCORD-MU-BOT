@@ -4831,6 +4831,7 @@ module.exports = {
   hasNextDayInfoEmail,
   getNextDayInfoEmail,
   getLatestMealOrderEmail,
+  drive,
   buildMealOrderGmailQuery,
   sendNextDayInfoEmail,
   getGdCheckEmail,

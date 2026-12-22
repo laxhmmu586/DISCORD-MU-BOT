@@ -125,7 +125,7 @@ const nbrdConfirmations = createNbrdConfirmationStore();
 let boardingBoxCache;
 const dashboardSySnapshot=new (require('./dashboardSySnapshot').DashboardSySnapshot)({db:require('./db'),completed:(flight,date)=>flightModules.get(flight,date)});
 let pendingDashboardLog=null,dashboardSnapshotScheduled=false;
-function warmDashboardSnapshot(log){if(!log)return;pendingDashboardLog=log;if(dashboardSnapshotScheduled)return;dashboardSnapshotScheduled=true;setImmediate(()=>{const current=pendingDashboardLog;pendingDashboardLog=null;dashboardSnapshotScheduled=false;try{dashboardSySnapshot.updateFromLog(current);}catch(error){console.warn('Dashboard snapshot:',error.message);}});}
+function warmDashboardSnapshot(log){if(!log)return;pendingDashboardLog=log;if(dashboardSnapshotScheduled)return;dashboardSnapshotScheduled=true;setImmediate(()=>{const current=pendingDashboardLog;pendingDashboardLog=null;dashboardSnapshotScheduled=false;try{dashboardSySnapshot.updateFromLog(current,(flight,date)=>Boolean(etermLog.peek(flight,date)));}catch(error){console.warn('Dashboard snapshot:',error.message);}});}
 const boardingLive = new BoardingSqliteLive({ db: require('./db'), onReset: scope => {
   if (scope) nbrdConfirmations.clearScope(scope.flight, scope.date);
   else { nbrdConfirmations.clear(); boardingBoxCache?.invalidate(); }
@@ -133,6 +133,13 @@ const boardingLive = new BoardingSqliteLive({ db: require('./db'), onReset: scop
 boardingLive.startCleanup();
 const flightDayStore=new (require('./flightDayStore').FlightDayStore)({db:require('./db'),beforeAccess:()=>boardingLive.cleanupIfDue()});
 require('./flightDayStore').setCurrent(flightDayStore);
+// Flight Control reads the complete Eterm log from Google Drive (etermLog.js).
+const { EtermLog, MailChecks, driveSource } = require('./etermLog');
+const etermLog = new EtermLog({ source: driveSource(require('./googleDrive').drive), operationalLog: () => flightDayStore.log(),
+  completed: (flight, date) => flightModules.get(flight, date), onChange: (_date, flights) => flights.forEach(notifyFlightControl) });
+const mailChecks = new MailChecks({ ...require('./googleDrive'), onChange: flight => notifyFlightControl(flight) });
+// Tells open Flight Control pages to load the flight again; carries no flight data.
+function notifyFlightControl(flight) { publishSyRefresh('SY ' + flight, { changed: Date.now() }); }
 // Operational SY/BND reads never download Drive logs. Approved desktops publish
 // only today's terminal sections; BAB cleanup owns their retention.
 const flightListCache={read:async()=>flightDayStore.snapshot()};
@@ -677,7 +684,7 @@ async function loadStoredReportRows(type, isoDate, options = {}) {
 }
 
 
-async function refreshLocalPreflightChecks(syInfo) { for(const step of syInfo.crewApis?.steps||[]){if(['gdCheck','nextDayInfo'].includes(step.key))Object.assign(step,{complete:false,searched:true,source:'local-client',reason:'Check this module against local client logs.'});} }
+async function refreshLocalPreflightChecks(syInfo) { for(const step of syInfo.crewApis?.steps||[]){if(['gdCheck','nextDayInfo'].includes(step.key))Object.assign(step,{complete:false,searched:false,source:'local-client',reason:'No data on the server yet. Check it in MUFC Desktop.'});} }
 
 
 
@@ -4890,6 +4897,7 @@ app.get(
       // Load Log
       // =========================
       let log = null;
+      let eterm = null;
 
       // Archive
       if (date) {
@@ -4912,9 +4920,10 @@ app.get(
 
         log =
           await getLatestFlightLog();
+        if (!syRawMatch?.[1]) eterm = await etermLog.get(selectedFlight, selectedDate);
       }
 
-      if (!log) {
+      if (!log && !eterm) {
 
         return res.json({
 
@@ -4933,7 +4942,7 @@ app.get(
       parsePDLog(log);
 
       if (normalizeBoardingFlight(selectedFlight)) {
-        const pdNbrd = nbrdEntriesFromPd(preparationLog, selectedFlight, selectedDate);
+        const pdNbrd = eterm ? eterm.nbrd : nbrdEntriesFromPd(preparationLog, selectedFlight, selectedDate);
         if (pdNbrd.length) boardingLive.saveNbrd(selectedFlight, pdNbrd, {}, selectedDate);
       }
 
@@ -4942,7 +4951,7 @@ app.get(
         const preferNextDay = Boolean(syMatch[1]) && !date;
         const requestedFlightNo = selectedFlight;
         const syDate = syMatch[3] ? syMatch[3].toUpperCase() : date;
-        const syInfo = findSYInfo(log, syDate, {
+        const syInfo = eterm ? eterm.sy : findSYInfo(log, syDate, {
           preferNextDay,
           preparationLog,
           completedSteps:flightModules.get(requestedFlightNo,require('./flightModuleState').shiftedDate(syDate?(syDate.length===5?syDate+selectedDate.slice(-2):syDate):selectedDate,preferNextDay?1:0)),
@@ -4956,7 +4965,9 @@ app.get(
           const operational=flightDayStore.get(syInfo.flightNo,syInfo.flightDate);
           Object.assign(syInfo,{gate:operational?.gate||null,bdt:operational?.bdt||null,ed:operational?.ed||null,sd:operational?.sd||null});
         }
-        const boardingNbrdVersion = boardingNbrdSnapshotVersion(selectedFlight, selectedDate, log);
+        // Tells the pages whether an empty list means "none" or "this server has no such data".
+        syInfo.logSource = eterm ? 'eterm' : 'sy-bnd';
+        const boardingNbrdVersion = boardingNbrdSnapshotVersion(selectedFlight, selectedDate, eterm ? eterm.signature : log);
         if (normalizeBoardingFlight(selectedFlight) && Array.isArray(syInfo.bnAudit)) {
           boardingLive.saveNbrd(selectedFlight, nbrdEntriesFromFb(syInfo.bnAudit), { version: boardingNbrdVersion }, selectedDate);
         }
@@ -4966,6 +4977,7 @@ app.get(
         const months = { JAN:'01', FEB:'02', MAR:'03', APR:'04', MAY:'05', JUN:'06', JUL:'07', AUG:'08', SEP:'09', OCT:'10', NOV:'11', DEC:'12' };
         const yearFromFlight = m?.[3] ? (2000 + Number(m[3])) : fullYear;
         const isoDate = m ? `${yearFromFlight}-${months[m[2]] || '01'}-${m[1]}` : '';
+        if (eterm?.fscRate) flightModules.remember({ flightNo: syInfo.flightNo, fscRateSheetSync: { rate: eterm.fscRate, skipped: false, source: 'eterm' } }, isoDate);
         rememberCompletedPreflightSteps(syInfo, isoDate);
         applyCachedCompletedPreflightSteps(syInfo, isoDate);
         syInfo.fscRateSheetSync = flightModules.get(syInfo.flightNo,isoDate).fsc?.sync || fscRateSheetSyncCache.get(isoDate) || { skipped: true, reason: 'sync pending' };
@@ -4985,7 +4997,8 @@ app.get(
             nextDayStep.tooltip = 'NEXTDAY INFO will update in the background.';
           }
         }
-        const spml = parseSpmlLog(log, { flightNo:syInfo.flightNo, flightDate:syInfo.flightDate });
+        const spml = eterm ? eterm.spml : parseSpmlLog(log, { flightNo:syInfo.flightNo, flightDate:syInfo.flightDate });
+        if (eterm) mailChecks.apply(syInfo, eterm.crew, spml);
         if(req.query.core==='1'){
           const authContext=await resolveAuthContextFromRequest(req);
           const syPayload={...syInfo,spml,boardingNbrdVersion,permissions:authContext.permissions};dashboardSySnapshot.put(syPayload);
@@ -4998,7 +5011,7 @@ app.get(
             return false;
           })
           : Promise.resolve(false);
-        const mealEmailPromise = Promise.resolve({found:false,source:'local-client',reason:'Check Meal Order in local logs.'});
+        const mealEmailPromise = Promise.resolve(eterm ? null : {found:false,source:'local-client',reason:'Check Meal Order in local logs.'});
         const authContextPromise = resolveAuthContextFromRequest(req);
 
         if (isoDate && isoDate !== todayIsoUtc()) {
@@ -5009,8 +5022,14 @@ app.get(
           await refreshLocalPreflightChecks(syInfo, isoDate);
           rememberCompletedPreflightSteps(syInfo, isoDate);
           applyCachedCompletedPreflightSteps(syInfo, isoDate);
-          setImmediate(() => {
-            refreshDeferredSyData(syInfo, log, isoDate).catch((err) => {
+          if (eterm) {
+            mailChecks.apply(syInfo, eterm.crew, spml);
+            rememberCompletedPreflightSteps(syInfo, isoDate);
+          }
+          // Report rows still come from the published SY/BND sections, as before.
+          const reportSy = eterm ? findSYInfo(log, syDate, { preparationLog, preferredFlightNo: requestedFlightNo, strictPreferredFlight: true }) : syInfo;
+          if (reportSy) setImmediate(() => {
+            refreshDeferredSyData(reportSy, log, isoDate).catch((err) => {
               console.warn('Deferred SY refresh skipped:', err?.message || err);
             });
           });
@@ -5027,7 +5046,7 @@ app.get(
           syInfo.bagRoomUnloadAlert = { sent:false, error:err?.message || 'Bag Room Unload alert failed.' };
           console.error('Bag Room Unload CC email error:', err);
         }
-        spml.email = mealEmail;
+        if (mealEmail) spml.email = mealEmail;
         syInfo.spml = spml;
         setImmediate(() => syncSalesDetailsFromTodaySy(isoDate)
           .catch((err) => console.warn('Sales details sync skipped:', err?.message || err)));

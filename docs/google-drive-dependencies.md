@@ -30,3 +30,10 @@ CBS、Baggage、Contact Form 默认使用 CBS SQLite；显式 CBS_STORAGE=sheets
 Firebase 员工登录、令牌验证、移动推送 FCM 和其他 Gmail 邮件业务仍保留。GD/NEXTDAY/Meal Order 的检查不再请求 Gmail；用户明确点击 NEXTDAY 发送时，客户端重读本地 SY/JCSY，仅通过设备签名发送汇总数字，不上传全量日志。本地有数据不等于邮件已发送。
 
 本地目录若选在 Google Drive for desktop 同步盘中，文件仍可能由 Drive 同步；移除 API 关联不会自动移动或关闭用户的同步目录。
+
+## 2026-12-21：Flight Control 又读完整 Eterm log（用户要求）
+
+- 手机和网页的 `/search?q=SY …` 用服务器直接从 Google Drive 读的完整当天 Eterm log（`etermLog.js`，文件夹 `ETERM_LOG_FOLDER_ID`，已共享给服务账号，只读）。log 只放在内存里，解析在 worker 里做，不影响登机扫描；有人打开 Flight Control 时最多每 30 秒查一次，只重新下载改过的文件。
+- CREW APIS、FSC、NET、CCL、INITIAL FLIGHT、BDT CHG、CHD LIST、INF TKT、GOV/AQQ、WEB/EDI/RS 都按完整 log 算。GD CHECK 和 MEAL ORDER 在后台对照 Gmail；还没收到邮件是“没数据”，对不上才是黄色警告。NEXTDAY INFO 仍以服务器发送记录为准。
+- 读不到文件夹时退回 SY/BND，答案带 `logSource: "sy-bnd"`，app 把没有旅客记录的几项显示成待处理，不显示绿勾。
+- 报告行（INAD、VIP、PSM）仍只来自电脑客户端上传的内容，航班卡片、登机牌和 Boarding Box 仍用 SY/BND。电脑客户端没有改。
