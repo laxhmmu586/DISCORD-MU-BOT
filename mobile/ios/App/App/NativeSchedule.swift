@@ -17,7 +17,9 @@ import WebKit
 //   GET  /staff-schedule-api/announcements, POST …/announcements/read
 //   GET  /staff-schedule-api/notice, POST …/notice        GET /staff-schedule-api/rules
 //   GET  /attendance-api/employees, POST /attendance-api/requests  (Come Late, Call Off / Sick)
-// Editing duties, dates, budgets, skills, months and announcements (managers) opens the web version.
+// Managers edit here too (Add/Edit, a duty, a date, a name):
+//   POST /staff-schedule-api (duty details, date settings, budget), …/code, …/months,
+//   …/requests/settings, …/announcements, …/announcements/:id/delete, GET …/announcements/manage
 struct NativeScheduleView: View {
     @ObservedObject var nav: WebNavigator
     @StateObject private var model = ScheduleModel()
@@ -612,6 +614,9 @@ struct SchedDay {
     let assignments: [String: SchedAssignment]
     let planned: Double?
     let budget: Double?
+    let shortRoles: [(String, Int)]
+    let shortRoleMode: String
+    let delayNote: String
     /// Sent back with a change so the server can refuse an edit made on an old copy of the day.
     let revision: Any
 
@@ -625,6 +630,9 @@ struct SchedDay {
         assignments = map
         planned = json["planned"]?.number
         budget = json["budget"]?.number
+        shortRoles = (json["shortRoles"]?.list ?? []).map { ($0["code"]?.textOrEmpty ?? "", $0["count"]?.int ?? 1) }.filter { !$0.0.isEmpty }
+        shortRoleMode = json["shortRoleMode"]?.textOrEmpty == "or" ? "or" : "and"
+        delayNote = json["delayNote"]?.textOrEmpty ?? ""
     }
 }
 
@@ -959,6 +967,7 @@ enum SchedSummary {
 
 enum SchedDialog: Equatable {
     case requests, compose, requestOff, timesheet, attendance, rejection, offApproval, remark, rules, announcement, noticeEdit, reminder
+    case addEdit, addMonth, duty, dateEdit, codeEdit, skills, announce
 }
 
 struct SchedDutyChoice: Hashable {
@@ -1055,6 +1064,28 @@ final class ScheduleModel: ObservableObject {
     @Published var calendar: SchedRangeState?
     @Published var remark: (String, String) = ("", "")
     @Published var reminderText = ""
+
+    // Add/Edit (managers)
+    @Published var editError = ""
+    @Published var editNote = ""
+    @Published var dutyDraft = SchedDutyDraft()
+    @Published var dateDraft = SchedDateDraft()
+    @Published var dateSaved = SchedDateDraft()
+    @Published var dateReady = false
+    @Published var codeEmployee = ""
+    @Published var codeText = ""
+    @Published var skillsLoading = false
+    @Published var skillEmployee = ""
+    @Published var skills: Set<String> = []
+    @Published var skillHours = ""
+    var skillHoursSaved = ""
+    @Published var announceDate = SchedDates.today
+    @Published var announceExpires = SchedDates.today
+    @Published var announceTitle = ""
+    @Published var announceBody = ""
+    @Published var posted: [SchedPosted] = []
+    @Published var postedNote = ""
+    @Published var deletingPosted = ""
 
     // New request (compose)
     @Published var composeType = "off"
@@ -2288,8 +2319,7 @@ struct SchedContent: View {
                 .buttonStyle(.plain)
                 .disabled(data.undoToken.isEmpty || model.undoing)
                 .accessibilityLabel("Undo last change")
-                // Editing duties, dates and months stays on the web page.
-                Button { nav.showWebVersion() } label: {
+                Button { model.openAddEdit() } label: {
                     HStack(spacing: 6) {
                         Text("Add/Edit")
                         Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
@@ -2452,6 +2482,8 @@ struct SchedTable: View {
                         nameCell(employee)
                             .frame(width: nameWidth, height: rowHeight, alignment: .leading)
                             .background(own ? Color.white.opacity(0.4) : Color.clear)
+                            .contentShape(Rectangle())
+                            .onTapGesture { model.openCode(employee.id) }
                     }
                 }
             }
@@ -2464,6 +2496,8 @@ struct SchedTable: View {
                     ForEach(dates, id: \.self) { date in
                         VStack(spacing: 0) {
                             dayHead(date).frame(width: dayWidth, height: headHeight).background(schedMonthTint(date))
+                                .contentShape(Rectangle())
+                                .onTapGesture { model.openDate(date) }
                             ForEach(items) { row in
                                 switch row {
                                 case .group:
@@ -2799,8 +2833,9 @@ struct SchedRequestMenu: View {
             let marker = model.markers[me + "|" + menu.date]
             let remark = (model.data?.day(menu.date)?.assignments[me]?.remark ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let duties = managing ? model.dutyChoices : []
+            let details = managing && model.data?.day(menu.date)?.assignments[me] != nil
             let width: CGFloat = managing ? 5 * 48 + 20 : 210
-            let rowsCount = choices.count + (marker == nil ? 0 : 1) + (remark.isEmpty ? 0 : 1)
+            let rowsCount = choices.count + (marker == nil ? 0 : 1) + (remark.isEmpty ? 0 : 1) + (details ? 1 : 0)
             let height = CGFloat(rowsCount) * 44 + 40 + CGFloat((duties.count + 4) / 5) * 44
             let below = menu.anchor.maxY + 6 + height < size.height - 90
             let x = min(max(12, menu.anchor.midX - width / 2), size.width - width - 12)
@@ -2838,6 +2873,9 @@ struct SchedRequestMenu: View {
                         }
                         .padding(.horizontal, 10)
                         .padding(.bottom, 8)
+                    }
+                    if details {
+                        row("Text, color & remark", "pencil") { model.openDuty(me, menu.date) }
                     }
                     if let marker = marker {
                         row("Pending: " + (schedMarkerLabels[marker.type] ?? schedRequestTitle(marker)), "clock") { model.showInbox(marker.id) }
@@ -2900,7 +2938,7 @@ struct SchedDialogHost: View {
 
     private func dismissOnScrim() {
         switch model.dialog {
-        case .remark, .rules, .reminder, .requests: model.dialog = nil
+        case .remark, .rules, .reminder, .requests, .addEdit: model.dialog = nil
         default: break
         }
     }
@@ -2923,6 +2961,13 @@ struct SchedDialogHost: View {
         case .rules: SchedRulesDialog(model: model)
         case .announcement: SchedAnnouncementDialog(model: model)
         case .noticeEdit: SchedNoticeDialog(model: model)
+        case .addEdit: SchedAddEditDialog(model: model)
+        case .addMonth: SchedAddMonthDialog(model: model)
+        case .duty: SchedDutyDialog(model: model)
+        case .dateEdit: SchedDateDialog(model: model)
+        case .codeEdit: SchedCodeDialog(model: model)
+        case .skills: SchedSkillsDialog(model: model)
+        case .announce: SchedAnnounceDialog(model: model)
         case .reminder:
             SchedDialogTitle(title: "Requests waiting") { model.dialog = nil }
             Text(model.reminderText).font(SchedStyle.font(15)).foregroundColor(SchedStyle.text).padding(.top, 8)
@@ -3980,5 +4025,742 @@ struct SchedRangeCalendar: View {
         }
         .buttonStyle(.plain)
         .disabled(disabled)
+    }
+}
+
+// MARK: - Add/Edit (managers)
+
+/// The date settings being edited (the web's date dialog, plus that day's budget).
+struct SchedDateDraft {
+    var date = ""
+    var revision: Any = 0
+    var color = ""
+    var labels = ""
+    var shortRoles: [String: Int] = [:]
+    var shortMode = "and"
+    var delayNote = ""
+    var budget = ""
+    var planned: Double?
+    var hasSettings = false
+
+    var labelList: [String] {
+        labels.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+    func has(_ label: String) -> Bool { labelList.contains { $0.lowercased() == label.lowercased() } }
+    var isDelay: Bool { has("delay") }
+    var isShort: Bool { has("short") || isDelay }
+    var shortList: [(String, Int)] { shortRoles.sorted { $0.key < $1.key }.map { ($0.key, $0.value) } }
+
+    /// Everything but the budget, to see whether there is something to save.
+    var settingsKey: String {
+        let short = isShort ? shortList.map { $0.0 + String($0.1) }.joined(separator: ",") + shortMode : ""
+        return [color, labelList.joined(separator: ","), short, isDelay ? delayNote : ""].joined(separator: "|")
+    }
+}
+
+struct SchedDutyDraft {
+    var employeeId = ""
+    var name = ""
+    var date = ""
+    var revision: Any = 0
+    var code = ""
+    var label = ""
+    var color = "#eeeeee"
+    var remark = ""
+}
+
+struct SchedPosted: Identifiable {
+    let id: String
+    let title: String
+    let expiresAt: String
+}
+
+func schedNumber(_ value: Double) -> String {
+    value == value.rounded() && abs(value) < 1e9 ? String(Int(value)) : String(value)
+}
+
+/// A typed number, with a decimal point or comma.
+func schedTyped(_ text: String) -> Double? {
+    Double(text.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)).flatMap { $0.isFinite ? $0 : nil }
+}
+
+func schedHex(_ color: Color) -> String {
+    var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+    UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &a)
+    func part(_ value: CGFloat) -> Int { Int((min(1, max(0, value)) * 255).rounded()) }
+    return String(format: "#%02x%02x%02x", part(r), part(g), part(b))
+}
+
+extension ScheduleModel {
+    private func showEditor(_ next: SchedDialog) {
+        menu = nil
+        editError = ""
+        editNote = ""
+        dialog = next
+    }
+
+    /// Runs one save: one at a time; an error stays in the dialog.
+    private func runEdit(_ work: @escaping @MainActor () async throws -> Void) {
+        guard !busy else { return }
+        busy = true
+        editError = ""
+        editNote = ""
+        Task {
+            defer { busy = false }
+            do { try await work() } catch {
+                guard !signedOut(error) else { return }
+                editError = error.localizedDescription
+                // Fetch what others changed, so opening the dialog again works on the current copy.
+                await load(quiet: true)
+            }
+        }
+    }
+
+    /// Closes the dialog and shows the server's copy of the schedule.
+    private func finishEdit(_ message: String) async {
+        dialog = nil
+        await load(quiet: true)
+        if status.isEmpty { status = message }
+    }
+
+    func openAddEdit() {
+        guard data?.canEdit == true else { return }
+        showEditor(.addEdit)
+    }
+
+    // MARK: One duty: text, colour, remark (duty-dialog)
+
+    func openDuty(_ employeeId: String, _ date: String) {
+        guard let data = data, data.canEdit, let day = data.day(date), let a = day.assignments[employeeId] else { return }
+        let known = schedRGB(a.color) != nil
+        dutyDraft = SchedDutyDraft(employeeId: employeeId, name: data.employees.first { $0.id == employeeId }?.display ?? "",
+                                   date: date, revision: day.revision, code: a.code,
+                                   label: a.displayLabel.isEmpty ? a.code : a.displayLabel,
+                                   color: known ? a.color : (data.colors[a.code] ?? "#eeeeee"), remark: a.remark)
+        showEditor(.duty)
+    }
+
+    func saveDutyDetails() {
+        let d = dutyDraft
+        runEdit {
+            let body: [String: Any] = ["date": d.date, "revision": d.revision, "employeeId": d.employeeId, "code": d.code,
+                                       "color": d.color, "remark": d.remark, "displayLabel": d.label]
+            _ = try await self.api("", body: body)
+            await self.finishEdit("Duty saved.")
+        }
+    }
+
+    // MARK: Date settings (date-dialog) and daily budget
+
+    func openDate(_ date: String? = nil) {
+        guard let data = data, data.canEdit else { return }
+        let today = SchedDates.today
+        guard let pick = date ?? (data.day(today) != nil ? today : dates.first) else { return }
+        showEditor(.dateEdit)
+        setEditDate(pick)
+    }
+
+    func setEditDate(_ date: String) {
+        editError = ""
+        guard let data = data, let day = data.day(date) else {
+            dateDraft = SchedDateDraft(date: date)
+            dateReady = false
+            editError = "This date is not in the schedule shown."
+            return
+        }
+        var draft = SchedDateDraft(date: date, revision: day.revision, color: day.dateColor, labels: day.labels.joined(separator: ", "))
+        for item in day.shortRoles { draft.shortRoles[item.0] = item.1 }
+        draft.shortMode = day.shortRoleMode
+        draft.delayNote = day.delayNote
+        draft.budget = schedNumber(day.budget ?? data.dailyBudget)
+        draft.planned = day.planned
+        draft.hasSettings = !day.dateColor.isEmpty || !day.labels.isEmpty
+        dateDraft = draft
+        dateSaved = draft
+        dateReady = true
+    }
+
+    func toggleDateLabel(_ label: String) {
+        var list = dateDraft.labelList
+        if dateDraft.has(label) { list.removeAll { $0.lowercased() == label.lowercased() } } else { list.append(label) }
+        dateDraft.labels = list.joined(separator: ", ")
+    }
+
+    /// Positions that can be short: every duty but the days off.
+    var shortCodes: [String] {
+        (data?.roles ?? []).map { $0.0 }.filter { !["X", "VAC", "N", "CS", "CO"].contains($0) }
+    }
+
+    /// One change of the day. Its new revision is kept, so the next step, or a retry, is accepted.
+    private func saveDay(_ values: [String: Any]) async throws {
+        var body = values
+        body["date"] = dateDraft.date
+        body["revision"] = dateDraft.revision
+        let result = try await api("", body: body)
+        if let revision = result["revision"]?.int {
+            dateDraft.revision = revision
+            dateSaved.revision = revision
+        }
+    }
+
+    func saveDate(delete: Bool = false) {
+        guard dateReady else { return }
+        let d = dateDraft, budget = schedTyped(d.budget)
+        if !delete {
+            guard let value = budget, value >= 0, value <= 100_000 else {
+                editError = "Enter a valid daily budget."
+                return
+            }
+        }
+        runEdit {
+            if delete {
+                try await self.saveDay(["dateColor": NSNull(), "labels": [String](), "shortRoles": [Any]()])
+                await self.finishEdit("Date settings deleted.")
+                return
+            }
+            if d.settingsKey != self.dateSaved.settingsKey {
+                let short: [[String: Any]] = d.isShort ? d.shortList.map { ["code": $0.0, "count": $0.1] } : []
+                let color: Any = d.color.isEmpty ? NSNull() as Any : d.color as Any
+                try await self.saveDay(["dateColor": color, "labels": d.labelList, "shortRoles": short,
+                                        "shortRoleMode": d.isShort ? d.shortMode : "and", "delayNote": d.isDelay ? d.delayNote : ""])
+                let revision = self.dateDraft.revision, oldBudget = self.dateSaved.budget
+                self.dateSaved = d
+                self.dateSaved.revision = revision
+                self.dateSaved.budget = oldBudget
+            }
+            if let budget = budget, budget != schedTyped(self.dateSaved.budget) {
+                try await self.saveDay(["budget": budget])
+            }
+            await self.finishEdit("Date saved.")
+        }
+    }
+
+    // MARK: Employee code (code-dialog)
+
+    func openCode(_ employeeId: String? = nil) {
+        guard let data = data, data.canEdit, let id = employeeId ?? data.employees.first?.id else { return }
+        showEditor(.codeEdit)
+        setCodeEmployee(id)
+    }
+
+    func setCodeEmployee(_ id: String) {
+        editError = ""
+        codeEmployee = id
+        codeText = data?.employees.first { $0.id == id }?.code ?? ""
+    }
+
+    func saveCode() {
+        guard let employee = data?.employees.first(where: { $0.id == codeEmployee }) else { return }
+        let body: [String: Any] = ["employeeId": employee.id, "currentCode": employee.code, "code": codeText]
+        runEdit {
+            _ = try await self.api("/code", body: body)
+            await self.finishEdit("Employee code saved.")
+        }
+    }
+
+    // MARK: Skills and second-account hours (schedule-settings-dialog, schedule-hours-dialog)
+
+    func openSkills() {
+        guard data?.canEdit == true else { return }
+        showEditor(.skills)
+        skillsLoading = true
+        Task {
+            defer { skillsLoading = false }
+            do {
+                let result = try await requestsAPI("/settings")
+                config = result
+                let ids = (result["employees"]?.list ?? []).map { $0["id"]?.textOrEmpty ?? "" }
+                setSkillEmployee(ids.contains(skillEmployee) ? skillEmployee : ids.first ?? "")
+            } catch {
+                if !signedOut(error) { editError = error.localizedDescription }
+            }
+        }
+    }
+
+    func setSkillEmployee(_ id: String) {
+        editError = ""
+        editNote = ""
+        skillEmployee = id
+        let person = config?["people"]?[id]
+        skills = Set((person?["capabilities"]?.list ?? []).map { $0.textOrEmpty })
+        let period = config?["period"]?.textOrEmpty ?? ""
+        let weekly = person?["secondaryWeeklyHours"]?.number ?? person?["secondaryHours"]?[period]?.number
+        skillHours = weekly.map(schedNumber) ?? ""
+        skillHoursSaved = skillHours
+    }
+
+    func saveSkills() {
+        guard let config = config, !skillEmployee.isEmpty else { return }
+        let known = Set((config["shifts"]?.list ?? []).map { $0["key"]?.textOrEmpty ?? "" })
+        var body: [String: Any] = ["revision": config["revision"]?.int ?? 0, "employeeId": skillEmployee,
+                                   "capabilities": skills.intersection(known).sorted()]
+        if skillHours != skillHoursSaved {
+            guard let hours = schedTyped(skillHours), hours >= 0, hours <= 168 else {
+                editError = "Enter second-account hours from 0 to 168."
+                return
+            }
+            body["secondaryWeeklyHours"] = hours
+        }
+        let sent = body
+        runEdit {
+            self.config = try await self.requestsAPI("/settings", body: sent)
+            self.setSkillEmployee(self.skillEmployee)
+            self.editNote = "Saved."
+        }
+    }
+
+    // MARK: Announcements (announcement-composer)
+
+    func openAnnounce() {
+        guard data?.canEdit == true else { return }
+        announceDate = SchedDates.today
+        announceExpires = SchedDates.addDays(announceDate, 1)
+        announceTitle = ""
+        announceBody = ""
+        posted = []
+        postedNote = "Loading…"
+        deletingPosted = ""
+        showEditor(.announce)
+        Task { await loadPosted() }
+    }
+
+    private func loadPosted() async {
+        do {
+            let result = try await api("/announcements/manage")
+            posted = (result["announcements"]?.list ?? []).map {
+                SchedPosted(id: $0["id"]?.textOrEmpty ?? "", title: $0["title"]?.textOrEmpty ?? "", expiresAt: $0["expiresAt"]?.textOrEmpty ?? "")
+            }
+            postedNote = posted.isEmpty ? "No published announcements." : ""
+        } catch {
+            if !signedOut(error) { postedNote = error.localizedDescription }
+        }
+    }
+
+    func publishAnnouncement() {
+        let body: [String: Any] = ["date": announceDate, "title": announceTitle, "body": announceBody, "expiresOn": announceExpires]
+        runEdit {
+            _ = try await self.api("/announcements", body: body)
+            await self.finishEdit("Announcement published.")
+        }
+    }
+
+    /// The first tap asks, the second one deletes.
+    func deletePosted(_ item: SchedPosted) {
+        guard deletingPosted == item.id else {
+            deletingPosted = item.id
+            return
+        }
+        deletingPosted = ""
+        let id = item.id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? item.id
+        runEdit {
+            _ = try await self.api("/announcements/" + id + "/delete", body: [String: Any]())
+            await self.loadPosted()
+        }
+    }
+
+    // MARK: Next month
+
+    private var horizon: String { data?.raw["horizon"]?.textOrEmpty ?? "" }
+
+    /// The month the server adds: the rest of the last month, or the one after it when that is full.
+    var nextMonth: String { horizon.isEmpty ? "" : SchedDates.monthYear(SchedDates.addDays(horizon, 1)) }
+
+    func addMonth() {
+        let end = horizon, name = nextMonth
+        guard !end.isEmpty else { return }
+        runEdit {
+            _ = try await self.api("/months", body: ["expectedEnd": end])
+            await self.finishEdit(name + " added.")
+        }
+    }
+}
+
+struct SchedAddEditDialog: View {
+    @ObservedObject var model: ScheduleModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SchedDialogTitle(title: "Add/Edit") { model.dialog = nil }
+            Text("To change a duty, tap it in the schedule.")
+                .font(SchedStyle.font(13)).foregroundColor(SchedStyle.muted)
+            if !model.nextMonth.isEmpty {
+                row("Add " + model.nextMonth, "calendar.badge.plus") { model.dialog = .addMonth }
+            }
+            row("Announcement", "megaphone") { model.openAnnounce() }
+            row("Date labels & budget", "calendar") { model.openDate() }
+            row("Employee code", "number") { model.openCode() }
+            row("Edit Skill", "checklist") { model.openSkills() }
+        }
+    }
+
+    private func row(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon).font(.system(size: 17, weight: .semibold)).foregroundColor(SchedStyle.blue).frame(width: 26)
+                Text(title).font(SchedStyle.font(16, .semibold)).foregroundColor(SchedStyle.text)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundColor(SchedStyle.muted)
+            }
+            .schedInput(minHeight: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct SchedAddMonthDialog: View {
+    @ObservedObject var model: ScheduleModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SchedDialogTitle(title: "Add " + model.nextMonth)
+            Text("The schedule will be extended to the end of " + model.nextMonth + ". This cannot be undone.")
+                .font(SchedStyle.font(15)).foregroundColor(SchedStyle.text)
+                .fixedSize(horizontal: false, vertical: true).padding(.top, 8)
+            SchedError(text: model.editError)
+            SchedButtons(secondary: "Cancel", secondaryAction: { model.dialog = nil }, primary: "Add month", busy: model.busy) { model.addMonth() }
+        }
+    }
+}
+
+/// A one-line text field in the dialogs' input box.
+struct SchedTextField: View {
+    let placeholder: String
+    @Binding var text: String
+    var keyboard: UIKeyboardType = .default
+    var limit = 0
+    var plain = false
+
+    var body: some View {
+        TextField("", text: $text, prompt: Text(placeholder).foregroundColor(.css(0x8a97ab)))
+            .font(SchedStyle.font(15))
+            .foregroundColor(SchedStyle.text)
+            .keyboardType(keyboard)
+            .autocorrectionDisabled(plain)
+            .schedInput()
+            .onChange(of: text) { value in
+                if limit > 0, value.count > limit { text = String(value.prefix(limit)) }
+            }
+    }
+}
+
+struct SchedPersonPicker: View {
+    let people: [(String, String)]
+    let selected: String
+    let pick: (String) -> Void
+
+    var body: some View {
+        Menu {
+            ForEach(people, id: \.0) { person in
+                Button(person.1) { pick(person.0) }
+            }
+        } label: {
+            HStack {
+                Text(people.first { $0.0 == selected }?.1 ?? "Choose an employee")
+                    .font(SchedStyle.font(15)).foregroundColor(SchedStyle.text).lineLimit(1)
+                Spacer()
+                Image(systemName: "chevron.up.chevron.down").foregroundColor(SchedStyle.muted)
+            }
+            .schedInput()
+        }
+    }
+}
+
+struct SchedColorRow: View {
+    let title: String
+    @Binding var hex: String
+    let resetTitle: String
+    let reset: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ColorPicker(selection: Binding(get: { schedColor(hex, .white) }, set: { hex = schedHex($0) }), supportsOpacity: false) {
+                Text(title).font(SchedStyle.font(15)).foregroundColor(SchedStyle.text)
+            }
+            Button(action: reset) { Text(resetTitle).schedPill(height: 32) }.buttonStyle(.plain)
+        }
+        .schedInput()
+    }
+}
+
+struct SchedDutyDialog: View {
+    @ObservedObject var model: ScheduleModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SchedDialogTitle(title: "Edit duty") { if !model.busy { model.dialog = nil } }
+            Text(model.dutyDraft.name + " · " + SchedDates.card(model.dutyDraft.date) + " · " + model.dutyDraft.code)
+                .font(SchedStyle.font(13)).foregroundColor(SchedStyle.muted).padding(.top, 6)
+            SchedFieldLabel(text: "Display text")
+            SchedTextField(placeholder: model.dutyDraft.code, text: $model.dutyDraft.label, limit: 20, plain: true)
+            SchedFieldLabel(text: "Color")
+            SchedColorRow(title: "Duty color", hex: $model.dutyDraft.color, resetTitle: "Original") {
+                model.dutyDraft.color = model.data?.colors[model.dutyDraft.code] ?? "#eeeeee"
+            }
+            SchedFieldLabel(text: "Remark")
+            SchedTextArea(placeholder: "Add a remark…", text: $model.dutyDraft.remark)
+            SchedError(text: model.editError)
+            SchedButtons(secondary: "Cancel", secondaryAction: { model.dialog = nil }, primary: "Save", busy: model.busy) { model.saveDutyDetails() }
+        }
+    }
+}
+
+struct SchedDateDialog: View {
+    @ObservedObject var model: ScheduleModel
+    private static let presets = ["Delay", "Short", "Holiday", "Double pay", "New Year", "Typhoon"]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SchedDialogTitle(title: "Date labels & budget") { if !model.busy { model.dialog = nil } }
+            SchedFieldLabel(text: "Date")
+            SchedDateField(date: Binding(get: { model.dateDraft.date }, set: { model.setEditDate($0) }), disabled: model.busy)
+            if model.dateReady {
+                labelFields
+                if model.dateDraft.isShort { shortage }
+                if model.dateDraft.isDelay { delay }
+                otherFields
+            }
+            SchedError(text: model.editError)
+            SchedButtons(secondary: "Cancel", secondaryAction: { model.dialog = nil }, primary: "Save", busy: model.busy,
+                         disabled: !model.dateReady) { model.saveDate() }
+        }
+    }
+
+    private var labelFields: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SchedFieldLabel(text: "Labels (up to 4, comma separated)")
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                ForEach(Self.presets, id: \.self) { label in preset(label) }
+            }
+            .padding(.bottom, 8)
+            SchedTextField(placeholder: "Holiday, Double pay", text: $model.dateDraft.labels, limit: 126)
+        }
+    }
+
+    private func preset(_ label: String) -> some View {
+        let on = model.dateDraft.has(label)
+        return Button { model.toggleDateLabel(label) } label: {
+            Text(label).font(SchedStyle.font(13, .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                .foregroundColor(on ? .white : SchedStyle.text)
+                .frame(maxWidth: .infinity).frame(height: 38)
+                .background(Capsule().fill(on ? schedLabelColor(label) : Color.white.opacity(0.92)))
+                .overlay(Capsule().strokeBorder(on ? Color.clear : Color.css(0xdbe3ef)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private var shortage: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SchedFieldLabel(text: "Short positions / headcount")
+            SchedChoice(options: [("and", "All selected"), ("or", "Any one")], selected: model.dateDraft.shortMode) { model.dateDraft.shortMode = $0 }
+                .padding(.bottom, 8)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 8) {
+                ForEach(model.shortCodes, id: \.self) { code in position(code) }
+            }
+        }
+    }
+
+    private func position(_ code: String) -> some View {
+        let count = model.dateDraft.shortRoles[code] ?? 0
+        return HStack(spacing: 0) {
+            stepper("minus", code, count - 1).disabled(count == 0).opacity(count == 0 ? 0.3 : 1)
+            Text(code + (count > 0 ? " × " + String(count) : ""))
+                .font(SchedStyle.font(14, .bold)).foregroundColor(count > 0 ? SchedStyle.blue : SchedStyle.text)
+                .lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
+            stepper("plus", code, count + 1).disabled(count >= 99)
+        }
+        .frame(height: 40)
+        .background(Capsule().fill(count > 0 ? Color.css(0xe3ecfc) : Color.white.opacity(0.92)))
+        .overlay(Capsule().strokeBorder(Color.css(0xdbe3ef)))
+    }
+
+    private func stepper(_ icon: String, _ code: String, _ count: Int) -> some View {
+        Button { model.dateDraft.shortRoles[code] = count > 0 ? count : nil } label: {
+            Image(systemName: icon).font(.system(size: 13, weight: .bold)).foregroundColor(SchedStyle.blue)
+                .frame(width: 40, height: 40).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel((icon == "plus" ? "More " : "Fewer ") + code)
+    }
+
+    private var delay: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SchedFieldLabel(text: "Delay notice")
+            SchedTextArea(placeholder: "e.g. MU582 delayed to 15:30. Please adjust your arrival.", text: $model.dateDraft.delayNote)
+            Text("No positions selected: this is sent as a delay notice. Positions selected: a shortage is posted, with this text added.")
+                .font(SchedStyle.font(12)).foregroundColor(SchedStyle.muted)
+                .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+        }
+    }
+
+    private var otherFields: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SchedFieldLabel(text: "Color")
+            SchedColorRow(title: model.dateDraft.color.isEmpty ? "No color" : "Date color", hex: $model.dateDraft.color, resetTitle: "None") {
+                model.dateDraft.color = ""
+            }
+            SchedFieldLabel(text: "Daily budget (hours)" + (model.dateDraft.planned.map { " · scheduled " + schedNumber($0) } ?? ""))
+            SchedTextField(placeholder: "61", text: $model.dateDraft.budget, keyboard: .decimalPad)
+            if model.dateDraft.hasSettings {
+                Button { model.saveDate(delete: true) } label: {
+                    Text("Delete labels and color").font(SchedStyle.font(14, .semibold)).foregroundColor(.css(0xc0213d)).frame(height: 40)
+                }
+                .buttonStyle(.plain)
+                .disabled(model.busy)
+                .padding(.top, 8)
+            }
+        }
+    }
+}
+
+struct SchedCodeDialog: View {
+    @ObservedObject var model: ScheduleModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SchedDialogTitle(title: "Employee code") { if !model.busy { model.dialog = nil } }
+            SchedFieldLabel(text: "Employee")
+            SchedPersonPicker(people: (model.data?.employees ?? []).map { ($0.id, $0.display) }, selected: model.codeEmployee) { model.setCodeEmployee($0) }
+            SchedFieldLabel(text: "Code")
+            SchedTextField(placeholder: "No code", text: $model.codeText, limit: 40, plain: true)
+            SchedError(text: model.editError)
+            SchedButtons(secondary: "Cancel", secondaryAction: { model.dialog = nil }, primary: "Save code", busy: model.busy) { model.saveCode() }
+        }
+    }
+}
+
+struct SchedSkillsDialog: View {
+    @ObservedObject var model: ScheduleModel
+
+    private var people: [(String, String)] {
+        (model.config?["employees"]?.list ?? []).map { ($0["id"]?.textOrEmpty ?? "", $0["name"]?.textOrEmpty ?? "") }
+    }
+    private var shifts: [ReportJSON] { model.config?["shifts"]?.list ?? [] }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SchedDialogTitle(title: "Edit Skill") { if !model.busy { model.dialog = nil } }
+            if model.skillsLoading {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("Loading…").font(SchedStyle.font(14)).foregroundColor(SchedStyle.muted)
+                }
+                .padding(.vertical, 24)
+            } else if !model.skillEmployee.isEmpty {
+                fields
+            }
+            SchedError(text: model.editError)
+            if !model.editNote.isEmpty {
+                Text(model.editNote).font(SchedStyle.font(13, .semibold)).foregroundColor(.css(0x176b42)).padding(.top, 12)
+            }
+            SchedButtons(secondary: "Close", secondaryAction: { model.dialog = nil }, primary: "Save", busy: model.busy,
+                         disabled: model.skillsLoading || model.skillEmployee.isEmpty) { model.saveSkills() }
+        }
+    }
+
+    private var fields: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SchedFieldLabel(text: "Employee")
+            SchedPersonPicker(people: people, selected: model.skillEmployee) { model.setSkillEmployee($0) }
+            SchedFieldLabel(text: "Duties this employee can work")
+            VStack(spacing: 6) {
+                ForEach(shifts.indices, id: \.self) { index in skill(shifts[index]) }
+            }
+            SchedFieldLabel(text: "Second-account hours per week")
+            SchedTextField(placeholder: "0", text: $model.skillHours, keyboard: .decimalPad)
+            Text("Total across the employee's other accounts, every week. Enter 0 when none.")
+                .font(SchedStyle.font(12)).foregroundColor(SchedStyle.muted)
+                .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+        }
+    }
+
+    private func skill(_ shift: ReportJSON) -> some View {
+        let key = shift["key"]?.textOrEmpty ?? "", on = model.skills.contains(key)
+        return Button {
+            if on { model.skills.remove(key) } else { model.skills.insert(key) }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(size: 20))
+                    .foregroundColor(on ? SchedStyle.blue : .css(0xa9b5c8))
+                SchedChip(assignment: SchedAssignment(code: shift["code"]?.textOrEmpty ?? "", color: shift["color"]?.textOrEmpty ?? ""))
+                    .frame(width: 37)
+                Text(shift["label"]?.textOrEmpty ?? "").font(SchedStyle.font(14)).foregroundColor(SchedStyle.text)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .schedInput(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+struct SchedAnnounceDialog: View {
+    @ObservedObject var model: ScheduleModel
+
+    private var ready: Bool {
+        ![model.announceTitle, model.announceBody].contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SchedDialogTitle(title: "Announcement") { if !model.busy { model.dialog = nil } }
+            SchedFieldLabel(text: "Title")
+            SchedTextField(placeholder: "Title", text: $model.announceTitle, limit: 120)
+            SchedFieldLabel(text: "Message")
+            SchedTextArea(placeholder: "Message to the team", text: $model.announceBody)
+            dateFields
+            SchedError(text: model.editError)
+            SchedButtons(secondary: "Cancel", secondaryAction: { model.dialog = nil }, primary: "Publish", busy: model.busy,
+                         disabled: !ready) { model.publishAnnouncement() }
+            publishedList
+        }
+    }
+
+    private var dateFields: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SchedFieldLabel(text: "Date")
+            SchedDateField(date: $model.announceDate)
+            SchedFieldLabel(text: "Visible through")
+            SchedDateField(date: $model.announceExpires, minimum: SchedDates.today)
+            Text("Until 11:59 PM Los Angeles time on this date.")
+                .font(SchedStyle.font(12)).foregroundColor(SchedStyle.muted).padding(.top, 6)
+        }
+    }
+
+    private var publishedList: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Published announcements").font(SchedStyle.font(16, .bold)).foregroundColor(SchedStyle.heading).padding(.top, 22)
+            if !model.postedNote.isEmpty {
+                Text(model.postedNote).font(SchedStyle.font(13)).foregroundColor(SchedStyle.muted)
+            }
+            ForEach(model.posted) { item in published(item) }
+        }
+    }
+
+    private func published(_ item: SchedPosted) -> some View {
+        let over = (SchedDates.isoDate(item.expiresAt) ?? .distantFuture) <= Date()
+        let asking = model.deletingPosted == item.id
+        return HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.title).font(SchedStyle.font(14, .semibold)).foregroundColor(SchedStyle.text)
+                Text((over ? "Expired · " : "Expires · ") + SchedDates.expires(item.expiresAt))
+                    .font(SchedStyle.font(12)).foregroundColor(SchedStyle.muted)
+            }
+            Spacer(minLength: 4)
+            Button { model.deletePosted(item) } label: {
+                Text(asking ? "Delete now" : "Delete")
+                    .font(SchedStyle.font(13, .semibold))
+                    .foregroundColor(asking ? .white : .css(0xc0213d))
+                    .padding(.horizontal, 12).frame(height: 32)
+                    .background(Capsule().fill(asking ? Color.css(0xd8203d) : Color.css(0xfdecef)))
+            }
+            .buttonStyle(.plain)
+            .disabled(model.busy)
+        }
+        .padding(.vertical, 8)
+        .schedInput()
     }
 }
