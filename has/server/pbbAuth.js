@@ -5,6 +5,12 @@ const connections=new Map();
 function setAccountBlockedVerifier(check){accountBlocked=check;}
 function disconnectUser(uid){for(const res of connections.get(uid)||[])res.destroy();connections.delete(uid);}
 function setEmployeeAccessVerifier(check){employeeAccess=check;}
+// A sign-in that belongs to someone we know: linked to an employee record, or a listed @mu.com viewer.
+// A valid sign-in alone does not prove that.
+function isEmployee(user){
+ const viewers=String(process.env.SCHEDULE_VIEWER_UIDS||'').split(',').map(uid=>uid.trim()).filter(Boolean);
+ return Boolean(user?.uid)&&(employeeAccess(user)||/^[^@\s]+@mu\.com$/i.test(user.email||'')&&viewers.includes(user.uid));
+}
 async function authenticate(req,{allowUnlinkedGoogle=false}={}){
  const token=String(req.headers.authorization||'').replace(/^Bearer /,'');const parts=token.split('.');
  if(parts.length!==3)throw new Error('Sign in required');
@@ -19,4 +25,4 @@ async function authenticate(req,{allowUnlinkedGoogle=false}={}){
  if(req.res){let live=connections.get(user.uid);if(!live)connections.set(user.uid,live=new Set());live.add(req.res);req.res.once('close',()=>{live.delete(req.res);if(!live.size)connections.delete(user.uid);});}
  return user;
 }
-module.exports={authenticate,setEmployeeAccessVerifier,setAccountBlockedVerifier,disconnectUser};
+module.exports={authenticate,isEmployee,setEmployeeAccessVerifier,setAccountBlockedVerifier,disconnectUser};

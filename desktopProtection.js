@@ -25,6 +25,12 @@ function webBaggageApi(p,method,body) {
     ||method==='GET'&&/^\/cbs-unresolved-baggage\/?$/i.test(p)
     ||method==='POST'&&/^\/cbs-unresolved-baggage\/[1-9]\d*\/update\/?$/i.test(p)&&body?.action==='exchange';
 }
+// What the Flight Control page reads. Any employee may read these without an approved device.
+// Reports, other searches, sending NEXTDAY INFO and acknowledging warnings still need one.
+function flightControlRead(req) {
+  return req.method==='GET'&&(/^\/(?:dashboard-snapshot|sy-live-stream|warning-acknowledgements|cbs-missing-bags)\/?$/i.test(req.path)
+    ||/^\/search\/?$/i.test(req.path)&&/^SY(?:\s|\/|$)/i.test(String(req.query?.q||'')));
+}
 const digest=value=>crypto.createHash('sha256').update(value||'').digest('hex');
 function message({method,url,time,nonce,authorization,body}) {
   return ['MUFC-DESKTOP-1',method.toUpperCase(),url,time,nonce,digest(authorization),digest(body)].join('\n');
@@ -34,7 +40,7 @@ function staticGuard(req,res,next) {
   if(privatePage(req.path))return res.status(403).set('Cache-Control','no-store').json({error:'Use MUFC Desktop on an approved computer.'});
   next();
 }
-function createApiGuard({devicesFile=process.env.MUFC_DESKTOP_DEVICES_FILE||path.join(__dirname,'data','desktop-devices.json'),authenticate=require('./has/server/pbbAuth').authenticate,now=Date.now}={}) {
+function createApiGuard({devicesFile=process.env.MUFC_DESKTOP_DEVICES_FILE||path.join(__dirname,'data','desktop-devices.json'),authenticate=require('./has/server/pbbAuth').authenticate,isEmployee=require('./has/server/pbbAuth').isEmployee,now=Date.now}={}) {
   const used=new Map();let emailHandler;
   return async(req,res,next)=>{
     if(req.path==='/desktop-device-enroll')return require('./desktopEnrollment').createEnrollmentHandler({devicesFile,authenticate,now,used})(req,res);
@@ -52,6 +58,10 @@ function createApiGuard({devicesFile=process.env.MUFC_DESKTOP_DEVICES_FILE||path
     if(req.reviewAccount){
       const user=await authenticate(req).catch(()=>null);
       if(user&&require('./reviewAccount').deviceFree(req,user.email)){req.desktopUser=user;return next();}
+    }
+    if(!req.reviewAccount&&flightControlRead(req)){
+      const user=await authenticate(req).catch(()=>null);
+      if(user&&isEmployee(user)){req.desktopUser=user;return next();}
     }
     try {
       // A web login, Origin or User-Agent is never proof of an approved device.

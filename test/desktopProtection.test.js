@@ -35,6 +35,20 @@ test('device proof, employee login, request binding, replay and revocation',asyn
  devices.approved.revoked=true;fs.writeFileSync(file,JSON.stringify(devices));assert.equal((await fetch(base+'/search?q=SY',{headers:sign()})).status,403,'revoked without restart');
  assert.equal((await fetch(base+'/staff-schedule-api')).status,200,'web workflow retained');
 });
+test('employees read Flight Control without an approved device; nothing else opens',async t=>{
+ const app=express();app.use(express.json({verify:captureBody}));
+ app.use(createApiGuard({devicesFile:path.join(os.tmpdir(),'no-such-devices.json'),isEmployee:user=>user.uid==='employee',authenticate:async req=>{const uid=String(req.get('Authorization')||'').replace('Bearer ','');if(!uid)throw Error('login');return {uid,email:uid+'@example.com'};}}));app.use((_q,r)=>r.json({ok:true}));
+ const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));t.after(()=>server.close());const base='http://127.0.0.1:'+server.address().port;
+ const status=async(route,uid,method='GET')=>(await fetch(base+route,{method,headers:uid?{Authorization:'Bearer '+uid}:{}})).status;
+ const reads=['/search?q=SY%20MU586&core=1','/dashboard-snapshot?flightNo=MU586','/sy-live-stream','/warning-acknowledgements?flightNo=MU586','/cbs-missing-bags'];
+ for(const route of reads){
+  assert.equal(await status(route,'employee'),200,route);
+  assert.equal(await status(route,'stranger'),403,route+' for a sign-in without an employee record');
+  assert.equal(await status(route),403,route+' without a sign-in');
+ }
+ for(const route of ['/search?q=PD','/search?q=SYLVIA','/search','/cbs-cases','/psm-report','/reports/version','/sales-report/download','/stored-report'])assert.equal(await status(route,'employee'),403,route);
+ for(const route of ['/warning-acknowledgements','/nextday-info/send','/cbs-missing-bags','/dashboard-snapshot'])assert.equal(await status(route,'employee','POST'),403,'POST '+route);
+});
 test('employee information omits EID recursively',()=>{
  assert.deepEqual(withoutEid({employees:[{id:'a',eid:'123',name:'A'}],profile:{eid:'321',name:'B'}}),{employees:[{id:'a',name:'A'}],profile:{name:'B'}});
 });
