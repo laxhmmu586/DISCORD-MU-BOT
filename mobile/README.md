@@ -27,6 +27,10 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - **不在 App 里的页面（2026-12-21 用户要求去掉）**：Emergency Boarding（scan2 / m-board2）、Wrong Baggage、Lounge、Request、Feedback、Home、Attendance、My Approvals、HR、QA、Info、Contact、Uniform、Admin、HAS Form、PBB。`CapacitorView.swift` 的 `AppScope.excludedNames`：App 里打开这些地址会回到 Flights，网页里指向它们的链接也藏起来；点通知原来会去 Home / HAS Form 的，现在去 Flights。以后哪个页面做成原生了，再从这个列表里拿掉。
 
 ### 下一步
+- **下一个版本要做（2026-12-23 用户要求，还没开始写代码）：LBS Shipment 的 FedEx 去掉 BDO，改用 Invoice No.**
+  - FedEx Delivery：不再有 BDO，改成 Invoice No.（名称暂定，做之前和用户确认）。寄送时可以先不填，之后能在已有的寄送记录上补填或修改。ADC 和 MBI 的 BDO 不变，仍然必填。
+  - 要一起改：服务器（`index.js` 的 `buildCbsUpdateFields` 和 On-hand 的 `shipped`、`googleDrive.js`）、MUFC Desktop 的 LBS 页面（`public/public/cbs.html`，推热更新）、App 打包的 `mobile/pages/cbs.html` 和原生的 `NativeLBS.swift`（`lbsShippingFields`、`LBSShipment`，要发新 build）。先部署服务器，再发 Desktop 和 App。
+  - 注意：补填 Invoice No. 不能直接重发 `type: shipping`，那样会再给旅客发一次 FedEx 邮件，还会把寄送日期改成当天；要单独做一个只改 Invoice No. 的更新。On-hand 的寄送信息存在 `resolutionNote` 里，要另外处理。
 - **SCAN 底部条和原生 Flight Control（2026-12-21，用户要求，PR 2073 已合并，TestFlight 构建 177，还没在真机上试过）**：
   - 底部条（`MUFCTabBar`，App.swift）：玻璃条、图标和颜色用 app 原来的（2026-12-22 用户说 SVG 那套线条图标很奇怪，已换回；**不要**再改图标）。条的上沿在 SCAN 两侧有弧度地升起来包住圆钮（`TabBarOutline`，用户要求）。Flights / Briefing / 中间凸起的 SCAN / Schedule / LBS，Read & Sign 去掉了。看不到 Schedule 的账号右半边只有 LBS，SCAN 仍在正中。SCAN 打开原生登机扫描；还没选航班时，今天只有一班就直接用，有几班先问，没有就去 Flights（`WebNavigator.openScan`）。
   - 头像菜单（`AccountMenu`）：Read & Sign 在 Notifications 上面。iOS 16.4 起是 app 自己画的列表（popover），每一项都是一行；更旧的系统仍用系统菜单。
