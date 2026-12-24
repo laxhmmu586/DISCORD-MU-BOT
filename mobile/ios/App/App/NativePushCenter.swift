@@ -7,8 +7,9 @@ import UserNotifications
 /// Push notifications without a web page. Native pages leave the web view empty, so the web
 /// script (`NativePush.script`) cannot ask for permission, register the phone or open a tapped
 /// notification there; this does all three:
-/// - asks for permission when the app is opened, also for people already signed in. iOS shows
-///   its own question once per install; after a refusal the app's own one leads to Settings;
+/// - asks for permission when the app is opened, also for people already signed in: first the
+///   app's own page (`NotificationIntro`), then iOS's question, which it shows once per install;
+///   after a refusal the page leads to iPhone Settings;
 /// - registers this iPhone's FCM token with the server (POST /notification-api/device);
 /// - opens the page a tapped notification points to.
 @MainActor
@@ -59,7 +60,7 @@ final class NativePushCenter: NSObject, ObservableObject {
 
     // MARK: Permission and registration
 
-    /// Asks for permission if iOS never asked on this iPhone, then keeps the server's token
+    /// Offers notifications if they are not allowed on this iPhone, then keeps the server's token
     /// current. Safe to call often: after sign-in and each time the app comes to the front.
     func sync() {
         guard syncing == nil else { return }
@@ -90,6 +91,8 @@ final class NativePushCenter: NSObject, ObservableObject {
         previous?.cancel()
         syncing = nil
         guard on else { startSync(after: previous); return }
+        // This is the question itself: the page need not follow it.
+        markAsked()
         Task {
             let center = UNUserNotificationCenter.current()
             switch await center.notificationSettings().authorizationStatus {
@@ -125,6 +128,12 @@ final class NativePushCenter: NSObject, ObservableObject {
         registered = nil
         turnedOff = false
         pendingPath = nil
+        askAgain()
+    }
+
+    /// After signing out, the next sign-in asks again without waiting out the week.
+    func askAgain() {
+        UserDefaults.standard.removeObject(forKey: Self.askedKey)
     }
 
     private func run() async {
@@ -132,32 +141,36 @@ final class NativePushCenter: NSObject, ObservableObject {
         if isTurnedOff { await turnOff(); return }
         let center = UNUserNotificationCenter.current()
         var status = await center.notificationSettings().authorizationStatus
-        if status == .notDetermined {
-            guard await readyToAsk() else { return }
-            _ = try? await center.requestAuthorization(options: [.alert, .badge, .sound])
+        if status == .notDetermined || status == .denied {
+            if await offer() {
+                guard status == .notDetermined else { openSettings(); return }
+                _ = try? await center.requestAuthorization(options: [.alert, .badge, .sound])
+                await refresh()
+            }
             status = await center.notificationSettings().authorizationStatus
-            // Refused just now: leave it for a while.
-            if status == .denied { UserDefaults.standard.set(Date(), forKey: Self.remindedKey) }
-            await refresh()
-        } else if status == .denied {
-            await remind()
-            return
         }
         guard Self.allows(status) else { return }
         await register()
     }
 
-    private static let remindedKey = "mufc.push.reminded"
-    private static let remindEvery: TimeInterval = 7 * 24 * 3600
+    private static let askedKey = "mufc.push.reminded"
+    private static let askEvery: TimeInterval = 7 * 24 * 3600
 
-    /// Notifications were refused earlier: iOS will not ask again, so on opening the app, at most
-    /// once a week, offer the way to iPhone Settings.
-    private func remind() async {
-        if let last = UserDefaults.standard.object(forKey: Self.remindedKey) as? Date,
-           Date().timeIntervalSince(last) < Self.remindEvery { return }
-        guard await readyToAsk() else { return }
-        UserDefaults.standard.set(Date(), forKey: Self.remindedKey)
-        WebNavigator.shared.offerNotificationSettings()
+    /// Shows the app's own page about notifications, at most once a week until the person signs
+    /// out. True when they chose to turn notifications on.
+    private func offer() async -> Bool {
+        if let last = UserDefaults.standard.object(forKey: Self.askedKey) as? Date,
+           Date().timeIntervalSince(last) < Self.askEvery { return false }
+        guard await readyToAsk() else { return false }
+        // They may have been allowed in iPhone Settings while this waited.
+        await refresh()
+        guard !isOn, let accepted = await WebNavigator.shared.askForNotifications() else { return false }
+        markAsked()
+        return accepted
+    }
+
+    private func markAsked() {
+        UserDefaults.standard.set(Date(), forKey: Self.askedKey)
     }
 
     /// Waits until a page is on screen: not behind the Face ID lock, nor over another question
@@ -209,6 +222,7 @@ final class NativePushCenter: NSObject, ObservableObject {
         Task {
             let center = UNUserNotificationCenter.current()
             if await center.notificationSettings().authorizationStatus == .notDetermined {
+                markAsked()
                 _ = try? await center.requestAuthorization(options: [.alert, .badge, .sound])
                 await refresh()
                 sync()
@@ -254,6 +268,111 @@ final class NativePushCenter: NSObject, ObservableObject {
             return url + "?request=" + request
         }
         return url
+    }
+}
+
+/// Asks whether to turn notifications on and says what they bring, before iOS's own question.
+struct NotificationIntro: View {
+    /// True: turn them on. False: not now.
+    let choose: (Bool) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 14) {
+                    Image(systemName: "bell.badge.fill")
+                        .font(.system(size: 44, weight: .semibold))
+                        .foregroundColor(.css(0x214fac))
+                        .frame(width: 92, height: 92)
+                        .background(Circle().fill(Color.css(0xdfe8f8)))
+                        .accessibilityHidden(true)
+                    Text("Turn on notifications?")
+                        .font(.system(size: 25, weight: .bold)).foregroundColor(.css(0x172645))
+                        .accessibilityAddTraits(.isHeader)
+                    Text("开启通知，及时收到：\nMUFC can let you know about:")
+                        .font(.system(size: 15)).foregroundColor(.css(0x4f6083))
+                    VStack(alignment: .leading, spacing: 18) {
+                        row("calendar", "Schedule announcements", "排班公告")
+                        row("checkmark.circle", "Requests and approvals", "申请和审批")
+                        row("signature", "Read & Sign", "需要阅读签字的文件")
+                        row("alarm", "Reminders", "提醒")
+                    }
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.css(0xd3d9e6)))
+                    .padding(.top, 8)
+                }
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 24)
+                .padding(.top, 44)
+                .padding(.bottom, 20)
+            }
+            VStack(spacing: 6) {
+                Button { choose(true) } label: {
+                    Text("Turn on notifications / 开启")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.css(0x214fac)))
+                }
+                Button { choose(false) } label: {
+                    Text("Not Now / 以后再说")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(.css(0x3a4f7a))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 12)
+        }
+        .background(Color.css(0xf3f6fc).ignoresSafeArea())
+        .environment(\.colorScheme, .light)
+    }
+
+    private func row(_ icon: String, _ title: String, _ chinese: String) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon)
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundColor(.css(0x214fac))
+                .frame(width: 28)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 16, weight: .semibold)).foregroundColor(.css(0x1e2c48))
+                Text(chinese).font(.system(size: 13)).foregroundColor(.css(0x4f6083))
+            }
+            .multilineTextAlignment(.leading)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Shows `NotificationIntro` and reports the choice once the page is gone, so iOS's question
+/// does not come up while it is still closing. Swiping it away counts as Not Now.
+final class NotificationIntroController: UIHostingController<NotificationIntro> {
+    private var accepted = false
+    private var finish: ((Bool) -> Void)?
+
+    init(finish: @escaping (Bool) -> Void) {
+        self.finish = finish
+        super.init(rootView: NotificationIntro { _ in })
+        rootView = NotificationIntro { [weak self] accepted in
+            self?.accepted = accepted
+            self?.dismiss(animated: true)
+        }
+        overrideUserInterfaceStyle = .light
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        guard isBeingDismissed || presentingViewController == nil else { return }
+        finish?(accepted)
+        finish = nil
     }
 }
 
