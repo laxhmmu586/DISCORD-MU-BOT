@@ -919,6 +919,7 @@ struct NotificationBell: View {
     /// Set on the Schedule page itself, which opens the request without leaving.
     var openRequest: ((String) -> Void)?
     @ObservedObject private var store = NotificationStore.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isOpen = false
     /// What was picked, run once the list has closed.
     @State private var picked: (() -> Void)?
@@ -982,9 +983,21 @@ struct NotificationBell: View {
         isOpen = false
     }
 
+    /// The website's notification-bell-sway: with something unread the bell swings 10° to each
+    /// side in 1.2 seconds, hung near its top. The count badge stays still.
+    private var swayingBell: some View {
+        let still = store.total == 0 || reduceMotion
+        return TimelineView(.animation(minimumInterval: 1.0 / 30, paused: still)) { context in
+            let turn = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.2) / 1.2
+            SchedImage(url: schedURL("/has/assets/notification-bell-" + (store.total > 0 ? "red" : "blue") + "-v1.webp"))
+                .frame(width: 26, height: 29)
+                .rotationEffect(.degrees(still ? 0 : -10 * cos(turn * 2 * Double.pi)), anchor: UnitPoint(x: 0.5, y: 0.12))
+        }
+        .frame(width: 26, height: 29)
+    }
+
     private var art: some View {
-        SchedImage(url: schedURL("/has/assets/notification-bell-" + (store.total > 0 ? "red" : "blue") + "-v1.webp"))
-            .frame(width: 26, height: 29)
+        swayingBell
             .shadow(color: Color.css(0x334c7f, 0.14), radius: 1.5, x: 0, y: 2)
             .overlay(alignment: .topTrailing) {
                 if store.total > 0 {
