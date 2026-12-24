@@ -35,6 +35,7 @@ struct ChannelTheme {
     let ink: Color
     let muted: Color
     let button: Color
+    var isDark = false
 
     static let light = ChannelTheme(panel: [.css(0xf8fbff), .css(0xeaf2fd)], edge: Color.white.opacity(0.9),
                                     row: .white, rowEdge: .css(0xe6ecf7), selected: .css(0xdfecff), accent: .css(0x2f79e6),
@@ -42,7 +43,7 @@ struct ChannelTheme {
     /// Report's dark page.
     static let dark = ChannelTheme(panel: [.css(0x14304f, 0.92), .css(0x081a30, 0.94)], edge: .css(0x9fc6ff, 0.18),
                                    row: .css(0x163557, 0.85), rowEdge: .css(0x9fc6ff, 0.22), selected: .css(0x1f4f86), accent: .css(0x6fc0ff),
-                                   ink: .css(0xf2f6ff), muted: .css(0x9eb2d1), button: .css(0x1a3c64))
+                                   ink: .css(0xf2f6ff), muted: .css(0x9eb2d1), button: .css(0x1a3c64), isDark: true)
 }
 
 /// True beside the rail, where the page is narrower.
@@ -73,6 +74,79 @@ private final class ChannelScrollAreas {
     var frames: [CGRect] = []
 }
 
+// MARK: - Water drop (the chosen icon of a rail, LBS too)
+
+/// A clear drop behind the chosen icon. It glides from the icon chosen before and wobbles as it lands.
+struct WaterDrop: View {
+    static let glide = Animation.spring(response: 0.42, dampingFraction: 0.68)
+
+    var dark = false
+    @State private var landed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func placed(in drops: Namespace.ID) -> some View {
+        matchedGeometryEffect(id: "drop", in: drops).frame(width: 52, height: 52).allowsHitTesting(false)
+    }
+
+    var body: some View {
+        let shape = Circle()
+        let tint = Color.css(dark ? 0x4fb0ff : 0x5aa8f8)
+        ZStack {
+            // Clear in the middle, deeper towards the lower edge.
+            shape.fill(RadialGradient(stops: [
+                .init(color: Color.white.opacity(dark ? 0.10 : 0.70), location: 0),
+                .init(color: tint.opacity(dark ? 0.22 : 0.34), location: 0.62),
+                .init(color: tint.opacity(dark ? 0.55 : 0.80), location: 1)
+            ], center: UnitPoint(x: 0.42, y: 0.32), startRadius: 2, endRadius: 36))
+            // Light collected at the bottom.
+            Ellipse().fill(Color.white.opacity(dark ? 0.30 : 0.75)).frame(width: 26, height: 9).blur(radius: 4).offset(y: 18)
+            shape.strokeBorder(LinearGradient(colors: [Color.white.opacity(dark ? 0.75 : 1), tint.opacity(dark ? 0.45 : 0.9), Color.white.opacity(dark ? 0.45 : 0.9)],
+                                              startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.3)
+            // The gleam at the upper left.
+            Capsule().fill(Color.white.opacity(dark ? 0.75 : 0.95)).frame(width: 13, height: 5).blur(radius: 0.6)
+                .rotationEffect(.degrees(-38)).offset(x: -15, y: -17)
+        }
+        .shadow(color: tint.opacity(dark ? 0.45 : 0.38), radius: 6, x: 0, y: 4)
+        .scaleEffect(x: landed || reduceMotion ? 1 : 0.82, y: landed || reduceMotion ? 1 : 1.2)
+        .onAppear { withAnimation(.spring(response: 0.5, dampingFraction: 0.42)) { landed = true } }
+    }
+}
+
+/// Pressing an icon squeezes it and sends out a ring, like touching water.
+struct WaterPress: ButtonStyle {
+    let tint: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        WaterPressBody(label: configuration.label, pressed: configuration.isPressed, tint: tint)
+    }
+}
+
+private struct WaterPressBody<Label: View>: View {
+    let label: Label
+    let pressed: Bool
+    let tint: Color
+    @State private var wave: CGFloat = 1 // 0 when touched, 1 when the ring is gone
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        label
+            .scaleEffect(x: pressed ? 0.94 : 1, y: pressed ? 0.86 : 1)
+            .animation(.spring(response: 0.32, dampingFraction: 0.45), value: pressed)
+            .overlay {
+                Circle().strokeBorder(tint, lineWidth: 2.5 * (1 - wave) + 0.5)
+                    .frame(width: 54, height: 54)
+                    .scaleEffect(0.45 + 0.75 * wave)
+                    .opacity(0.7 * (1 - wave))
+                    .allowsHitTesting(false)
+            }
+            .onChange(of: pressed) { down in
+                guard down, !reduceMotion else { return }
+                wave = 0
+                DispatchQueue.main.async { withAnimation(.easeOut(duration: 0.55)) { wave = 1 } }
+            }
+    }
+}
+
 /// Header, then the page with the menu at its left.
 struct ChannelLayout<Header: View, Page: View>: View {
     @Binding var menu: ChannelMenu
@@ -87,6 +161,8 @@ struct ChannelLayout<Header: View, Page: View>: View {
     let page: () -> Page
 
     @State private var hidForWork = false
+    @Namespace private var drops
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var areas = ChannelScrollAreas()
     private let railWidth: CGFloat = 62
 
@@ -186,17 +262,15 @@ struct ChannelLayout<Header: View, Page: View>: View {
                 Button { go(channel) } label: {
                     icon(channel, 34)
                         .frame(maxWidth: .infinity, maxHeight: 64)
-                        .background(RoundedRectangle(cornerRadius: 17, style: .continuous).fill(channel.selected ? theme.selected : Color.clear))
-                        .overlay(alignment: .leading) {
-                            Capsule().fill(channel.selected ? theme.accent : Color.clear).frame(width: 3, height: 34)
-                        }
+                        .background { if channel.selected { WaterDrop(dark: theme.isDark).placed(in: drops) } }
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(WaterPress(tint: theme.accent))
                 .accessibilityLabel(channel.title)
                 .accessibilityAddTraits(channel.selected ? .isSelected : [])
             }
         }
+        .animation(reduceMotion ? nil : WaterDrop.glide, value: channels.first { $0.selected }?.id)
         .padding(4)
         .frame(width: railWidth)
         .background(panel(22))

@@ -2279,6 +2279,8 @@ struct NativeLBSView: View {
     @ObservedObject var nav: WebNavigator
     @StateObject private var model = LBSModel()
     @State private var menu = LBSMenu.rail
+    @Namespace private var drops
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The cases that were open at the last change, and whether opening one put the rail away.
     @State private var openCases = Set<String>()
     @State private var hidForCase = false
@@ -2645,17 +2647,15 @@ struct NativeLBSView: View {
                 Button { go(channel) } label: {
                     LBSArt(name: channel.art, size: 36)
                         .frame(maxWidth: .infinity, maxHeight: 66)
-                        .background(RoundedRectangle(cornerRadius: 17, style: .continuous)
-                            .fill(on ? Color.css(0xdfecff) : Color.clear))
-                        .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).strokeBorder(on ? Color.white : Color.clear, lineWidth: 1.5))
-                        .overlay(alignment: .leading) { Capsule().fill(on ? Color.css(0x2f79e6) : Color.clear).frame(width: 3, height: 34) }
+                        .background { if on { WaterDrop().placed(in: drops) } }
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(WaterPress(tint: .css(0x2f79e6)))
                 .accessibilityLabel(channel.title)
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
+        .animation(reduceMotion ? nil : WaterDrop.glide, value: LBSChannel.rail.first(where: isCurrent)?.id)
         .padding(4)
         .frame(width: Self.railWidth)
         .background(RoundedRectangle(cornerRadius: 22, style: .continuous)
