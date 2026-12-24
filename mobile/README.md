@@ -27,6 +27,11 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - **不在 App 里的页面（2026-12-21 用户要求去掉）**：Emergency Boarding（scan2 / m-board2）、Wrong Baggage、Lounge、Request、Feedback、Home、Attendance、My Approvals、HR、QA、Info、Contact、Uniform、Admin、HAS Form、PBB。`CapacitorView.swift` 的 `AppScope.excludedNames`：App 里打开这些地址会回到 Flights，网页里指向它们的链接也藏起来；点通知原来会去 Home / HAS Form 的，现在去 Flights。以后哪个页面做成原生了，再从这个列表里拿掉。
 
 ### 下一步
+- **Briefing、Schedule、Report 的侧栏（2026-12-24 用户要求，和 LBS 一样的 A / B / C，还没在真机上试过）**：共用 `ChannelLayout`（`NativeChannelRail.swift`）：A 左边常驻图标栏（默认）；左半边右滑到 B（分组和名字）；左滑到 C（没有侧栏，顶部是菜单按钮和路径）。会左右滚的部分加 `.channelScrollsSideways()`，从那里开始的滑动不切换菜单。
+  - Briefing：Team 在最上面（打开名单时切到 Duty），Flight / Duty / Time（出港是 Gate Lead）、资料弹窗、Default / Express / Clear 都在侧栏；页面上的标签条、资料按钮行、操作按钮行和 Team 条去掉了。打开名单或在 Duty 里输入人名时自动进入 C，做完回到 A。
+  - Schedule：Current Schedule / History / Req History / Rules / Employee View / Add/Edit；原来滑出的菜单（`SchedSideMenu`）去掉了。
+  - Report：六种报表在侧栏；点 Search / Download 后自动进入 C。
+  - LBS 用自己的一套（图标是图片，`NativeLBS.swift`）。
 - **FedEx 账单和 Schedule 日期（2026-12-24 用户要求，还没在真机上试过）**：
   - LBS Shipment：FedEx 不再有 BDO。电脑上展开一条 FedEx 寄送，在「FedEx Invoice」框里填或改 Invoice # 和 Price（美元），已关闭的案件也能改；列表的 Shipment Details 显示 Invoice #，多一列 Price。App 只显示：卡片上方是日期（不带时间、不写寄送方式）和 Invoice #，原来 AHL 的位置是价格（没填显示「—」）。ADC / MBI 卡片上方也只有日期和 BDO。
   - 保存走 `POST /cbs-cases/:row/update`，`type: shipping_invoice`（`updateCbsShippingInvoice`）：只改 Shipping 事件里的 Invoice Number / Price，不发旅客邮件，不改寄送日期和案件状态。旧记录里的 BDO（如 0000）还存着，只是不显示。
@@ -243,7 +248,7 @@ TestFlight → Internal Testing → 建组、加自己 → iPhone 装 TestFlight
    - Face ID 解锁和 Face ID 登录（账号密码只存在 iPhone 钥匙串，必须通过 Face ID 才能读取）；
    - 原生推送通知（APNs / Firebase），首次登录时询问是否打开；
    - LBS 和 Report 页面打包在 App 里，用 iPhone 自己的设备密钥签名请求（和桌面版同一套保护）；
-   - Briefing 点 Team 条打开 Today's Team，长按拖人到排班；右滑出侧栏菜单；
+   - Briefing 点左侧图标栏第一个图标（Team）打开 Today's Team，长按拖人到排班；右滑出侧栏菜单；
    - Report 的 Sales Report 用 iOS 分享菜单下载；
    - 断网页、原生启动页，禁止页面缩放。
    以后的方向：把最常用的页面（Flights、登机扫描/BAB、240、Miss FLT、CBS Form）逐个改成原生 SwiftUI 界面，剩下的再一页页替换。审核备注里要把这些原生功能写清楚（下面英文说明已经写好）。
@@ -265,7 +270,7 @@ Native features beyond the website:
 - Face ID sign-in: after the first email/password sign-in the user can enable Face ID login; credentials are stored only in the iOS Keychain with biometric access control.
 - Native push notifications (APNs) for schedule approvals and new Read & Sign memos; after sign-in the app explains what they are for, then iOS asks for permission.
 - Baggage (LBS) and Report screens are bundled in the app and authenticate with a per-device key held in the iOS Keychain.
-- Briefing: open Today's Team from the Team bar under the tabs and long-press to drag staff onto assignments.
+- Briefing: open Today's Team from the first icon of the side menu and long-press to drag staff onto assignments.
 - Sales reports are exported through the iOS share sheet.
 - Native account menu (profile, change password, notification settings, sign out), native Read & Sign memo composer with file attachments, and native Briefing express / PDF preview with the iOS share sheet.
 - Native offline screen with automatic reconnect; external links open in Safari.

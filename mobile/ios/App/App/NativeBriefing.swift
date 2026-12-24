@@ -409,8 +409,11 @@ private struct BriefingDefaultsItem {
 /// The drag of a person onto an assignment (long press, then move).
 private final class BriefingDrag: ObservableObject {
     struct Ghost { var text: String; var location: CGPoint }
-    @Published var ghost: Ghost?
+    @Published var ghost: Ghost? { didSet { if ghost == nil { ended = Date() } } }
     @Published var over: String?
+    private var ended = Date.distantPast
+    /// A person is being dragged, or was a moment ago: the same movement is not a swipe.
+    var active: Bool { ghost != nil || Date().timeIntervalSince(ended) < 0.4 }
     var employeeId: String?
     var fromField: String?
     /// Global frames of the drop targets: duty fields and "roster" (the Today's Team sheet).
@@ -1652,15 +1655,25 @@ private struct BriefingMainPage: View {
     @ObservedObject var nav: WebNavigator
     let drag: BriefingDrag
     var focus: FocusState<String?>.Binding
+    @State private var menu = ChannelMenu.rail
+
+    /// Assigning people takes the whole width: Today's Team is open, or a duty is being typed in.
+    private var assigning: Bool { model.rosterOpen || focus.wrappedValue?.hasPrefix("duty:") == true }
 
     var body: some View {
         ZStack(alignment: .top) {
-            BriefingStyle.page.ignoresSafeArea()
-            ScrollView {
+            BriefingStyle.frame.ignoresSafeArea()
+            ChannelLayout(menu: $menu, name: "Briefing", groups: channels, working: assigning,
+                          canSwipe: { !model.rosterOpen && !drag.active }) {
                 VStack(spacing: 0) {
                     BriefingTopBar(nav: nav)
+                    BriefingHeading(model: model, nav: nav)
+                        .padding(.horizontal, 14)
+                        .padding(.top, 12)
+                }
+            } page: {
+                ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        BriefingHeading(model: model, nav: nav)
                         if let error = model.loadError, !model.loaded {
                             NativeErrorCard(title: "Briefing could not load", message: error, dark: false,
                                             retry: { model.retry() })
@@ -1671,8 +1684,7 @@ private struct BriefingMainPage: View {
                                 .foregroundColor(Color.css(0x455473))
                                 .padding(.top, 12)
                         }
-                        BriefingActions(model: model, nav: nav)
-                        BriefingReferenceRow(model: model)
+                        BriefingSaveError(model: model)
                         if model.contentVisible {
                             if model.employeeView {
                                 BriefingEmployeeSheet(model: model, focus: focus)
@@ -1682,19 +1694,13 @@ private struct BriefingMainPage: View {
                             }
                         }
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.top, 12)
+                    .padding(.leading, menu == .hidden ? 14 : 6)
+                    .padding(.trailing, menu == .hidden ? 14 : 10)
                     // Room to scroll the last assignments above the tab bar or the team sheet.
                     .padding(.bottom, model.rosterOpen ? 400 : 28 + 90)
                 }
-                .background(BriefingStyle.frame)
+                .scrollDismissesKeyboard(.interactively)
             }
-            .scrollDismissesKeyboard(.interactively)
-            VStack(spacing: 0) {
-                Color.css(0xf9fbfd).frame(height: 0).ignoresSafeArea(edges: .top)
-                Spacer(minLength: 0)
-            }
-            .allowsHitTesting(false)
         }
         .alert("Clear briefing?", isPresented: $model.confirmClear) {
             Button("Cancel", role: .cancel) {}
@@ -1702,6 +1708,54 @@ private struct BriefingMainPage: View {
         } message: {
             Text("Clear all input values and assignments for \(model.recordFlight) on \(model.recordDate)? Date, flight number and contact information will stay.")
         }
+    }
+
+    /// Today's Team, the pages of the briefing, the information windows of the direction, then
+    /// Default / Express / Clear.
+    private var channels: [ChannelGroup] {
+        let departure = model.direction == "departure"
+        // The page shows Flight where a direction does not have the chosen tab.
+        let shown = model.tab == "duty" || (model.tab == "time" && !departure) ? model.tab : "flight"
+        func tab(_ name: String, _ title: String, _ symbol: String, _ color: UInt32) -> Channel {
+            Channel(title: title, symbol: symbol, color: color, selected: shown == name) { model.tab = name }
+        }
+        func window(_ key: String, _ title: String, _ symbol: String, _ color: UInt32) -> Channel {
+            Channel(title: title, symbol: symbol, color: color) { model.openDialog(key) }
+        }
+        let ready = model.loaded && model.contentVisible
+        var pages: [Channel] = []
+        if ready && model.canEditBriefing {
+            pages.append(Channel(title: "Team", symbol: "person.3.fill", color: 0x204da7) {
+                model.tab = "duty" // where people are assigned
+                if !model.rosterOpen { model.toggleTeam() }
+            })
+        }
+        pages += [tab("flight", "Flight", "airplane", 0x2f79e6), tab("duty", "Duty", "person.crop.circle.badge.checkmark", 0x2e9a5e)]
+        if !departure { pages.append(tab("time", "Time", "clock.fill", 0x7a5af0)) }
+        guard ready else { return [ChannelGroup(title: "BRIEFING", channels: pages)] }
+        if departure { pages.append(window("gatelead", "Gate Lead", "list.bullet.rectangle.fill", 0x7a5af0)) }
+        let information = departure
+            ? [window("membership", "Membership", "person.text.rectangle.fill", 0x1f8fb8),
+               window("important", "Important Info", "info.circle.fill", 0xe08a1e), window("price", "Price", "tag.fill", 0xc2489b)]
+            : [window("contacts", "Contact Info", "phone.fill", 0x1f8fb8)]
+        var groups = [ChannelGroup(title: "BRIEFING", channels: pages), ChannelGroup(title: "INFORMATION", channels: information)]
+        var actions: [Channel] = []
+        if model.defaultsAllowed {
+            actions.append(Channel(title: "Default", symbol: "slider.horizontal.3", color: 0x5b6e8c) {
+                if !model.defaultsBusy { Task { await model.openDefaults() } }
+            })
+        }
+        if !departure {
+            actions.append(Channel(title: "Express", symbol: "bolt.fill", color: 0xe08a1e) { model.openDialog("express") })
+        }
+        if model.canClear {
+            actions.append(Channel(title: "Clear", symbol: "trash.fill", color: 0xd43c3c) {
+                guard !model.moving, !model.savingContacts, !model.clearing else { return }
+                model.confirmClear = true
+            })
+        }
+        if !actions.isEmpty { groups.append(ChannelGroup(title: "ACTIONS", channels: actions)) }
+        return groups
     }
 }
 
@@ -1844,97 +1898,24 @@ private struct BriefingHeading: View {
     }
 }
 
-/// .briefing-actions in the app: Default / Express / Clear, and a red "Not saved" (Checklist removed 2026-12-21).
-private struct BriefingActions: View {
+/// A red "Not saved" (Default, Express and Clear are in the menu).
+private struct BriefingSaveError: View {
     @ObservedObject var model: BriefingModel
-    @ObservedObject var nav: WebNavigator
-
-    private var express: Bool { model.loaded && model.quick == nil && model.direction == "arrival" }
-    private var anyButton: Bool { model.defaultsAllowed || express || (model.loaded && model.canClear) }
 
     var body: some View {
-        if anyButton || (model.loaded && model.statusIsError) {
-            HStack(spacing: 8) {
-                if model.loaded && model.defaultsAllowed {
-                    button("Default") { Task { await model.openDefaults() } }
-                        .disabled(model.defaultsBusy)
-                }
-                if express { button("Express") { model.openDialog("express") } }
-                if model.loaded && model.canClear {
-                    button("Clear", color: BriefingStyle.red) {
-                        guard !model.moving, !model.savingContacts, !model.clearing else { return }
-                        model.confirmClear = true
-                    }
-                    .disabled(model.clearing)
-                }
-                if model.loaded && model.statusIsError {
-                    Text("Not saved")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundColor(BriefingStyle.red)
-                        .lineLimit(1)
-                        .briefingChip()
-                        .accessibilityLabel(model.status)
-                }
-            }
-            .padding(.top, 12)
-        }
-    }
-
-    private func button(_ title: String, color: Color = Color.css(0x24365a), action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(color)
+        if model.loaded && model.statusIsError {
+            Text("Not saved")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundColor(BriefingStyle.red)
                 .lineLimit(1)
-                .padding(.horizontal, 6)
                 .briefingChip()
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-/// The reference row (.mufc-ref-row): Membership / Important Info / Price on Departure,
-/// Contact Info / Instructions / Lost and Found on Arrival.
-private struct BriefingReferenceRow: View {
-    @ObservedObject var model: BriefingModel
-
-    private var items: [(key: String, title: String, icon: String, color: UInt32)] {
-        model.direction == "departure"
-            ? [("membership", "Membership", "person.text.rectangle", 0x2563c9), ("important", "Important Info", "info.circle", 0xe08a1e),
-               ("price", "Price", "tag", 0x2e9a5e)]
-            : [("contacts", "Contact Info", "phone", 0x2563c9)]
-    }
-
-    var body: some View {
-        if model.loaded && model.contentVisible {
-            HStack(spacing: 8) {
-                ForEach(items, id: \.key) { item in
-                    Button { model.openDialog(item.key) } label: {
-                        // The glass pill of the Schedule page (schedPill / schedGlass).
-                        HStack(spacing: 5) {
-                            Image(systemName: item.icon)
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundColor(Color.css(item.color))
-                                .frame(width: 16, height: 16)
-                            Text(item.title)
-                                .font(SchedStyle.font(13, .semibold))
-                                .foregroundColor(SchedStyle.heading)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                        }
-                        .padding(.horizontal, 8)
-                        .frame(maxWidth: .infinity, minHeight: 38, maxHeight: 38)
-                        .schedGlass(radius: 19, opacity: 0.7)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.top, 8)
+                .accessibilityLabel(model.status)
+                .padding(.top, 12)
         }
     }
 }
 
-// MARK: - Sheet (tabs and panels)
+// MARK: - Sheet (the page chosen in the menu)
 
 private struct BriefingSheet: View {
     @ObservedObject var model: BriefingModel
@@ -1943,8 +1924,6 @@ private struct BriefingSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            BriefingTabs(model: model)
-            if model.canEditBriefing { BriefingTeamBar(model: model) }
             switch model.tab {
             case "duty": BriefingDutyPanel(model: model, drag: drag, focus: focus)
             case "time" where model.direction == "arrival": BriefingTimePanel(model: model, focus: focus)
@@ -1952,45 +1931,6 @@ private struct BriefingSheet: View {
             }
         }
         .padding(.top, 12)
-    }
-}
-
-private struct BriefingTabs: View {
-    @ObservedObject var model: BriefingModel
-
-    var body: some View {
-        HStack(spacing: 0) {
-            tab("flight", "Flight", icon: "airplane")
-            tab("duty", "Duty", icon: "person.2.fill")
-            if model.direction == "arrival" {
-                tab("time", "Time", icon: "clock")
-            } else {
-                Button { model.openDialog("gatelead") } label: { tabLabel("GATE LEAD", icon: "list.bullet.rectangle", on: false) }
-                    .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 6)
-        .padding(.top, 4)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white)
-            .shadow(color: Color.css(0x1d3c6a, 0.06), radius: 5, x: 0, y: 2))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(BriefingStyle.cardBorder))
-    }
-
-    private func tab(_ name: String, _ title: String, icon: String) -> some View {
-        Button { model.tab = name } label: { tabLabel(title, icon: icon, on: model.tab == name) }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(model.tab == name ? .isSelected : [])
-    }
-
-    private func tabLabel(_ title: String, icon: String, on: Bool) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: icon).font(.system(size: 13, weight: on ? .heavy : .semibold))
-            Text(title).font(.system(size: 14, weight: on ? .heavy : .semibold)).lineLimit(1)
-        }
-        .foregroundColor(on ? BriefingStyle.appBlue : Color.css(0x5b6e8c))
-        .frame(maxWidth: .infinity, minHeight: 41, maxHeight: 41)
-        .overlay(alignment: .bottom) { (on ? BriefingStyle.appBlue : Color.clear).frame(height: 3) }
-        .contentShape(Rectangle())
     }
 }
 
@@ -2073,6 +2013,7 @@ private struct BriefingPressStyle: ButtonStyle {
 private struct BriefingFlightPanel: View {
     @ObservedObject var model: BriefingModel
     var focus: FocusState<String?>.Binding
+    @Environment(\.channelCompact) private var compact
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -2117,17 +2058,17 @@ private struct BriefingFlightPanel: View {
                 pane("aircraftType", "A/C Type")
             }
         }
-        .padding(EdgeInsets(top: 8, leading: 14, bottom: 14, trailing: 14))
+        .padding(EdgeInsets(top: 8, leading: compact ? 9 : 14, bottom: compact ? 9 : 14, trailing: compact ? 9 : 14))
         .background(BriefingSapphire())
         .tint(.white)
     }
 
     private var flightCell: some View {
         HStack(spacing: 10) {
-            Image(systemName: "airplane").font(.system(size: 22, weight: .bold)).foregroundColor(.white)
+            Image(systemName: "airplane").font(.system(size: compact ? 18 : 22, weight: .bold)).foregroundColor(.white)
                 .accessibilityHidden(true)
             TextField("", text: $model.flightDraft)
-                .font(.system(size: 29, weight: .heavy))
+                .font(.system(size: compact ? 23 : 29, weight: .heavy))
                 .foregroundColor(.white)
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled(true)
@@ -2142,9 +2083,9 @@ private struct BriefingFlightPanel: View {
 
     private var gateCell: some View {
         HStack(spacing: 10) {
-            Text("Gate").font(.system(size: 16, weight: .semibold)).foregroundColor(Color.css(0xdfe8f7)).fixedSize()
+            Text("Gate").font(.system(size: compact ? 14 : 16, weight: .semibold)).foregroundColor(Color.css(0xdfe8f7)).fixedSize()
             TextField("", text: model.binding("gate"), prompt: BriefingSapphire.prompt)
-                .font(.system(size: 29, weight: .heavy))
+                .font(.system(size: compact ? 23 : 29, weight: .heavy))
                 .foregroundColor(Color.css(0xf5d99a))
                 .autocorrectionDisabled(true)
                 .textInputAutocapitalization(.characters)
@@ -2152,7 +2093,7 @@ private struct BriefingFlightPanel: View {
                 .disabled(model.isReadOnly("gate"))
                 .accessibilityLabel("Gate")
         }
-        .padding(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 4))
+        .padding(EdgeInsets(top: 10, leading: compact ? 12 : 20, bottom: 10, trailing: 4))
         .frame(maxWidth: .infinity, minHeight: 58, maxHeight: .infinity, alignment: .leading)
         .overlay(alignment: .leading) {
             LinearGradient(stops: [.init(color: Color.css(0xc1e4ff, 0.03), location: 0), .init(color: Color.css(0xc1e4ff, 0.46), location: 0.22),
@@ -2170,7 +2111,7 @@ private struct BriefingFlightPanel: View {
                 .lineLimit(1)
                 .accessibilityHidden(true)
             TextField("", text: model.binding(field), prompt: BriefingSapphire.prompt)
-                .font(.system(size: 21, weight: .bold))
+                .font(.system(size: compact ? 18 : 21, weight: .bold))
                 .foregroundColor(.white)
                 .autocorrectionDisabled(true)
                 .textInputAutocapitalization(.never)
@@ -2179,8 +2120,8 @@ private struct BriefingFlightPanel: View {
                 .accessibilityLabel(label)
         }
         .padding(.vertical, 8)
-        .padding(.leading, 20)
-        .padding(.trailing, 8)
+        .padding(.leading, compact ? 12 : 20)
+        .padding(.trailing, compact ? 4 : 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(BriefingSapphire.Pane(invalid: model.invalid.contains(field)))
         .contentShape(Rectangle())
@@ -2368,12 +2309,13 @@ private struct BriefingSapphire: View {
 private struct BriefingBookingTable: View {
     @ObservedObject var model: BriefingModel
     var focus: FocusState<String?>.Binding
+    @Environment(\.channelCompact) private var compact
 
     var body: some View {
         let totals = BriefingFields.booking { model.value($0) }
         VStack(spacing: 8) {
             HStack(spacing: 8) {
-                Text("Cabin").frame(width: 48)
+                Text("Cabin").frame(width: compact ? 38 : 48)
                 Text("Config").frame(maxWidth: .infinity)
                 Text("PAX").frame(maxWidth: .infinity)
                 Text("INF").frame(maxWidth: .infinity)
@@ -2386,7 +2328,7 @@ private struct BriefingBookingTable: View {
                     Text(cabin)
                         .font(BriefingStyle.arial(18, bold: true))
                         .foregroundColor(Color.css(0x1d3c6a))
-                        .frame(width: 48, height: 38)
+                        .frame(width: compact ? 38 : 48, height: 38)
                         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.css(0xe3eefc)))
                     ForEach(["config", "booking", "infant"], id: \.self) { prefix in
                         BriefingInput(model: model, field: prefix + cabin, focus: focus, font: BriefingStyle.arial(18, bold: true),
@@ -2562,6 +2504,7 @@ private struct BriefingDutyRow: View {
     let field: String
     let kind: BriefingDutyKind
     @State private var adding = false
+    @Environment(\.channelCompact) private var compact
 
     var body: some View {
         content
@@ -2593,14 +2536,14 @@ private struct BriefingDutyRow: View {
             .padding(.vertical, 9)
             .padding(.horizontal, 4)
         case .counter:
-            BriefingSplit(minimum: 125, spacing: 8) {
+            BriefingSplit(minimum: compact ? 112 : 125, spacing: 8) {
                 counterEditors
                 cell
             }
             .padding(.vertical, 9)
             .padding(.horizontal, 4)
         case .gate(let index):
-            BriefingSplit(fixed: 118, spacing: 8) {
+            BriefingSplit(fixed: compact ? 104 : 118, spacing: 8) {
                 gateRole(index)
                 cell
             }
@@ -2908,44 +2851,10 @@ private struct BriefingFinishBar: View {
     }
 }
 
-// MARK: - Today's Team (the bar under the tabs and the sheet from the bottom)
+// MARK: - Today's Team (the sheet from the bottom)
 
 private extension BriefingModel {
     func toggleTeam() { withAnimation(.easeOut(duration: 0.25)) { rosterOpen.toggle() } }
-}
-
-/// Team (13), the first faces and an arrow: opens the sheet.
-private struct BriefingTeamBar: View {
-    @ObservedObject var model: BriefingModel
-
-    var body: some View {
-        Button { model.toggleTeam() } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "person.2.fill").font(.system(size: 17, weight: .semibold)).foregroundColor(BriefingStyle.accent)
-                Text("Team (\(model.people.count))").font(BriefingStyle.system(16, .bold)).foregroundColor(BriefingStyle.ink)
-                Spacer(minLength: 8)
-                HStack(spacing: -9) {
-                    ForEach(model.people.prefix(4)) { person in
-                        BriefingAvatar(person: person, size: 30).overlay(Circle().strokeBorder(Color.white, lineWidth: 1.5))
-                    }
-                }
-                Image(systemName: "chevron.down").font(.system(size: 13, weight: .bold)).foregroundColor(BriefingStyle.ink)
-                    .rotationEffect(.degrees(model.rosterOpen ? 180 : 0))
-                    .frame(width: 30, height: 30)
-                    .background(Circle().fill(Color.css(0xf0f4fb)))
-                    .overlay(Circle().strokeBorder(Color.css(0xdfe7f2)))
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 46)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white)
-                .shadow(color: Color.css(0x1d3c6a, 0.07), radius: 6, x: 0, y: 3))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(BriefingStyle.cardBorder))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Team, \(model.people.count) people")
-        .accessibilityValue(model.rosterOpen ? "Expanded" : "Collapsed")
-    }
 }
 
 /// The team in two columns with shifts. The page behind stays usable: tap a person and then an
