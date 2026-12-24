@@ -142,7 +142,7 @@ final class NativePushCenter: NSObject, ObservableObject {
         let center = UNUserNotificationCenter.current()
         var status = await center.notificationSettings().authorizationStatus
         if status == .notDetermined || status == .denied {
-            if await offer() {
+            if await offer(refused: status == .denied) {
                 guard status == .notDetermined else { openSettings(); return }
                 _ = try? await center.requestAuthorization(options: [.alert, .badge, .sound])
                 await refresh()
@@ -157,14 +157,14 @@ final class NativePushCenter: NSObject, ObservableObject {
     private static let askEvery: TimeInterval = 7 * 24 * 3600
 
     /// Shows the app's own page about notifications, at most once a week until the person signs
-    /// out. True when they chose to turn notifications on.
-    private func offer() async -> Bool {
+    /// out. True when they chose to go on. `refused`: iOS will not ask again, only Settings helps.
+    private func offer(refused: Bool) async -> Bool {
         if let last = UserDefaults.standard.object(forKey: Self.askedKey) as? Date,
            Date().timeIntervalSince(last) < Self.askEvery { return false }
         guard await readyToAsk() else { return false }
         // They may have been allowed in iPhone Settings while this waited.
         await refresh()
-        guard !isOn, let accepted = await WebNavigator.shared.askForNotifications() else { return false }
+        guard !isOn, let accepted = await WebNavigator.shared.askForNotifications(refused: refused) else { return false }
         markAsked()
         return accepted
     }
@@ -271,9 +271,12 @@ final class NativePushCenter: NSObject, ObservableObject {
     }
 }
 
-/// Asks whether to turn notifications on and says what they bring, before iOS's own question.
+/// Says what notifications bring, before iOS's own question. App Review wants that question to
+/// follow such a page always (guideline 5.1.1(iv)), so then Continue is the only way on. After a
+/// refusal iOS does not ask again: the page offers iPhone Settings, or Not Now.
 struct NotificationIntro: View {
-    /// True: turn them on. False: not now.
+    let refused: Bool
+    /// True: go on to iOS's question or Settings. False: not now.
     let choose: (Bool) -> Void
 
     var body: some View {
@@ -286,10 +289,12 @@ struct NotificationIntro: View {
                         .frame(width: 92, height: 92)
                         .background(Circle().fill(Color.css(0xdfe8f8)))
                         .accessibilityHidden(true)
-                    Text("Turn on notifications?")
+                    Text(refused ? "Turn on notifications?" : "MUFC notifications")
                         .font(.system(size: 25, weight: .bold)).foregroundColor(.css(0x172645))
                         .accessibilityAddTraits(.isHeader)
-                    Text("开启通知，及时收到：\nMUFC can let you know about:")
+                    Text(refused
+                         ? "MUFC 的通知是关闭的。在 iPhone 设置里打开「允许通知」，才能收到：\nNotifications are off. Turn on Allow Notifications in iPhone Settings to hear about:"
+                         : "MUFC 会通知你：\nMUFC can let you know about:")
                         .font(.system(size: 15)).foregroundColor(.css(0x4f6083))
                     VStack(alignment: .leading, spacing: 18) {
                         row("calendar", "Schedule announcements", "排班公告")
@@ -310,18 +315,20 @@ struct NotificationIntro: View {
             }
             VStack(spacing: 6) {
                 Button { choose(true) } label: {
-                    Text("Turn on notifications / 开启")
+                    Text(refused ? "Open Settings / 去设置" : "Continue / 继续")
                         .font(.system(size: 17, weight: .bold))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity, minHeight: 50)
                         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.css(0x214fac)))
                 }
-                Button { choose(false) } label: {
-                    Text("Not Now / 以后再说")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(.css(0x3a4f7a))
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .contentShape(Rectangle())
+                if refused {
+                    Button { choose(false) } label: {
+                        Text("Not Now / 以后再说")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(.css(0x3a4f7a))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
                 }
             }
             .buttonStyle(.plain)
@@ -350,19 +357,20 @@ struct NotificationIntro: View {
 }
 
 /// Shows `NotificationIntro` and reports the choice once the page is gone, so iOS's question
-/// does not come up while it is still closing. Swiping it away counts as Not Now.
+/// does not come up while it is still closing. After a refusal, swiping it away counts as Not Now.
 final class NotificationIntroController: UIHostingController<NotificationIntro> {
     private var accepted = false
     private var finish: ((Bool) -> Void)?
 
-    init(finish: @escaping (Bool) -> Void) {
+    init(refused: Bool, finish: @escaping (Bool) -> Void) {
         self.finish = finish
-        super.init(rootView: NotificationIntro { _ in })
-        rootView = NotificationIntro { [weak self] accepted in
+        super.init(rootView: NotificationIntro(refused: refused) { _ in })
+        rootView = NotificationIntro(refused: refused) { [weak self] accepted in
             self?.accepted = accepted
             self?.dismiss(animated: true)
         }
         overrideUserInterfaceStyle = .light
+        isModalInPresentation = !refused
     }
 
     @available(*, unavailable)

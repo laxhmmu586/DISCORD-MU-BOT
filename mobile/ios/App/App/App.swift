@@ -323,10 +323,10 @@ final class WebNavigator: ObservableObject {
     }
 
     /// Shows the page that offers notifications and waits for the choice; nil if it could not be shown.
-    func askForNotifications() async -> Bool? {
+    func askForNotifications(refused: Bool) async -> Bool? {
         guard let top = Self.topViewController() else { return nil }
         return await withCheckedContinuation { continuation in
-            let page = NotificationIntroController { continuation.resume(returning: $0) }
+            let page = NotificationIntroController(refused: refused) { continuation.resume(returning: $0) }
             top.present(page, animated: true)
             // UIKit refuses quietly when another screen is just opening or closing.
             if page.presentingViewController == nil { continuation.resume(returning: nil) }
