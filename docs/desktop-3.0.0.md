@@ -50,8 +50,9 @@ Every hotfix is applied to the bundled 3.0.0 web files, so `scripts/desktop-3.0.
 | 11 | `3.0.0-10-lbs-settings-button` | 2026-12-24 | 2027-03-27 | 2026-12-24, 20:22 UTC | LBS sidebar: the client's Settings button looks like Form / Refresh / Logout and is only its icon when the sidebar is folded (`cbs.html`). Includes sequence 10. |
 | 12 | `3.0.0-11-lbs-comment-width` | 2026-12-24 | 2027-03-27 | 2026-12-24, 20:24 UTC | LBS Case Activity: comments of one or two days fill the card; three or more days look as before (`cbs.html`). Includes sequence 11. |
 | 13 | `3.0.0-12-lbs-sidebar-avatar` | 2026-12-24 | 2027-03-27 | 2026-12-24, 20:31 UTC | LBS folded sidebar: the circle on top shows the signed-in person's profile photo (first letter of the name without one) and is centred (`cbs.html`). Includes sequence 12. |
+| 14 | `3.0.0-13-lbs-final-destination` | 2026-12-24 | 2027-03-27 | 2026-12-24, 23:15 UTC | LBS Current Stage: "Final Destination make Report" emails the passenger to file the report at the final destination, then closes the case (`cbs.html`). Needs the server with `type: final_destination`. Includes sequence 13. |
 
-Sequence 1 was only signed locally as a test and never uploaded; the next one is 14. New files are in `scripts/desktop-3.0.0/hotfix/`. Clients refuse a hotfix that contains a file named `desktop-*`, `flight-session.js` or `assets/firebase/*`, so `desktop-a1.css` cannot be changed by one: style changes go in a new file that the page loads.
+Sequence 1 was only signed locally as a test and never uploaded; the next one is 15. New files are in `scripts/desktop-3.0.0/hotfix/`. Clients refuse a hotfix that contains a file named `desktop-*`, `flight-session.js` or `assets/firebase/*`, so `desktop-a1.css` cannot be changed by one: style changes go in a new file that the page loads.
 
 Next hotfix: extract the installed 3.0.0 `resources/app.asar`, add the edit to `hotfix.cjs` and give it a new `ID`, then
 
