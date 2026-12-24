@@ -76,7 +76,6 @@ private enum BriefingStyle {
     static let inputText = Color.css(0x14233d)
     static let cardBorder = Color.css(0xe3eaf5)
     static let rowLine = Color.css(0xedf1f7)
-    static let navy = Color.css(0x0f2a5a)
     static let red = Color.css(0xd43c3c)
     static let invalid = Color.css(0xdf3545)
     static let yellow = Color.css(0xfff9d8)
@@ -201,12 +200,13 @@ private enum BriefingFields {
         return String(format: "%02d%02dL", time / 60, time % 60)
     }
 
-    static func booking(_ value: (String) -> String) -> (pax: Int, infants: Int, plf: String) {
+    static func booking(_ value: (String) -> String) -> (pax: Int, infants: Int, plf: String, share: Double) {
         func sum(_ prefix: String) -> Int {
             ["F", "J", "Y"].reduce(0) { $0 + (Int(Double(value(prefix + $1).trimmingCharacters(in: .whitespaces)) ?? 0)) }
         }
         let pax = sum("booking"), infants = sum("infant")
-        return (pax, infants, "\(Int((Double(pax) / 313 * 100).rounded()))%")
+        let share = Double(pax) / 313
+        return (pax, infants, "\(Int((share * 100).rounded()))%", share)
     }
 
     /// 24 HR Transit, 240 Last Day, 21 YRS OLD (timeChecks in briefing-fields.js).
@@ -1990,13 +1990,11 @@ private struct BriefingTwoColumns: Layout {
     var first: CGFloat = 1
     var second: CGFloat = 1
     var spacing: CGFloat = 10
-    /// The first cell also covers the gap (the flight banner's margin-right: -10px).
-    var joined = false
 
     private func widths(_ total: CGFloat) -> (CGFloat, CGFloat) {
         let room = max(0, total - spacing)
         let a = room * first / (first + second)
-        return joined ? (a + spacing, room - a) : (a, room - a)
+        return (a, room - a)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -2012,7 +2010,7 @@ private struct BriefingTwoColumns: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let (a, b) = widths(bounds.width)
         for (index, view) in subviews.prefix(2).enumerated() {
-            let x = index == 0 ? bounds.minX : bounds.minX + a + (joined ? 0 : spacing)
+            let x = index == 0 ? bounds.minX : bounds.minX + a + spacing
             view.place(at: CGPoint(x: x, y: bounds.minY), proposal: ProposedViewSize(width: index == 0 ? a : b, height: bounds.height))
         }
     }
@@ -2117,31 +2115,35 @@ private struct BriefingFlightPanel: View {
         }
     }
 
-    // .flight-information: navy banner (flight + gate), then two small cards per row.
+    /// Sapphire glass card: flight and gate, then four panes.
     private var flightInformation: some View {
         let departure = model.direction == "departure"
-        return VStack(spacing: 10) {
-            BriefingTwoColumns(first: 1.27, second: 1, spacing: 10, joined: true) {
+        return VStack(spacing: 7) {
+            BriefingTwoColumns(first: 1.27, second: 1, spacing: 0) {
                 flightCell
                 gateCell
             }
-            BriefingTwoColumns(first: 1.27, second: 1, spacing: 10) {
-                fieldCard(departure ? "boardingTime" : "sta", departure ? "Boarding Time" : "STA")
-                fieldCard(departure ? "etd" : "eta", departure ? "ETD" : "ETA")
+            .padding(.horizontal, 4)
+            BriefingTwoColumns(spacing: 7) {
+                pane(departure ? "boardingTime" : "sta", departure ? "Boarding" : "STA")
+                pane(departure ? "etd" : "eta", departure ? "ETD" : "ETA")
             }
-            BriefingTwoColumns(first: 1.27, second: 1, spacing: 10) {
-                fieldCard("registration", "A/C Registration")
-                fieldCard("aircraftType", "A/C Type")
+            BriefingTwoColumns(spacing: 7) {
+                pane("registration", "A/C Registration")
+                pane("aircraftType", "A/C Type")
             }
         }
-        .briefingCard(padding: EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
+        .padding(EdgeInsets(top: 8, leading: 14, bottom: 14, trailing: 14))
+        .background(BriefingSapphire())
+        .tint(.white)
     }
 
     private var flightCell: some View {
         HStack(spacing: 10) {
-            Text("✈").font(.system(size: 24)).foregroundColor(.white)
+            Image(systemName: "airplane").font(.system(size: 22, weight: .bold)).foregroundColor(.white)
+                .accessibilityHidden(true)
             TextField("", text: $model.flightDraft)
-                .font(.system(size: 28, weight: .heavy))
+                .font(.system(size: 29, weight: .heavy))
                 .foregroundColor(.white)
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled(true)
@@ -2150,54 +2152,55 @@ private struct BriefingFlightPanel: View {
                 .onSubmit { model.submitFlight() }
                 .accessibilityLabel("Flight Number")
         }
-        .padding(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 20))
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(BriefingCorners(topLeft: 16, bottomLeft: 16).fill(BriefingStyle.navy))
+        .padding(EdgeInsets(top: 10, leading: 8, bottom: 10, trailing: 8))
+        .frame(maxWidth: .infinity, minHeight: 58, maxHeight: .infinity, alignment: .leading)
     }
 
     private var gateCell: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             Text("Gate").font(.system(size: 16, weight: .semibold)).foregroundColor(Color.css(0xdfe8f7)).fixedSize()
-            TextField("—", text: model.binding("gate"))
-                .font(.system(size: 28, weight: .heavy))
-                .foregroundColor(Color.css(0xf5d38a))
+            TextField("", text: model.binding("gate"), prompt: BriefingSapphire.prompt)
+                .font(.system(size: 29, weight: .heavy))
+                .foregroundColor(Color.css(0xf5d99a))
                 .autocorrectionDisabled(true)
                 .textInputAutocapitalization(.characters)
                 .focused(focus, equals: "gate")
                 .disabled(model.isReadOnly("gate"))
-                .frame(maxWidth: 118)
+                .accessibilityLabel("Gate")
         }
-        .padding(EdgeInsets(top: 14, leading: 20, bottom: 14, trailing: 16))
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(
-            ZStack {
-                LinearGradient(colors: [BriefingStyle.navy, Color.css(0x2560bd)], startPoint: .leading, endPoint: .trailing)
-                RadialGradient(colors: [Color.css(0x3b9bff, 0.85), Color.css(0x3b9bff, 0)], center: UnitPoint(x: 0.96, y: 1.04),
-                               startRadius: 0, endRadius: 120)
-                    .scaleEffect(x: 1, y: 0.2, anchor: UnitPoint(x: 0.96, y: 1.04))
-            }
-            .clipShape(BriefingCorners(topRight: 16, bottomRight: 16))
-        )
+        .padding(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 4))
+        .frame(maxWidth: .infinity, minHeight: 58, maxHeight: .infinity, alignment: .leading)
         .overlay(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 1).fill(Color.white.opacity(0.45)).frame(width: 1.5, height: 26)
+            LinearGradient(stops: [.init(color: Color.css(0xc1e4ff, 0.03), location: 0), .init(color: Color.css(0xc1e4ff, 0.46), location: 0.22),
+                                   .init(color: Color.css(0xc1e4ff, 0.4), location: 0.8), .init(color: Color.css(0xc1e4ff, 0.03), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(width: 1.5, height: 34)
         }
     }
 
-    private func fieldCard(_ field: String, _ label: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+    private func pane(_ field: String, _ label: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
             Text(label)
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(Color.css(0x33425c))
+                .foregroundColor(Color.css(0xdfe8f7))
                 .lineLimit(1)
-            BriefingInput(model: model, field: field, focus: focus, font: .system(size: 19, weight: .bold),
-                          alignment: .trailing, height: 30, padding: EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 12))
+                .accessibilityHidden(true)
+            TextField("", text: model.binding(field), prompt: BriefingSapphire.prompt)
+                .font(.system(size: 21, weight: .bold))
+                .foregroundColor(.white)
+                .autocorrectionDisabled(true)
+                .textInputAutocapitalization(.never)
+                .focused(focus, equals: field)
+                .disabled(model.isReadOnly(field))
+                .accessibilityLabel(label)
         }
-        .padding(.vertical, 10)
-        .padding(.horizontal, 12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white)
-            .shadow(color: Color.css(0x1d3c6a, 0.06), radius: 5, x: 0, y: 2))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(BriefingStyle.cardBorder))
+        .padding(.vertical, 8)
+        .padding(.leading, 20)
+        .padding(.trailing, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(BriefingSapphire.Pane(invalid: model.invalid.contains(field)))
+        .contentShape(Rectangle())
+        .onTapGesture { if !model.isReadOnly(field) { focus.wrappedValue = field } }
     }
 
     // .briefing-info: Passenger Information (Arrival) or PAX Booking (Departure).
@@ -2333,7 +2336,51 @@ private struct BriefingFlightPanel: View {
     }
 }
 
-/// .booking-table (PAX Booking): F / J / Y rows, TTL PAX and PLF.
+/// The flight card's sapphire glass background (colours and stops from the design's SVG, 560 x 310).
+private struct BriefingSapphire: View {
+    static let prompt = Text("—").foregroundColor(Color.white.opacity(0.5))
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        ZStack {
+            LinearGradient(stops: Self.stops([(0x07336b, 1, 0), (0x102d54, 1, 0.42), (0x154c93, 1, 0.72), (0x216fc0, 1, 1)]),
+                           startPoint: .bottomLeading, endPoint: .topTrailing)
+            EllipticalGradient(stops: Self.stops([(0x061c3c, 0.4, 0), (0x102d54, 0.18, 0.7), (0x112e56, 0, 1)]),
+                               center: UnitPoint(x: 0.17, y: 0.49), startRadiusFraction: 0, endRadiusFraction: 0.73)
+            EllipticalGradient(stops: Self.stops([(0x35b4ff, 0.85, 0), (0x277ce0, 0.48, 0.28), (0x1777c9, 0.08, 0.72), (0x176bc0, 0, 1)]),
+                               center: .bottomTrailing, startRadiusFraction: 0, endRadiusFraction: 0.8)
+                .scaleEffect(x: 1, y: 0.76, anchor: .bottom)
+            LinearGradient(stops: Self.stops([(0x75c8ff, 0.45, 0), (0x429deb, 0.12, 0.12), (0x255b96, 0, 0.42), (0x0a294d, 0.11, 1)]),
+                           startPoint: .top, endPoint: .bottom)
+        }
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(LinearGradient(stops: Self.stops([(0xd2eeff, 0.64, 0), (0x92c0ee, 0.24, 0.24), (0xbfe2ff, 0.09, 0.68), (0xa1dcff, 0.42, 1)]),
+                                                   startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.3))
+        .background(shape.fill(Color.css(0x102d54)).shadow(color: Color.css(0x0f2a5a, 0.22), radius: 9, x: 0, y: 5))
+        .accessibilityHidden(true)
+    }
+
+    private static func stops(_ list: [(UInt32, Double, CGFloat)]) -> [Gradient.Stop] {
+        list.map { Gradient.Stop(color: Color.css($0.0, $0.1), location: $0.2) }
+    }
+
+    /// One glass pane.
+    struct Pane: View {
+        let invalid: Bool
+
+        var body: some View {
+            let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+            let edge = LinearGradient(stops: BriefingSapphire.stops([(0xa6d5ff, 0.37, 0), (0x8cbcf2, 0.22, 0.25), (0xd9eeff, 0.1, 0.75), (0x91c8ff, 0.24, 1)]),
+                                      startPoint: .top, endPoint: .bottom)
+            shape.fill(LinearGradient(stops: BriefingSapphire.stops([(0x80b3dc, 0.27, 0), (0x79a6d7, 0.18, 0.42), (0x659ce2, 0.16, 0.81), (0x81c3ff, 0.24, 1)]),
+                                      startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay(shape.strokeBorder(edge, lineWidth: 1.3))
+                .overlay(shape.strokeBorder(invalid ? Color.css(0xff8a94) : Color.clear, lineWidth: 2))
+        }
+    }
+}
+
+/// .booking-table (PAX Booking): F / J / Y rows, TTL PAX and the load factor ring.
 private struct BriefingBookingTable: View {
     @ObservedObject var model: BriefingModel
     var focus: FocusState<String?>.Binding
@@ -2366,21 +2413,47 @@ private struct BriefingBookingTable: View {
                 .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.css(0xfbfcff)))
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.css(0xe8eef7)))
             }
-            total("TTL PAX", "\(totals.pax) + \(totals.infants)")
-            total("PLF", totals.plf.isEmpty ? "—" : totals.plf)
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("TTL PAX").font(.system(size: 13, weight: .semibold))
+                    Text("\(totals.pax) + \(totals.infants)")
+                        .font(.system(size: 23, weight: .heavy))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+                .foregroundColor(BriefingStyle.ink)
+                .accessibilityElement(children: .combine)
+                .padding(.leading, 14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Rectangle().fill(Color.css(0xb4c2d8)).frame(width: 1, height: 40)
+                loadRing(totals.plf, share: totals.share)
+                    .padding(.leading, 28)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.vertical, 8)
         }
         .padding(.top, 8)
     }
 
-    private func total(_ label: String, _ value: String) -> some View {
-        HStack {
-            Text(label).font(BriefingStyle.arial(14))
-            Spacer()
-            Text(value).font(BriefingStyle.arial(14, bold: true))
+    /// Passengers as a share of the seats.
+    private func loadRing(_ text: String, share: Double) -> some View {
+        ZStack {
+            Circle().stroke(Color.css(0xe3ebf7), lineWidth: 8)
+            Circle().trim(from: 0, to: min(1, max(0, share)))
+                .stroke(LinearGradient(colors: [Color.css(0x4fa6fa), Color.css(0x1f6fe5)], startPoint: .leading, endPoint: .trailing),
+                        style: StrokeStyle(lineWidth: 8))
+                .rotationEffect(.degrees(-90))
+            Text(text)
+                .font(.system(size: 16, weight: .heavy))
+                .foregroundColor(BriefingStyle.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, 10)
         }
-        .foregroundColor(BriefingStyle.ink)
-        .padding(.vertical, 8)
-        .padding(.horizontal, 4)
+        .padding(4)
+        .frame(width: 70, height: 70)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Load factor \(text)")
     }
 }
 
