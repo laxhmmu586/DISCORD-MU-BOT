@@ -796,6 +796,7 @@ final class NativeFlightsModel: ObservableObject {
 struct NativeFlightsView: View {
     @ObservedObject var nav: WebNavigator
     @StateObject private var model = NativeFlightsModel()
+    @State private var syFlight: NativeFlightsModel.Flight?
 
     /// The same background the app gives the web Flights page (embedded in AppStyle.css).
     private static let background: UIImage? = {
@@ -873,6 +874,7 @@ struct NativeFlightsView: View {
         .environment(\.colorScheme, .dark)
         .onAppear { model.start() }
         .onDisappear { model.stop() }
+        .sheet(item: $syFlight) { flight in FlightSYView(flight: flight) }
     }
 
     private func welcome(width: CGFloat) -> some View {
@@ -982,7 +984,27 @@ struct NativeFlightsView: View {
         )
         .overlay(shape.strokeBorder(glassBorder))
         .overlay(shape.inset(by: 0.5).trim(from: 0, to: 1).stroke(LinearGradient(colors: [Self.hex(0xf0f7ff, Self.a(0x66)), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.08)), lineWidth: 1))
+        .overlay(alignment: .topTrailing) { syButton(flight).padding(.top, 10).padding(.trailing, 14) }
         .shadow(color: .black.opacity(0.35), radius: 14, y: 10)
+    }
+
+    /// Opens today's newest SY of this flight.
+    private func syButton(_ flight: NativeFlightsModel.Flight) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
+        return Button { syFlight = flight } label: {
+            Text("SY")
+                .font(.system(size: 14, weight: .bold))
+                .tracking(0.8)
+                .foregroundColor(.white)
+                .frame(width: 44, height: 32)
+                .background(shape.fill(LinearGradient(colors: [Self.hex(0x70c6ff, 0.42), Self.hex(0x0a2443, 0.85)], startPoint: .top, endPoint: .bottom)))
+                .overlay(shape.strokeBorder(Self.hex(0xa4e7ff, 0.85)))
+                .shadow(color: Self.hex(0x1699ff, 0.4), radius: 5)
+                .padding(6)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(flight.flightNo) latest SY")
     }
 
     private func briefingTask(_ task: NativeFlightsModel.QuickTask) -> some View {
@@ -1067,6 +1089,170 @@ struct NativeFlightsView: View {
                 .accessibilityLabel(service.title)
             }
         }
+    }
+}
+
+/// The newest SY of a flight (GET /flight-sy), read again every 15 s while it is open.
+private struct FlightSYView: View {
+    let flight: NativeFlightsModel.Flight
+    @Environment(\.dismiss) private var dismiss
+    @State private var sy: [String: Any]?
+    @State private var loaded = false
+    @State private var message: String?
+
+    private func value(_ key: String) -> String { sy?[key] as? String ?? "" }
+    private func shown(_ key: String) -> String { value(key).isEmpty ? "–" : value(key) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text("SY \(flight.flightNo)")
+                            .font(.system(size: 22, weight: .bold))
+                            .foregroundColor(.white)
+                        if !value("status").isEmpty {
+                            Text(value("status"))
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 8).padding(.vertical, 3)
+                                .background(Capsule().fill(Color.css(0x1d6fc4)))
+                        }
+                    }
+                    Text(flight.flightDate)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(.css(0x8fe9ff))
+                    if !value("updated").isEmpty {
+                        Text("Updated \(value("updated"))")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundColor(.white.opacity(0.75))
+                    }
+                }
+                Spacer()
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(width: 36, height: 36)
+                        .background(Circle().fill(Color.white.opacity(0.13)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close")
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 22)
+            .padding(.bottom, 14)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let message = message {
+                        Text(message)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(.css(0xffb4b4))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if sy != nil {
+                        details
+                    } else if !loaded {
+                        ProgressView().tint(.white).frame(maxWidth: .infinity).padding(.vertical, 40)
+                    } else if message == nil {
+                        Text("No SY for this flight yet today.")
+                            .font(.system(size: 15))
+                            .foregroundColor(.white.opacity(0.75))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 18)
+                .padding(.bottom, 30)
+            }
+            .pullToRefresh { await load(refresh: true) }
+        }
+        .background(LinearGradient(colors: [.css(0x0b2438), .css(0x020b18)], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .task {
+            while !Task.isCancelled {
+                await load(refresh: false)
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+            }
+        }
+    }
+
+    @ViewBuilder private var details: some View {
+        card("RK") { mono(shown("rk"), size: 14) }
+        HStack(alignment: .top, spacing: 12) {
+            card("RESERVATION") { mono(shown("reservation")); mono(shown("reservationTicketed")) }
+            card("CHECK-IN") { mono(shown("checkedIn")); mono(shown("checkedInTicketed")) }
+        }
+        card("BAGS") {
+            mono(shown("bags"))
+            if let pieces = sy?["bagPieces"] as? Int, let weight = sy?["bagWeightKg"] as? Int {
+                Text("\(pieces) pcs · \(weight) KG")
+                    .font(.system(size: 13))
+                    .foregroundColor(.white.opacity(0.75))
+            }
+        }
+        card("FLIGHT") {
+            row("Aircraft", [value("aircraftType"), value("aircraftRegistration")].filter { !$0.isEmpty }.joined(separator: " / "))
+            row("Gate", value("gate"))
+            row("BDT / SD / ED", [shown("bdt"), shown("sd"), shown("ed")].joined(separator: " / "))
+        }
+        card("SPECIAL") {
+            row("WCH", value("wch"))
+            row("INF", value("inf"))
+            row("CHD", value("chd"))
+            if !value("um").isEmpty { row("UM", value("um")) }
+        }
+    }
+
+    private func card<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .tracking(1.2)
+                .foregroundColor(.css(0x8fe9ff))
+            content()
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.07)))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.12)))
+    }
+
+    private func mono(_ text: String, size: CGFloat = 16) -> some View {
+        Text(text)
+            .font(.system(size: size, weight: .semibold, design: .monospaced))
+            .foregroundColor(.white)
+            .minimumScaleFactor(0.7)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+    }
+
+    private func row(_ label: String, _ text: String) -> some View {
+        HStack {
+            Text(label).foregroundColor(.white.opacity(0.7))
+            Spacer()
+            Text(text.isEmpty ? "–" : text).fontWeight(.semibold).foregroundColor(.white)
+        }
+        .font(.system(size: 14))
+    }
+
+    private func load(refresh: Bool) async {
+        do {
+            let response = try await NativeAPI.request("/flight-sy?flightNo=\(flight.flightNo)&flightDate=\(flight.flightDate)" + (refresh ? "&refresh=1" : ""))
+                .check("Unable to load SY.")
+            sy = response.object["sy"] as? [String: Any]
+            message = nil
+        } catch NativeAPI.Failure.signedOut {
+            dismiss()
+            WebNavigator.shared.nativeSignedOutLocally()
+            return
+        } catch {
+            // Closing the sheet cancels the request; that is not a failure to show.
+            if Task.isCancelled { return }
+            message = error.localizedDescription
+        }
+        loaded = true
     }
 }
 
