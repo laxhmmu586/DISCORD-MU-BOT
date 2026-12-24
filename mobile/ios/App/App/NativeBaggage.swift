@@ -269,7 +269,6 @@ private final class BaggageModel: ObservableObject {
     @Published var rushStatus = ""
     @Published var rushStatusTone = 0 // 0 plain, 1 warn, 2 fail
     @Published var rushSaving = false
-    @Published var rushScroll = 0
 
     private var started = false
 
@@ -588,7 +587,6 @@ private final class BaggageModel: ObservableObject {
         guard !rushSaving else { return }
         if open, rushFlights.isEmpty { resetRushFlights() }
         rushOpen = open
-        if open { rushScroll += 1 }
     }
 
     func addRushFlight() {
@@ -677,6 +675,8 @@ private enum BagStyle {
     static let muted = Color.css(0x9eb2d1)
     static let label = Color.css(0xb5c5df)
     static let white = Color.css(0xeff5ff)
+    /// The chosen part and the main button.
+    static let active = LinearGradient(colors: [.css(0x1668c4), .css(0x0b3f8c)], startPoint: .top, endPoint: .bottom)
 
     /// mufc-svc inputs and selects inside the card.
     static func inputBox(radius: CGFloat = 16) -> some View {
@@ -821,29 +821,25 @@ struct NativeBaggageView: View {
                         .clipped()
                         .ignoresSafeArea()
                 }
-                ScrollViewReader { reader in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 0) {
-                            header
-                            VStack(alignment: .leading, spacing: 0) {
-                                intro
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        header
+                        VStack(alignment: .leading, spacing: 18) {
+                            intro
+                            sections
+                            if model.rushOpen {
+                                rushPanel
+                            } else {
                                 searchCard
-                                if model.rushOpen {
-                                    rushPanel
-                                        .padding(.top, 24)
-                                        .id("rush")
-                                }
+                                output
                             }
-                            .padding(.horizontal, 18)
-                            .padding(.top, 23)
-                            .padding(.bottom, 110)
                         }
-                    }
-                    .scrollDismissesKeyboard(.interactively)
-                    .onChange(of: model.rushScroll) { _ in
-                        DispatchQueue.main.async { withAnimation { reader.scrollTo("rush", anchor: .top) } }
+                        .padding(.horizontal, 18)
+                        .padding(.top, 14)
+                        .padding(.bottom, 110)
                     }
                 }
+                .scrollDismissesKeyboard(.interactively)
                 if menuOpen { accountMenu }
                 if let picker = picker { pickerSheet(picker) }
             }
@@ -873,7 +869,7 @@ struct NativeBaggageView: View {
                         .font(bagArial(13))
                         .lineLimit(1)
                         .truncationMode(.tail)
-                    Text("⌄").font(bagArial(13))
+                    Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold))
                 }
                 .foregroundColor(.css(0xf3f7ff))
                 .frame(height: 44)
@@ -951,75 +947,67 @@ struct NativeBaggageView: View {
         .overlay(Rectangle().fill(Color.css(0x72889d, bagAlpha(0x44))).frame(height: 1), alignment: .top)
     }
 
-    // MARK: Intro (.report-intro + .baggage-intro-row)
+    // MARK: Title and the two parts of the page
 
     private var intro: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 10) {
             Button { nav.load(path: "/flights.html") } label: {
-                Text("← Flight services")
-                    .font(bagArial(12))
-                    .foregroundColor(.css(0xb9c8de))
+                HStack(spacing: 7) {
+                    Image(systemName: "arrow.left").font(.system(size: 13, weight: .medium))
+                    Text("Flight services").font(.system(size: 14))
+                }
+                .foregroundColor(.css(0xdbe7f7))
+                .frame(minHeight: 32)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .padding(.bottom, 20)
-            Text("BAGGAGE SERVICES")
-                .font(bagArial(10))
-                .tracking(2.5)
-                .foregroundColor(.css(0x94abc9))
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 0) {
-                    NativeTitle(nav: nav) {
-                        Text("Baggage")
-                            .font(bagArial(27, bold: true))
-                            .tracking(-1)
-                            .foregroundColor(.css(0xeff5ff))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .padding(.top, 10)
-                    .padding(.bottom, 12)
-                    Text("Format must be MU123456.")
-                        .font(bagArial(12))
-                        .lineSpacing(7.2 - 4)
-                        .foregroundColor(.css(0x9eb0cd))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                rushLaunch
+            NativeTitle(nav: nav) {
+                Text("Baggage")
+                    .font(.system(size: 30, weight: .bold))
+                    .foregroundColor(.css(0xf5f9ff))
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .padding(.bottom, 27)
     }
 
-    private var rushLaunch: some View {
-        let shape = RoundedRectangle(cornerRadius: 21, style: .continuous)
-        return Button { model.toggleRush(!model.rushOpen) } label: {
-            VStack(spacing: 10) {
-                BagIcon()
-                    .stroke(Color.white, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
-                    .frame(width: 26, height: 26)
-                    .shadow(color: .css(0xd3ecff, bagAlpha(0x80)), radius: 4)
-                Text("Departure Rush Bag")
-                    .font(bagArial(12))
-                    .foregroundColor(.white)
-                    .lineLimit(1)
-                    .fixedSize()
+    private var sections: some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return HStack(spacing: 0) {
+            sectionButton("Bag Tag Search", selected: !model.rushOpen) {
+                Image(systemName: "tag").font(.system(size: 19, weight: .medium)).scaleEffect(x: -1, y: 1)
+            } action: { model.toggleRush(false) }
+            sectionButton("Departure Rush Bag", selected: model.rushOpen) {
+                BagIcon().stroke(Color.white, style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round)).frame(width: 23, height: 23)
+            } action: { model.toggleRush(true) }
+        }
+        .background(shape.fill(Color.css(0x0a2540, 0.6)))
+        .overlay(shape.strokeBorder(Color.css(0x9fc6ff, 0.28), lineWidth: 1).allowsHitTesting(false))
+        .disabled(model.rushSaving)
+    }
+
+    private func sectionButton<Icon: View>(_ title: String, selected: Bool, @ViewBuilder icon: () -> Icon, action: @escaping () -> Void) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return Button {
+            searchFocused = false
+            withAnimation(.easeOut(duration: 0.18)) { action() }
+        } label: {
+            HStack(spacing: 7) {
+                icon()
+                Text(title).font(.system(size: 14, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 13)
-            .frame(minHeight: 90)
-            .background(shape.fill(LinearGradient(colors: [.css(0x13253a, bagAlpha(0x75)), .css(0x030a16, bagAlpha(0xa6)), .css(0x162d45, bagAlpha(0x59))],
-                                                  startPoint: UnitPoint(x: 0.2, y: 0), endPoint: UnitPoint(x: 0.8, y: 1))))
-            .background(shape.fill(.ultraThinMaterial))
-            .overlay(shape.fill(LinearGradient(colors: [.css(0xe2f0ff, bagAlpha(0x14)), .clear], startPoint: .topLeading, endPoint: .center)))
-            .overlay(shape.strokeBorder(Color.css(0xa8c6e4, bagAlpha(0x4d)), lineWidth: 1))
-            .shadow(color: .black.opacity(0.4), radius: 12, y: 12)
+            .foregroundColor(.white)
+            .padding(.horizontal, 9)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background(shape.fill(BagStyle.active).opacity(selected ? 1 : 0))
+            .overlay(shape.strokeBorder(Color.css(0x6fc0ff), lineWidth: 1.2).opacity(selected ? 1 : 0))
+            .shadow(color: .css(0x3d9bff, selected ? 0.45 : 0), radius: 7)
             .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .disabled(model.rushSaving)
-        .accessibilityAddTraits(model.rushOpen ? .isSelected : [])
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    // MARK: 01 · Bag Tag Search (.report-page.test-page)
+    // MARK: Bag Tag Search
 
     private func glassCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
@@ -1035,40 +1023,72 @@ struct NativeBaggageView: View {
 
     private var searchCard: some View {
         glassCard {
-            Text("01 · Bag Tag Search")
-                .font(bagArial(20, bold: true))
-                .foregroundColor(.white)
-                .lineSpacing(8)
-                .padding(.bottom, 18)
-            VStack(alignment: .leading, spacing: 10) {
-                fieldLabel("Bag tag number")
-                    .padding(.bottom, -3)
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text("BAG TAG NUMBER").font(.system(size: 12, weight: .semibold)).tracking(1.2).foregroundColor(.css(0xe3edfb))
+                    Spacer(minLength: 8)
+                    Text("Format: MU123456").font(.system(size: 13)).foregroundColor(.css(0xb9c8de))
+                }
+                .lineLimit(1)
                 TextField("MU123456", text: Binding(get: { model.search }, set: { model.setSearch($0) }))
-                    .font(bagArial(20, bold: true))
+                    .font(.system(size: 19, weight: .medium))
                     .foregroundColor(.css(0xf2f6ff))
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
                     .submitLabel(.search)
                     .focused($searchFocused)
                     .onSubmit { model.runSearch() }
-                    .padding(.horizontal, 13)
-                    .frame(height: 56)
+                    .padding(.horizontal, 16)
+                    .frame(height: 52)
                     .background(BagStyle.inputBox())
                     .accessibilityLabel("Bag tag number")
-                HStack(spacing: 10) {
-                    BagGlowButton(title: "Search", height: 56, disabled: model.searching) {
-                        searchFocused = false
-                        model.runSearch()
-                    }
-                    BagGlowButton(title: "Notag", height: 56) {
-                        searchFocused = false
-                        model.openNoTag()
-                    }
+                HStack(spacing: 14) {
+                    searchButton("Search", main: true) { model.runSearch() }
+                        .disabled(model.searching)
+                        .opacity(model.searching ? 0.55 : 1)
+                    searchButton("Notag", main: false) { model.openNoTag() }
+                        .frame(width: 122)
                 }
             }
-            .padding(.top, 34)
-            .padding(.bottom, 22)
-            output
+        }
+    }
+
+    private func searchButton(_ title: String, main: Bool, action: @escaping () -> Void) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return Button {
+            searchFocused = false
+            action()
+        } label: {
+            Text(title)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(shape.fill(BagStyle.active).opacity(main ? 1 : 0))
+                .overlay(shape.strokeBorder(main ? Color.css(0x6fc0ff) : Color.css(0x9cc8ea, 0.7), lineWidth: 1.2))
+                .shadow(color: .css(0x3d9bff, main ? 0.45 : 0), radius: 7)
+                .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Where the result comes: nothing searched yet, searching, or why there is none.
+    private func notice(_ text: String, symbol: String) -> some View {
+        glassCard {
+            VStack(spacing: 14) {
+                if model.searching {
+                    ProgressView().tint(.white).frame(height: 32)
+                } else {
+                    Image(systemName: symbol).font(.system(size: 30, weight: .light)).foregroundColor(.css(0xc9d9ee)).frame(height: 32)
+                }
+                Text(text)
+                    .font(.system(size: 15))
+                    .foregroundColor(.css(0xc3d2e8))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .accessibilityElement(children: .combine)
         }
     }
 
@@ -1091,11 +1111,11 @@ struct NativeBaggageView: View {
     @ViewBuilder private var output: some View {
         switch model.output {
         case .hint:
-            muted("Enter a bag tag number to search").padding(.top, -8)
+            notice("No search yet.", symbol: "magnifyingglass")
         case .muted(let text):
-            muted(text)
+            notice(text, symbol: "magnifyingglass")
         case .failure(let text):
-            muted(text)
+            notice(text, symbol: "exclamationmark.circle")
         case let .record(record, mode, message):
             recordCard(record, mode: mode, message: message)
         case .choice(let tag):
@@ -1922,31 +1942,8 @@ struct NativeBaggageView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func pillButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(bagArial(16, bold: true))
-                .foregroundColor(BagStyle.white)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 12)
-                .background(Capsule().fill(Color.css(0x1a2d4c)))
-                .overlay(Capsule().strokeBorder(Color.css(0x6685b1, bagAlpha(0x66)), lineWidth: 1))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .disabled(model.rushSaving)
-        .opacity(model.rushSaving ? 0.55 : 1)
-    }
-
     private var rushPanel: some View {
         glassCard {
-            HStack(spacing: 16) {
-                Text("Rush Bag")
-                    .font(bagArial(27, bold: true))
-                    .foregroundColor(.white)
-                Spacer(minLength: 0)
-                pillButton("Close") { model.toggleRush(false) }
-            }
             VStack(alignment: .leading, spacing: 16) {
                 rushInput("WorldTracer File Number (Optional)", $model.rushWorldTracer, placeholder: "Can be added later")
                 rushInput("Original Tag Number", $model.rushOriginal, tag: true)
@@ -1962,7 +1959,6 @@ struct NativeBaggageView: View {
                 BagGlowButton(title: "Create Case", size: 16, bold: true, disabled: model.rushSaving) { model.submitRush() }
                     .fixedSize(horizontal: true, vertical: false)
             }
-            .padding(.top, 24)
         }
     }
 
