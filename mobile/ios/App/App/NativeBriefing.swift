@@ -200,13 +200,14 @@ private enum BriefingFields {
         return String(format: "%02d%02dL", time / 60, time % 60)
     }
 
-    static func booking(_ value: (String) -> String) -> (pax: Int, infants: Int, plf: String, share: Double) {
-        func sum(_ prefix: String) -> Int {
-            ["F", "J", "Y"].reduce(0) { $0 + (Int(Double(value(prefix + $1).trimmingCharacters(in: .whitespaces)) ?? 0)) }
+    /// `shares`: F, J and Y passengers, each as a part of all 313 seats.
+    static func booking(_ value: (String) -> String) -> (pax: Int, infants: Int, shares: [Double]) {
+        func number(_ field: String) -> Int {
+            Int(Double(value(field).trimmingCharacters(in: .whitespaces)) ?? 0)
         }
-        let pax = sum("booking"), infants = sum("infant")
-        let share = Double(pax) / 313
-        return (pax, infants, "\(Int((share * 100).rounded()))%", share)
+        let cabins = ["F", "J", "Y"]
+        let pax = cabins.map { number("booking" + $0) }
+        return (pax.reduce(0, +), cabins.reduce(0) { $0 + number("infant" + $1) }, pax.map { Double($0) / 313 })
     }
 
     /// 24 HR Transit, 240 Last Day, 21 YRS OLD (timeChecks in briefing-fields.js).
@@ -2426,7 +2427,7 @@ private struct BriefingBookingTable: View {
                 .padding(.leading, 14)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Rectangle().fill(Color.css(0xb4c2d8)).frame(width: 1, height: 40)
-                BriefingLoadRing(text: totals.plf, share: totals.share)
+                BriefingLoadRing(shares: totals.shares)
                     .padding(.leading, 28)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -2436,44 +2437,61 @@ private struct BriefingBookingTable: View {
     }
 }
 
-/// Passengers as a share of the seats: the ring fills each time it scrolls into view, and moves
-/// to the new share when a number changes.
+/// Passengers as a share of the seats, in 20 blocks coloured by cabin: First red, Business blue,
+/// Economy dark grey. It fills each time it scrolls into view, and moves when a number changes.
 private struct BriefingLoadRing: View {
-    let text: String
-    let share: Double
+    let shares: [Double]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var filled = 0.0
+    @State private var progress = 0.0
+
+    private static let colors: [Color] = [.css(0xd8383d), .css(0x2488ee), .css(0x47505e)]
+    private static let size: CGFloat = 76, width: CGFloat = 9, gap: CGFloat = 2.4
+
+    private var text: String { String(format: "%.1f%%", shares.reduce(0, +) * 100) }
+
+    /// The blocks: gaps are cut out of the ring, with one at the top.
+    private var blocks: some View {
+        let step = CGFloat.pi * (Self.size - Self.width) / 20
+        return Circle()
+            .stroke(style: StrokeStyle(lineWidth: Self.width, dash: [step - Self.gap, Self.gap], dashPhase: step - Self.gap / 2))
+    }
+
+    /// Where a cabin's part of the ring starts and ends (a full flight is one turn).
+    private func edge(_ index: Int) -> CGFloat {
+        CGFloat(min(1, max(0, shares.prefix(index).reduce(0, +))) * progress)
+    }
 
     var body: some View {
         ZStack {
-            Circle().stroke(Color.css(0xe3ebf7), lineWidth: 8)
-            Circle().trim(from: 0, to: filled)
-                .stroke(LinearGradient(colors: [Color.css(0x4fa6fa), Color.css(0x1f6fe5)], startPoint: .leading, endPoint: .trailing),
-                        style: StrokeStyle(lineWidth: 8))
-                .rotationEffect(.degrees(-90))
+            ZStack {
+                Circle().stroke(Color.css(0xdfe7f3), lineWidth: Self.width)
+                ForEach(0..<3, id: \.self) { index in
+                    Circle().trim(from: edge(index), to: edge(index + 1))
+                        .stroke(Self.colors[index], lineWidth: Self.width)
+                }
+            }
+            .mask(blocks)
+            .rotationEffect(.degrees(-90))
+            .padding(Self.width / 2)
             Text(text)
-                .font(.system(size: 16, weight: .heavy))
-                .foregroundColor(BriefingStyle.ink)
+                .font(.system(size: 14, weight: .heavy))
+                .foregroundColor(Color.css(0x1f5fae))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 12)
         }
-        .padding(4)
-        .frame(width: 70, height: 70)
+        .frame(width: Self.size, height: Self.size)
+        .animation(reduceMotion ? nil : .easeOut(duration: 1), value: progress)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.6), value: shares)
         .background(GeometryReader { proxy in
             // Above the tab bar: the page lays out the ring before it is scrolled to.
             let seen = proxy.frame(in: .global).midY < UIScreen.main.bounds.height - 90
             Color.clear
-                .onAppear { if seen { fill(share) } }
-                .onChange(of: seen) { fill($0 ? share : 0, animated: $0) }
-                .onChange(of: share) { if seen { fill($0) } }
+                .onAppear { progress = seen ? 1 : 0 }
+                .onChange(of: seen) { progress = $0 ? 1 : 0 }
         })
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Load factor \(text)")
-    }
-
-    private func fill(_ value: Double, animated: Bool = true) {
-        withAnimation(animated && !reduceMotion ? .easeOut(duration: 1) : nil) { filled = min(1, max(0, value)) }
     }
 }
 
