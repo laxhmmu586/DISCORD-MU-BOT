@@ -1046,7 +1046,7 @@ struct NativeBaggageView: View {
                     searchButton("Search", main: true) { model.runSearch() }
                         .disabled(model.searching)
                         .opacity(model.searching ? 0.55 : 1)
-                    searchButton("Notag", main: false) { model.openNoTag() }
+                    searchButton("No Tag", main: false) { model.openNoTag() }
                         .frame(width: 122)
                 }
             }

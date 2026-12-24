@@ -68,7 +68,7 @@ function emailShell({subject='',html='',text='',record={}}) {
   content=content.replace(/<p\b([^>]*)>([\s\S]*?)<\/p>/gi,(whole,attrs,body)=>{
     const plain=body.replace(/<[^>]*>/g,'').trim();
     let paragraph=whole;
-    if(/retain|保留|valid photo ID|身份证件|authorized representative|受委托人/i.test(plain))paragraph=`<p style="padding:14px 16px;background:#faf6eb;border-radius:6px;color:#34496a;line-height:1.7">${body}</p>`;
+    if(/retain|保留|妥善保管行李牌|valid photo ID|身份证件|authorized representative|受委托人/i.test(plain))paragraph=`<p style="padding:14px 16px;background:#faf6eb;border-radius:6px;color:#34496a;line-height:1.7">${body}</p>`;
     else if(transfer&&/arranged for transfer|安排转运|subject to change|发生变化/i.test(plain))paragraph=`<p style="padding:14px 16px;background:#eef6ff;border-radius:6px;color:#254b82;line-height:1.7">${body}</p>`;
     if(!inserted&&!/^(?:Dear Passenger[,，:]?|尊敬的旅客[：:]?|亲爱的旅客[：:]?|您好[！!]?|您好！)$/i.test(plain)){inserted=true;return paragraph+table;}
     return paragraph;

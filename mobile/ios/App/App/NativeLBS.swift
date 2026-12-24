@@ -332,7 +332,7 @@ private let lbsStages: [(key: String, text: String)] = [
     ("on_hand_match", "On-hand Match"), ("ready_for_pickup", "Ready for Pickup"), ("email", "Email"),
     ("comment", "Comment"), ("record-pnr", "Record - PNR"), ("record-tkt", "Record - TKT"), ("rush", "Rush"),
     ("location", "Location"), ("shipping", "Shipping"), ("airport_pickup", "Pick up at airport"), ("lost", "Lost"),
-    ("closed", "Closed"), ("reopen", "Reopened"),
+    ("final_destination", "Final Destination make Report"), ("closed", "Closed"), ("reopen", "Reopened"),
 ]
 
 private func lbsStageText(_ key: String) -> String? { lbsStages.first { $0.key == key }?.text }
@@ -341,7 +341,7 @@ private func lbsStageText(_ key: String) -> String? { lbsStages.first { $0.key =
 private func lbsTrackingKey(_ value: String) -> String {
     let text = value.lowercased()
     let checks: [(String, String)] = [
-        ("close", "closed"), ("reopen", "reopen"), ("ship", "shipping"), ("lost", "lost"), ("location", "location"),
+        ("^final[\\s_-]*destination", "final_destination"), ("close", "closed"), ("reopen", "reopen"), ("ship", "shipping"), ("lost", "lost"), ("location", "location"),
         ("on[\\s_-]*hand[\\s_-]*match", "on_hand_match"), ("upcoming[\\s_-]*rush", "upcoming_rush"), ("rush", "rush"),
         ("world\\s*tracer|worldtracer", "worldtracer"), ("requested[\\s_-]*bags?", "requested_bags"),
         ("open[\\s_-]*bag[\\s_-]*authorization|authorization.*pvg", "email"),
@@ -699,6 +699,10 @@ private func lbsOrderedEvents(_ row: LBSRow, _ source: [LBSEvent]) -> [LBSEvent]
     if caseType == "DPR" {
         let created = chronological.first { $0.key == "create" }
         let worldTracer = chronological.filter { $0.key == "worldtracer" }.last
+        if let finalReport = chronological.last(where: { $0.key == "final_destination" }) {
+            let done = lbsIsClosedCase(row) ? chronological.last { $0.key == "closed" } : nil
+            return [created ?? pending("create", "Create Case")] + (worldTracer.map { [$0] } ?? []) + [finalReport, done ?? pending("closed", "Case Close")]
+        }
         var closed: LBSEvent?
         if let worldTracer = worldTracer, lbsIsClosedCase(row) {
             closed = LBSEvent(key: "closed", title: "Case Closed", at: worldTracer.at, by: worldTracer.by.isEmpty ? "System" : worldTracer.by,
@@ -889,6 +893,7 @@ private func lbsCaseEmailTitle(_ event: LBSEvent, _ row: LBSRow) -> String {
     case "worldtracer": return lbsMatch(event.title, "internal") ? "" : "WorldTracer File Number"
     case "requested_bags": return "Requested Bags"
     case "lost": return "Lost Baggage - Case Closed"
+    case "final_destination": return "Final Destination make Report"
     case "shipping":
         let fields = lbsFieldMap(event.fields)
         let method = [fields["Shipping Method"] ?? "", fields["Method"] ?? ""].first { !$0.isEmpty } ?? ""
@@ -1150,6 +1155,8 @@ private func lbsStageFields(_ form: LBSForm, upcoming: LBSUpcomingRush, savedRec
         return [LBSField(name: "type", kind: .hidden("shipping")), LBSField(name: "shippingMethod", kind: .hidden("Pick Up at Airport")), comment]
     case "shipping":
         return lbsShippingFields(form, labelled: false) + [comment]
+    case "final_destination":
+        return [LBSField(name: "", kind: .note("Emails the passenger to file the report at the final destination, then closes the case."))]
     case "closed":
         return [LBSField(name: "comment", kind: .textarea(mono: false), placeholder: "Close note (optional)")]
     default:

@@ -19,6 +19,7 @@ function titleFor(event = {}) {
   if (event.key === 'worldtracer') return 'WorldTracer File Number';
   if (event.key === 'requested_bags') return 'Requested Bags';
   if (event.key === 'lost') return 'Lost Baggage - Case Closed';
+  if (event.key === 'final_destination') return 'Final Destination make Report';
   if (event.key === 'shipping') return SHIPPING_TITLES[new Map(event.fields || []).get('Shipping Method')] || '';
   return '';
 }
