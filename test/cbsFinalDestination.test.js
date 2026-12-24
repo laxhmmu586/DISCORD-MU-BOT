@@ -20,9 +20,10 @@ test('Final Destination make Report closes the case', () => {
 
 test('the email uses the shared layout in both languages', () => {
   for (const [language, title, keep] of [['zh', '关于您的行李事故申报', '请您妥善保管行李牌'], ['en', 'Regarding Your Baggage Report', 'Please retain your baggage tags']]) {
-    const message = context.finalDestinationReportEmail({ language, passengerName:'SAMPLE' });
+    const message = context.finalDestinationReportEmail({ language, passengerName:'SAMPLE', destinationOnBags:'LAS' });
     const html = emailShell({ ...message, record:message.emailContext });
     assert.ok(html.includes(title));
+    assert.doesNotMatch(html, /LAS</);
     assert.match(html, new RegExp(`background:#faf6eb[^>]*>${keep}`));
   }
 });
