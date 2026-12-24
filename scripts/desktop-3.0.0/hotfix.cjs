@@ -3,7 +3,7 @@
 // the 3.0.0 hotfix changes, for publish.cjs (hotfix.root = OUTPUT/web). Keep every earlier
 // edit here: a hotfix is always applied to the bundled 3.0.0 web, not to the previous hotfix.
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
-const ID = '3.0.0-10-lbs-settings-button';
+const ID = '3.0.0-11-case-activity-width';
 const SOURCE = path.join(__dirname, 'hotfix');
 // WCH: a permanent fourth card above the rail (placed by a1-glass-header.css). It counts like the
 // iOS app's WCH tile: passengers with a boarding number and WCHR, WCHS or WCHC in their record.
@@ -75,7 +75,9 @@ const EDITS = {
     // Timeline icons like the iOS app's tiles.
     ['</body>', '<script defer src="/a1-app-icons.js"></script></body>']],
   // LBS Shipment: FedEx invoice and price. Missing Bag Report: no Airline and Source columns.
+  // Case Activity: one or two days fill the card; three or more stay a third each and scroll.
   'cbs.html': [...require('./hotfix/cbs-fedex-invoice.cjs'), ['</head>', LBS_SETTINGS],
+    ['.case-activity-list > .activity-group { flex:0 0 calc((100% - 32px) / 3);', '.case-activity-list > .activity-group { flex:1 0 calc((100% - 32px) / 3);'],
     ['<th>Airline</th><th>Source</th><th>Status</th>', '<th>Status</th>'],
     ["<td>${escapeHtml(row.airline)}</td><td>${escapeHtml(row.sourceAttachment || '-')}</td><td>${escapeHtml(status)}</td>", '<td>${escapeHtml(status)}</td>']],
 };
