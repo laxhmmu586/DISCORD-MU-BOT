@@ -4666,8 +4666,6 @@ private struct LBSMissingSection: View {
                 }
                 line("Passenger", row["passengerName"])
                 line("Destination", row["destination"])
-                line("Airline", row["airline"])
-                line("Source", row["sourceAttachment"])
                 if open {
                     HStack(spacing: 10) {
                         LBSPurpleButton(title: "Create Rush", height: 40) { model.rushFromMissing(row) }
