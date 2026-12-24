@@ -3,7 +3,7 @@
 // the 3.0.0 hotfix changes, for publish.cjs (hotfix.root = OUTPUT/web). Keep every earlier
 // edit here: a hotfix is always applied to the bundled 3.0.0 web, not to the previous hotfix.
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
-const ID = '3.0.0-9-missing-bag-columns';
+const ID = '3.0.0-10-lbs-settings-button';
 const SOURCE = path.join(__dirname, 'hotfix');
 // WCH: a permanent fourth card above the rail (placed by a1-glass-header.css). It counts like the
 // iOS app's WCH tile: passengers with a boarding number and WCHR, WCHS or WCHC in their record.
@@ -46,6 +46,17 @@ const WCH_EDITS = [
   // Without this the count would not follow a refresh that changes nothing else.
   ['sy.wchList || [], sy.infTicketAudit', 'wchRows(sy).map((row) => [row.bn, row.wch]), sy.infTicketAudit'],
 ];
+// LBS sidebar: the client's Settings button (desktop-ui.js) looks like Form / Refresh / Logout, and
+// is only its icon when the sidebar is folded.
+const GEAR = encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#345780" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>');
+const LBS_SETTINGS = `<style>
+#mufc-settings-button { display:grid!important; grid-template-columns:26px 1fr; align-items:center; flex:none; width:100%; height:auto!important; margin-top:-13px; padding:10px 13px!important; border:0!important; border-radius:10px!important; background:transparent!important; color:#345780!important; font-size:14px; font-weight:750; text-align:left; box-shadow:none; }
+#mufc-settings-button:hover { background:#ffffffb3!important; color:#14549c!important; }
+#mufc-settings-button::before { content:""; width:19px; height:19px; background:url("data:image/svg+xml,${GEAR}") center/contain no-repeat; }
+body.sidebar-collapsed #mufc-settings-button { grid-template-columns:1fr; justify-items:center; padding:11px 8px!important; font-size:0; }
+@media (max-width:840px) { #mufc-settings-button,body.sidebar-collapsed #mufc-settings-button { width:auto; margin-top:0; grid-template-columns:26px auto; font-size:14px; } }
+</style>
+</head>`;
 const EDITS = {
   // No "Arrival Time Record" / "Gate Lead Control Sheet" buttons on the flight card.
   'flights.html': [['<script defer src="/flight-briefing.js"></script>', '']],
@@ -64,7 +75,7 @@ const EDITS = {
     // Timeline icons like the iOS app's tiles.
     ['</body>', '<script defer src="/a1-app-icons.js"></script></body>']],
   // LBS Shipment: FedEx invoice and price. Missing Bag Report: no Airline and Source columns.
-  'cbs.html': [...require('./hotfix/cbs-fedex-invoice.cjs'),
+  'cbs.html': [...require('./hotfix/cbs-fedex-invoice.cjs'), ['</head>', LBS_SETTINGS],
     ['<th>Airline</th><th>Source</th><th>Status</th>', '<th>Status</th>'],
     ["<td>${escapeHtml(row.airline)}</td><td>${escapeHtml(row.sourceAttachment || '-')}</td><td>${escapeHtml(status)}</td>", '<td>${escapeHtml(status)}</td>']],
 };
@@ -82,4 +93,4 @@ function build(web, out) {
   return { id: ID, files: [...Object.keys(EDITS), ...ADD] };
 }
 if (require.main === module) console.log(JSON.stringify(build(...process.argv.slice(2, 4).map(p => path.resolve(p)))));
-module.exports = { build, ID, EDITS, ADD };
+module.exports = { build, ID, EDITS, ADD, LBS_SETTINGS };
