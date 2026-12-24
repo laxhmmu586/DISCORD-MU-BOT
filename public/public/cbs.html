@@ -32,7 +32,12 @@
     .sidebar-toggle svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
     body.sidebar-collapsed { padding-left:76px; }
     body.sidebar-collapsed header { width:76px; padding-inline:10px; }
-    body.sidebar-collapsed .brand { overflow:hidden; width:38px; padding:0; font-size:0; text-align:center; }
+    body.sidebar-collapsed .brand { overflow:hidden; flex:none; align-self:center; width:38px; padding:0; font-size:0; text-align:center; }
+    .brand img { display:none; }
+    @media (min-width:841px) {
+      body.sidebar-collapsed .brand img { display:block; width:38px; height:38px; border-radius:999px; object-fit:cover; }
+      body.sidebar-collapsed .brand.has-photo::after { display:none!important; }
+    }
     body.sidebar-collapsed .brand::after { content:"LAKE"; display:grid; place-items:center; width:38px; height:38px; border-radius:999px; background:#245fce; color:#fff; font-size:12px; letter-spacing:0; }
     body.sidebar-collapsed .nav-kicker,body.sidebar-collapsed .page-tab-label,body.sidebar-collapsed .sidebar-action-label { display:none; }
     body.sidebar-collapsed .page-tab { grid-template-columns:1fr; justify-items:center; padding:13px 8px; }
@@ -648,6 +653,23 @@
       // names may be unset or carry a generic value such as "System".
       return updaterDisplayName(user?.email || user?.displayName || '');
     }
+    async function showSidebarPhoto(user) {
+      const brand = document.querySelector('.brand');
+      brand.classList.remove('has-photo');
+      brand.querySelector('img')?.remove();
+      const email = user?.email;
+      if (!email) return;
+      try {
+        const response = await fetch(`${apiBase}/cbs-avatars?who=${encodeURIComponent(email)}`, { cache:'no-store' });
+        const photo = response.ok ? (await response.json()).avatars?.[email] : '';
+        if (!/^data:image\/(png|jpeg|webp);base64,/.test(photo || '') || firebase.auth().currentUser?.email !== email) return;
+        const img = document.createElement('img');
+        img.alt = '';
+        img.onload = () => { brand.replaceChildren(brand.textContent, img); brand.classList.add('has-photo'); };
+        img.src = photo;
+      } catch {}
+    }
+    try { window.firebase?.auth?.().onAuthStateChanged(showSidebarPhoto); } catch {}
     document.querySelectorAll('[data-baggage-chart-image]').forEach((image) => { image.src = `${apiBase}/cbs-baggage-chart/${image.dataset.baggageChartImage}`; });
     document.querySelectorAll('[data-baggage-chart-link]').forEach((link) => { link.href = `${apiBase}/cbs-baggage-chart/${link.dataset.baggageChartLink}`; });
     const casesOutput = document.querySelector('#cases-output');

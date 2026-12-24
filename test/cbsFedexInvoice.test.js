@@ -72,3 +72,9 @@ test('the website, the app page and the Desktop hotfix carry the same Shipment c
     for (const file of ['public/public/cbs.html', 'mobile/pages/cbs.html']) assert.ok(read(file).includes(to), file);
   }
 });
+
+test('the website, the app page and the Desktop hotfix carry the same sidebar photo', () => {
+  for (const [, to] of require('../scripts/desktop-3.0.0/hotfix/cbs-sidebar-photo.cjs')) {
+    for (const file of ['public/public/cbs.html', 'mobile/pages/cbs.html']) assert.ok(read(file).includes(to), file);
+  }
+});
