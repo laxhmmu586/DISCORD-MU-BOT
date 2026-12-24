@@ -997,6 +997,10 @@ app.get(['/briefing.html','/briefing.css','/briefing.js'],(req,res)=>{res.set('C
 app.get(['/schedule.html','/schedule.css','/schedule-requests.css','/schedule-requests.js','/schedule-live.js','/schedule-grid-layout.css','/schedule.js','/schedule-summary.js','/schedule-grid.js'],(req,res)=>{res.set('Cache-Control','no-store').sendFile(path.join(__dirname,'public','public',path.basename(req.path)));});
 app.use('/read-sign-api', express.json({limit:'15mb'}));
 app.use('/feedback-api', express.json({limit:'24kb'}));
+// Attachments travel as base64: 90 MB of files (30 MB each) is about 120 MB of JSON.
+app.use(['/contact-form-submissions', '/transit-240'], express.json({limit:'130mb'}));
+const largeAttachments = require('./largeAttachments').createLargeAttachments();
+largeAttachments.mount(app);
 
 const visaStore = new (require('./visaStore').VisaStore)(process.env.VISA_DB_PATH);
 require('./visaRuntime').setVisaStore(visaStore);
@@ -2664,16 +2668,16 @@ async function sendLostBaggageUpdateToDiscord(fileNumber) {
   return { sent: true, channelId: CBS_DELAYED_LOST_DISCORD_CHANNEL_ID };
 }
 
-function sanitizeContactAttachments(value) {
+function sanitizeContactAttachments(value, maxFileMb = 8, maxTotalMb = 22) {
   const input = Array.isArray(value) ? value : [];
-  const maxFileBytes = 8 * 1024 * 1024;
+  const maxFileBytes = maxFileMb * 1024 * 1024;
   let totalBytes = 0;
   return input.slice(0, 10).map((item, index) => {
     const contentBase64 = String(item?.contentBase64 || '').replace(/\s/g, '');
     if (!contentBase64 || !/^[A-Za-z0-9+/]*={0,2}$/.test(contentBase64)) return null;
     const bytes = Buffer.byteLength(contentBase64, 'base64');
     totalBytes += bytes;
-    if (bytes > maxFileBytes || totalBytes > 22 * 1024 * 1024) return null;
+    if (bytes > maxFileBytes || totalBytes > maxTotalMb * 1024 * 1024) return null;
     return {
       filename: sanitizeCbsText(item?.filename, 120) || `attachment-${index + 1}`,
       mimeType: sanitizeCbsText(item?.mimeType, 120) || 'application/octet-stream',
@@ -2685,7 +2689,8 @@ function sanitizeContactAttachments(value) {
 async function sendContactFormToDiscord(record, attachments) {
   const channel = await client.channels.fetch(CONTACT_FORM_DISCORD_CHANNEL_ID);
   if (!channel?.isTextBased()) throw new Error('Contact form Discord channel was not found or is not text based.');
-  const batches = discordFileBatches(buildCbsDiscordAttachmentFiles(attachments));
+  const large = largeAttachments.split(buildCbsDiscordAttachmentFiles(attachments), DISCORD_UPLOAD_BYTES);
+  const batches = discordFileBatches(large.files);
   const content = record.language === 'en'
     ? [`<@&${CONTACT_FORM_DISCORD_ROLE_ID}>`, '**Misconnection Passenger Assistance Request**', `Date: ${record.date}`, `Name: ${record.name}`, `Seat number: ${record.seatNumber}`, `Passport number: ${record.ticketNumber}`, `Email: ${record.email}`, `Mobile Number: ${record.phone}`, `Attachments: ${record.attachmentNames || 'None'}`]
     : [`<@&${CONTACT_FORM_DISCORD_ROLE_ID}>`, '**未能衔接后续航班旅客协助请求**', `日期：${record.date}`, `姓名：${record.name}`, `座位号：${record.seatNumber}`, `护照号：${record.ticketNumber}`, `电子邮箱：${record.email}`, `手机号码：${record.phone}`, `附件：${record.attachmentNames || '无'}`];
@@ -2697,7 +2702,8 @@ async function sendContactFormToDiscord(record, attachments) {
   for (let index = 1; index < batches.length; index += 1) {
     await channel.send({ content: `Attachments (continued ${index + 1}/${batches.length})`, files: batches[index], allowedMentions: { parse: [] } });
   }
-  return { sent: true, channelId: CONTACT_FORM_DISCORD_CHANNEL_ID, fileCount: batches.flat().length };
+  for (const text of largeAttachments.messages(large.links)) await channel.send({ content: text, allowedMentions: { parse: [] } });
+  return { sent: true, channelId: CONTACT_FORM_DISCORD_CHANNEL_ID, fileCount: batches.flat().length + large.links.length };
 }
 
 async function sendWrongBaggageFormToDiscord(record, attachments) {
@@ -2779,9 +2785,9 @@ app.post('/contact-form-submissions', async (req, res) => {
     const language = sanitizeCbsText(body.language, 5) === 'en' ? 'en' : 'zh';
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'A valid date is required.' });
     if (!name || !seatNumber || !ticketNumber || !phone || !isValidEmail(email)) return res.status(400).json({ error: 'Name, seat number, passport number, valid email, and mobile number are required.' });
-    const attachments = sanitizeContactAttachments(body.attachments);
+    const attachments = sanitizeContactAttachments(body.attachments, 30, 90);
     if ((Array.isArray(body.attachments) ? body.attachments.length : 0) !== attachments.length) {
-      return res.status(400).json({ error: 'Use no more than 10 attachments, no more than 22 MB total, and no file larger than 8 MB.' });
+      return res.status(400).json({ error: 'Use no more than 10 attachments, no more than 90 MB total, and no file larger than 30 MB.' });
     }
     const record = {
       submittedAt: new Date().toISOString(), date, name, flightNo, seatNumber, ticketNumber, email, phone, language,
@@ -3253,11 +3259,13 @@ async function sendTransit240ToDiscord(record) {
     ],
     footer: { text: 'MUFC' }
   };
-  const batches = discordFileBatches(buildTransit240DiscordFiles(record.attachments));
+  const large = largeAttachments.split(buildTransit240DiscordFiles(record.attachments), DISCORD_UPLOAD_BYTES);
+  const batches = discordFileBatches(large.files);
   await channel.send({ embeds: [embed], files: batches[0] || [] });
   for (let index = 1; index < batches.length; index += 1) {
     await channel.send({ content: `240 Record attachments (continued ${index + 1}/${batches.length})`, files: batches[index] });
   }
+  for (const text of largeAttachments.messages(large.links)) await channel.send({ content: text, allowedMentions: { parse: [] } });
   return { sent: true, channelId: TRANSIT_240_DISCORD_CHANNEL_ID };
 }
 
@@ -3283,6 +3291,10 @@ app.post('/transit-240', async (req, res) => {
     };
     if (!record.passengerName || !record.seatNumber || !record.bnNumber || !record.nationalityCode || !record.passportExpiry || record.itinerary.length < 3) {
       return res.status(400).json({ error: 'Missing required 240 transit fields.' });
+    }
+    const sizes = record.attachments.map((file) => Buffer.byteLength(file.data, 'base64'));
+    if (sizes.some((size) => size > 30 * 1024 * 1024) || sizes.reduce((sum, size) => sum + size, 0) > 90 * 1024 * 1024) {
+      return res.status(400).json({ error: 'Attachments can be up to 30 MB each and 90 MB in total.' });
     }
     record.submittedAt = new Date().toISOString();
     const discord = await sendTransit240ToDiscord(record);

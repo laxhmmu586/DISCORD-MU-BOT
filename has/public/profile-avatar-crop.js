@@ -3,7 +3,7 @@
  async function crop(file){
   if(active)throw Error('Finish cropping the current photo first.');
   if(!['image/png','image/jpeg','image/webp'].includes(file.type))throw Error('Choose a PNG, JPEG or WebP photo.');
-  if(file.size>20*1024*1024)throw Error('Choose a photo up to 20 MB.');
+  if(file.size>30*1024*1024)throw Error('Choose a photo up to 30 MB.');
   active=true;const url=URL.createObjectURL(file),image=new Image();
   try{
    image.src=url;await image.decode();if(image.naturalWidth*image.naturalHeight>60000000)throw Error('Choose a photo up to 60 megapixels.');
