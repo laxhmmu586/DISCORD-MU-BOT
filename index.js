@@ -2174,6 +2174,16 @@ function passengerPaidShippingEmail(record, fileNumber) {
   return { emailContext:{...record,template:'passengerPaidShippingEmail',worldTracerFileNumber:fileNumber}, subject, text, html: cbsPlainTextEmailHtml(text.replace(fileNumber, reference)) };
 }
 
+// The passenger's final destination is not LAX, so the report is filed with the final carrier.
+function finalDestinationReportEmail(record) {
+  const chinese = cbsEmailIsChinese(record);
+  const subject = chinese ? '关于您的行李事故申报' : 'Regarding Your Baggage Report';
+  const text = chinese
+    ? `尊敬的旅客：\n\n对于此次行李问题给您带来的不便，我们深表歉意。\n\n经核实，由于您的最终目的地并非洛杉矶国际机场（LAX），请您在抵达最终目的地后，联系当地承运航空公司的行李服务部门，办理正式的行李事故申报手续（File a Baggage Report），以便相关部门进行后续调查及处理。\n\n请您妥善保管行李牌（Bag Tag）、登机牌及其他相关旅行凭证，并在办理申报时提供上述资料。\n\n再次对给您带来的不便表示诚挚的歉意，感谢您的理解与配合。\n\n中国东方航空公司`
+    : `Dear Passenger,\n\nWe sincerely apologize for the inconvenience caused by your baggage issue.\n\nAs your final destination is not Los Angeles International Airport (LAX), please contact the baggage service office of your final operating carrier upon arrival at your final destination to file an official baggage report for further investigation and assistance.\n\nPlease retain your baggage tags, boarding passes, and any other relevant travel documents, as they may be required when filing your report.\n\nOnce again, we sincerely apologize for the inconvenience and appreciate your understanding and cooperation.\n\nChina Eastern Airlines`;
+  return { emailContext:{...record,template:'finalDestinationReportEmail'}, subject, text, html: cbsPlainTextEmailHtml(text) };
+}
+
 function lostBaggageUpdateEmail(record, fileNumber) {
   const reference = String(fileNumber || '').replace(/[&<>"']/g, (character) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[character]));
   const chinese = cbsEmailIsChinese(record);
@@ -2832,7 +2842,7 @@ function buildCbsUpdateFields(update = {}) {
     let bags;try{bags=CbsReport.normalizeBags(update.bagIdentifications);}catch{return null;}
     return {baggagePatch:{bagIdentifications:bags,bagTag:normalizeCbsBagTags(bags.map(b=>b.tag))},updateEvent:{key:'baggage',title:'Baggage information updated',fields:[['Bags',String(bags.length)]]}};
   }
-  if (!['upcoming_rush', 'upcoming_rush_delete', 'record-pnr', 'record-tkt', 'worldtracer', 'worldtracer_internal', 'requested_bags', 'email', 'comment', 'rush', 'location', 'shipping', 'lost', 'closed', 'reopen'].includes(type)) return null;
+  if (!['upcoming_rush', 'upcoming_rush_delete', 'record-pnr', 'record-tkt', 'worldtracer', 'worldtracer_internal', 'requested_bags', 'email', 'comment', 'rush', 'location', 'shipping', 'lost', 'final_destination', 'closed', 'reopen'].includes(type)) return null;
   const comment = sanitizeCbsText(update.comment, 500);
   if (type === 'record-pnr' || type === 'record-tkt') {
     const recordType = type.slice(-3).toUpperCase();
@@ -2904,6 +2914,9 @@ function buildCbsUpdateFields(update = {}) {
   }
   if (type === 'lost') {
     return { status: 'Closed - Lost', updateNote: 'LOST BAGGAGE | Case changed from Delayed to Lost and closed', updateEvent: { key: 'lost', title: 'Lost Baggage - Case Closed', fields: [['Status Change', 'DELAYED → LOST'], ['Case Status', 'CLOSED']] } };
+  }
+  if (type === 'final_destination') {
+    return { status: 'Closed - Final Destination make Report', updateNote: 'FINAL DESTINATION MAKE REPORT | Passenger to file the report at the final destination', updateEvent: { key: 'final_destination', title: 'Final Destination make Report', fields: [['Comment', 'Passenger to file the report at the final destination']] }, followUpEvent: { key: 'closed', title: 'Case Closed', fields: [['Comment', 'Final Destination make Report']] } };
   }
   if (type === 'reopen') {
     return { status: 'Open', updateNote: `CASE REOPEN${comment ? ` | Comment: ${comment}` : ''}`, updateEvent: { key: 'reopen', title: 'Case Reopened', fields: comment ? [['Comment', comment]] : [] } };
@@ -4321,6 +4334,7 @@ function cbsEmailPreviewMessage(title, record, { availableDate = '', estimatedAr
     case 'Shipping - Pick Up at Airport': return airportPickupClosureEmail(record, record.worldTracerFileNumber || '');
     case 'Shipping - Passenger Pay for Shipping': return passengerPaidShippingEmail(record, record.worldTracerFileNumber || '');
     case 'Lost Baggage - Case Closed': return lostBaggageUpdateEmail(record, record.worldTracerFileNumber || '');
+    case 'Final Destination make Report': return finalDestinationReportEmail(record);
     default: return null;
   }
 }
@@ -4506,6 +4520,15 @@ app.post('/cbs-cases/:rowNumber/update', async (req, res) => {
       } catch (mailErr) {
         result.emailError = cbsEmailErrorMessage(mailErr);
         console.error('CBS passenger-paid shipping email error:', mailErr);
+      }
+    }
+    if (updateFields.updateEvent?.key === 'final_destination') {
+      const message = finalDestinationReportEmail(result.record);
+      try {
+        result.email = await sendCbsCaseEmail({ passengerEmail: result.record.email, subject: message.subject, html: message.html, emailContext:message.emailContext, text: message.text, ccOperations: false });
+      } catch (mailErr) {
+        result.emailError = cbsEmailErrorMessage(mailErr);
+        console.error('CBS final destination email error:', mailErr);
       }
     }
     if (updateFields.updateEvent?.key === 'lost') {

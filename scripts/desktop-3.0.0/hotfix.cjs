@@ -3,7 +3,7 @@
 // the 3.0.0 hotfix changes, for publish.cjs (hotfix.root = OUTPUT/web). Keep every earlier
 // edit here: a hotfix is always applied to the bundled 3.0.0 web, not to the previous hotfix.
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
-const ID = '3.0.0-12-lbs-sidebar-avatar';
+const ID = '3.0.0-13-lbs-final-destination';
 const SOURCE = path.join(__dirname, 'hotfix');
 // WCH: a permanent fourth card above the rail (placed by a1-glass-header.css). It counts like the
 // iOS app's WCH tile: passengers with a boarding number and WCHR, WCHS or WCHC in their record.
@@ -107,6 +107,15 @@ const EDITS = {
     ['    async function loadActivityAvatars() {', LBS_AVATAR],
     // Case Activity: one or two days fill the card; from three days on, three columns as before.
     ['.case-activity-list > .activity-group { flex:0 0 calc((100% - 32px) / 3);', '.case-activity-list > .activity-group { flex:1 0 calc((100% - 32px) / 3);'],
+    // Current Stage "Final Destination make Report": emails the passenger, then closes the case.
+    ["      { key:'lost', text:'Lost' },", "      { key:'lost', text:'Lost' },\n      { key:'final_destination', text:'Final Destination make Report' },"],
+    ["      if (/close/.test(text)) return 'closed';", "      if (/^final[\\s_-]*destination/.test(text)) return 'final_destination';\n      if (/close/.test(text)) return 'closed';"],
+    ["      if (event.key === 'lost') return 'Lost Baggage - Case Closed';", "      if (event.key === 'lost') return 'Lost Baggage - Case Closed';\n      if (event.key === 'final_destination') return 'Final Destination make Report';"],
+    ["        ['lost', label('Lost baggage notification email', '行李遗失通知邮件')],", "        ['lost', label('Lost baggage notification email', '行李遗失通知邮件')],\n        ['final_destination', label('Final destination report email', '最终目的地申报邮件')],"],
+    ["      if (key === 'lost') return '';", "      if (key === 'lost') return '';\n      if (key === 'final_destination') return `<small>${label('Emails the passenger to file the report at the final destination, then closes the case.', '会发邮件请旅客在最终目的地申报，然后自动结案。')}</small>`;"],
+    ['        const closed = worldTracer && isClosedCase(row) ?', `        const finalDestination = chronological.filter((event) => event.key === 'final_destination').at(-1);
+        if (finalDestination) return [created || pending('create', 'Create Case'), ...(worldTracer ? [worldTracer] : []), finalDestination, (isClosedCase(row) && chronological.filter((event) => event.key === 'closed').at(-1)) || pending('closed', 'Case Close')];
+        const closed = worldTracer && isClosedCase(row) ?`],
     ['<th>Airline</th><th>Source</th><th>Status</th>', '<th>Status</th>'],
     ["<td>${escapeHtml(row.airline)}</td><td>${escapeHtml(row.sourceAttachment || '-')}</td><td>${escapeHtml(status)}</td>", '<td>${escapeHtml(status)}</td>']],
 };

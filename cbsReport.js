@@ -53,7 +53,7 @@ function emailShell({subject='',html='',text='',record={}}) {
   if(transfer)rows.push([pick('Current Status','当前状态'),pick('In Transfer','转运中')],[pick('Estimated Arrival at LAX','预计抵达洛杉矶日期'),record.estimatedArrivalTime]);
   for(const flight of record.formVersion>=3?[]:record.flightRows||[])rows.push([pick('Flight Number','航班号'),flight.flightNo],[pick('Travel Date','出行日期'),flight.flightDate]);
   if(!(record.flightRows||[]).length&&record.formVersion<3)rows.push([pick('Flight','航班'),record.flightRoute]);
-  if(record.destinationOnBags)rows.push([pick('Final Destination','最终目的地'),record.destinationOnBags]);
+  if(record.destinationOnBags&&template!=='finalDestinationReportEmail')rows.push([pick('Final Destination','最终目的地'),record.destinationOnBags]);
   const table=rows.filter(([,v])=>v!==undefined&&v!==null&&String(v).trim()).length?`<table role="presentation" width="100%" cellspacing="0" cellpadding="10" style="border-collapse:collapse;border:1px solid #dce7f6;margin:20px 0">${rows.filter(([,v])=>v!==undefined&&v!==null&&String(v).trim()).map(([k,v])=>`<tr><td style="width:42%;background:#f1f6fd;border:1px solid #e0eaf7;color:#6b83a4;font-size:13px">${escape(k)}</td><td style="background:#fff;border:1px solid #e0eaf7;color:#153565;font-size:13px">${escape(v)}</td></tr>`).join('')}</table>`:'';
   let content=html||String(text).split(/\n\n+/).map(p=>`<p>${escape(p).replace(/\n/g,'<br>')}</p>`).join('');
   content=content.replace(/<h2>([\s\S]*?)<\/h2>/gi,'<p style="margin:0 0 16px">$1</p>');
@@ -68,7 +68,7 @@ function emailShell({subject='',html='',text='',record={}}) {
   content=content.replace(/<p\b([^>]*)>([\s\S]*?)<\/p>/gi,(whole,attrs,body)=>{
     const plain=body.replace(/<[^>]*>/g,'').trim();
     let paragraph=whole;
-    if(/retain|保留|valid photo ID|身份证件|authorized representative|受委托人/i.test(plain))paragraph=`<p style="padding:14px 16px;background:#faf6eb;border-radius:6px;color:#34496a;line-height:1.7">${body}</p>`;
+    if(/retain|保留|妥善保管行李牌|valid photo ID|身份证件|authorized representative|受委托人/i.test(plain))paragraph=`<p style="padding:14px 16px;background:#faf6eb;border-radius:6px;color:#34496a;line-height:1.7">${body}</p>`;
     else if(transfer&&/arranged for transfer|安排转运|subject to change|发生变化/i.test(plain))paragraph=`<p style="padding:14px 16px;background:#eef6ff;border-radius:6px;color:#254b82;line-height:1.7">${body}</p>`;
     if(!inserted&&!/^(?:Dear Passenger[,，:]?|尊敬的旅客[：:]?|亲爱的旅客[：:]?|您好[！!]?|您好！)$/i.test(plain)){inserted=true;return paragraph+table;}
     return paragraph;
