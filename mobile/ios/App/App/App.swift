@@ -322,6 +322,18 @@ final class WebNavigator: ObservableObject {
         Self.topViewController()?.present(alert, animated: true)
     }
 
+    /// Notifications are off for the app: ask whether to turn them on in iPhone Settings.
+    func offerNotificationSettings() {
+        let alert = UIAlertController(title: "开启通知？\nTurn on notifications?",
+                                      message: "MUFC 的通知现在是关闭的，收不到排班、审批和 Read & Sign 提醒。请在 iPhone 设置里打开「允许通知」。\nNotifications are off for MUFC. Turn on Allow Notifications in iPhone Settings to get schedule, approval and Read & Sign alerts.",
+                                      preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "以后再说 / Not now", style: .cancel))
+        alert.addAction(UIAlertAction(title: "去设置 / Open Settings", style: .default) { _ in
+            NativePushCenter.shared.openSettings()
+        })
+        Self.topViewController()?.present(alert, animated: true)
+    }
+
     private static func topViewController() -> UIViewController? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         var top = scenes.flatMap { $0.windows }.first { $0.isKeyWindow }?.rootViewController

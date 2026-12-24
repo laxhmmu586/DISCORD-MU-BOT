@@ -6,7 +6,8 @@ import UserNotifications
 /// Push notifications without a web page. Native pages leave the web view empty, so the web
 /// script (`NativePush.script`) cannot ask for permission, register the phone or open a tapped
 /// notification there; this does all three:
-/// - asks iOS for permission once someone is signed in and a page is on screen;
+/// - asks for permission when the app is opened, also for people already signed in. iOS shows
+///   its own question once per install; after a refusal the app's own one leads to Settings;
 /// - registers this iPhone's FCM token with the server (POST /notification-api/device);
 /// - opens the page a tapped notification points to.
 @MainActor
@@ -73,9 +74,27 @@ final class NativePushCenter: NSObject {
             guard await readyToAsk() else { return }
             _ = try? await center.requestAuthorization(options: [.alert, .badge, .sound])
             status = await center.notificationSettings().authorizationStatus
+            // Refused just now: leave it for a while.
+            if status == .denied { UserDefaults.standard.set(Date(), forKey: Self.remindedKey) }
+        } else if status == .denied {
+            await remind()
+            return
         }
         guard [.authorized, .provisional, .ephemeral].contains(status) else { return }
         await register()
+    }
+
+    private static let remindedKey = "mufc.push.reminded"
+    private static let remindEvery: TimeInterval = 7 * 24 * 3600
+
+    /// Notifications were refused earlier: iOS will not ask again, so on opening the app, at most
+    /// once a week, offer the way to iPhone Settings.
+    private func remind() async {
+        if let last = UserDefaults.standard.object(forKey: Self.remindedKey) as? Date,
+           Date().timeIntervalSince(last) < Self.remindEvery { return }
+        guard await readyToAsk() else { return }
+        UserDefaults.standard.set(Date(), forKey: Self.remindedKey)
+        WebNavigator.shared.offerNotificationSettings()
     }
 
     /// Waits until a page is on screen: not behind the Face ID lock, nor over another question
