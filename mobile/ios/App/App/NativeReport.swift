@@ -1120,6 +1120,7 @@ private struct ReportTable<Extra: View>: View {
                 }
             }
         }
+        .channelScrollsSideways()
     }
 
     private func head(_ title: String, width: CGFloat) -> some View {
@@ -1172,6 +1173,7 @@ struct NativeReportView: View {
     @ObservedObject var nav: WebNavigator
     @StateObject private var model = ReportModel()
     @State private var menuOpen = false
+    @State private var menu = ChannelMenu.rail
     @State private var calendar: ReportCalendarState?
 
     /// The background the app gives service pages (the Flights waves, embedded in AppStyle.css).
@@ -1196,11 +1198,11 @@ struct NativeReportView: View {
                         .clipped()
                         .ignoresSafeArea()
                 }
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        header
-                        shell(width: proxy.size.width)
-                    }
+                ChannelLayout(menu: $menu, name: "Report", groups: channels, theme: .dark) {
+                    header
+                } page: {
+                    // The rail and its margins take 70.
+                    ScrollView { shell(width: proxy.size.width - (menu == .hidden ? 0 : 70)) }
                 }
                 if menuOpen { accountMenu }
                 if calendar != nil { calendarSheet }
@@ -1321,9 +1323,10 @@ struct NativeReportView: View {
     private func shell(width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             intro
-            reportCard(content: width - 36 - 40 - 2)
+            reportCard(content: width - (menu == .hidden ? 36 + 40 : 16 + 28) - 2)
         }
-        .padding(.horizontal, 18)
+        .padding(.leading, menu == .hidden ? 18 : 6)
+        .padding(.trailing, menu == .hidden ? 18 : 10)
         .padding(.top, 23)
         .padding(.bottom, 110)
     }
@@ -1350,7 +1353,7 @@ struct NativeReportView: View {
             }
             .padding(.top, 10)
             .padding(.bottom, 12)
-            Text("Choose a report below to view saved rows, search by flight date, or download the current results.")
+            Text("Choose a report at the left to view saved rows, search by flight date, or download the current results.")
                 .font(reportArial(12))
                 .lineSpacing(7.2 - 4)
                 .foregroundColor(.css(0x9eb0cd))
@@ -1363,12 +1366,10 @@ struct NativeReportView: View {
     private func reportCard(content: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
         return VStack(alignment: .leading, spacing: 0) {
-            Text("01 · Report Selection")
+            Text(model.mode.title)
                 .font(reportArial(20, bold: true))
                 .foregroundColor(.white)
                 .lineSpacing(8)
-                .padding(.bottom, 18)
-            modeButtons
                 .padding(.bottom, 18)
             form
                 .padding(.bottom, 18)
@@ -1376,7 +1377,7 @@ struct NativeReportView: View {
                 .padding(.bottom, 14)
             output(width: content)
         }
-        .padding(20)
+        .padding(menu == .hidden ? 20 : 14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(shape.fill(LinearGradient(colors: [.css(0x14304f, reportAlpha(0xb8)), .css(0x081a30, reportAlpha(0xcc))],
                                               startPoint: UnitPoint(x: 0.33, y: 0), endPoint: UnitPoint(x: 0.67, y: 1))))
@@ -1385,34 +1386,28 @@ struct NativeReportView: View {
         .shadow(color: .black.opacity(reportAlpha(0x59)), radius: 22, y: 22)
     }
 
-    private var modeButtons: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-            ForEach(ReportModel.Mode.allCases) { mode in
-                modeButton(mode)
-            }
+    // MARK: Section menu
+
+    private var channels: [ChannelGroup] {
+        func report(_ mode: ReportModel.Mode, _ symbol: String, _ color: UInt32) -> Channel {
+            Channel(title: mode.title, symbol: symbol, color: color, selected: model.mode == mode) { model.select(mode) }
         }
+        return [
+            ChannelGroup(title: "SALES", channels: [
+                report(.sales, "dollarsign.circle.fill", 0x2e9a5e), report(.salesDetails, "chart.bar.fill", 0x2f79e6),
+                report(.reissue, "arrow.triangle.2.circlepath", 0x1f8fb8)
+            ]),
+            ChannelGroup(title: "PASSENGERS", channels: [
+                report(.vip, "star.fill", 0xd9971e), report(.psm, "checkmark.shield.fill", 0x7a5af0),
+                report(.inad, "person.fill.xmark", 0xd8383d)
+            ])
+        ]
     }
 
-    private func modeButton(_ mode: ReportModel.Mode) -> some View {
-        let active = model.mode == mode
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-        return Button { model.select(mode) } label: {
-            Text(mode.title)
-                .font(reportArial(15, bold: true))
-                .foregroundColor(.css(0xf2f6ff))
-                .multilineTextAlignment(.center)
-                .lineSpacing(1)
-                .padding(.horizontal, 8)
-                .frame(maxWidth: .infinity, minHeight: 56, maxHeight: 56)
-                .background(shape.fill(LinearGradient(colors: [.css(0x163557, reportAlpha(0xd9)), .css(0x0a1d36, reportAlpha(0xe6))],
-                                                      startPoint: UnitPoint(x: 0.33, y: 0), endPoint: UnitPoint(x: 0.67, y: 1))))
-                .overlay(shape.strokeBorder(active ? Color.css(0x6fc0ff) : Color.css(0x9fc6ff, reportAlpha(0x38)), lineWidth: active ? 2 : 1))
-                .overlay(shape.inset(by: 1).stroke(LinearGradient(colors: [Color.white.opacity(reportAlpha(0x14)), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.1)), lineWidth: 1))
-                .shadow(color: active ? .css(0x3d9bff, reportAlpha(0x66)) : .black.opacity(reportAlpha(0x4d)), radius: active ? 9 : 11, y: active ? 0 : 10)
-                .contentShape(shape)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(active ? .isSelected : [])
+    /// The results take the whole width.
+    private func search() {
+        withAnimation(.easeOut(duration: 0.25)) { menu = .hidden }
+        model.generate()
     }
 
     // MARK: Form: Flight, Search, Date range, Search / Download
@@ -1429,7 +1424,7 @@ struct NativeReportView: View {
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .submitLabel(.search)
-                            .onSubmit { model.generate() }
+                            .onSubmit { search() }
                             .padding(.horizontal, 13)
                             .frame(height: 52)
                             .background(inputBox)
@@ -1439,7 +1434,7 @@ struct NativeReportView: View {
                 }
             }
             rangeField
-            ReportGlowButton(title: model.runTitle, size: 17) { model.generate() }
+            ReportGlowButton(title: model.runTitle, size: 17) { search() }
                 .padding(.top, 4)
         }
     }
