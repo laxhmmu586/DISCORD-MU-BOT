@@ -940,7 +940,10 @@ struct NotificationBell: View {
             isOpen = true
         } label: {
             if glass {
-                art.frame(width: 44, height: 44).schedGlass(radius: 22, opacity: 0.6)
+                // The glass goes behind: its edge line is an overlay and would cross the count badge.
+                art.frame(width: 44, height: 44)
+                    .background(Color.clear.frame(width: 44, height: 44).schedGlass(radius: 22, opacity: 0.6))
+                    .contentShape(Circle())
             } else {
                 art.frame(width: 30, height: 38).contentShape(Rectangle())
             }
