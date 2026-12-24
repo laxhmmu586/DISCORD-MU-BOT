@@ -2426,7 +2426,7 @@ private struct BriefingBookingTable: View {
                 .padding(.leading, 14)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Rectangle().fill(Color.css(0xb4c2d8)).frame(width: 1, height: 40)
-                loadRing(totals.plf, share: totals.share)
+                BriefingLoadRing(text: totals.plf, share: totals.share)
                     .padding(.leading, 28)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -2434,12 +2434,20 @@ private struct BriefingBookingTable: View {
         }
         .padding(.top, 8)
     }
+}
 
-    /// Passengers as a share of the seats.
-    private func loadRing(_ text: String, share: Double) -> some View {
+/// Passengers as a share of the seats: the ring fills each time it scrolls into view, and moves
+/// to the new share when a number changes.
+private struct BriefingLoadRing: View {
+    let text: String
+    let share: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var filled = 0.0
+
+    var body: some View {
         ZStack {
             Circle().stroke(Color.css(0xe3ebf7), lineWidth: 8)
-            Circle().trim(from: 0, to: min(1, max(0, share)))
+            Circle().trim(from: 0, to: filled)
                 .stroke(LinearGradient(colors: [Color.css(0x4fa6fa), Color.css(0x1f6fe5)], startPoint: .leading, endPoint: .trailing),
                         style: StrokeStyle(lineWidth: 8))
                 .rotationEffect(.degrees(-90))
@@ -2452,8 +2460,20 @@ private struct BriefingBookingTable: View {
         }
         .padding(4)
         .frame(width: 70, height: 70)
+        .background(GeometryReader { proxy in
+            // Above the tab bar: the page lays out the ring before it is scrolled to.
+            let seen = proxy.frame(in: .global).midY < UIScreen.main.bounds.height - 90
+            Color.clear
+                .onAppear { if seen { fill(share) } }
+                .onChange(of: seen) { fill($0 ? share : 0, animated: $0) }
+                .onChange(of: share) { if seen { fill($0) } }
+        })
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Load factor \(text)")
+    }
+
+    private func fill(_ value: Double, animated: Bool = true) {
+        withAnimation(animated && !reduceMotion ? .easeOut(duration: 1) : nil) { filled = min(1, max(0, value)) }
     }
 }
 
