@@ -2442,6 +2442,7 @@ struct SchedTable: View {
     let groupHeight: CGFloat = 26
     let rowHeight: CGFloat = 54
     let coverHeight: CGFloat = 32
+    let coverHeadHeight: CGFloat = 46
 
     private var rows: [SchedRow] {
         guard let data = model.data else { return [] }
@@ -2473,6 +2474,7 @@ struct SchedTable: View {
                 }
                 .padding(.bottom, 6)
                 .overlay(alignment: .bottomLeading) { periodRows(coverage) }
+                .overlay(alignment: .topLeading) { periodLines(dates) }
                 .overlay(alignment: .topLeading) { todayFrame(dates) }
             } else {
                 scroller(dates, items, markers, coverage)
@@ -2502,6 +2504,7 @@ struct SchedTable: View {
             }
             if let coverage = coverage {
                 band("Coverage")
+                Color.clear.frame(width: nameWidth, height: coverHeadHeight)
                 ForEach(coverage.rows) { row in
                     HStack(spacing: 6) {
                         RoundedRectangle(cornerRadius: 2.5).fill(row.tint.map { schedColor($0) } ?? SchedStyle.muted)
@@ -2570,6 +2573,7 @@ struct SchedTable: View {
             }
             if let coverage = coverage {
                 SchedStyle.group.frame(width: dayWidth, height: groupHeight)
+                coverHead(date)
                 ForEach(coverage.rows) { row in
                     coverCell(row.cells[date]).frame(width: dayWidth, height: coverHeight)
                 }
@@ -2577,6 +2581,23 @@ struct SchedTable: View {
                 Color.clear.frame(width: dayWidth, height: coverHeight * 3)
             }
         }
+    }
+
+    /// The date again above the coverage numbers, so the top of the table need not be in view.
+    private func coverHead(_ date: String) -> some View {
+        let isToday = date == SchedDates.today
+        return VStack(spacing: 2) {
+            Text(SchedDates.weekdayNarrow[SchedDates.weekday(date)])
+                .font(SchedStyle.font(13, .medium))
+                .foregroundColor(isToday ? SchedStyle.today : SchedStyle.muted)
+            Text(String(SchedDates.day(date)))
+                .font(SchedStyle.font(17, .bold))
+                .foregroundColor(isToday ? SchedStyle.today : SchedStyle.text)
+        }
+        .frame(width: dayWidth, height: coverHeadHeight)
+        .background(schedMonthTint(date))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(SchedDates.long(date))
     }
 
     private func coverCell(_ value: SchedCoverage.Cell?) -> some View {
@@ -2632,6 +2653,20 @@ struct SchedTable: View {
         }
     }
 
+    /// A red line where a new Friday–Thursday period starts.
+    private func periodLines(_ dates: [String]) -> some View {
+        let starts = dates.indices.filter { $0 > 0 && SchedSummary.periodStart(dates[$0]) == dates[$0] }
+        return ZStack(alignment: .topLeading) {
+            ForEach(starts, id: \.self) { index in
+                Rectangle().fill(Color.css(0xe5262b))
+                    .frame(width: 2)
+                    .offset(x: CGFloat(index) * dayWidth - 1)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
     @ViewBuilder private func todayFrame(_ dates: [String]) -> some View {
         if let index = dates.firstIndex(of: SchedDates.today) {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -2663,6 +2698,7 @@ struct SchedTable: View {
                     .onChange(of: offset) { showMonth(at: $0) }
             })
             .overlay(alignment: .bottomLeading) { periodRows(coverage) }
+            .overlay(alignment: .topLeading) { periodLines(dates) }
             .overlay(alignment: .topLeading) { todayFrame(dates) }
         }
         .coordinateSpace(name: "schedGrid")

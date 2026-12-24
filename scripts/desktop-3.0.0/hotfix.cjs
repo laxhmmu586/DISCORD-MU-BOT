@@ -3,7 +3,7 @@
 // the 3.0.0 hotfix changes, for publish.cjs (hotfix.root = OUTPUT/web). Keep every earlier
 // edit here: a hotfix is always applied to the bundled 3.0.0 web, not to the previous hotfix.
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
-const ID = '3.0.0-7-app-icons';
+const ID = '3.0.0-8-fedex-invoice';
 const SOURCE = path.join(__dirname, 'hotfix');
 // WCH: a permanent fourth card above the rail (placed by a1-glass-header.css). It counts like the
 // iOS app's WCH tile: passengers with a boarding number and WCHR, WCHS or WCHC in their record.
@@ -63,6 +63,8 @@ const EDITS = {
   'index.html': [['<body class="is-loading airport-scene">', '<body class="is-loading airport-scene"><link rel="stylesheet" href="/a1-glass-header.css">'], ...WCH_EDITS,
     // Timeline icons like the iOS app's tiles.
     ['</body>', '<script defer src="/a1-app-icons.js"></script></body>']],
+  // LBS Shipment: FedEx invoice and price.
+  'cbs.html': require('./hotfix/cbs-fedex-invoice.cjs'),
 };
 // New files. Clients refuse a hotfix with a file named desktop-*, flight-session.js or assets/firebase/*.
 const ADD = ['a1-glass-header.css', 'a1-glass-header.svg', 'a1-app-icons.js'];

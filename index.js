@@ -100,6 +100,7 @@ const {
   getCbsCases,
   getCbsCaseCounts,
   updateCbsCase,
+  updateCbsShippingInvoice,
   deleteCbsCaseComment,
   getCbsMissingBagReports,
   markCbsMissingBagCase,
@@ -2892,9 +2893,10 @@ function buildCbsUpdateFields(update = {}) {
   }
   const trackingNumber = sanitizeCbsText(update.trackingNumber, 160).toUpperCase();
   const shippingTo = sanitizeCbsText(update.shippingTo, 300);
-  const bdo = sanitizeCbsText(update.bdo, 160).toUpperCase();
   const shippingMethods = ['ADC - All Day Courier', 'MBI DELIVERY', 'FedEx Delivery', 'Pick Up at Airport', 'Passenger Pay for Shipping'];
   const shippingMethod = shippingMethods.find((method) => method === sanitizeCbsText(update.shippingMethod, 80));
+  // FedEx has no BDO; pages that have not updated yet may still send one.
+  const bdo = shippingMethod === 'FedEx Delivery' ? '' : sanitizeCbsText(update.bdo, 160).toUpperCase();
   const needsBdo = ['ADC - All Day Courier', 'MBI DELIVERY'].includes(shippingMethod);
   if (!shippingMethod || (shippingMethod === 'FedEx Delivery' && !trackingNumber) || (needsBdo && !bdo)) return null;
   const airportPickup = shippingMethod === 'Pick Up at Airport';
@@ -4320,8 +4322,24 @@ app.get('/cbs-email-preview', async (req, res) => {
   }
 });
 
+// "$1,234.5" → "1234.50"; '' clears the price, null is not a price.
+function cbsInvoicePrice(value) {
+  const text = sanitizeCbsText(value, 40).replace(/[$,\s]/g, '');
+  if (!text) return '';
+  return /^\d{1,7}(?:\.\d{1,2})?$/.test(text) ? Number(text).toFixed(2) : null;
+}
+
 app.post('/cbs-cases/:rowNumber/update', async (req, res) => {
   try {
+    // Only the invoice of a shipment that was already saved: no passenger email, no new event.
+    if (req.body?.type === 'shipping_invoice') {
+      const price = cbsInvoicePrice(req.body.price);
+      if (price === null) return res.status(400).json({ error: 'Enter the price as a number, for example 125.50' });
+      const invoice = await updateCbsShippingInvoice(req.params.rowNumber, { invoiceNumber: sanitizeCbsText(req.body.invoiceNumber, 80).toUpperCase(), price });
+      if (invoice.notFound) return res.status(404).json({ error: 'Case not found' });
+      if (invoice.notFedex) return res.status(400).json({ error: 'Only a FedEx shipment has an invoice' });
+      return res.json(invoice);
+    }
     const updateFields = buildCbsUpdateFields(req.body || {});
     if (updateFields?.updateEvent) updateFields.updateEvent.by = sanitizeCbsText(req.body?.updatedBy, 160);
     if (updateFields?.followUpEvent) updateFields.followUpEvent.by = sanitizeCbsText(req.body?.updatedBy, 160);

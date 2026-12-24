@@ -4283,6 +4283,33 @@ async function updateCbsCase(rowNumber, update = {}) {
   return { updated: true, record };
 }
 
+// Adds or corrects the FedEx invoice on a saved shipment. The shipping event keeps its date,
+// author and place, and the case keeps its status, so this never looks like a new shipment.
+async function updateCbsShippingInvoice(rowNumber, { invoiceNumber = '', price = '' } = {}) {
+  const current = (await getCbsCases()).find((row) => cbsRecordMatchesId(row, rowNumber));
+  if (!current) return { notFound: true };
+  const storedEvents = parseCbsUpdateHistory(current.updateHistory);
+  const updateEvents = storedEvents.length ? storedEvents : cbsEventsFromUpdateNote(current);
+  const index = updateEvents.map((event) => event.key).lastIndexOf('shipping');
+  const fields = updateEvents[index]?.fields || [];
+  if (!fields.some(([key, value]) => /^(?:Shipping |Delivery )?Method$/i.test(key) && /FedEx/i.test(value))) return { notFedex: true };
+  updateEvents[index] = {
+    ...updateEvents[index],
+    fields: [
+      ...fields.filter(([key]) => !['Invoice Number', 'Price'].includes(key)),
+      ...(invoiceNumber ? [['Invoice Number', sanitizeSheetText(invoiceNumber, 80)]] : []),
+      ...(price ? [['Price', sanitizeSheetText(price, 20)]] : [])
+    ]
+  };
+  const next = { ...current, updatedAt: new Date().toISOString(), updateHistory: stringifyCbsUpdateHistory(updateEvents), updateEvents };
+  if (current.rowNumber) {
+    const title = await getCbsSheetTitle();
+    await sheets.spreadsheets.values.update({ spreadsheetId: CBS_SHEET_ID, range: `${escapeSheetTitle(title)}!A${current.rowNumber}:AM${current.rowNumber}`, valueInputOption: 'RAW', requestBody: { values: [cbsValuesFromRecord(next)] } });
+    cbsSheetCache.loadedAt = 0;
+  }
+  return { updated: true, record: next };
+}
+
 async function deleteCbsCaseComment(rowNumber, target = {}) {
   const current = (await getCbsCases()).find((row) => cbsRecordMatchesId(row, rowNumber));
   if (!current) return { notFound: true };
@@ -4879,6 +4906,7 @@ module.exports = {
   reopenCbsUnresolvedBaggageCase,
   getCbsCases,
   updateCbsCase,
+  updateCbsShippingInvoice,
   deleteCbsCaseComment,
   getCbsMissingBagReports,
   markCbsMissingBagCase,
@@ -4924,7 +4952,7 @@ module.exports.correctCbsBagTag=correctCbsBagTag;
 module.exports.correctCbsFlight=correctCbsFlight;
 module.exports.recordCbsCaseEmail=async(entry)=>cbsStorage.enabled()&&require('./cbsEmailLog').record(cbsStorage.local().db,entry);
 module.exports.attachCbsEmailLog=(rows)=>cbsStorage.enabled()?require('./cbsEmailLog').attach(cbsStorage.local().db,rows):rows;
-for(const name of ['recordCbsCaseEmail','correctCbsFlight','backfillCbsBaggageComments','correctCbsBagTag','appendCbsCase','updateCbsCase','deleteCbsCaseComment','appendWrongBaggageSubmission','updateWrongBaggageSubmission','appendContactFormSubmission','appendCbsWorldTracerCase','updateCbsWorldTracerCase','appendTestBaggageRecord','updateTestBaggageRecord','appendCbsUnresolvedBaggageCase','updateCbsUnresolvedBaggageWorldTracer','updateCbsUnresolvedBaggageDetails','updateCbsUnresolvedBaggageRush','deleteCbsUnresolvedBaggageComment','changeCbsUnresolvedBaggageType','exchangeCbsUnresolvedBaggageTag','resolveCbsUnresolvedBaggageCase','reopenCbsUnresolvedBaggageCase','markCbsMissingBagCase','acknowledgeCbsMissingBag',...cbsReadMethods]){
+for(const name of ['recordCbsCaseEmail','correctCbsFlight','backfillCbsBaggageComments','correctCbsBagTag','appendCbsCase','updateCbsCase','updateCbsShippingInvoice','deleteCbsCaseComment','appendWrongBaggageSubmission','updateWrongBaggageSubmission','appendContactFormSubmission','appendCbsWorldTracerCase','updateCbsWorldTracerCase','appendTestBaggageRecord','updateTestBaggageRecord','appendCbsUnresolvedBaggageCase','updateCbsUnresolvedBaggageWorldTracer','updateCbsUnresolvedBaggageDetails','updateCbsUnresolvedBaggageRush','deleteCbsUnresolvedBaggageComment','changeCbsUnresolvedBaggageType','exchangeCbsUnresolvedBaggageTag','resolveCbsUnresolvedBaggageCase','reopenCbsUnresolvedBaggageCase','markCbsMissingBagCase','acknowledgeCbsMissingBag',...cbsReadMethods]){
  const original=module.exports[name];if(!original)continue;
  module.exports[name]=(...args)=>{
   const pending=cbsWriteQueue.then(async()=>{
