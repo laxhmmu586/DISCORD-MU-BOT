@@ -5099,9 +5099,8 @@ private struct LBSShipmentSection: View {
         let day = LBSDate.event(item.date).date
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Text(fedex && !day.isEmpty ? day : LBSDate.full(item.date)).font(LBSStyle.font(13, .semibold)).foregroundColor(LBSStyle.muted)
+                Text(day.isEmpty ? LBSDate.full(item.date) : day).font(LBSStyle.font(13, .semibold)).foregroundColor(LBSStyle.muted)
                 Spacer(minLength: 4)
-                if !fedex { Text(item.method).font(LBSStyle.font(12, .heavy)).foregroundColor(LBSStyle.blue) }
                 if fedex {
                     Text("Invoice # " + (item.invoice.isEmpty ? "—" : item.invoice))
                         .font(LBSStyle.font(12, .heavy)).foregroundColor(.css(0x067647)).lineLimit(1).minimumScaleFactor(0.7)

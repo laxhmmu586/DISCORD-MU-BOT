@@ -1230,11 +1230,6 @@ private struct FlightSYView: View {
                     .foregroundColor(.white.opacity(0.75))
             }
         }
-        card("FLIGHT") {
-            row("Aircraft", [value("aircraftType"), value("aircraftRegistration")].filter { !$0.isEmpty }.joined(separator: " / "))
-            row("Gate", value("gate"))
-            row("BDT / SD / ED", [shown("bdt"), shown("sd"), shown("ed")].joined(separator: " / "))
-        }
         card("SPECIAL") {
             row("WCH", value("wch"))
             row("INF", value("inf"))
