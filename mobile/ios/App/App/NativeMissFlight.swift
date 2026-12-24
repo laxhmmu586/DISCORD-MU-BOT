@@ -230,15 +230,15 @@ private final class MissFlightModel: ObservableObject {
         defer { sending = false }
         do {
             let files = attachments.map { $0.raw }
-            let total = files.reduce(0) { $0 + $1.data.count }
-            if files.count > 10 || files.contains(where: { $0.data.count > 8 * 1024 * 1024 }) || total > 22 * 1024 * 1024 {
-                throw MissFlightError(message: english ? "Up to 10 files, 8 MB each and 22 MB total."
-                                                       : "附件最多 10 个，每个不超过 8 MB，总计不超过 22 MB。")
-            }
+            let tooLarge = MissFlightError(message: english ? "Up to 10 files, 30 MB each and 90 MB total."
+                                                            : "附件最多 10 个，每个不超过 30 MB，总计不超过 90 MB。")
+            if files.count > 10 || files.contains(where: { $0.data.count > 30 * 1024 * 1024 }) { throw tooLarge }
             var fields: [String: Any] = ["date": dateValue]
             for field in MissFlightField.allCases { fields[field.rawValue] = value(field) }
             fields["language"] = english ? "en" : "zh"
             let encoded = await Task.detached(priority: .userInitiated) { files.map(MissFlightImages.encode) }.value
+            // The total counts what is sent: photos are already compressed here.
+            if encoded.reduce(0, { $0 + $1.base64.count / 4 * 3 }) > 90 * 1024 * 1024 { throw tooLarge }
             fields["attachments"] = encoded.map { ["filename": $0.filename, "mimeType": $0.mimeType, "contentBase64": $0.base64] }
 
             saving = true
@@ -501,8 +501,8 @@ struct NativeMissFlightView: View {
                 .font(.system(size: 20, weight: .bold))
                 .foregroundColor(MissFlightStyle.ink)
             attachmentGroup
-            Text(t("附件为可选项目。最多 10 个文件，每个不超过 8 MB，总计不超过 22 MB。",
-                   "Attachments are optional: up to 10 files, 8 MB each and 22 MB total."))
+            Text(t("附件为可选项目。最多 10 个文件，每个不超过 30 MB，总计不超过 90 MB。",
+                   "Attachments are optional: up to 10 files, 30 MB each and 90 MB total."))
                 .font(.system(size: 12, weight: .medium))
                 .foregroundColor(MissFlightStyle.muted)
                 .lineSpacing(3)

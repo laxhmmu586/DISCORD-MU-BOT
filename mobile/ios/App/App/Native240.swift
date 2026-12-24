@@ -378,14 +378,17 @@ final class Transit240Model: ObservableObject {
     }
 
     func addFiles(_ urls: [URL]) {
+        var tooLarge = false
         for url in urls {
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
             guard let data = try? Data(contentsOf: url) else { continue }
+            if data.count > 30 * 1024 * 1024 { tooLarge = true; continue }
             let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
             let image = type.hasPrefix("image/") ? UIImage(data: data) : nil
             attachments.append(Transit240File(name: url.lastPathComponent, type: type, data: data, image: image))
         }
+        if tooLarge { show("Attachments can be up to 30 MB each.", title: "Error") }
     }
 
     func removeAttachment(_ id: UUID) {
@@ -505,6 +508,9 @@ final class Transit240Model: ObservableObject {
         Task {
             do {
                 let encoded = try await Task.detached(priority: .userInitiated) { try Transit240Model.encode(files) }.value
+                if encoded.reduce(0, { $0 + ($1["data"]?.count ?? 0) / 4 * 3 }) > 90 * 1024 * 1024 {
+                    throw Transit240Failure(text: "Attachments can be up to 90 MB in total.")
+                }
                 var payload = fields
                 payload["attachments"] = encoded
                 let response: NativeAPI.Response
@@ -1562,7 +1568,7 @@ struct NativeTransit240View: View {
                 Text("ADD ATTACHMENT")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(Transit240Style.ink)
-                Text("Drag & drop files here or click +")
+                Text("Up to 30 MB each · click +")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(Transit240Style.muted)
                     .multilineTextAlignment(.center)

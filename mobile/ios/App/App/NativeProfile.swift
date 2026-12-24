@@ -94,7 +94,7 @@ final class ProfileModel: ObservableObject {
             editStatus = "Unable to open this photo. Choose a valid PNG, JPEG or WebP image."
             return
         }
-        if data.count > 20 * 1024 * 1024 { editStatus = "Choose a photo up to 20 MB."; return }
+        if data.count > 30 * 1024 * 1024 { editStatus = "Choose a photo up to 30 MB."; return }
         cropping = image
     }
 
@@ -376,7 +376,7 @@ private struct ProfileEditDialog: View {
                         .frame(height: 46)
                         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.9)))
                         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.css(0xd5deef)))
-                    Text("Profile photo: PNG, JPEG or WebP · up to 20 MB · crop and compress before saving")
+                    Text("Profile photo: PNG, JPEG or WebP · up to 30 MB · crop and compress before saving")
                         .font(SchedStyle.font(12))
                         .foregroundColor(SchedStyle.muted)
                         .padding(.top, 16)
