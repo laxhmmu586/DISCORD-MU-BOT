@@ -1031,9 +1031,16 @@ app.use((req, res, next) => {
   }
   next();
 });
+// Sending the unload notice changes no CBS row, so it is part of the revision here: every open
+// LBS page then reads the Bag Room list again and hides the button.
+function withUnloadNoticeState(revision, modules, isoDate = todayIsoUtc()) {
+  if (!bagRoomUnloadAlertCompleted.has(isoDate)) return { revision, modules };
+  const mark = `-notice-${isoDate}`;
+  return { revision:revision + mark, modules:modules && { ...modules, 'bag-room:open':`${modules['bag-room:open'] ?? ''}${mark}` } };
+}
 app.get('/cbs-revision', async (req,res) => {
   res.set('Cache-Control','no-store');
-  try {const storage=require('./cbsStorage');if(!storage.enabled())return res.status(503).json({error:'CBS SQLite migration is pending.'});storage.local().assertReady(storage.book);const caseCounts=await getCbsCaseCounts();return res.json({revision:String(storage.local().revision()),modules:storage.revisions(),summary:{...storage.summary(),caseCounts}});}
+  try {const storage=require('./cbsStorage');if(!storage.enabled())return res.status(503).json({error:'CBS SQLite migration is pending.'});storage.local().assertReady(storage.book);const caseCounts=await getCbsCaseCounts();return res.json({...withUnloadNoticeState(String(storage.local().revision()),storage.revisions()),summary:{...storage.summary(),caseCounts}});}
   catch(error){return res.status(503).json({error:error.message});}
 });
 app.get('/cbs-live-stream', (req, res) => {
@@ -2587,7 +2594,11 @@ async function bagRoomUnloadNoticeWasSent(isoDate = todayIsoUtc()) {
   if (bagRoomUnloadAlertStatusChecked.has(isoDate)) return false;
   bagRoomUnloadAlertStatusChecked.add(isoDate);
   const subject = bagRoomUnloadNotice(isoDate, []).subject;
-  if (!await hasSentBagRoomUnloadAlertEmail(subject)) return false;
+  let sent;
+  try { sent = await hasSentBagRoomUnloadAlertEmail(subject); }
+  // Gmail did not answer: the next read asks again instead of showing the button all day.
+  catch (err) { bagRoomUnloadAlertStatusChecked.delete(isoDate); throw err; }
+  if (!sent) return false;
   bagRoomUnloadAlertCompleted.add(isoDate);
   await persistBagRoomUnloadAlertState();
   return true;
