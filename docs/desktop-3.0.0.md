@@ -47,8 +47,9 @@ Every hotfix is applied to the bundled 3.0.0 web files, so `scripts/desktop-3.0.
 | 8 | `3.0.0-7-app-icons` | 2026-12-22 | 2027-03-25 | 2026-12-22 02:19 UTC | Timeline icons look like the iOS app's Flight Control tiles (`a1-app-icons.js`). They are drawn for MUFC: Apple's SF Symbols may not be used on Windows. Includes sequence 7. |
 | 9 | `3.0.0-8-fedex-invoice` | 2026-12-24 | 2027-03-27 | 2026-12-24, about 03:34 UTC | LBS Shipment, FedEx: Invoice # and Price instead of BDO, with a form to update them on a saved shipment (`cbs.html`). Needs the server with `type: shipping_invoice`. Includes sequence 8. |
 | 10 | `3.0.0-9-missing-bag-columns` | 2026-12-24 | 2027-03-27 | 2026-12-24, 17:12 UTC | LBS Missing Bag Report without the Airline and Source columns (`cbs.html`). Includes sequence 9. |
+| 11 | `3.0.0-10-lbs-settings-button` | 2026-12-24 | 2027-03-27 | 2026-12-24, 20:22 UTC | LBS sidebar: the client's Settings button looks like Form / Refresh / Logout and is only its icon when the sidebar is folded (`cbs.html`). Includes sequence 10. |
 
-Sequence 1 was only signed locally as a test and never uploaded; the next one is 11. New files are in `scripts/desktop-3.0.0/hotfix/`. Clients refuse a hotfix that contains a file named `desktop-*`, `flight-session.js` or `assets/firebase/*`, so `desktop-a1.css` cannot be changed by one: style changes go in a new file that the page loads.
+Sequence 1 was only signed locally as a test and never uploaded; the next one is 12. New files are in `scripts/desktop-3.0.0/hotfix/`. Clients refuse a hotfix that contains a file named `desktop-*`, `flight-session.js` or `assets/firebase/*`, so `desktop-a1.css` cannot be changed by one: style changes go in a new file that the page loads.
 
 Next hotfix: extract the installed 3.0.0 `resources/app.asar`, add the edit to `hotfix.cjs` and give it a new `ID`, then
 
