@@ -39,6 +39,8 @@ struct NativeScheduleView: View {
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .pullToRefresh { await model.refreshAll() }
+                .simultaneousGesture(openSideMenu)
+                SchedSideMenu(model: model)
                 if model.menu != nil {
                     SchedRequestMenu(model: model, nav: nav, size: proxy.size)
                 }
@@ -58,6 +60,16 @@ struct NativeScheduleView: View {
             nav.setPageHidesTabs(false)
         }
         .onChange(of: model.coversTabs) { covers in nav.setPageHidesTabs(covers) }
+    }
+
+    /// Swipe right from the left side (over the names, which do not scroll sideways).
+    private var openSideMenu: some Gesture {
+        DragGesture(minimumDistance: 25, coordinateSpace: .named("sched-root")).onEnded { value in
+            let dx = value.translation.width, dy = value.translation.height
+            guard value.startLocation.x < 90, dx >= 50, abs(dy) <= dx * 0.6,
+                  model.data != nil, model.dialog == nil, model.menu == nil, model.calendar == nil else { return }
+            model.showSideMenu(true)
+        }
     }
 }
 
@@ -1151,7 +1163,11 @@ final class ScheduleModel: ObservableObject {
     private var refreshRun = 0
     private static let fallback = "Unable to reach the service. Please retry."
 
-    var coversTabs: Bool { dialog != nil || calendar != nil }
+    var coversTabs: Bool { dialog != nil || calendar != nil || sideMenu }
+
+    /// The menu that slides in from the left (Req History, Rules, Add/Edit…).
+    @Published private(set) var sideMenu = false
+    func showSideMenu(_ show: Bool) { withAnimation(.easeOut(duration: 0.25)) { sideMenu = show } }
 
     // MARK: Lifecycle
 
@@ -2238,7 +2254,6 @@ struct SchedContent: View {
                 if model.data?.employeeId.isEmpty == false { SchedQuickAccess(model: model) }
                 notices
                 titleRow
-                actionButtons.frame(maxWidth: .infinity, alignment: .trailing)
                 if !model.status.isEmpty {
                     Text(model.status)
                         .font(SchedStyle.font(13)).foregroundColor(SchedStyle.muted)
@@ -2288,6 +2303,14 @@ struct SchedContent: View {
 
     private var titleRow: some View {
         HStack(spacing: 8) {
+            if model.data != nil {
+                Button { model.showSideMenu(true) } label: {
+                    Image(systemName: "line.3.horizontal").font(.system(size: 16, weight: .semibold)).foregroundColor(SchedStyle.blue)
+                        .frame(width: 36, height: 36).schedGlass(radius: 12, opacity: 0.7).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Schedule menu")
+            }
             NativeTitle(nav: nav) {
                 Text(model.data == nil ? "Schedule" : monthTitle)
                     .font(SchedStyle.font(25, .bold))
@@ -2302,6 +2325,7 @@ struct SchedContent: View {
                     .buttonStyle(.plain).accessibilityLabel("Next history month")
             }
             Spacer(minLength: 4)
+            requestStatus
             if let data = model.data, data.canEdit {
                 Button { model.undo() } label: {
                     SchedImage(url: schedURL("/has/assets/schedule-undo-blue-3d-v1.webp"))
@@ -2311,32 +2335,12 @@ struct SchedContent: View {
                 .buttonStyle(.plain)
                 .disabled(data.undoToken.isEmpty || model.undoing)
                 .accessibilityLabel("Undo last change")
-                Button { model.openAddEdit() } label: {
-                    HStack(spacing: 6) {
-                        Text("Add/Edit")
-                        Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
-                    }
-                    .schedPill()
-                }
-                .buttonStyle(.plain)
             }
         }
     }
 
-    /// The buttons under the title: one row, tighter where the iPhone is narrow, else two rows.
-    private var actionButtons: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { requestButtons(); viewButtons() }.fixedSize()
-            HStack(spacing: 5) { requestButtons(tight: true); viewButtons(tight: true) }.fixedSize()
-            VStack(alignment: .trailing, spacing: 8) {
-                HStack(spacing: 8) { requestButtons() }
-                HStack(spacing: 8) { viewButtons() }
-            }
-            .fixedSize()
-        }
-    }
-
-    @ViewBuilder private func requestButtons(tight: Bool = false) -> some View {
+    /// Pending requests, with the count of unread ones.
+    @ViewBuilder private var requestStatus: some View {
         if let inbox = model.inbox {
             Button { model.showInbox() } label: {
                 SchedImage(url: schedURL("/assets/home-icon-status-" + (inbox.pending > 0 ? "pending" : "ok") + "-v1.webp"))
@@ -2354,31 +2358,80 @@ struct SchedContent: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Requests" + (inbox.pending > 0 ? " · \(inbox.pending) pending" : ""))
-            pill("Req History", tight) { model.showInbox(tab: "completed") }
-                .accessibilityLabel("Request history")
         }
     }
+}
 
-    @ViewBuilder private func viewButtons(tight: Bool = false) -> some View {
-        if let data = model.data, data.canEdit || model.previewSelf {
-            pill(model.previewSelf ? "Manager view" : "Employee view", tight) { model.toggleEmployeeView() }
-        }
-        pill("Rules", tight) { model.openRules() }
-        pill(model.historyMonth.isEmpty ? "History" : "Current", tight) { model.toggleHistory() }
-    }
+// MARK: - Side menu
 
-    private func pill(_ title: String, _ tight: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            if tight {
-                Text(title)
-                    .font(SchedStyle.font(13, .semibold))
-                    .foregroundColor(SchedStyle.heading)
-                    .padding(.horizontal, 8)
-                    .frame(height: 34)
-                    .schedGlass(radius: 17, opacity: 0.7)
-            } else {
-                Text(title).schedPill()
+/// Slides in from the left: swipe right from the left side, or the button beside the month.
+struct SchedSideMenu: View {
+    @ObservedObject var model: ScheduleModel
+    private let width: CGFloat = 272
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if model.sideMenu {
+                Color.css(0x0a1e44, 0.28).ignoresSafeArea()
+                    .onTapGesture { model.showSideMenu(false) }
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
+                panel.transition(.move(edge: .leading))
             }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .allowsHitTesting(model.sideMenu)
+    }
+
+    private var panel: some View {
+        let manager = model.data?.canEdit == true || model.previewSelf
+        return VStack(alignment: .leading, spacing: 14) {
+            Text(manager ? "Schedule Management" : "Schedule")
+                .font(SchedStyle.font(20, .bold)).foregroundColor(SchedStyle.heading)
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .padding(.leading, 6)
+                .accessibilityAddTraits(.isHeader)
+            VStack(spacing: 0) {
+                if model.inbox != nil {
+                    row("Req History", "doc.text.fill", 0xe0303c, first: true) { model.showInbox(tab: "completed") }
+                }
+                if manager {
+                    row(model.previewSelf ? "Manager View" : "Employee View", "person.3.fill", 0x2f63d8, first: model.inbox == nil) { model.toggleEmployeeView() }
+                }
+                row("Rules", "shield.lefthalf.filled", 0x2458c8, first: model.inbox == nil && !manager) { model.openRules() }
+                row(model.historyMonth.isEmpty ? "History" : "Current Schedule", "clock.arrow.circlepath", 0x2458c8) { model.toggleHistory() }
+                if model.data?.canEdit == true {
+                    row("Add/Edit", "square.and.pencil", 0x2458c8) { model.openAddEdit() }
+                }
+            }
+            .padding(.horizontal, 12)
+            .schedGlass(radius: 20, opacity: 0.75)
+            Spacer(minLength: 0)
+        }
+        .padding(EdgeInsets(top: 24, leading: 14, bottom: 14, trailing: 14))
+        .frame(width: width, alignment: .leading)
+        .frame(maxHeight: .infinity)
+        .background(
+            LinearGradient(colors: [Color.css(0xf7faff), Color.css(0xe4ecf9)], startPoint: .top, endPoint: .bottom)
+                .shadow(color: Color.css(0x0a1e44, 0.22), radius: 18, x: 10, y: 0)
+                .ignoresSafeArea()
+        )
+        .gesture(DragGesture(minimumDistance: 25).onEnded { if $0.translation.width < -50 { model.showSideMenu(false) } })
+    }
+
+    private func row(_ title: String, _ icon: String, _ color: UInt32, first: Bool = false, action: @escaping () -> Void) -> some View {
+        Button { model.showSideMenu(false); action() } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon).font(.system(size: 19, weight: .semibold)).foregroundColor(.css(color))
+                    .frame(width: 32)
+                Text(title).font(SchedStyle.font(16, .semibold)).foregroundColor(SchedStyle.heading)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundColor(SchedStyle.heading)
+            }
+            .frame(height: 56)
+            .overlay(alignment: .top) { (first ? Color.clear : Color.css(0xd9e3f3)).frame(height: 1) }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -2390,18 +2443,13 @@ struct SchedQuickAccess: View {
     @ObservedObject var model: ScheduleModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Quick Access")
-                .font(SchedStyle.font(17, .bold))
-                .foregroundColor(SchedStyle.heading)
-            HStack(spacing: 8) {
-                tile("Come Late", "/assets/attendance/coming-late.png") { model.showAttendance("late") }
-                tile("Call Off / Sick", "/assets/attendance/call-off-sick.png") { model.showAttendance("sick") }
-                tile("Report Time", "/assets/report-timesheet-person-v3.png") { model.showTimesheet() }
-                tile("Request Off", "/assets/request-off-calendar-v1.png") { model.showRequestOff() }
-            }
+        HStack(spacing: 8) {
+            tile("Come Late", "/assets/attendance/coming-late.png") { model.showAttendance("late") }
+            tile("Call Off / Sick", "/assets/attendance/call-off-sick.png") { model.showAttendance("sick") }
+            tile("Report Time", "/assets/report-timesheet-person-v3.png") { model.showTimesheet() }
+            tile("Request Off", "/assets/request-off-calendar-v1.png") { model.showRequestOff() }
         }
-        .padding(12)
+        .padding(10)
         .schedGlass(radius: 22)
     }
 
@@ -2410,8 +2458,8 @@ struct SchedQuickAccess: View {
             VStack(spacing: 6) {
                 SchedImage(url: schedURL(image)).frame(width: 46, height: 46)
                 Text(title)
-                    .font(SchedStyle.font(12.5, .medium))
-                    .foregroundColor(SchedStyle.text)
+                    .font(SchedStyle.font(13, .bold))
+                    .foregroundColor(SchedStyle.heading)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .minimumScaleFactor(0.8)
