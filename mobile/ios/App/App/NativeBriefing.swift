@@ -2415,7 +2415,7 @@ private struct BriefingBookingTable: View {
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.css(0xe8eef7)))
             }
             HStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(spacing: 2) {
                     Text("TTL PAX").font(.system(size: 13, weight: .semibold))
                     Text("\(totals.pax) + \(totals.infants)")
                         .font(.system(size: 23, weight: .heavy))
@@ -2424,12 +2424,11 @@ private struct BriefingBookingTable: View {
                 }
                 .foregroundColor(BriefingStyle.ink)
                 .accessibilityElement(children: .combine)
-                .padding(.leading, 14)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 6)
+                .frame(maxWidth: .infinity)
                 Rectangle().fill(Color.css(0xb4c2d8)).frame(width: 1, height: 40)
                 BriefingLoadRing(shares: totals.shares)
-                    .padding(.leading, 28)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity)
             }
             .padding(.vertical, 8)
         }
@@ -2449,16 +2448,21 @@ private struct BriefingLoadRing: View {
 
     private var text: String { String(format: "%.1f%%", shares.reduce(0, +) * 100) }
 
-    /// The blocks: gaps are cut out of the ring, with one at the top.
+    /// The blocks: gaps are cut out of the ring. The ring starts with a block, so that a cabin with
+    /// only a few passengers is not hidden by a gap.
     private var blocks: some View {
         let step = CGFloat.pi * (Self.size - Self.width) / 20
         return Circle()
-            .stroke(style: StrokeStyle(lineWidth: Self.width, dash: [step - Self.gap, Self.gap], dashPhase: step - Self.gap / 2))
+            .stroke(style: StrokeStyle(lineWidth: Self.width, dash: [step - Self.gap, Self.gap]))
     }
 
-    /// Where a cabin's part of the ring starts and ends (a full flight is one turn).
+    /// Where a cabin's part of the ring starts and ends (a full flight is one turn). First is small:
+    /// even one passenger gets a stripe that can be seen.
     private func edge(_ index: Int) -> CGFloat {
-        CGFloat(min(1, max(0, shares.prefix(index).reduce(0, +))) * progress)
+        let total = shares.reduce(0, +)
+        var end = shares.prefix(index).reduce(0, +)
+        if index == 1, end > 0 { end = min(total, max(end, 0.016)) }
+        return CGFloat(min(1, max(0, end)) * progress)
     }
 
     var body: some View {
@@ -2471,7 +2475,8 @@ private struct BriefingLoadRing: View {
                 }
             }
             .mask(blocks)
-            .rotationEffect(.degrees(-90))
+            // Half a gap further, so that the last gap is at the top.
+            .rotationEffect(.degrees(-90 + Double(Self.gap / (Self.size - Self.width)) * 180 / .pi))
             .padding(Self.width / 2)
             Text(text)
                 .font(.system(size: 14, weight: .heavy))
