@@ -75,13 +75,17 @@ final class AppUpdate {
     /// True once the question is on screen.
     private func offer(_ item: Lookup.Item) -> Bool {
         guard let top = WebNavigator.topViewController() else { return false }
-        let alert = UIAlertController(title: "有新版本 / Update Available",
-                                      message: "MUFC \(item.version) 已发布，你现在用的是 \(Self.installed)。\nMUFC \(item.version) is out. You have \(Self.installed).",
+        // In the iPhone's own language: Chinese, or English for every other one.
+        let chinese = Locale.preferredLanguages.first?.hasPrefix("zh") ?? false
+        let alert = UIAlertController(title: chinese ? "有新版本" : "Update Available",
+                                      message: chinese
+                                        ? "MUFC \(item.version) 已发布，你现在用的是 \(Self.installed)。"
+                                        : "MUFC \(item.version) is out. You have \(Self.installed).",
                                       preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "以后再说 / Later", style: .cancel) { _ in
+        alert.addAction(UIAlertAction(title: chinese ? "以后再说" : "Later", style: .cancel) { _ in
             UserDefaults.standard.set(Date(), forKey: Self.laterKey)
         })
-        let update = UIAlertAction(title: "去更新 / Update", style: .default) { _ in
+        let update = UIAlertAction(title: chinese ? "去更新" : "Update", style: .default) { _ in
             guard let url = URL(string: "https://apps.apple.com/app/id\(item.trackId)") else { return }
             UIApplication.shared.open(url)
         }
