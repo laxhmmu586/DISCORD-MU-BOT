@@ -580,9 +580,9 @@ final class AccountActions: ObservableObject {
     @Published var changingPassword = false
     @Published var confirmingSignOut = false
 
-    /// iPhone Settings → MUFC (Notifications are switched there).
+    /// iOS's permission question, or iPhone Settings → MUFC → Notifications once it was answered.
     func openNotificationSettings() {
-        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+        NativePushCenter.shared.openSettings()
     }
 }
 

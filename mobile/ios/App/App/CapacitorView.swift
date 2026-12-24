@@ -161,6 +161,7 @@ final class MUFCBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(AppScopePlugin())
         bridge?.registerPluginInstance(MUFCDevicePlugin())
         bridge?.registerPluginInstance(MUFCAuthPlugin())
+        if let router = bridge?.notificationRouter { NativePushCenter.shared.attach(router) }
         // No zooming: pages stay at their real size (pinch-zoom left pages stuck enlarged).
         if let scroll = webView?.scrollView {
             scroll.minimumZoomScale = 1
@@ -186,6 +187,8 @@ final class MUFCBridgeViewController: CAPBridgeViewController {
         controller?.addUserScript(WKUserScript(source: AppStyle.briefingScript,
                                                injectionTime: .atDocumentStart, forMainFrameOnly: true))
         controller?.addUserScript(WKUserScript(source: AppStyle.round2Script,
+                                               injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        controller?.addUserScript(WKUserScript(source: NativePushCenter.deviceScript,
                                                injectionTime: .atDocumentStart, forMainFrameOnly: true))
         controller?.addUserScript(WKUserScript(source: NativePush.script,
                                                injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -643,7 +646,9 @@ final class MUFCAuthPlugin: CAPPlugin, CAPBridgedPlugin {
 
 /// The website's switch uses Web Push, which needs "Add to Home Screen". In the app the
 /// switch drives native push instead (FirebaseMessaging plugin, FCM over APNs) and the
-/// device registers with the server as platform "ios-app".
+/// device registers with the server as platform "ios-app". Only for pages shown as their web
+/// version: asking for permission, registering after sign-in and opening tapped notifications
+/// are native (`NativePushCenter`).
 enum NativePush {
     static let script = """
     (function () {
@@ -699,16 +704,6 @@ enum NativePush {
         if (off) { on = false; paint(); return; }
         call('checkPermissions').then(function (p) {
           if (p && p.receive === 'granted') return register(user);
-          // First sign-in on this iPhone: ask once whether to turn notifications on.
-          var askedKey = 'mufc-push-asked:' + user.uid, asked = true;
-          try { asked = localStorage.getItem(askedKey) === '1'; } catch (e) {}
-          if (p && /^prompt/.test(p.receive || '') && !asked && !/\\/(?:has-)?login/.test(location.pathname)) {
-            try { localStorage.setItem(askedKey, '1'); } catch (e) {}
-            return call('requestPermissions').then(function (q) {
-              if (q && q.receive === 'granted') return register(user);
-              on = false;
-            });
-          }
           on = false;
         }).catch(function () {}).then(paint);
       }
@@ -752,22 +747,6 @@ enum NativePush {
         if (!a) { if (++tries < 40) setTimeout(waitForAuth, 250); return; }
         a.onAuthStateChanged(function (user) { on = user ? on : null; if (user) sync(user); });
       })();
-
-      // Tapping a notification opens its page, like the website's notifications.
-      try {
-        C.Plugins.FirebaseMessaging.addListener('notificationActionPerformed', function (event) {
-          var data = (event && event.notification && event.notification.data) || {};
-          // Home and HAS Form are not in the app: other notifications open Flights.
-          var allowed = ['/schedule', '/read-sign'];
-          var path = allowed.indexOf(data.url) >= 0 ? data.url : '/flights.html';
-          var type = data.eventType || data.type;
-          if (path === '/schedule' && data.source === 'schedule' && (type === 'approval_required' || type === 'schedule_notification')
-              && /^[a-zA-Z0-9_-]{1,128}$/.test(data.requestId || '')) {
-            path += '?request=' + encodeURIComponent(data.requestId);
-          }
-          location.href = path;
-        });
-      } catch (e) {}
     })();
     """
 }

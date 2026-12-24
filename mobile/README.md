@@ -147,7 +147,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - **登录页**：你的背景图和蓝色弧线 + MUFC。**没有 Google 登录**（Google 禁止在内嵌网页登录；这样也不触发审核条款 4.8）。只用 Google 登录的同事，要先在网页上设置一个密码。
 - **Face ID 登录**：第一次用邮箱密码登录成功后，App 询问是否启用。账号密码存进 iPhone 钥匙串，只有 Face ID 通过才能读取。之后登录页有「使用 Face ID 登录」按钮，每次打开 App 自动弹一次。
 - **Face ID 解锁**：冷启动、或离开 App 超过 30 秒再回来，要先 Face ID（失败可用手机密码）；切到后台时内容被遮住。
-- **推送通知**：第一次登录时 iOS 询问是否允许通知；之后也可以在 Profile 里的 Notifications 开关打开。用 Firebase Cloud Messaging + APNs，配置文件是 `ios/App/App/GoogleService-Info.plist`。
+- **推送通知**：登录后第一次看到原生页面时，iOS 询问是否允许通知（每台 iPhone 只问一次；头像菜单里的 Notifications 没问过就再问，问过就打开 iPhone 设置里的通知页）。询问、向服务器登记 device token、点通知打开页面都在 `NativePushCenter.swift`，不靠网页脚本。用 Firebase Cloud Messaging + APNs，配置文件是 `ios/App/App/GoogleService-Info.plist`。
 
 ### 各功能页面
 - **Briefing**：和设计稿一样的样式（Checklist / Default / Clear / Saved 一排，Membership / Important Info / Price 一排，Contact Info / Instructions / Lost and Found 一排（每个按钮左边有图标），Flight / Duty / Time 标签，深蓝航班横幅，右对齐的数值，带头像的排班行）。左边缘的蓝色箭头打开 **Today's Team**，长按一个人拖到 assignment 上。Arrival 没有 Gate Lead 标签。

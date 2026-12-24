@@ -14,6 +14,10 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     ) -> UISceneConfiguration {
         let configuration = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
         configuration.delegateClass = SceneDelegate.self
+        // The app was launched by tapping a notification.
+        if let response = options.notificationResponse {
+            Task { @MainActor in NativePushCenter.shared.open(response) }
+        }
         return configuration
     }
 

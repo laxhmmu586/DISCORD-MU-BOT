@@ -26,7 +26,7 @@ struct CapacitorApp: App {
                         }
                     if let page = nav.nativePage {
                         NativePageView(page: page, nav: nav)
-                            .id(page)
+                            .id("\(page)#\(nav.nativeVisit)")
                             .transition(.opacity)
                     } else if let login = nav.loginKind {
                         NativeLoginView(kind: login, nav: nav)
@@ -58,6 +58,7 @@ struct CapacitorApp: App {
             .modifier(AccountActionsHost(nav: nav))
             .onChange(of: scenePhase) { phase in
                 appLock.handle(phase)
+                if phase == .active { NativePushCenter.shared.sync() }
             }
         }
     }
@@ -68,7 +69,9 @@ struct CapacitorApp: App {
 /// passcode as fallback) is required.
 @MainActor
 final class AppLock: ObservableObject {
-    @Published var isCovered: Bool
+    @Published var isCovered: Bool { didSet { Self.covers = isCovered } }
+    /// Whether the lock page is over the app now (for code outside the views).
+    private(set) static var covers = false
     @Published var isLocked: Bool
     @Published var message: String?
 
@@ -84,6 +87,7 @@ final class AppLock: ObservableObject {
         UserDefaults.standard.set(true, forKey: AppLock.armedKey)
         isLocked = armed
         isCovered = armed
+        Self.covers = armed
     }
 
     var biometryName: String {
@@ -325,6 +329,9 @@ final class WebNavigator: ObservableObject {
         return top
     }
 
+    /// An alert or sheet is on screen.
+    var showsDialog: Bool { Self.topViewController()?.presentingViewController != nil }
+
     /// No tab bar before sign-in, on the offline page, on other sites, or while a page pop-up is open.
     var showsTabs: Bool {
         if nativePath != nil { return !pageHidesTabs }
@@ -391,6 +398,22 @@ final class WebNavigator: ObservableObject {
     /// The query of the address the native page was opened with (e.g. quick=… on Briefing).
     @Published private(set) var nativeQuery: [String: String] = [:]
 
+    /// Goes up when a notification opens a page, so a page already on screen starts again with its query.
+    @Published private(set) var nativeVisit = 0
+
+    func openFromNotification(_ target: String) {
+        webVersionPath = nil
+        nativeVisit += 1
+        load(path: target)
+    }
+
+    /// A native page came on screen: open the page of the notification that launched the app
+    /// instead, if any, and see to the notification permission.
+    private func nativePageShown() {
+        if let target = NativePushCenter.shared.takePendingPath() { openFromNotification(target) }
+        NativePushCenter.shared.sync()
+    }
+
     /// The page the person switched to its web version (only for what the native page cannot do yet);
     /// cleared when they leave it, so the next visit is native again.
     @Published var webVersionPath: String? {
@@ -431,6 +454,7 @@ final class WebNavigator: ObservableObject {
         nativeQuery = Dictionary((URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
         pageHidesTabs = false
         updateInset()
+        nativePageShown()
     }
 
     /// Opens a page of the site: natively when it has a native version, else in the web view.
@@ -459,6 +483,7 @@ final class WebNavigator: ObservableObject {
         pageHidesTabs = false
         updateInset()
         webView?.loadHTMLString("<html><body style=\"background:#08172a\"></body></html>", baseURL: nil)
+        nativePageShown()
     }
 
     /// The app's sign-in was refused (expired or revoked): sign in again on the website.
@@ -478,6 +503,7 @@ final class WebNavigator: ObservableObject {
     /// notifications for the account, forget the session keys, Firebase signOut, then the login
     /// page), run on a small page at the site's address because native pages have no web page.
     func signOut() {
+        NativePushCenter.shared.signedOut()
         NativeAuth.shared.clear()
         NativeSession.select(nil)
         nativePath = nil
