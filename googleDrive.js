@@ -99,19 +99,66 @@ async function listDriveDescendantFiles(folderId, maxDepth = 3) {
   return files;
 }
 
+// Every open case without a PNR is looked up on each page load. Listing the whole archive for each
+// of them went over Drive's per-minute quota, so listings and file texts are shared between lookups.
+const CBS_RECORD_DATE_NAME = /\d{1,2}[A-Z]{3,9}(?:\d{4}|\d{2})|(?:19|20)\d{6}|\d{4}(?:19|20)\d{2}/;
+const cbsRecordListings = new Map();
+function cachedCbsRecordListing(key, maxAge, load) {
+  const saved = cbsRecordListings.get(key);
+  if (saved && Date.now() - saved.at < maxAge) return saved.value;
+  const entry = { at:Date.now(), value:load() };
+  cbsRecordListings.set(key, entry);
+  // A failed listing is tried again by the next lookup.
+  entry.value.catch(() => { if (cbsRecordListings.get(key) === entry) cbsRecordListings.delete(key); });
+  return entry.value;
+}
+
+const CBS_RECORD_TEXT_LIMIT = 16 * 1024 * 1024;
+const cbsRecordTexts = new Map();
+let cbsRecordTextTimer = null;
+async function readCbsRecordFileOnce(file) {
+  const key = `${file.id}:${file.modifiedTime || ''}`;
+  let text = cbsRecordTexts.get(key);
+  if (text === undefined) text = await readCbsRecordFile(file);
+  // Most recently used last; the oldest go first when over the limit.
+  cbsRecordTexts.delete(key);
+  cbsRecordTexts.set(key, text);
+  let total = 0;
+  for (const value of cbsRecordTexts.values()) total += value.length;
+  for (const [oldKey, value] of cbsRecordTexts) {
+    if (total <= CBS_RECORD_TEXT_LIMIT) break;
+    cbsRecordTexts.delete(oldKey);
+    total -= value.length;
+  }
+  clearTimeout(cbsRecordTextTimer);
+  cbsRecordTextTimer = setTimeout(() => cbsRecordTexts.clear(), 60 * 1000);
+  cbsRecordTextTimer.unref?.();
+  return text;
+}
+
+/** Files of one record folder. Folders of past flights no longer change, so they are kept longer. */
+function listCbsRecordFiles(folderId, flightDate) {
+  const past = folderId !== CBS_RECORD_TODAY_FOLDER_ID && Date.now() - Date.parse(`${flightDate}T00:00:00Z`) > 4 * 24 * 60 * 60 * 1000;
+  return cachedCbsRecordListing(`files:${folderId}`, past ? 6 * 60 * 60 * 1000 : 60 * 1000, () => listDriveDescendantFiles(folderId));
+}
+
+// Lookups that found nothing, with the files they went through: not read again until those change.
+const cbsRecordMisses = new Map();
+
 async function findCbsRecordDateFolders(dateKeys, maxDepth = 3) {
   const matches = [];
   let folders = [{ id:CBS_RECORD_ARCHIVE_FOLDER_ID, depth:0 }];
   while (folders.length) {
     const current = folders;
     folders = [];
-    const childrenByFolder = await Promise.all(current.map((folder) => listDriveChildren(folder.id, true)));
+    const childrenByFolder = await Promise.all(current.map((folder) => cachedCbsRecordListing(`folders:${folder.id}`, 5 * 60 * 1000, () => listDriveChildren(folder.id, true))));
     childrenByFolder.forEach((children, index) => {
       const parent = current[index];
       children.forEach((folder) => {
         const normalized = String(folder.name || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
         if (dateKeys.some((key) => normalized === key || normalized.includes(key))) matches.push(folder);
-        else if (parent.depth < maxDepth) folders.push({ id:folder.id, depth:parent.depth + 1 });
+        // A folder named after another date holds that day's files only.
+        else if (parent.depth < maxDepth && !CBS_RECORD_DATE_NAME.test(normalized)) folders.push({ id:folder.id, depth:parent.depth + 1 });
       });
     });
   }
@@ -145,12 +192,16 @@ async function findCbsPnrRecordsByBagTag(bagTag, flightDate, flightNumbers = [])
   const uniqueSources = [...new Map(sources.map((source) => [source.id, source])).values()];
   // Record exports are sometimes placed inside an extra batch/date folder.
   // Walk descendants instead of assuming every file is an immediate child.
-  const candidates = (await Promise.all(uniqueSources.map(async (source) => (await listDriveDescendantFiles(source.id)).map((file) => ({ ...file, source:source.label }))))).flat();
+  const candidates = (await Promise.all(uniqueSources.map(async (source) => (await listCbsRecordFiles(source.id, flightDate)).map((file) => ({ ...file, source:source.label }))))).flat();
   const records = [];
+  let unread = false;
+  const missKey = `${flightDate}:${serial}:${flightNumbers.join(',')}`;
+  const filesKey = candidates.map((file) => `${file.id}:${file.modifiedTime || ''}`).join('|');
+  if (cbsRecordMisses.get(missKey) === filesKey) return { bagTagSerial:serial, date:flightDate, searchedFolders:uniqueSources.map((source) => source.label), records:[] };
   for (const file of candidates) {
     try {
-      const content = await readCbsRecordFile(file);
-      const matchedRecords = extractPnrRecordsForBagTag(content, serial);
+      const content = await readCbsRecordFileOnce(file);
+      const matchedRecords = content.includes(serial) ? extractPnrRecordsForBagTag(content, serial) : [];
       // Scoped lookups require both the bag tag and the actual PR flight header.
       // A filename alone cannot identify an arrival PNR.
       if (!matchedRecords.length && (flightNumbers.length || !String(file.name || '').includes(serial))) continue;
@@ -160,9 +211,12 @@ async function findCbsPnrRecordsByBagTag(bagTag, flightDate, flightNumbers = [])
         records.push({ fileId:file.id, fileName:file.name || '', source:file.source, modifiedTime:file.modifiedTime || '', content:separated.pnr, ticketContent:separated.ticket });
       });
     } catch (err) {
+      unread = true;
       console.warn(`CBS record file skipped (${file.name || file.id}):`, err?.message || err);
     }
   }
+  if (records.length || unread) cbsRecordMisses.delete(missKey);
+  else cbsRecordMisses.set(missKey, filesKey);
   const deduped = [];
   const seen = new Set();
   for (const record of records) {

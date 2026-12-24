@@ -19,12 +19,13 @@ function extractPnrRecordsForBagTag(content, serial) {
   const text = String(content || '').replace(/\r\n?/g, '\n');
   const starts = [...text.matchAll(/^\s*>?\s*PR:\s*/gim)].map((match) => match.index);
   if (!starts.length) return bagTagSectionHasSerial(text, serial) ? [text.trim()] : [];
-  return starts.map((start, index) => {
+  return starts.flatMap((start, index) => {
     const end = starts[index + 1] ?? text.length;
+    if (!bagTagSectionHasSerial(text.slice(start, end), serial)) return [];
     const before = text.slice(index ? starts[index - 1] : 0, start);
     const timestamp = before.match(/(?:^|\n)(\d{4}\s+[A-Za-z]+\s+\d{1,2},[^\n]*\n(?:\s*>?\s*FB[^\n]*\n)?)[\s\S]*$/i)?.[1] || '';
-    return `${timestamp}${text.slice(start, end)}`.trim();
-  }).filter((record) => bagTagSectionHasSerial(record, serial));
+    return [`${timestamp}${text.slice(start, end)}`.trim()];
+  });
 }
 
 function splitPnrAndTicketRecord(record) {
@@ -41,8 +42,9 @@ function splitPnrAndTicketRecord(record) {
   return { pnr, ticket:text.slice(ticketStart, ticketEnd).trim() };
 }
 
+// After the date: "*PVG", or one letter and the station ("IPVG", "SPVG", "VPVG", "TPVG", ...).
 function pnrRecordMatchesFlight(record, flightNumbers = [], flightDate = '') {
-  const header = String(record || '').match(/(?:^|\n)\s*>?\s*PR:\s*(MU\d+)\/(\d{2}[A-Z]{3}\d{2})(?=\*|I[A-Z]{3}(?:,|\s|$)|[,\s]|$)/i);
+  const header = String(record || '').match(/(?:^|\n)\s*>?\s*PR:\s*(MU\d+)\/(\d{2}[A-Z]{3}\d{2})(?=\*|[A-Z]{4}(?:,|\s|$)|[,\s]|$)/i);
   if (!header || !flightNumbers.includes(header[1].toUpperCase())) return false;
   const months = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
   const date = String(flightDate).match(/^(\d{4})-(\d{2})-(\d{2})$/);
