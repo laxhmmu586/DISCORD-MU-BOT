@@ -1903,7 +1903,7 @@ struct NativeBaggageView: View {
         Text(text.uppercased())
             .font(bagArial(12, bold: true))
             .tracking(0.6)
-            .foregroundColor(.css(0x475467))
+            .foregroundColor(BagStyle.label)
     }
 
     private func rushInput(_ label: String, _ text: Binding<String>, placeholder: String = "", tag: Bool = false) -> some View {
@@ -1922,14 +1922,15 @@ struct NativeBaggageView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func pillButton(_ title: String, secondary: Bool, action: @escaping () -> Void) -> some View {
+    private func pillButton(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .font(bagArial(16, bold: true))
-                .foregroundColor(secondary ? .css(0x123a73) : .white)
+                .foregroundColor(BagStyle.white)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 12)
-                .background(Capsule().fill(secondary ? Color.css(0xe8eef7) : Color.css(0x123a73)))
+                .background(Capsule().fill(Color.css(0x1a2d4c)))
+                .overlay(Capsule().strokeBorder(Color.css(0x6685b1, bagAlpha(0x66)), lineWidth: 1))
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -1941,10 +1942,10 @@ struct NativeBaggageView: View {
         glassCard {
             HStack(spacing: 16) {
                 Text("Rush Bag")
-                    .font(bagArial(32, bold: true))
-                    .foregroundColor(.css(0x123a73))
+                    .font(bagArial(27, bold: true))
+                    .foregroundColor(.white)
                 Spacer(minLength: 0)
-                pillButton("Close", secondary: true) { model.toggleRush(false) }
+                pillButton("Close") { model.toggleRush(false) }
             }
             VStack(alignment: .leading, spacing: 16) {
                 rushInput("WorldTracer File Number (Optional)", $model.rushWorldTracer, placeholder: "Can be added later")
@@ -1955,7 +1956,7 @@ struct NativeBaggageView: View {
                     Text(model.rushStatus)
                         .font(bagArial(16))
                         .lineSpacing(16 * 0.45)
-                        .foregroundColor(model.rushStatusTone == 2 ? .css(0xb42318) : model.rushStatusTone == 1 ? .css(0x825000) : BagStyle.white)
+                        .foregroundColor(model.rushStatusTone == 2 ? .css(0xff9c93) : model.rushStatusTone == 1 ? .css(0xf5c86b) : BagStyle.white)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 BagGlowButton(title: "Create Case", size: 16, bold: true, disabled: model.rushSaving) { model.submitRush() }
@@ -1971,14 +1972,15 @@ struct NativeBaggageView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("RUSH Itinerary")
                     .font(bagArial(18, bold: true))
-                    .foregroundColor(.css(0x123a73))
+                    .foregroundColor(.white)
                 Button { model.addRushFlight() } label: {
                     Text("+ Add Flight")
                         .font(bagArial(16, bold: true))
-                        .foregroundColor(.css(0x123a73))
+                        .foregroundColor(BagStyle.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
-                        .background(Capsule().fill(Color.css(0xe8eef7)))
+                        .background(Capsule().fill(Color.css(0x1a2d4c)))
+                        .overlay(Capsule().strokeBorder(Color.css(0x6fc0ff, 0.7), lineWidth: 1))
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -1998,10 +2000,11 @@ struct NativeBaggageView: View {
                     Button { model.removeRushFlight(flight.id) } label: {
                         Text("Remove")
                             .font(bagArial(16, bold: true))
-                            .foregroundColor(.css(0xb42318))
+                            .foregroundColor(.css(0xff9c93))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
-                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.css(0xfce8e6)))
+                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.css(0xd8383d, 0.16)))
+                            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.css(0xff9c93, 0.4), lineWidth: 1))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -2012,7 +2015,7 @@ struct NativeBaggageView: View {
             }
         }
         .padding(12)
-        .background(shape.fill(Color.css(0xf8fbff)))
-        .overlay(shape.strokeBorder(Color.css(0xd8e4f1), lineWidth: 1))
+        .background(shape.fill(Color.css(0x061325, bagAlpha(0x55))))
+        .overlay(shape.strokeBorder(Color.css(0x9fc6ff, bagAlpha(0x33)), lineWidth: 1))
     }
 }

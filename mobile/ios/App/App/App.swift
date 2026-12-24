@@ -1495,7 +1495,7 @@ enum NativePage: Hashable {
     /// Light pages (the pearl-white boarding and form pages) get dark status bar text.
     var isLight: Bool {
         switch self {
-        case .flights, .dashboard, .box: return false
+        case .flights, .dashboard, .box, .baggage, .report: return false
         default: return true
         }
     }
