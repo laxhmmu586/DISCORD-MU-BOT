@@ -59,7 +59,10 @@ struct CapacitorApp: App {
             .modifier(AccountActionsHost(nav: nav))
             .onChange(of: scenePhase) { phase in
                 appLock.handle(phase)
-                if phase == .active { NativePushCenter.shared.sync() }
+                if phase == .active {
+                    AppUpdate.shared.check()
+                    NativePushCenter.shared.sync()
+                }
             }
         }
     }
@@ -325,7 +328,8 @@ final class WebNavigator: ObservableObject {
 
     /// Shows the page that offers notifications and waits for the choice; nil if it could not be shown.
     func askForNotifications(refused: Bool) async -> Bool? {
-        guard let top = Self.topViewController() else { return nil }
+        // Another question (a new version) can have come up meanwhile: ask on the next opening.
+        guard !showsDialog, let top = Self.topViewController() else { return nil }
         return await withCheckedContinuation { continuation in
             let page = NotificationIntroController(refused: refused) { continuation.resume(returning: $0) }
             top.present(page, animated: true)
@@ -334,7 +338,7 @@ final class WebNavigator: ObservableObject {
         }
     }
 
-    private static func topViewController() -> UIViewController? {
+    static func topViewController() -> UIViewController? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         var top = scenes.flatMap { $0.windows }.first { $0.isKeyWindow }?.rootViewController
         while let presented = top?.presentedViewController { top = presented }
@@ -423,6 +427,7 @@ final class WebNavigator: ObservableObject {
     /// instead, if any, and see to the notification permission.
     private func nativePageShown() {
         if let target = NativePushCenter.shared.takePendingPath() { openFromNotification(target) }
+        AppUpdate.shared.check()
         NativePushCenter.shared.sync()
     }
 

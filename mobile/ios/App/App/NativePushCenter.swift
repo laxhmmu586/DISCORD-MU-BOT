@@ -175,7 +175,7 @@ final class NativePushCenter: NSObject, ObservableObject {
 
     /// Waits until a page is on screen: not behind the Face ID lock, nor over another question
     /// (Enable Face ID login). If that takes over a minute, the next return to the app asks.
-    private func readyToAsk() async -> Bool {
+    func readyToAsk() async -> Bool {
         for _ in 0..<120 {
             guard !Task.isCancelled, NativeAuth.shared.hasSession else { return false }
             let nav = WebNavigator.shared
