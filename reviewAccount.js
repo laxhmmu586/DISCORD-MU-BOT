@@ -14,7 +14,7 @@ const DEMO_FORMS=[
 // What Flight Control and Report read. The review account may read these without an approved
 // iPhone, which a reviewer cannot get. All of it is JSON or an event stream, so it is masked;
 // downloads and other searches still need an approved device.
-const DEVICE_FREE=/^\/(?:dashboard-snapshot|sy-live-stream|warning-acknowledgements|flight-telex|cbs-missing-bags|reports\/version|sales-report\/meta|(?:reissue|sales-details|vip|psm|inad)-report)\/?$/;
+const DEVICE_FREE=/^\/(?:dashboard-snapshot|flight-sy|sy-live-stream|warning-acknowledgements|flight-telex|cbs-missing-bags|reports\/version|sales-report\/meta|(?:reissue|sales-details|vip|psm|inad)-report)\/?$/;
 function deviceFree(req,email){
  if(!req.reviewAccount||req.method!=='GET'||!REVIEW_EMAILS.has(String(email||'').trim().toLowerCase()))return false;
  return DEVICE_FREE.test(req.path)||/^\/search\/?$/.test(req.path)&&/^SY(?:\s|\/|$)/i.test(String(req.query?.q||''));

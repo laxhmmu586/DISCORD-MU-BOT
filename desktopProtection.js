@@ -14,7 +14,7 @@ function privatePage(value) {
 }
 function removedPage(value) { return /^(?:\/public){0,2}(?:\/has)?\/info(?:\.html|\.js|-access\.js)?\/?$/.test(normalized(value)); }
 function privateApi(p) {
-  return /^\/(?:nextday-info\/|record-scan|flight-day-sync|flight-email-checks|desktop-access|search|dashboard-snapshot|sy-live-stream|flight-telex|notes|security-reviews|warning-acknowledgements|stored-report|reports\/|sales-report\/|(?:reissue|sales-details|vip|psm|inad|spml|wch|miss-connection|test-baggage|bagroom)-report|pbb-api(?:\/|$)|test-baggage(?:\/|$)|cbs-(?!scan(?:2)?(?:\/|$)))/i.test(p);
+  return /^\/(?:nextday-info\/|record-scan|flight-day-sync|flight-email-checks|desktop-access|search|dashboard-snapshot|flight-sy|sy-live-stream|flight-telex|notes|security-reviews|warning-acknowledgements|stored-report|reports\/|sales-report\/|(?:reissue|sales-details|vip|psm|inad|spml|wch|miss-connection|test-baggage|bagroom)-report|pbb-api(?:\/|$)|test-baggage(?:\/|$)|cbs-(?!scan(?:2)?(?:\/|$)))/i.test(p);
 }
 // LBS (baggage management) APIs: what an LBS-only iPhone may call.
 function lbsApi(p) { return /^\/(?:cbs-|test-baggage(?:\/|$))/i.test(p); }
@@ -28,7 +28,7 @@ function webBaggageApi(p,method,body) {
 // What the Flight Control page reads. Any employee may read these without an approved device.
 // Reports, other searches, sending NEXTDAY INFO and acknowledging warnings still need one.
 function flightControlRead(req) {
-  return req.method==='GET'&&(/^\/(?:dashboard-snapshot|sy-live-stream|warning-acknowledgements|cbs-missing-bags)\/?$/i.test(req.path)
+  return req.method==='GET'&&(/^\/(?:dashboard-snapshot|flight-sy|sy-live-stream|warning-acknowledgements|cbs-missing-bags)\/?$/i.test(req.path)
     ||/^\/search\/?$/i.test(req.path)&&/^SY(?:\s|\/|$)/i.test(String(req.query?.q||'')));
 }
 const digest=value=>crypto.createHash('sha256').update(value||'').digest('hex');

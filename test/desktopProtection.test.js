@@ -40,7 +40,7 @@ test('employees read Flight Control without an approved device; nothing else ope
  app.use(createApiGuard({devicesFile:path.join(os.tmpdir(),'no-such-devices.json'),isEmployee:user=>user.uid==='employee',authenticate:async req=>{const uid=String(req.get('Authorization')||'').replace('Bearer ','');if(!uid)throw Error('login');return {uid,email:uid+'@example.com'};}}));app.use((_q,r)=>r.json({ok:true}));
  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));t.after(()=>server.close());const base='http://127.0.0.1:'+server.address().port;
  const status=async(route,uid,method='GET')=>(await fetch(base+route,{method,headers:uid?{Authorization:'Bearer '+uid}:{}})).status;
- const reads=['/search?q=SY%20MU586&core=1','/dashboard-snapshot?flightNo=MU586','/sy-live-stream','/warning-acknowledgements?flightNo=MU586','/cbs-missing-bags'];
+ const reads=['/search?q=SY%20MU586&core=1','/dashboard-snapshot?flightNo=MU586','/flight-sy?flightNo=MU586','/sy-live-stream','/warning-acknowledgements?flightNo=MU586','/cbs-missing-bags'];
  for(const route of reads){
   assert.equal(await status(route,'employee'),200,route);
   assert.equal(await status(route,'stranger'),403,route+' for a sign-in without an employee record');

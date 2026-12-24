@@ -45,7 +45,7 @@ test('without an approved device: reads what Flight Control and Report show, mas
  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));t.after(()=>{server.closeAllConnections();server.close();});
  const base='http://127.0.0.1:'+server.address().port,get=(path,authorization,options={})=>fetch(base+path,{...options,headers:{authorization,'Content-Type':'application/json'}});
  const demo=token('test@hm.com');
- for(const path of ['/search?q=SY%20MU586&core=1','/dashboard-snapshot?flightNo=MU586','/sy-live-stream','/warning-acknowledgements','/cbs-missing-bags','/reissue-report','/psm-report?from=1','/vip-report','/inad-report','/sales-details-report','/reports/version']){
+ for(const path of ['/search?q=SY%20MU586&core=1','/dashboard-snapshot?flightNo=MU586','/flight-sy?flightNo=MU586','/sy-live-stream','/warning-acknowledgements','/cbs-missing-bags','/reissue-report','/psm-report?from=1','/vip-report','/inad-report','/sales-details-report','/reports/version']){
   const response=await get(path,demo);assert.equal(response.status,200,path);assert(!(await response.text()).includes('ZHANG'),path);
   assert.equal((await get(path,token('agent@mu.com'))).status,403,path);
   assert.equal((await get(path,demo.replace(/y$/,'forged'))).status,403,path);

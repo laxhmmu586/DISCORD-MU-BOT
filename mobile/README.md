@@ -28,7 +28,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 
 ### 下一步
 - **FedEx 账单和 Schedule 日期（2026-12-24 用户要求，还没在真机上试过）**：
-  - LBS Shipment：FedEx 不再有 BDO。电脑上展开一条 FedEx 寄送，在「FedEx Invoice」框里填或改 Invoice # 和 Price（美元），已关闭的案件也能改；列表的 Shipment Details 显示 Invoice #，多一列 Price。App 只显示：原来 BDO 的位置是 Invoice #，原来 AHL 的位置是价格（没填显示「—」）。ADC / MBI 的 BDO 不变。
+  - LBS Shipment：FedEx 不再有 BDO。电脑上展开一条 FedEx 寄送，在「FedEx Invoice」框里填或改 Invoice # 和 Price（美元），已关闭的案件也能改；列表的 Shipment Details 显示 Invoice #，多一列 Price。App 只显示：卡片上方是日期（不带时间）和 Invoice #，原来 AHL 的位置是价格（没填显示「—」）。ADC / MBI 的 BDO 不变。
   - 保存走 `POST /cbs-cases/:row/update`，`type: shipping_invoice`（`updateCbsShippingInvoice`）：只改 Shipping 事件里的 Invoice Number / Price，不发旅客邮件，不改寄送日期和案件状态。旧记录里的 BDO（如 0000）还存着，只是不显示。
   - `public/public/cbs.html`、`mobile/pages/cbs.html` 和 Desktop 热更新 `scripts/desktop-3.0.0/hotfix/cbs-fedex-invoice.cjs` 三处内容相同，改的时候要一起改（`test/cbsFedexInvoice.test.js` 会检查）。
   - Schedule（原生）：Coverage 标题下面、Management 上面再显示一行日期（`coverHead`）；每个周四和周五之间有一条红线，周五到周四是一个 period（`periodLines`）。
@@ -133,6 +133,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - **原生页面（SwiftUI）**：Flights、Flight Control（/index.html）、登机扫描（/scan.html）、BAB（/m-board.html）、240、Miss FLT（/contact-form.html）、CBS Form、Read & Sign（/read-sign.html）、Report（/report.html）、Baggage（/baggage.html）。样子照各自网页版的手机尺寸 CSS 做（加上 app 的样式覆盖），功能、接口、请求内容和网页版一样。打开这些页面时 app **不加载网页**（`CapacitorView.swift` 的 `AppScopePlugin` 拦下，`WebNavigator.nativePath`）；**长按页面标题**切到网页版，离开再回来又是原生。代码：`App.swift`（Flights、路由 `NativePage`）、`NativeBoarding.swift`、`Native240.swift`、`NativeMissFlight.swift`、`NativeCBSForm.swift`、`NativeReadSign.swift`、`NativeReport.swift`、`NativeBaggage.swift`。
   - **登录和取数据（`NativeBridge.swift`）**：登录还是在网站登录页。每个网站页面加载后把 Firebase 登录（uid + refresh token + 当前 workspace 账号）报给 app，refresh token 存在这台 iPhone 的钥匙串（不同步、不备份）。原生页面用它向 Firebase 换 ID token，再用 `NativeAPI.request` 直接请求 api.mufcapp.net，带同样的 Authorization / X-Workspace-Account，并用设备密钥签名（和 MUFC Desktop 一样）。退出登录或 token 失效就回登录页。新版第一次打开时 app 还没有登录，会先显示一次网页版 Flights 拿到登录。
   - **选中的航班**：Flights 的 Flight Control Dashboard 记住航班（`NativeSession`），登机扫描/BAB 的接口带 flightNo / flightDate；同时写进网页的 sessionStorage，切到网页版也知道航班。
+  - Flights 卡片右上角的 SY 按钮：GET /flight-sy（`latestSy.js`，数据是 `flight_day_sections` 里今天最新的 SY；打开时每 15 秒重读）。字段沿用以前 Discord 机器人的 SY（`fbLookup.js` 的 `formatSYResponse`），RK 换行时会接起来。
   - Flights：GET /flights（每 10 秒，下拉 = refresh=1），GET /briefing-api/quick-tasks（每 20 秒），没有 Jet Bridge 图标。
   - 登机扫描：相机读登机牌 PDF417（AVFoundation 和 Vision 两个识别器同时读，谁先读到用谁；相机自动放大，登机牌拿近也能对焦），NBRD 蜂窝、Check Total Nbrd、NBRD 表单、扫描失败排队重发（存在手机里，重启 app 也在）、实时状态（/cbs-scan/live-stream）。BOX 和 Emergency 还是网页。
   - BAB：Boarding / Infant、点 BN 标记登机、Refresh、清空当前航班（要确认）。
@@ -146,7 +147,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - **登录页**：你的背景图和蓝色弧线 + MUFC。**没有 Google 登录**（Google 禁止在内嵌网页登录；这样也不触发审核条款 4.8）。只用 Google 登录的同事，要先在网页上设置一个密码。
 - **Face ID 登录**：第一次用邮箱密码登录成功后，App 询问是否启用。账号密码存进 iPhone 钥匙串，只有 Face ID 通过才能读取。之后登录页有「使用 Face ID 登录」按钮，每次打开 App 自动弹一次。
 - **Face ID 解锁**：冷启动、或离开 App 超过 30 秒再回来，要先 Face ID（失败可用手机密码）；切到后台时内容被遮住。
-- **推送通知**：第一次登录时 iOS 询问是否允许通知；之后也可以在 Profile 里的 Notifications 开关打开。用 Firebase Cloud Messaging + APNs，配置文件是 `ios/App/App/GoogleService-Info.plist`。
+- **推送通知**：打开 App 看到原生页面时，iOS 询问是否允许通知，已经登录的人也会问（iOS 自己只问一次；以前拒绝过的，App 每周最多提醒一次去 iPhone 设置打开；头像菜单的 Notifications 行有开关，只管这台 iPhone 上的这个账号；关掉后不再询问，iOS 里拒绝过的，打开时会去 iPhone 设置；点这一行的文字：没问过就问，问过就打开设置里的通知页）。询问、向服务器登记 device token、点通知打开页面都在 `NativePushCenter.swift`，不靠网页脚本。用 Firebase Cloud Messaging + APNs，配置文件是 `ios/App/App/GoogleService-Info.plist`。
 
 ### 各功能页面
 - **Briefing**：和设计稿一样的样式（Checklist / Default / Clear / Saved 一排，Membership / Important Info / Price 一排，Contact Info / Instructions / Lost and Found 一排（每个按钮左边有图标），Flight / Duty / Time 标签，深蓝航班横幅，右对齐的数值，带头像的排班行）。左边缘的蓝色箭头打开 **Today's Team**，长按一个人拖到 assignment 上。Arrival 没有 Gate Lead 标签。

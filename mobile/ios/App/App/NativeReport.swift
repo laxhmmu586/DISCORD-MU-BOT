@@ -1287,6 +1287,7 @@ struct NativeReportView: View {
                 if model.profileAllowed { menuItem("PROFILE") { nav.load(path: "/profile") } }
                 menuItem("CHANGE PASSWORD") { AccountActions.shared.changingPassword = true }
                 menuItem("Notifications") { AccountActions.shared.openNotificationSettings() }
+                    .overlay(NotificationSwitch().padding(.trailing, 18), alignment: .trailing)
                 menuItem("LOGOUT") { AccountActions.shared.confirmingSignOut = true }
             }
             .frame(width: 270, alignment: .leading)

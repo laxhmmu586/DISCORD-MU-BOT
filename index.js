@@ -3300,6 +3300,7 @@ app.use(['/cbs-scan', '/cbs-scan2'], (req, res, next) => {
 });
 
 require('./flightListCache').register(app,flightListCache);
+require('./latestSy').register(app,{store:flightDayStore,touch:wait=>etermLog.touch(wait)});
 require('./flightDayStore').register(app,{store:flightDayStore,
   syncReports: require('./desktopReportSync').createSync(appendStoredReportRows),
   onUpdate:operationalLogUpdated});

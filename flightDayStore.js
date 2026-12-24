@@ -43,6 +43,8 @@ class FlightDayStore {
     const changes=this.write(rows);return {ok:true,date,accepted:rows.length,changes,...this.snapshot()};
   }
   log() { this.beforeAccess();return this.rows.all(operationalDate(new Date(this.now()))).map(row=>row.raw).join('\n'); }
+  // The newest SY text of one of today's flights, its time stamp on the first line.
+  sy(flight) { this.beforeAccess();return this.rows.all(operationalDate(new Date(this.now()))).find(row=>row.flight_no===flight&&row.kind==='SY')?.raw||''; }
   snapshot() {
     const date=operationalDate(new Date(this.now())),log=this.log();
     return {date,flights:discoverFlights(log,{date}),revision:createHash('sha256').update(date+log).digest('hex'),storage:'sqlite'};
