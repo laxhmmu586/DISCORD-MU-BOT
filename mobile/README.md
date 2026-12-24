@@ -152,7 +152,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 ### 各功能页面
 - **Briefing**：和设计稿一样的样式（Checklist / Default / Clear / Saved 一排，Membership / Important Info / Price 一排，Contact Info / Instructions / Lost and Found 一排（每个按钮左边有图标），Flight / Duty / Time 标签，深蓝航班横幅，右对齐的数值，带头像的排班行）。左边缘的蓝色箭头打开 **Today's Team**，长按一个人拖到 assignment 上。Arrival 没有 Gate Lead 标签。
   - 网站上的 Briefing 在**手机浏览器**里也是同样样式（`has/public/briefing-app.css` / `briefing-app.js`），电脑上不变。**改 App 的 Briefing 样式时，记得同步这两个文件。**
-- **Schedule**：Request Off 先在日历里选日期，再回答「Use CTO?」才能提交；Call Off / Sick 是浅色卡片。
+- **Schedule**：标题下面的 Req History 直接打开 Requests 的 Completed；红色图标打开 Pending。Request Off 先在日历里选日期，再回答「Use CTO?」才能提交；Call Off / Sick 是浅色卡片。
 - **Read & Sign**：没有 To sign / My history 按钮，上面 3 个统计框（待我签、我已签、我逾期）点一下就筛选下面的列表，选中的框高亮；默认显示待我签。没有 All memos 按钮。点一个 memo 就在那张卡片下面展开，一次一个；再点一次收起（手机和窄屏网页都一样，`has/public/read-sign.js` 末尾）。
 - **LBS（行李管理）**：
   - 侧栏（右滑或点左边 ›）里有全部分区；顶部没有导航。

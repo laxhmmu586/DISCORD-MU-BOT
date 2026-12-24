@@ -1520,9 +1520,14 @@ final class ScheduleModel: ObservableObject {
         dialog = .reminder
     }
 
-    func showInbox(_ id: String? = nil) {
+    /// Opens Requests: at one request, or at a tab (Req History opens Completed).
+    func showInbox(_ id: String? = nil, tab: String = "pending") {
         focusRequest = id
-        if id != nil { completedCategory = "all" } else { completedYear = nil }
+        completedCategory = "all"
+        if id == nil {
+            completedYear = nil
+            requestTab = tab
+        }
         dialog = .requests
         menu = nil
         requestsMessage = "Loading requests…"
@@ -2232,12 +2237,8 @@ struct SchedContent: View {
             } else {
                 if model.data?.employeeId.isEmpty == false { SchedQuickAccess(model: model) }
                 notices
-                if oneRow {
-                    HStack(spacing: 6) { titleRow; actionButtons }
-                } else {
-                    titleRow
-                    HStack(spacing: 8) { Spacer(minLength: 0); actionButtons }
-                }
+                titleRow
+                actionButtons.frame(maxWidth: .infinity, alignment: .trailing)
                 if !model.status.isEmpty {
                     Text(model.status)
                         .font(SchedStyle.font(13)).foregroundColor(SchedStyle.muted)
@@ -2285,16 +2286,11 @@ struct SchedContent: View {
         return SchedDates.monthYear(model.dates.first ?? SchedDates.today)
     }
 
-    /// Title and buttons share one row; managers and history months have more buttons.
-    private var oneRow: Bool {
-        model.data?.canEdit != true && !model.previewSelf && model.historyMonth.isEmpty
-    }
-
     private var titleRow: some View {
         HStack(spacing: 8) {
             NativeTitle(nav: nav) {
                 Text(model.data == nil ? "Schedule" : monthTitle)
-                    .font(SchedStyle.font(oneRow ? 22 : 25, .bold))
+                    .font(SchedStyle.font(25, .bold))
                     .foregroundColor(SchedStyle.heading)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -2327,40 +2323,64 @@ struct SchedContent: View {
         }
     }
 
+    /// The buttons under the title: one row, tighter where the iPhone is narrow, else two rows.
     private var actionButtons: some View {
-        HStack(spacing: oneRow ? 6 : 8) {
-            if let inbox = model.inbox {
-                Button { model.showInbox() } label: {
-                    SchedImage(url: schedURL("/assets/home-icon-status-" + (inbox.pending > 0 ? "pending" : "ok") + "-v1.webp"))
-                        .frame(width: 34, height: 34)
-                        .overlay(alignment: .topTrailing) {
-                            if inbox.unread > 0 {
-                                Text(String(inbox.unread))
-                                    .font(SchedStyle.font(10, .bold)).foregroundColor(.white)
-                                    .padding(.horizontal, 5).frame(minWidth: 17, minHeight: 17)
-                                    .background(Capsule().fill(Color.css(0xff304b)))
-                                    .overlay(Capsule().strokeBorder(Color.white, lineWidth: 1.5))
-                                    .offset(x: 6, y: -5)
-                            }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { requestButtons(); viewButtons() }.fixedSize()
+            HStack(spacing: 5) { requestButtons(tight: true); viewButtons(tight: true) }.fixedSize()
+            VStack(alignment: .trailing, spacing: 8) {
+                HStack(spacing: 8) { requestButtons() }
+                HStack(spacing: 8) { viewButtons() }
+            }
+            .fixedSize()
+        }
+    }
+
+    @ViewBuilder private func requestButtons(tight: Bool = false) -> some View {
+        if let inbox = model.inbox {
+            Button { model.showInbox() } label: {
+                SchedImage(url: schedURL("/assets/home-icon-status-" + (inbox.pending > 0 ? "pending" : "ok") + "-v1.webp"))
+                    .frame(width: 34, height: 34)
+                    .overlay(alignment: .topTrailing) {
+                        if inbox.unread > 0 {
+                            Text(String(inbox.unread))
+                                .font(SchedStyle.font(10, .bold)).foregroundColor(.white)
+                                .padding(.horizontal, 5).frame(minWidth: 17, minHeight: 17)
+                                .background(Capsule().fill(Color.css(0xff304b)))
+                                .overlay(Capsule().strokeBorder(Color.white, lineWidth: 1.5))
+                                .offset(x: 6, y: -5)
                         }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Requests" + (inbox.pending > 0 ? " · \(inbox.pending) pending" : ""))
-            }
-            if let data = model.data, data.canEdit || model.previewSelf {
-                Button { model.toggleEmployeeView() } label: {
-                    Text(model.previewSelf ? "Manager view" : "Employee view").schedPill()
-                }
-                .buttonStyle(.plain)
-            }
-            Button { model.openRules() } label: { Text("Rules").schedPill() }
-                .buttonStyle(.plain)
-            Button { model.toggleHistory() } label: {
-                Text(model.historyMonth.isEmpty ? "History" : "Current").schedPill()
+                    }
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Requests" + (inbox.pending > 0 ? " · \(inbox.pending) pending" : ""))
+            pill("Req History", tight) { model.showInbox(tab: "completed") }
+                .accessibilityLabel("Request history")
         }
-        .fixedSize()
+    }
+
+    @ViewBuilder private func viewButtons(tight: Bool = false) -> some View {
+        if let data = model.data, data.canEdit || model.previewSelf {
+            pill(model.previewSelf ? "Manager view" : "Employee view", tight) { model.toggleEmployeeView() }
+        }
+        pill("Rules", tight) { model.openRules() }
+        pill(model.historyMonth.isEmpty ? "History" : "Current", tight) { model.toggleHistory() }
+    }
+
+    private func pill(_ title: String, _ tight: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            if tight {
+                Text(title)
+                    .font(SchedStyle.font(13, .semibold))
+                    .foregroundColor(SchedStyle.heading)
+                    .padding(.horizontal, 8)
+                    .frame(height: 34)
+                    .schedGlass(radius: 17, opacity: 0.7)
+            } else {
+                Text(title).schedPill()
+            }
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -3513,7 +3533,7 @@ struct SchedRequestsDialog: View {
                     .font(SchedStyle.font(14)).foregroundColor(SchedStyle.muted).padding(.top, 18)
             }
             ForEach(list) { request in
-                SchedRequestCard(model: model, request: request).padding(.top, 10)
+                SchedRequestCard(model: model, request: request).padding(.top, 12)
             }
             Button { model.showCompose() } label: {
                 HStack(spacing: 6) {
@@ -3545,7 +3565,7 @@ struct SchedRequestCard: View {
                     .stroke(SchedStyle.blue, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
                     .frame(width: 22, height: 22)
                     .frame(width: 36, height: 36)
-                    .background(Circle().fill(Color.css(0xeaf1fd)))
+                    .background(Circle().fill(Color.white))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(schedRequestTitle(request)).font(SchedStyle.font(15, .bold)).foregroundColor(SchedStyle.heading)
                     Text(dateText).font(SchedStyle.font(12)).foregroundColor(SchedStyle.muted)
@@ -3585,8 +3605,9 @@ struct SchedRequestCard: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(focused ? 0.98 : 0.8)))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(focused ? SchedStyle.blue : Color.white, lineWidth: focused ? 2 : 1))
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.css(0xeef3fb)))
+        // The dialog behind is white: the tint and the line set the requests apart.
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(focused ? SchedStyle.blue : Color.css(0xbccbe3), lineWidth: focused ? 2 : 1))
     }
 
     private var dateText: String {
