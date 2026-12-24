@@ -1,6 +1,7 @@
 import SwiftUI
 import Capacitor
 import LocalAuthentication
+import SafariServices
 import WebKit
 
 @main
@@ -846,6 +847,9 @@ struct NativeFlightsView: View {
         return UIImage(data: data)
     }()
 
+    private static let jetBridge = URL(string: "https://has-station.com/has-pbb.html")!
+    @State private var showJetBridge = false
+
     private struct Service: Identifiable {
         let title: String
         let icon: FlightServiceIcon.Kind
@@ -856,7 +860,8 @@ struct NativeFlightsView: View {
     private let services = [
         Service(title: "BAGGAGE", icon: .baggage, path: "/baggage.html"),
         Service(title: "REPORT", icon: .report, path: "/report.html"),
-        Service(title: "BRIEFING", icon: .briefing, path: "/briefing.html"),
+        // Briefing has its own tab; its tile opens the Jet Bridge checklist of HAS Station.
+        Service(title: "JET BRIDGE", icon: .jetBridge, path: Self.jetBridge.absoluteString),
         Service(title: "240", icon: .transit240, path: "/240.html"),
         Service(title: "CBS FORM", icon: .cbsForm, path: "/cbs-form.html"),
         Service(title: "MISS FLT", icon: .missFlight, path: "/contact-form.html")
@@ -913,6 +918,7 @@ struct NativeFlightsView: View {
         .onAppear { model.start() }
         .onDisappear { model.stop() }
         .sheet(item: $syFlight) { flight in FlightSYView(flight: flight) }
+        .fullScreenCover(isPresented: $showJetBridge) { SafariPage(url: Self.jetBridge).ignoresSafeArea() }
     }
 
     private func welcome(width: CGFloat) -> some View {
@@ -1091,7 +1097,9 @@ struct NativeFlightsView: View {
         let shape = RoundedRectangle(cornerRadius: 21, style: .continuous)
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 13), count: 3), spacing: 13) {
             ForEach(services) { service in
-                Button { nav.load(path: service.path) } label: {
+                Button {
+                    if service.icon == .jetBridge { showJetBridge = true } else { nav.load(path: service.path) }
+                } label: {
                     VStack(spacing: 12) {
                         FlightServiceIcon(kind: service.icon)
                             .stroke(Color.white, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
@@ -1128,6 +1136,13 @@ struct NativeFlightsView: View {
             }
         }
     }
+}
+
+/// A page of another site in the app's own browser (Done closes it). It keeps that site's sign-in.
+private struct SafariPage: UIViewControllerRepresentable {
+    let url: URL
+    func makeUIViewController(context: Context) -> SFSafariViewController { SFSafariViewController(url: url) }
+    func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
 }
 
 /// The newest SY of a flight (GET /flight-sy), read again every 15 s while it is open.
@@ -1407,7 +1422,7 @@ private struct CardWave: View {
 
 /// The white line icons of the app's Flights tiles (24 × 24 SVG paths from CapacitorView).
 struct FlightServiceIcon: Shape {
-    enum Kind { case baggage, report, briefing, transit240, cbsForm, missFlight }
+    enum Kind { case baggage, report, jetBridge, transit240, cbsForm, missFlight }
     let kind: Kind
 
     func path(in rect: CGRect) -> Path {
@@ -1437,10 +1452,14 @@ struct FlightServiceIcon: Shape {
             document(left: 6, fold: 15)
             poly([(15, 3), (15, 8), (19, 8)])
             poly([(9, 17), (9, 14)]); poly([(12, 17), (12, 11)]); poly([(15, 17), (15, 13)])
-        case .briefing:
-            document(left: 7, fold: 14)
-            poly([(14, 3), (14, 7), (18, 7)])
-            poly([(10, 12), (15, 12)]); poly([(10, 16), (15, 16)])
+        case .jetBridge:
+            // home-icon-bridge-v2.webp of the web Flights page, as a line drawing like the other tiles.
+            poly([(1, 5), (13, 5), (13, 12.5), (1, 12.5)], close: true)
+            poly([(16, 4), (16, 13.5)])
+            poly([(19, 3.5), (23, 3.5), (23, 14), (19, 14)], close: true)
+            poly([(5, 12.5), (5, 17.5)])
+            circle(5, 19.5, 2)
+            poly([(9.5, 12.5), (15, 21), (18, 21)])
         case .transit240:
             circle(12, 6, 3); circle(4, 8, 2); circle(20, 8, 2)
             path.move(to: p(7, 21)); path.addLine(to: p(7, 16))
