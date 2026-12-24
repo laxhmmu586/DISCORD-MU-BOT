@@ -97,5 +97,7 @@ CKIN GTWL GYDJ/I/MU5326/12OCT26/J/CAN/SAMPLE
   assert.equal(pnrRecordMatchesFlight(records[0], ['MU577'], '2026-10-12'), false);
   assert.equal(splitPnrAndTicketRecord(records[0]).ticket, '');
   assert.equal(pnrRecordMatchesFlight('PR: MU577/12OCT26ISHA,1PD', ['MU577'], '2026-10-12'), true);
+  for (const letter of 'STVOBR') assert.equal(pnrRecordMatchesFlight(`PR: MU583/12OCT26${letter}PVG,1PD`, ['MU583'], '2026-10-12'), true);
+  assert.equal(pnrRecordMatchesFlight('PR: MU583/12OCT26SPVGX,1PD', ['MU583'], '2026-10-12'), false);
   assert.equal(pnrRecordMatchesFlight('PR: MU583/12OCT260IPVG,1PD', ['MU583'], '2026-10-12'), false);
 });

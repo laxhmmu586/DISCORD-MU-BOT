@@ -144,8 +144,8 @@ test('Drive lookup imports only the matching arrival PNR/TKT from mixed-flight l
   const context = vm.createContext({
     ...parser, console:{ warn() {} }, CBS_RECORD_TODAY_FOLDER_ID:'today',
     cbsRecordDateKeys:() => ['12OCT26'], findCbsRecordDateFolders:async () => [],
-    listDriveDescendantFiles:async () => [{ id:'log', name:'mixed.txt' }, { id:'filename-only', name:'000001.txt' }],
-    readCbsRecordFile:async (file) => file.id === 'log' ? log : 'PR: MU586/12OCT26*LAX\nBAGTAG/MU999999'
+    cbsRecordMisses:new Map(), listCbsRecordFiles:async () => [{ id:'log', name:'mixed.txt' }, { id:'filename-only', name:'000001.txt' }],
+    readCbsRecordFileOnce:async (file) => file.id === 'log' ? log : 'PR: MU586/12OCT26*LAX\nBAGTAG/MU999999'
   });
   vm.runInContext(functionSource(driveSource, 'findCbsPnrRecordsByBagTag'), context);
   const result = await context.findCbsPnrRecordsByBagTag('000001', '2026-10-12', ['MU583', 'MU577']);
@@ -160,12 +160,54 @@ test('Drive arrival lookup accepts the supplied pr1pd date/station suffix', asyn
   const context = vm.createContext({
     ...parser, console:{ warn() {} }, CBS_RECORD_TODAY_FOLDER_ID:'today',
     cbsRecordDateKeys:() => ['12OCT26'], findCbsRecordDateFolders:async () => [],
-    listDriveDescendantFiles:async () => [{ id:'log', name:'arrival.txt' }],
-    readCbsRecordFile:async () => '2026 October 12, Monday, 15:19:19\n>pr1pd\n PR: MU583/12OCT26IPVG,1PD          PNR RL  SAMPLE\n     BAGTAG/3781820272/LAX /3781111492/LAX\n      I/MU5326/12OCT\n     RES AUTO 11OCT1310 +'
+    cbsRecordMisses:new Map(), listCbsRecordFiles:async () => [{ id:'log', name:'arrival.txt' }],
+    readCbsRecordFileOnce:async () => '2026 October 12, Monday, 15:19:19\n>pr1pd\n PR: MU583/12OCT26IPVG,1PD          PNR RL  SAMPLE\n     BAGTAG/3781820272/LAX /3781111492/LAX\n      I/MU5326/12OCT\n     RES AUTO 11OCT1310 +'
   });
   vm.runInContext(functionSource(driveSource, 'findCbsPnrRecordsByBagTag'), context);
   const result = await context.findCbsPnrRecordsByBagTag('111492', '2026-10-12', ['MU583']);
   assert.equal(result.records.length, 1);
   assert.match(result.records[0].content, /MU583\/12OCT26IPVG,1PD/);
   assert.match(result.records[0].content, /3781111492\/LAX/);
+});
+
+test('lookups share the archive listing, and a miss is read again only when files change', async () => {
+  const driveSource = fs.readFileSync(path.join(__dirname, '../googleDrive.js'), 'utf8');
+  const folder = 'application/vnd.google-apps.folder';
+  const lists = [], reads = [];
+  let log = { id:'log', name:'Lake.log', mimeType:'text/plain', modifiedTime:'1' };
+  let text = 'PR: MU583/12OCT26*PVG\nBAGTAG/MU999999';
+  let clock = Date.parse('2026-10-12T20:00:00Z');
+  const context = vm.createContext({
+    ...require('../cbsRecordParser'), console:{ warn() {} }, setTimeout:() => ({}), clearTimeout() {},
+    Date:class extends Date { static now() { return clock; } },
+    process:{ env:{} },
+    drive:{ files:{
+      list:async ({ q }) => {
+        const id = q.match(/^'([^']+)'/)[1];
+        lists.push(id);
+        if (id === 'day12') return { data:{ files:[log] } };
+        if (id === 'today' || id === 'day11') return { data:{ files:[] } };
+        return { data:{ files:[{ id:'day11', name:'MU586 11OCT26', mimeType:folder }, { id:'day12', name:'MU586 12OCT26', mimeType:folder }] } };
+      },
+      get:async ({ fileId }) => { reads.push(fileId); return { data:text }; }
+    } }
+  });
+  const start = driveSource.indexOf('const CBS_RECORD_ARCHIVE_FOLDER_ID');
+  vm.runInContext(driveSource.slice(start, driveSource.indexOf('const cbsStorage', start)).replace(/'1cKM[^']+'/, "'today'"), context);
+  const find = (tag) => context.findCbsPnrRecordsByBagTag(tag, '2026-10-12', ['MU583']);
+  assert.equal((await find('000001')).records.length, 0);
+  assert.equal((await find('000002')).records.length, 0);
+  assert.equal(lists.length, 3);
+  assert.ok(!lists.includes('day11'));
+  assert.deepEqual(reads, ['log']);
+  // Nothing new in the folder: listed again, not read again.
+  clock += 2 * 60 * 1000;
+  assert.equal((await find('000001')).records.length, 0);
+  assert.deepEqual(reads, ['log']);
+  // The log has grown.
+  clock += 2 * 60 * 1000;
+  log = { ...log, modifiedTime:'2' };
+  text = 'PR: MU583/12OCT26SPVG,1PD\nBAGTAG/MU000001';
+  assert.equal((await find('000001')).records.length, 1);
+  assert.deepEqual(reads, ['log', 'log']);
 });
