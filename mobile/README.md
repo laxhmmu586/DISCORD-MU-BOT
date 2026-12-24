@@ -147,7 +147,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - **登录页**：你的背景图和蓝色弧线 + MUFC。**没有 Google 登录**（Google 禁止在内嵌网页登录；这样也不触发审核条款 4.8）。只用 Google 登录的同事，要先在网页上设置一个密码。
 - **Face ID 登录**：第一次用邮箱密码登录成功后，App 询问是否启用。账号密码存进 iPhone 钥匙串，只有 Face ID 通过才能读取。之后登录页有「使用 Face ID 登录」按钮，每次打开 App 自动弹一次。
 - **Face ID 解锁**：冷启动、或离开 App 超过 30 秒再回来，要先 Face ID（失败可用手机密码）；切到后台时内容被遮住。
-- **推送通知**：打开 App 看到原生页面时，iOS 询问是否允许通知，已经登录的人也会问（iOS 自己只问一次；以前拒绝过的，App 每周最多提醒一次去 iPhone 设置打开；头像菜单的 Notifications 行有开关，只管这台 iPhone 上的这个账号；关掉后不再询问，iOS 里拒绝过的，打开时会去 iPhone 设置；点这一行的文字：没问过就问，问过就打开设置里的通知页）。询问、向服务器登记 device token、点通知打开页面都在 `NativePushCenter.swift`，不靠网页脚本。用 Firebase Cloud Messaging + APNs，配置文件是 `ios/App/App/GoogleService-Info.plist`。
+- **推送通知**：登录后或打开 App 看到原生页面时，如果这台 iPhone 还没允许通知，先出说明页（`NotificationIntro`，已经登录的人也会看到）。iOS 没问过的，页面只有 Continue，点了 iOS 就询问（App 审核 5.1.1(iv) 不允许这里有 Not Now）；以前拒绝过的，可以去 iPhone 设置或点 Not Now，之后 7 天内不再出现，退出登录后下次登录会再问（头像菜单的 Notifications 行有开关，只管这台 iPhone 上的这个账号；关掉后不再询问，iOS 里拒绝过的，打开时会去 iPhone 设置；点这一行的文字：没问过就问，问过就打开设置里的通知页）。询问、向服务器登记 device token、点通知打开页面都在 `NativePushCenter.swift`，不靠网页脚本。用 Firebase Cloud Messaging + APNs，配置文件是 `ios/App/App/GoogleService-Info.plist`。
 
 ### 各功能页面
 - **Briefing**：和设计稿一样的样式（Checklist / Default / Clear / Saved 一排，Membership / Important Info / Price 一排，Contact Info / Instructions / Lost and Found 一排（每个按钮左边有图标），Flight / Duty / Time 标签，深蓝航班横幅，右对齐的数值，带头像的排班行）。左边缘的蓝色箭头打开 **Today's Team**，长按一个人拖到 assignment 上。Arrival 没有 Gate Lead 标签。
@@ -261,7 +261,7 @@ Native features beyond the website:
 - Native tab bar navigation (Flights, Briefing, Scan, Schedule, LBS) built in SwiftUI; the status bar follows each screen.
 - Face ID / passcode app lock: content is hidden in the app switcher and Face ID is required on launch and when returning after 30 seconds.
 - Face ID sign-in: after the first email/password sign-in the user can enable Face ID login; credentials are stored only in the iOS Keychain with biometric access control.
-- Native push notifications (APNs) for schedule approvals and new Read & Sign memos; permission is requested on first sign-in.
+- Native push notifications (APNs) for schedule approvals and new Read & Sign memos; after sign-in the app explains what they are for, then iOS asks for permission.
 - Baggage (LBS) and Report screens are bundled in the app and authenticate with a per-device key held in the iOS Keychain.
 - Briefing: open the Today's Team panel from the edge tab and long-press to drag staff onto assignments.
 - Sales reports are exported through the iOS share sheet.

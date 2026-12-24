@@ -322,16 +322,15 @@ final class WebNavigator: ObservableObject {
         Self.topViewController()?.present(alert, animated: true)
     }
 
-    /// Notifications are off for the app: ask whether to turn them on in iPhone Settings.
-    func offerNotificationSettings() {
-        let alert = UIAlertController(title: "开启通知？\nTurn on notifications?",
-                                      message: "MUFC 的通知现在是关闭的，收不到排班、审批和 Read & Sign 提醒。请在 iPhone 设置里打开「允许通知」。\nNotifications are off for MUFC. Turn on Allow Notifications in iPhone Settings to get schedule, approval and Read & Sign alerts.",
-                                      preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "以后再说 / Not now", style: .cancel))
-        alert.addAction(UIAlertAction(title: "去设置 / Open Settings", style: .default) { _ in
-            NativePushCenter.shared.openSettings()
-        })
-        Self.topViewController()?.present(alert, animated: true)
+    /// Shows the page that offers notifications and waits for the choice; nil if it could not be shown.
+    func askForNotifications(refused: Bool) async -> Bool? {
+        guard let top = Self.topViewController() else { return nil }
+        return await withCheckedContinuation { continuation in
+            let page = NotificationIntroController(refused: refused) { continuation.resume(returning: $0) }
+            top.present(page, animated: true)
+            // UIKit refuses quietly when another screen is just opening or closing.
+            if page.presentingViewController == nil { continuation.resume(returning: nil) }
+        }
     }
 
     private static func topViewController() -> UIViewController? {
@@ -506,6 +505,7 @@ final class WebNavigator: ObservableObject {
 
     /// The site reported a sign-out: leave native pages for the login page.
     func nativeSignedOut() {
+        NativePushCenter.shared.askAgain()
         guard nativePath != nil else { return }
         nativePath = nil
         load(path: "/login.html")
