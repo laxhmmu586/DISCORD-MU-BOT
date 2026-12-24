@@ -3,7 +3,7 @@
 // the 3.0.0 hotfix changes, for publish.cjs (hotfix.root = OUTPUT/web). Keep every earlier
 // edit here: a hotfix is always applied to the bundled 3.0.0 web, not to the previous hotfix.
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
-const ID = '3.0.0-11-lbs-comment-width';
+const ID = '3.0.0-12-lbs-sidebar-avatar';
 const SOURCE = path.join(__dirname, 'hotfix');
 // WCH: a permanent fourth card above the rail (placed by a1-glass-header.css). It counts like the
 // iOS app's WCH tile: passengers with a boarding number and WCHR, WCHS or WCHC in their record.
@@ -53,10 +53,37 @@ const LBS_SETTINGS = `<style>
 #mufc-settings-button { display:grid!important; grid-template-columns:26px 1fr; align-items:center; flex:none; width:100%; height:auto!important; margin-top:-13px; padding:10px 13px!important; border:0!important; border-radius:10px!important; background:transparent!important; color:#345780!important; font-size:14px; font-weight:750; text-align:left; box-shadow:none; }
 #mufc-settings-button:hover { background:#ffffffb3!important; color:#14549c!important; }
 #mufc-settings-button::before { content:""; width:19px; height:19px; background:url("data:image/svg+xml,${GEAR}") center/contain no-repeat; }
+body.sidebar-collapsed .brand { flex:none; align-self:center; }
+.brand-me { display:none; }
+@media (min-width:841px) {
+  body.sidebar-collapsed .brand:has(.brand-me.is-ready)::after { display:none; }
+  body.sidebar-collapsed .brand-me.is-ready { display:grid; place-items:center; width:38px; height:38px; overflow:hidden; border-radius:999px; background:#245fce; color:#fff; font-size:16px; letter-spacing:0; }
+}
+.brand-me img { display:block; width:100%; height:100%; object-fit:cover; }
 body.sidebar-collapsed #mufc-settings-button { grid-template-columns:1fr; justify-items:center; padding:11px 8px!important; font-size:0; }
 @media (max-width:840px) { #mufc-settings-button,body.sidebar-collapsed #mufc-settings-button { width:auto; margin-top:0; grid-template-columns:26px auto; font-size:14px; } }
 </style>
 </head>`;
+// Folded sidebar: the circle on top shows the signed-in person's profile photo, or the first letter of
+// the name without one. It stays "LAKE" when nobody is signed in or the server does not answer.
+const LBS_AVATAR = `    async function showSidebarAvatar(email) {
+      const box = document.querySelector('.brand-me');
+      if (!email) { box.classList.remove('is-ready'); return; }
+      try {
+        const response = await fetch(\`\${apiBase}/cbs-avatars?who=\${encodeURIComponent(email)}\`, { cache:'no-store' });
+        if (!response.ok) return;
+        const people = await response.json(), photo = people.avatars?.[email] || '', name = String(people.names?.[email] || email);
+        box.textContent = name.trim().charAt(0).toUpperCase();
+        if (/^data:image\\/(png|jpeg|webp);base64,/.test(photo)) {
+          const img = document.createElement('img');
+          img.src = photo; img.alt = '';
+          box.replaceChildren(img);
+        }
+        box.classList.add('is-ready');
+      } catch {}
+    }
+    if (window.firebase?.apps?.length) firebase.auth().onAuthStateChanged((user) => showSidebarAvatar(user?.email || ''));
+    async function loadActivityAvatars() {`;
 const EDITS = {
   // No "Arrival Time Record" / "Gate Lead Control Sheet" buttons on the flight card.
   'flights.html': [['<script defer src="/flight-briefing.js"></script>', '']],
@@ -76,6 +103,8 @@ const EDITS = {
     ['</body>', '<script defer src="/a1-app-icons.js"></script></body>']],
   // LBS Shipment: FedEx invoice and price. Missing Bag Report: no Airline and Source columns.
   'cbs.html': [...require('./hotfix/cbs-fedex-invoice.cjs'), ['</head>', LBS_SETTINGS],
+    ['<a class="brand" href="/flights.html">LAKE</a>', '<a class="brand" href="/flights.html" aria-label="LAKE">LAKE<span class="brand-me" aria-hidden="true"></span></a>'],
+    ['    async function loadActivityAvatars() {', LBS_AVATAR],
     // Case Activity: one or two days fill the card; from three days on, three columns as before.
     ['.case-activity-list > .activity-group { flex:0 0 calc((100% - 32px) / 3);', '.case-activity-list > .activity-group { flex:1 0 calc((100% - 32px) / 3);'],
     ['<th>Airline</th><th>Source</th><th>Status</th>', '<th>Status</th>'],
@@ -95,4 +124,4 @@ function build(web, out) {
   return { id: ID, files: [...Object.keys(EDITS), ...ADD] };
 }
 if (require.main === module) console.log(JSON.stringify(build(...process.argv.slice(2, 4).map(p => path.resolve(p)))));
-module.exports = { build, ID, EDITS, ADD, LBS_SETTINGS };
+module.exports = { build, ID, EDITS, ADD, LBS_SETTINGS, LBS_AVATAR };
