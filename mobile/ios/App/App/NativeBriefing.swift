@@ -8,7 +8,7 @@ import PDFKit
 /// Briefing as it looks in the app: briefing.css at phone width plus the app's own rules
 /// (AppStyle `mufc-briefing`, the same look as briefing-app.css on phone browsers):
 /// Default / Clear row (status only as a red "Not saved"), the reference row, Arrival / Departure,
-/// Flight / Duty / Time tabs, navy flight banner, Today's Team drawer behind the blue edge arrow,
+/// Flight / Duty / Time tabs, navy flight banner, the Team bar and its sheet from the bottom,
 /// long press + drag of people onto assignments.
 /// Same calls as briefing.js / briefing-reference.js / briefing-defaults.js / briefing-live.js
 /// through people-api.js. Live updates use the /updates poll (the web's fallback for the stream).
@@ -30,7 +30,7 @@ struct NativeBriefingView: View {
                     BriefingMainPage(model: model, nav: nav, drag: drag, focus: $focus)
                 }
                 if model.quick == nil {
-                    BriefingRosterDrawer(model: model, drag: drag)
+                    BriefingTeamSheet(model: model, drag: drag)
                 }
                 BriefingDialogs(model: model, nav: nav, focus: $focus)
                 if let ghost = drag.ghost {
@@ -57,7 +57,12 @@ struct NativeBriefingView: View {
             model.start(query: nav.nativeQuery)
         }
         .onDisappear { model.stop() }
-        .onChange(of: focus) { value in model.focusChanged(value) }
+        .onChange(of: focus) { value in
+            model.focusChanged(value)
+            // The keyboard needs the room of the team sheet.
+            if value != nil { model.rosterOpen = false }
+        }
+        .onChange(of: model.rosterOpen) { open in if open { focus = nil } }
         .onChange(of: scenePhase) { phase in if phase == .active { model.becameActive() } }
     }
 }
@@ -408,11 +413,12 @@ private final class BriefingDrag: ObservableObject {
     @Published var over: String?
     var employeeId: String?
     var fromField: String?
-    /// Global frames of the drop targets: duty fields and "roster" (the Today's Team drawer).
+    /// Global frames of the drop targets: duty fields and "roster" (the Today's Team sheet).
     var frames: [String: CGRect] = [:]
 
     func target(at point: CGPoint) -> String? {
-        if let roster = frames["roster"], roster.contains(point) { return "roster" }
+        // Only someone taken off an assignment can be put back in the team.
+        if fromField != nil, let roster = frames["roster"], roster.contains(point) { return "roster" }
         return frames.first { $0.key != "roster" && $0.value.contains(point) }?.key
     }
 }
@@ -476,7 +482,7 @@ private final class BriefingModel: ObservableObject {
     @Published var directory: [BriefingPerson] = []
     @Published var selectedPerson: String?
     @Published var rosterStatus = ""
-    @Published var rosterOpen = false
+    @Published var rosterOpen = false { didSet { if rosterOpen != oldValue { hideTabs() } } }
     @Published var search: [String: String] = [:]
     @Published var moving = false
     @Published var clearing = false
@@ -496,7 +502,7 @@ private final class BriefingModel: ObservableObject {
     @Published var employeeTeam = "counter"
 
     // Reference dialogs
-    @Published var dialog: String? { didSet { onHidesTabs?(dialog != nil || confirmClear) } }
+    @Published var dialog: String? { didSet { hideTabs() } }
     @Published var refValues: [String: String] = [:]
     @Published var refBoxes: [String: [BriefingBox]] = [:]
     @Published var refCanEdit = false
@@ -521,6 +527,7 @@ private final class BriefingModel: ObservableObject {
     var onSignedOut: (() -> Void)?
     var onQuickClose: (() -> Void)?
     var onHidesTabs: ((Bool) -> Void)?
+    private func hideTabs() { onHidesTabs?(dialog != nil || confirmClear || rosterOpen) }
 
     private var refRevision: Any = 0
     private var refLoaded = false
@@ -642,6 +649,7 @@ private final class BriefingModel: ObservableObject {
         let requestDate = date, requestFlight = flight.trimmingCharacters(in: .whitespaces).uppercased()
         status = "Loading briefing…"
         contentVisible = false
+        rosterOpen = false
         do {
             var path = keyPath(date: requestDate, flight: requestFlight, direction: direction) + "&deferFlightSources=1"
             if chooseDirection && quick == nil { path += "&useDefaultDirection=1" }
@@ -1676,7 +1684,8 @@ private struct BriefingMainPage: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.top, 12)
-                    .padding(.bottom, 28 + 90)
+                    // Room to scroll the last assignments above the tab bar or the team sheet.
+                    .padding(.bottom, model.rosterOpen ? 400 : 28 + 90)
                 }
                 .background(BriefingStyle.frame)
             }
@@ -1935,6 +1944,7 @@ private struct BriefingSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             BriefingTabs(model: model)
+            if model.canEditBriefing { BriefingTeamBar(model: model) }
             switch model.tab {
             case "duty": BriefingDutyPanel(model: model, drag: drag, focus: focus)
             case "time" where model.direction == "arrival": BriefingTimePanel(model: model, focus: focus)
@@ -2048,33 +2058,6 @@ private struct BriefingSplit: Layout {
             let x = index == 0 ? bounds.minX : bounds.minX + a + spacing
             view.place(at: CGPoint(x: x, y: bounds.midY - size.height / 2), proposal: ProposedViewSize(width: width, height: size.height))
         }
-    }
-}
-
-/// Rounded corners chosen one by one (UnevenRoundedRectangle is iOS 17).
-private struct BriefingCorners: Shape {
-    var topLeft: CGFloat = 0
-    var topRight: CGFloat = 0
-    var bottomRight: CGFloat = 0
-    var bottomLeft: CGFloat = 0
-
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX + topLeft, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX - topRight, y: rect.minY))
-        path.addArc(center: CGPoint(x: rect.maxX - topRight, y: rect.minY + topRight), radius: topRight,
-                    startAngle: .degrees(-90), endAngle: .degrees(0), clockwise: false)
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - bottomRight))
-        path.addArc(center: CGPoint(x: rect.maxX - bottomRight, y: rect.maxY - bottomRight), radius: bottomRight,
-                    startAngle: .degrees(0), endAngle: .degrees(90), clockwise: false)
-        path.addLine(to: CGPoint(x: rect.minX + bottomLeft, y: rect.maxY))
-        path.addArc(center: CGPoint(x: rect.minX + bottomLeft, y: rect.maxY - bottomLeft), radius: bottomLeft,
-                    startAngle: .degrees(90), endAngle: .degrees(180), clockwise: false)
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + topLeft))
-        path.addArc(center: CGPoint(x: rect.minX + topLeft, y: rect.minY + topLeft), radius: topLeft,
-                    startAngle: .degrees(180), endAngle: .degrees(270), clockwise: false)
-        path.closeSubpath()
-        return path
     }
 }
 
@@ -2925,71 +2908,116 @@ private struct BriefingFinishBar: View {
     }
 }
 
-// MARK: - Today's Team (the drawer behind the blue edge arrow)
+// MARK: - Today's Team (the bar under the tabs and the sheet from the bottom)
 
-private struct BriefingRosterDrawer: View {
+private extension BriefingModel {
+    func toggleTeam() { withAnimation(.easeOut(duration: 0.25)) { rosterOpen.toggle() } }
+}
+
+/// Team (13), the first faces and an arrow: opens the sheet.
+private struct BriefingTeamBar: View {
+    @ObservedObject var model: BriefingModel
+
+    var body: some View {
+        Button { model.toggleTeam() } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "person.2.fill").font(.system(size: 17, weight: .semibold)).foregroundColor(BriefingStyle.accent)
+                Text("Team (\(model.people.count))").font(BriefingStyle.system(16, .bold)).foregroundColor(BriefingStyle.ink)
+                Spacer(minLength: 8)
+                HStack(spacing: -9) {
+                    ForEach(model.people.prefix(4)) { person in
+                        BriefingAvatar(person: person, size: 30).overlay(Circle().strokeBorder(Color.white, lineWidth: 1.5))
+                    }
+                }
+                Image(systemName: "chevron.down").font(.system(size: 13, weight: .bold)).foregroundColor(BriefingStyle.ink)
+                    .rotationEffect(.degrees(model.rosterOpen ? 180 : 0))
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(Color.css(0xf0f4fb)))
+                    .overlay(Circle().strokeBorder(Color.css(0xdfe7f2)))
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 46)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white)
+                .shadow(color: Color.css(0x1d3c6a, 0.07), radius: 6, x: 0, y: 3))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(BriefingStyle.cardBorder))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Team, \(model.people.count) people")
+        .accessibilityValue(model.rosterOpen ? "Expanded" : "Collapsed")
+    }
+}
+
+/// The team in two columns with shifts. The page behind stays usable: tap a person and then an
+/// assignment, or long press and drag. It stays open while the page scrolls.
+private struct BriefingTeamSheet: View {
     @ObservedObject var model: BriefingModel
     @ObservedObject var drag: BriefingDrag
-    private let width: CGFloat = 200
+    private let rowHeight: CGFloat = 38
+    private let rowGap: CGFloat = 5
+
+    /// A person is being dragged out of the sheet: it moves away, so every assignment can be reached.
+    private var draggingOut: Bool { drag.ghost != nil && drag.fromField == nil }
 
     var body: some View {
         if model.canEditBriefing && model.contentVisible {
             GeometryReader { proxy in
-                ZStack(alignment: .topLeading) {
+                ZStack(alignment: .bottom) {
+                    Color.clear.allowsHitTesting(false)
                     if model.rosterOpen {
-                        panel
-                            .frame(width: width)
-                            .frame(maxHeight: .infinity)
-                            .background(
-                                BriefingCorners(topRight: 22, bottomRight: 22)
-                                    .fill(LinearGradient(colors: [Color.css(0xf7f9fe), Color.css(0xe8eef9)],
-                                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-                                    .shadow(color: Color.css(0x1b2f5a, 0.2), radius: 15, x: 12, y: 0)
-                                    .ignoresSafeArea()
-                            )
-                            .transition(.move(edge: .leading))
+                        sheet(maxList: proxy.size.height * 0.42)
+                            .offset(y: draggingOut ? proxy.size.height * 0.75 : 0)
+                            .animation(.easeOut(duration: 0.2), value: draggingOut)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
-                    Button { withAnimation(.easeOut(duration: 0.22)) { model.rosterOpen.toggle() } } label: {
-                        Text(model.rosterOpen ? "‹" : "›")
-                            .font(.system(size: 22, weight: .bold))
-                            .foregroundColor(.white)
-                            .frame(width: 28, height: 64)
-                            .background(BriefingCorners(topRight: 14, bottomRight: 14)
-                                .fill(LinearGradient(colors: [Color.css(0x2f6fd8), Color.css(0x1d4fae)], startPoint: .top, endPoint: .bottom))
-                                .shadow(color: Color.css(0x1b2f5a, 0.25), radius: 7, x: 4, y: 4))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Today's Team")
-                    .offset(x: model.rosterOpen ? width : 0, y: proxy.size.height * 0.42)
                 }
             }
         }
     }
 
-    private var panel: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(model.recordDate == BriefingDates.today() ? "Today’s Team" : "Working Team")
-                .font(BriefingStyle.arial(15, bold: true))
-                .foregroundColor(Color.css(0x1b315d))
-                .padding(.bottom, 2)
-            Text(model.recordDate)
-                .font(BriefingStyle.arial(11))
-                .foregroundColor(Color.css(0x505f7e))
-                .padding(.bottom, 8)
+    private func sheet(maxList: CGFloat) -> some View {
+        // Down the left column first, then the right one.
+        let half = (model.people.count + 1) / 2
+        let list = CGFloat(half) * (rowHeight + rowGap) + (model.rosterStatus.isEmpty ? 0 : 40)
+        let today = model.recordDate == BriefingDates.today()
+        return VStack(alignment: .leading, spacing: 0) {
+            VStack(spacing: 0) {
+                Capsule().fill(Color.css(0x9fb0cc)).frame(width: 44, height: 5).padding(.top, 8).padding(.bottom, 6)
+                HStack(spacing: 9) {
+                    Image(systemName: "person.2.fill").font(.system(size: 17, weight: .semibold)).foregroundColor(BriefingStyle.accent)
+                    Text((today ? "Today’s Team" : "Working Team") + " (\(model.people.count))")
+                        .font(BriefingStyle.system(17, .bold)).foregroundColor(BriefingStyle.ink)
+                    if !today { Text(model.recordDate).font(BriefingStyle.system(12)).foregroundColor(Color.css(0x505f7e)) }
+                    Spacer(minLength: 0)
+                    Button { model.toggleTeam() } label: {
+                        Image(systemName: "xmark").font(.system(size: 14, weight: .bold)).foregroundColor(BriefingStyle.ink)
+                            .frame(width: 34, height: 34)
+                            .background(Circle().fill(Color.white))
+                            .overlay(Circle().strokeBorder(Color.css(0xdfe7f2)))
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close")
+                }
+            }
+            .padding(.bottom, 10)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 12).onEnded { if $0.translation.height > 40, model.rosterOpen { model.toggleTeam() } })
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(model.people) { person in row(person) }
+                VStack(alignment: .leading, spacing: rowGap) {
+                    HStack(alignment: .top, spacing: 10) {
+                        column(Array(model.people.prefix(half)))
+                        column(Array(model.people.dropFirst(half)))
+                    }
                     if !model.rosterStatus.isEmpty {
                         Text(model.rosterStatus)
-                            .font(BriefingStyle.arial(12))
+                            .font(BriefingStyle.system(13))
                             .foregroundColor(Color.css(0x505f7e))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.bottom, 110)
             }
+            .frame(height: min(max(list, 40), maxList))
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
                     .stroke(Color.css(0x204da7), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
@@ -2997,33 +3025,45 @@ private struct BriefingRosterDrawer: View {
                     .allowsHitTesting(false)
             )
         }
-        .padding(EdgeInsets(top: 12, leading: 10, bottom: 0, trailing: 8))
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(EdgeInsets(top: 0, leading: 16, bottom: 12, trailing: 16))
+        .frame(maxWidth: .infinity)
+        .background(
+            BriefingSheetTop(radius: 28)
+                .fill(LinearGradient(colors: [Color.css(0xf7f9fe), Color.css(0xe8eef9)], startPoint: .top, endPoint: .bottom))
+                .shadow(color: Color.css(0x1b2f5a, 0.25), radius: 18, x: 0, y: -6)
+                .ignoresSafeArea(edges: .bottom)
+        )
         .briefingDropTarget("roster")
+    }
+
+    private func column(_ people: [BriefingPerson]) -> some View {
+        VStack(spacing: rowGap) { ForEach(people) { person in row(person) } }
+            .frame(maxWidth: .infinity, alignment: .top)
     }
 
     private func row(_ person: BriefingPerson) -> some View {
         let on = model.selectedPerson == person.id
-        return HStack(spacing: 5) {
-            HStack(spacing: 6) {
-                BriefingAvatar(person: person, size: 26)
-                Text(person.display)
-                    .font(BriefingStyle.arial(14))
-                    .foregroundColor(Color.css(0x21355c))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .padding(EdgeInsets(top: 5, leading: 5, bottom: 5, trailing: 8))
-            .background(RoundedRectangle(cornerRadius: 7).fill(on ? Color.css(0xebf0f9) : Color.css(0xf4f7fc)))
-            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(on ? Color.css(0x204da7) : Color.css(0xe4e9f4)))
-            .contentShape(Rectangle())
-            // The long press must be the inner gesture: an inner tap takes priority over an outer
-            // gesture, so with the tap inside, a long press only selected the person and never dragged.
-            .modifier(BriefingDraggable(drag: drag, enabled: true, text: person.display, employeeId: person.id, fromField: nil,
-                                        onDrop: { point in model.drop(drag, at: point) }))
-            .onTapGesture { model.selectedPerson = person.id; model.rosterStatus = "" }
+        return HStack(spacing: 8) {
+            BriefingAvatar(person: person, size: 28)
+            Text(person.display)
+                .font(BriefingStyle.system(15, .medium))
+                .foregroundColor(BriefingStyle.ink)
+                .lineLimit(1).minimumScaleFactor(0.75)
+            Spacer(minLength: 0)
             shift(person)
         }
+        .padding(.horizontal, 6)
+        .frame(height: rowHeight)
+        .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(on ? Color.css(0xe3edfd) : Color.white.opacity(0.85)))
+        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(on ? Color.css(0x204da7) : Color.css(0xe4e9f4)))
+        .contentShape(Rectangle())
+        // The long press must be the inner gesture: an inner tap takes priority over an outer
+        // gesture, so with the tap inside, a long press only selected the person and never dragged.
+        .modifier(BriefingDraggable(drag: drag, enabled: true, text: person.display, employeeId: person.id, fromField: nil,
+                                    onDrop: { point in model.drop(drag, at: point) }))
+        .onTapGesture { model.selectedPerson = person.id; model.rosterStatus = "" }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
 
     private func shift(_ person: BriefingPerson) -> some View {
@@ -3034,9 +3074,17 @@ private struct BriefingRosterDrawer: View {
             .font(BriefingStyle.arial(12, bold: true))
             .foregroundColor(light ? Color.css(0x17202d) : .white)
             .padding(.horizontal, 4)
-            .frame(minWidth: 26, minHeight: 26, maxHeight: 26)
+            .frame(minWidth: 34, minHeight: 26, maxHeight: 26)
             .background(RoundedRectangle(cornerRadius: 7).fill(Color.css(value)))
             .accessibilityLabel(person.name + " shift " + (person.shift.isEmpty ? "Not scheduled" : person.shift))
+    }
+}
+
+/// Rounded at the top only; the bottom runs to the edge of the screen.
+private struct BriefingSheetTop: Shape {
+    let radius: CGFloat
+    func path(in rect: CGRect) -> Path {
+        Path(UIBezierPath(roundedRect: rect, byRoundingCorners: [.topLeft, .topRight], cornerRadii: CGSize(width: radius, height: radius)).cgPath)
     }
 }
 
