@@ -28,7 +28,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 
 ### 下一步
 - **FedEx 账单和 Schedule 日期（2026-12-24 用户要求，还没在真机上试过）**：
-  - LBS Shipment：FedEx 不再有 BDO。电脑上展开一条 FedEx 寄送，在「FedEx Invoice」框里填或改 Invoice # 和 Price（美元），已关闭的案件也能改；列表的 Shipment Details 显示 Invoice #，多一列 Price。App 只显示：卡片上方是日期（不带时间）和 Invoice #，原来 AHL 的位置是价格（没填显示「—」）。ADC / MBI 的 BDO 不变。
+  - LBS Shipment：FedEx 不再有 BDO。电脑上展开一条 FedEx 寄送，在「FedEx Invoice」框里填或改 Invoice # 和 Price（美元），已关闭的案件也能改；列表的 Shipment Details 显示 Invoice #，多一列 Price。App 只显示：卡片上方是日期（不带时间、不写寄送方式）和 Invoice #，原来 AHL 的位置是价格（没填显示「—」）。ADC / MBI 卡片上方也只有日期和 BDO。
   - 保存走 `POST /cbs-cases/:row/update`，`type: shipping_invoice`（`updateCbsShippingInvoice`）：只改 Shipping 事件里的 Invoice Number / Price，不发旅客邮件，不改寄送日期和案件状态。旧记录里的 BDO（如 0000）还存着，只是不显示。
   - `public/public/cbs.html`、`mobile/pages/cbs.html` 和 Desktop 热更新 `scripts/desktop-3.0.0/hotfix/cbs-fedex-invoice.cjs` 三处内容相同，改的时候要一起改（`test/cbsFedexInvoice.test.js` 会检查）。
   - Schedule（原生）：Coverage 标题下面、Management 上面再显示一行日期（`coverHead`）；每个周四和周五之间有一条红线，周五到周四是一个 period（`periodLines`）。
