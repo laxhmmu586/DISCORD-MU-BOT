@@ -672,21 +672,24 @@ struct AccountMenu<Content: View>: View {
                     .padding(.bottom, 6)
             }
             ForEach(entries) { entry in
-                Button {
-                    picked = entry.action
-                    isOpen = false
-                } label: {
-                    HStack(spacing: 14) {
-                        Image(systemName: entry.icon).font(.system(size: 18)).frame(width: 26)
-                        Text(entry.title).font(.system(size: 17)).lineLimit(1).fixedSize()
-                        Spacer(minLength: 0)
+                HStack(spacing: 0) {
+                    Button {
+                        picked = entry.action
+                        isOpen = false
+                    } label: {
+                        HStack(spacing: 14) {
+                            Image(systemName: entry.icon).font(.system(size: 18)).frame(width: 26)
+                            Text(entry.title).font(.system(size: 17)).lineLimit(1).fixedSize()
+                            Spacer(minLength: 0)
+                        }
+                        .foregroundColor(entry.destructive ? .css(0xd92d3a) : .css(0x172645))
+                        .padding(.horizontal, 18)
+                        .frame(height: 46)
+                        .contentShape(Rectangle())
                     }
-                    .foregroundColor(entry.destructive ? .css(0xd92d3a) : .css(0x172645))
-                    .padding(.horizontal, 18)
-                    .frame(height: 46)
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    if entry.title == "Notifications" { NotificationSwitch().padding(.trailing, 18) }
                 }
-                .buttonStyle(.plain)
             }
         }
         .padding(.vertical, 6)

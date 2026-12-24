@@ -1,5 +1,6 @@
 import Capacitor
 import FirebaseMessaging
+import SwiftUI
 import UIKit
 import UserNotifications
 
@@ -11,8 +12,11 @@ import UserNotifications
 /// - registers this iPhone's FCM token with the server (POST /notification-api/device);
 /// - opens the page a tapped notification points to.
 @MainActor
-final class NativePushCenter: NSObject {
+final class NativePushCenter: NSObject, ObservableObject {
     static let shared = NativePushCenter()
+
+    /// The Notifications switch: iOS allows them and this account did not turn them off here.
+    @Published private(set) var isOn = false
 
     /// This iPhone in the server's device list. The web script uses the same id, so signing out
     /// (`AppScope.signOutPage`) turns off the device registered here.
@@ -30,6 +34,10 @@ final class NativePushCenter: NSObject {
     }
 
     private var syncing: Task<Void, Never>?
+    /// Tells a sync that was replaced by a newer one not to clear it.
+    private var syncID = 0
+    /// The server has turned this iPhone off since the switch was turned off.
+    private var turnedOff = false
     /// The account and token the server last accepted, and when.
     private var registered: (uid: String, token: String, at: Date)?
     /// A tapped notification's page, kept until the app is signed in and shows its first page.
@@ -54,20 +62,74 @@ final class NativePushCenter: NSObject {
     /// Asks for permission if iOS never asked on this iPhone, then keeps the server's token
     /// current. Safe to call often: after sign-in and each time the app comes to the front.
     func sync() {
-        guard syncing == nil, NativeAuth.shared.hasSession else { return }
+        guard syncing == nil else { return }
+        startSync(after: nil)
+    }
+
+    private func startSync(after previous: Task<Void, Never>?) {
+        guard NativeAuth.shared.hasSession else { return }
+        syncID += 1
+        let id = syncID
         syncing = Task {
-            await run()
-            syncing = nil
+            await previous?.value
+            if !Task.isCancelled { await run() }
+            if syncID == id { syncing = nil }
         }
+    }
+
+    /// The account menu's switch. Off stays off on this iPhone for this account, until it is
+    /// turned on again; on asks iOS, or opens iPhone Settings when iOS has them turned off.
+    func setOn(_ on: Bool) {
+        guard let uid = NativeAuth.shared.uid else { return }
+        UserDefaults.standard.set(!on, forKey: Self.offKey + uid)
+        isOn = on
+        registered = nil
+        turnedOff = false
+        // What was being sent finishes first, so the last choice is the one the server keeps.
+        let previous = syncing
+        previous?.cancel()
+        syncing = nil
+        guard on else { startSync(after: previous); return }
+        Task {
+            let center = UNUserNotificationCenter.current()
+            switch await center.notificationSettings().authorizationStatus {
+            case .notDetermined: _ = try? await center.requestAuthorization(options: [.alert, .badge, .sound])
+            case .denied: openSettings()
+            default: break
+            }
+            await refresh()
+            if syncing == nil { startSync(after: previous) }
+        }
+    }
+
+    /// Reads the switch's state again (it can change in iPhone Settings).
+    func refresh() async {
+        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        isOn = Self.allows(status) && !isTurnedOff
+    }
+
+    private static let offKey = "mufc.push.off."
+
+    private var isTurnedOff: Bool {
+        NativeAuth.shared.uid.map { UserDefaults.standard.bool(forKey: Self.offKey + $0) } ?? false
+    }
+
+    private static func allows(_ status: UNAuthorizationStatus) -> Bool {
+        [.authorized, .provisional, .ephemeral].contains(status)
     }
 
     func signedOut() {
         syncing?.cancel()
+        syncing = nil
+        syncID += 1
         registered = nil
+        turnedOff = false
         pendingPath = nil
     }
 
     private func run() async {
+        await refresh()
+        if isTurnedOff { await turnOff(); return }
         let center = UNUserNotificationCenter.current()
         var status = await center.notificationSettings().authorizationStatus
         if status == .notDetermined {
@@ -76,11 +138,12 @@ final class NativePushCenter: NSObject {
             status = await center.notificationSettings().authorizationStatus
             // Refused just now: leave it for a while.
             if status == .denied { UserDefaults.standard.set(Date(), forKey: Self.remindedKey) }
+            await refresh()
         } else if status == .denied {
             await remind()
             return
         }
-        guard [.authorized, .provisional, .ephemeral].contains(status) else { return }
+        guard Self.allows(status) else { return }
         await register()
     }
 
@@ -108,6 +171,15 @@ final class NativePushCenter: NSObject {
             try? await Task.sleep(nanoseconds: 500_000_000)
         }
         return false
+    }
+
+    /// Tells the server to stop sending to this iPhone; tried again on the next opening if it fails.
+    private func turnOff() async {
+        guard !turnedOff else { return }
+        let body: [String: Any] = ["deviceId": Self.deviceID, "enabled": false]
+        guard let response = try? await NativeAPI.request("/notification-api/device", method: "POST", json: body), response.ok,
+              !Task.isCancelled else { return }
+        turnedOff = true
     }
 
     private func register() async {
@@ -138,6 +210,7 @@ final class NativePushCenter: NSObject {
             let center = UNUserNotificationCenter.current()
             if await center.notificationSettings().authorizationStatus == .notDetermined {
                 _ = try? await center.requestAuthorization(options: [.alert, .badge, .sound])
+                await refresh()
                 sync()
                 return
             }
@@ -181,6 +254,19 @@ final class NativePushCenter: NSObject {
             return url + "?request=" + request
         }
         return url
+    }
+}
+
+/// The switch on the account menus' Notifications row.
+struct NotificationSwitch: View {
+    @ObservedObject private var push = NativePushCenter.shared
+
+    var body: some View {
+        Toggle("Notifications", isOn: Binding(get: { push.isOn }, set: { push.setOn($0) }))
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .tint(.css(0x34c759))
+            .task { await push.refresh() }
     }
 }
 

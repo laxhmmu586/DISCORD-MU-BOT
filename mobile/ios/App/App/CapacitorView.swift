@@ -703,8 +703,8 @@ enum NativePush {
         try { off = localStorage.getItem(prefKey(user)) === 'false'; } catch (e) {}
         if (off) { on = false; paint(); return; }
         call('checkPermissions').then(function (p) {
-          if (p && p.receive === 'granted') return register(user);
-          on = false;
+          // The app itself registers the phone: the web page must not undo its switch.
+          on = Boolean(p && p.receive === 'granted');
         }).catch(function () {}).then(paint);
       }
       function toggle() {
