@@ -51,7 +51,8 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Briefing：Express 是原生的（`BriefingExpressDialog`：名单增删改存、Print preview 海报 PDF、Email 预览和发送，接口同 arrival-express.js）；Checklist 按钮去掉了。
   - Briefing：不能编辑的员工也看原生的 Flight / Duty / Time 页面（只读，Time 和 Notes 能填），不再显示服务器给的 HALLMARK 员工表（`employeeView` 恒为 false）。
   - Read & Sign：「＋ New Read & Sign」是原生的（`ReadSignComposeSheet`：收件范围、标题、Memo #、截止时间、正文、最多 5 个附件 10 MB、先预览再发布，POST /read-sign-api）。
-  - LBS：Logout 去掉了（侧栏本来已经没有这个按钮，删了没用的 `openWeb`）。
+  - LBS 侧栏（`LBSMenu`，NativeLBS.swift）：默认左边是常驻图标栏；向右滑展开成带名字的分组列表；向左滑或展开一个案件时收起，顶部显示菜单按钮和路径（点按钮或向右滑恢复），最后一个案件收起后图标栏自动回来。图标栏旁边的卡片用 `lbsCompact` 收窄边距。底部导航一直显示。
+- LBS：Logout 去掉了（侧栏本来已经没有这个按钮，删了没用的 `openWeb`）。
   - 还会打开网页版的：Read & Sign 的 Print / Save PDF（保持现状）。铃铛是原生通知列表（NotificationBell，不含只在网页版处理的 HR 表单申请）。Schedule 有每天各岗位人数统计表（SchedCoverage，只给能编辑班表的 Supervisor / Business Manager）和保存当月班表为图片（Photo）。Schedule 经理的 Add/Edit 已是原生弹窗：点班次、日期、姓名或 Add/Edit 按钮；调整姓名顺序和多格复制粘贴只在电脑网页版。
 - **编辑权限（服务器 `has/public/employee-permissions.js`）**：Briefing 编辑只给 Business Manager、Supervisor、Lead；Schedule 编辑只给 Business Manager、Supervisor（用户 2026-12-21 要求）。管理员在权限页给个人单独开或关的设置仍然优先。
 - **TestFlight build 170（2026-12-21，main `b058580`，PR #2070）**：MUFC 登录页换成新设计（用户给的背景图 `LoginBackground` 和 MUFC 弧线 `LoginSwoosh`），打开 App 和登出后都显示，加上 build 166 的全部内容。还没在真机上试过。

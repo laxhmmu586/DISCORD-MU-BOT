@@ -13,8 +13,9 @@ import UniformTypeIdentifiers
 // shim): GET /cbs-revision, /cbs-cases, /cbs-unresolved-baggage, /cbs-avatars,
 // /cbs-email-preview, /test-baggage/:tag and the POST writes listed in each action. The look
 // is cbs.html's CSS + cbs-report.css at 390 px with the app's mufc-lbs overrides
-// (CapacitorView.swift AppStyle): section menu on the left (swipe right on the left half or
-// tap the › tab), no top navigation, case cards with a bag icon and a blue bag tag number.
+// (CapacitorView.swift AppStyle): case cards with a bag icon and a blue bag tag number.
+// The sections are an icon rail on the left; swipe right for the grouped list with names, swipe
+// left (or open a case) to put the rail away. Without the rail a menu button and the path show.
 // Shipment, Rush Bag, Add Baggage, Missing Bag Report, Email and Baggage Chart open the web
 // version (long press the title also does).
 
@@ -2236,11 +2237,51 @@ private struct LBSFlow: Layout {
 
 // MARK: - Page
 
+/// How much of the section menu shows: the icon rail, the rail with the list of names, or nothing.
+private enum LBSMenu {
+    case rail, browser, hidden
+}
+
+/// One place in the section menu.
+private struct LBSChannel: Identifiable {
+    let title: String
+    let art: String
+    var section: LBSSection = .open
+    var tool: LBSTool?
+    var id: String { title }
+
+    static let open = LBSChannel(title: "Open Case", art: "open-cases-tab")
+    static let closed = LBSChannel(title: "Closed Case", art: "closed-cases-tab", section: .closed)
+    static let rush = LBSChannel(title: "Rush Bag", art: "worldtracer-tab", tool: .rush)
+    static let add = LBSChannel(title: "Add Baggage", art: "add-baggage-tab", tool: .add)
+    static let missing = LBSChannel(title: "Missing Bag Report", art: "missing-report-alert", tool: .missing)
+    static let email = LBSChannel(title: "Email", art: "email-tab", tool: .email)
+    static let chart = LBSChannel(title: "Baggage Chart", art: "baggage-chart-tab", tool: .chart)
+    static let shipment = LBSChannel(title: "Shipment", art: "shipment-tab", tool: .shipment)
+
+    static let rail = [open, rush, add, missing, email, chart, shipment, closed]
+    static let groups: [(title: String, channels: [LBSChannel])] = [
+        ("CASE MANAGEMENT", [open, closed]), ("BAG OPERATIONS", [rush, add, missing, shipment]), ("TOOLS", [email, chart])
+    ]
+}
+
+/// True beside the icon rail, where the cards are narrower.
+private struct LBSCompactKey: EnvironmentKey { static let defaultValue = false }
+private extension EnvironmentValues {
+    var lbsCompact: Bool {
+        get { self[LBSCompactKey.self] }
+        set { self[LBSCompactKey.self] = newValue }
+    }
+}
+
 /// Lake Baggage System, native (no web version; Logout removed 2026-12-21).
 struct NativeLBSView: View {
     @ObservedObject var nav: WebNavigator
     @StateObject private var model = LBSModel()
-    @State private var menuOpen = false
+    @State private var menu = LBSMenu.rail
+    /// The cases that were open at the last change, and whether opening one put the rail away.
+    @State private var openCases = Set<String>()
+    @State private var hidForCase = false
     @FocusState private var searchFocused: Bool
     @Environment(\.scenePhase) private var scenePhase
 
@@ -2248,21 +2289,22 @@ struct NativeLBSView: View {
         GeometryReader { proxy in
             ZStack(alignment: .topLeading) {
                 LinearGradient(colors: [Color.css(0xeef4ff), Color.css(0xe3ecfb)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        header
-                        if let tool = model.tool { LBSToolCard(model: model, tool: tool) } else { card }
+                VStack(alignment: .leading, spacing: 0) {
+                    header
+                    if menu == .hidden { path }
+                    ZStack(alignment: .top) {
+                        // Stays in place under the list of names, so nothing typed is lost.
+                        page.opacity(menu == .browser ? 0 : 1)
+                            .allowsHitTesting(menu != .browser)
+                            .accessibilityHidden(menu == .browser)
+                        if menu == .browser { browser.transition(.move(edge: .leading).combined(with: .opacity)) }
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 110)
+                    .padding(.leading, menu == .hidden ? 0 : Self.railWidth + 8)
                 }
-                .scrollDismissesKeyboard(.interactively)
-                .pullToRefresh { await model.refresh() }
-                .simultaneousGesture(swipe(proxy.size.width))
-                handle(proxy.size.height)
-                drawer(proxy)
+                if menu != .hidden { rail.transition(.move(edge: .leading).combined(with: .opacity)) }
                 if model.writing > 0 { submitting }
             }
+            .simultaneousGesture(swipe(proxy.size.width))
         }
         .environment(\.colorScheme, .light)
         .onAppear {
@@ -2271,11 +2313,11 @@ struct NativeLBSView: View {
             // Flight Control's MISSING BAG tile opens the report (cbs.html?section=missing).
             if nav.nativeQuery["section"] == "missing" { model.openTool(.missing) }
         }
-        .onDisappear { model.stop(); nav.setPageHidesTabs(false) }
+        .onDisappear { model.stop() }
         .onChange(of: scenePhase) { phase in
             if phase == .active { Task { await model.checkRevision(announce: true) } }
         }
-        .onChange(of: menuOpen) { open in nav.setPageHidesTabs(open) }
+        .onChange(of: model.expanded) { casesChanged($0) }
         .alert(item: $model.alert) { alert in Alert(title: Text(alert.message)) }
         .background(EmptyView().alert(item: $model.confirm) { confirm in
             Alert(title: Text(confirm.message), primaryButton: .default(Text("OK"), action: confirm.action), secondaryButton: .cancel())
@@ -2285,31 +2327,67 @@ struct NativeLBSView: View {
         .background(EmptyView().sheet(item: $model.bagEdit) { _ in LBSBaggageSheet(model: model) })
     }
 
-    /// Swipe right on the left half opens the section menu (it never goes back a page).
+    /// Right: rail, then the list of names. Left: back to the rail, then no rail. It starts on the
+    /// left half (from the list of names anywhere) and never goes back a page.
     private func swipe(_ width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 30).onEnded { value in
             let dx = value.translation.width, dy = value.translation.height
             guard abs(dx) >= 60, abs(dy) <= abs(dx) * 0.6 else { return }
-            if dx > 0 && value.startLocation.x < width / 2 { setMenu(true) }
+            guard menu == .browser || value.startLocation.x < width / 2 else { return }
+            switch menu {
+            case .rail: setMenu(dx > 0 ? .browser : .hidden)
+            case .browser: if dx < 0 { setMenu(.rail) }
+            case .hidden: if dx > 0 { setMenu(.rail) }
+            }
         }
     }
 
-    private func setMenu(_ open: Bool) {
+    private func setMenu(_ next: LBSMenu) {
         searchFocused = false
-        withAnimation(.easeOut(duration: 0.25)) { menuOpen = open }
+        hidForCase = false
+        withAnimation(.easeOut(duration: 0.25)) { menu = next }
+    }
+
+    /// Opening a case gives it the whole width; the rail returns when the last one is closed.
+    private func casesChanged(_ cases: Set<String>) {
+        let opened = !cases.subtracting(openCases).isEmpty
+        openCases = cases
+        if opened, menu != .hidden {
+            setMenu(.hidden)
+            hidForCase = true
+        } else if cases.isEmpty, hidForCase, menu == .hidden {
+            setMenu(.rail)
+        }
+    }
+
+    private var page: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if let tool = model.tool { LBSToolCard(model: model, tool: tool) } else { card }
+            }
+            .padding(.leading, menu == .hidden ? 12 : 6)
+            .padding(.trailing, menu == .hidden ? 12 : 10)
+            .padding(.bottom, 110)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .pullToRefresh { await model.refresh() }
+        .environment(\.lbsCompact, menu != .hidden)
     }
 
     private var header: some View {
         HStack(spacing: 4) {
             NativeTitle(nav: nav) {
-                Text("LAKE").font(LBSStyle.font(18, .black)).tracking(1.5).foregroundColor(.css(0x123662))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("LAKE").font(LBSStyle.font(menu == .browser ? 24 : 18, .black)).tracking(1.5).foregroundColor(.css(0x123662))
+                    if menu == .browser {
+                        Text("BAGGAGE OPERATIONS").font(LBSStyle.font(11, .heavy)).tracking(2).foregroundColor(.css(0x56688a))
+                            .lineLimit(1).fixedSize()
+                    }
+                }
             }
-            HStack(spacing: 8) {
-                Circle().fill(model.liveReconnecting ? Color.css(0xf59e0b) : model.liveConnected ? Color.css(0x34c98a) : Color.css(0x9bb0cc)).frame(width: 8, height: 8)
-                Text(model.liveText).font(LBSStyle.font(11, .heavy)).foregroundColor(LBSStyle.muted).lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
+            if menu != .browser {
+                liveStatus.padding(.leading, 22)
             }
-            .padding(.leading, 22)
             Spacer(minLength: 4)
             headerButton("arrow.triangle.2.circlepath", "Refresh") { Task { await model.refresh() } }
                 .disabled(model.refreshing)
@@ -2318,9 +2396,18 @@ struct NativeLBSView: View {
                 .padding(.leading, 6)
                 .padding(.trailing, 2)
         }
-        .padding(.leading, 4)
+        .padding(.leading, menu == .browser ? Self.railWidth + 8 : 4)
         .frame(height: 60)
         .padding(.top, 4)
+        .padding(.horizontal, 12)
+    }
+
+    private var liveStatus: some View {
+        HStack(spacing: 8) {
+            Circle().fill(model.liveReconnecting ? Color.css(0xf59e0b) : model.liveConnected ? Color.css(0x34c98a) : Color.css(0x9bb0cc)).frame(width: 8, height: 8)
+            Text(model.liveText).font(LBSStyle.font(11, .heavy)).foregroundColor(LBSStyle.muted).lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private func headerButton(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
@@ -2341,7 +2428,7 @@ struct NativeLBSView: View {
             .padding(.bottom, 14)
             if model.section == .closed { monthMenu.padding(.bottom, 10) }
             searchBox
-            HStack(spacing: 10) {
+            HStack(spacing: menu == .hidden ? 10 : 7) {
                 stat(.passenger, "AHL / DPR", "passenger")
                 stat(.onHand, "OHL", "on-hand")
                 stat(.bagRoom, "Unload", "bag-room")
@@ -2350,7 +2437,7 @@ struct NativeLBSView: View {
             groupHead.padding(.top, 8)
             list.padding(.top, 14)
         }
-        .padding(EdgeInsets(top: 18, leading: 14, bottom: 20, trailing: 14))
+        .padding(EdgeInsets(top: 18, leading: menu == .hidden ? 14 : 10, bottom: 20, trailing: menu == .hidden ? 14 : 10))
         .background(RoundedRectangle(cornerRadius: 24, style: .continuous)
             .fill(LinearGradient(colors: [Color.white.opacity(0.88), Color.css(0xf3f7fe, 0.88)], startPoint: .top, endPoint: .bottom))
             .shadow(color: Color.css(0x3a5a9a, 0.11), radius: 13, x: 0, y: 10))
@@ -2538,63 +2625,118 @@ struct NativeLBSView: View {
 
     // MARK: Section menu
 
-    private func handle(_ height: CGFloat) -> some View {
-        Button { setMenu(true) } label: {
-            Text("›").font(.system(size: 16, weight: .bold)).foregroundColor(.white)
-                .frame(width: 18, height: 64)
-                .background(LBSRightCorners(radius: 12).fill(Color.css(0x2f79e6)).shadow(color: Color.css(0x2f79e6, 0.33), radius: 6, x: 2, y: 4))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Open LBS menu")
-        .offset(y: height * 0.46)
+    private static let railWidth: CGFloat = 62
+
+    private func isCurrent(_ channel: LBSChannel) -> Bool {
+        model.tool == channel.tool && (channel.tool != nil || model.section == channel.section)
     }
 
-    /// The menu stays in place off screen and slides in as a whole (icons included).
-    @ViewBuilder private func drawer(_ proxy: GeometryProxy) -> some View {
-        let width = min(proxy.size.width * 0.78, 300)
-        if menuOpen {
-            Color.css(0x0a1e44, 0.3).ignoresSafeArea().onTapGesture { setMenu(false) }.transition(.opacity)
-        }
-        VStack(alignment: .leading, spacing: 6) {
-                Text("LAKE").font(.system(size: 28, weight: .black)).tracking(2).foregroundColor(.css(0x0f2b55)).padding(.leading, 16).padding(.top, 20)
-                Text("BAGGAGE OPERATIONS").font(.system(size: 12, weight: .heavy)).tracking(2).foregroundColor(.css(0x56688a)).padding(.leading, 16).padding(.bottom, 14)
-                section("Open Case", "open-cases-tab", on: model.tool == nil && model.section == .open) { model.show(.open) }
-                section("Rush Bag", "worldtracer-tab", on: model.tool == .rush) { model.openTool(.rush) }
-                section("Add Baggage", "add-baggage-tab", on: model.tool == .add) { model.openTool(.add) }
-                section("Missing Bag Report", "missing-report-alert", on: model.tool == .missing) { model.openTool(.missing) }
-                section("Email", "email-tab", on: model.tool == .email) { model.openTool(.email) }
-                section("Baggage Chart", "baggage-chart-tab", on: model.tool == .chart) { model.openTool(.chart) }
-                section("Shipment", "shipment-tab", on: model.tool == .shipment) { model.openTool(.shipment) }
-                section("Closed Case", "closed-cases-tab", on: model.tool == nil && model.section == .closed) { model.show(.closed) }
-                Spacer(minLength: 0)
+    private func go(_ channel: LBSChannel) {
+        setMenu(.rail)
+        if let tool = channel.tool { model.openTool(tool) } else { model.show(channel.section) }
+    }
+
+    /// The icons stay where they are while the page scrolls or the keyboard is up. On a small
+    /// iPhone they move closer together.
+    private var rail: some View {
+        VStack(spacing: 0) {
+            ForEach(LBSChannel.rail) { channel in
+                let on = isCurrent(channel)
+                Button { go(channel) } label: {
+                    LBSArt(name: channel.art, size: 36)
+                        .frame(maxWidth: .infinity, maxHeight: 66)
+                        .background(RoundedRectangle(cornerRadius: 17, style: .continuous)
+                            .fill(on ? Color.css(0xdfecff) : Color.clear))
+                        .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).strokeBorder(on ? Color.white : Color.clear, lineWidth: 1.5))
+                        .overlay(alignment: .leading) { Capsule().fill(on ? Color.css(0x2f79e6) : Color.clear).frame(width: 3, height: 34) }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(channel.title)
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
-            .padding(.horizontal, 14)
-            .frame(width: width, alignment: .leading)
-            .frame(maxHeight: .infinity)
-            .background(LBSRightCorners(radius: 24)
-                .fill(LinearGradient(colors: [Color.css(0xf7faff), Color.css(0xeaf1fc)], startPoint: .top, endPoint: .bottom))
-                .shadow(color: Color.css(0x0a1e44, 0.22), radius: 20, x: 14, y: 0).ignoresSafeArea())
-            .gesture(DragGesture(minimumDistance: 30).onEnded { if $0.translation.width < -60 { setMenu(false) } })
-            .offset(x: menuOpen ? 0 : -(width + 40))
-            .allowsHitTesting(menuOpen)
-            .accessibilityHidden(!menuOpen)
+        }
+        .padding(4)
+        .frame(width: Self.railWidth)
+        .background(RoundedRectangle(cornerRadius: 22, style: .continuous)
+            .fill(LinearGradient(colors: [Color.css(0xf8fbff), Color.css(0xeaf2fd)], startPoint: .top, endPoint: .bottom))
+            .shadow(color: Color.css(0x3a5a9a, 0.12), radius: 10, x: 0, y: 6))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.9)))
+        .padding(.leading, 8)
+        // Below the header, above the tab bar.
+        .padding(.top, 76)
+        .padding(.bottom, 100)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: "Show section names") { setMenu(.browser) }
+        .accessibilityAction(named: "Hide sections") { setMenu(.hidden) }
     }
 
-    private func section(_ title: String, _ art: String, on: Bool = false, action: @escaping () -> Void) -> some View {
-        Button { setMenu(false); action() } label: {
+    /// The sections by group, with their names.
+    private var browser: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(LBSChannel.groups, id: \.title) { group in
+                    Text(group.title).font(LBSStyle.font(12, .heavy)).tracking(2).foregroundColor(.css(0x3c5075))
+                        .padding(.leading, 6).padding(.top, 12).padding(.bottom, 2)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(group.channels) { channel in browserRow(channel) }
+                }
+            }
+            .padding(EdgeInsets(top: 6, leading: 10, bottom: 18, trailing: 10))
+            .background(RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(LinearGradient(colors: [Color.white.opacity(0.88), Color.css(0xf3f7fe, 0.88)], startPoint: .top, endPoint: .bottom))
+                .shadow(color: Color.css(0x3a5a9a, 0.11), radius: 13, x: 0, y: 10))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.white.opacity(0.9)))
+            .padding(EdgeInsets(top: 12, leading: 6, bottom: 110, trailing: 10))
+        }
+    }
+
+    private func browserRow(_ channel: LBSChannel) -> some View {
+        let on = isCurrent(channel)
+        return Button { go(channel) } label: {
             HStack(spacing: 14) {
-                LBSArt(name: art, size: 32)
-                Text(title).font(.system(size: 15, weight: .semibold)).foregroundColor(on ? LBSStyle.blue : .css(0x2b3d5c))
+                LBSArt(name: channel.art, size: 32)
+                Text(channel.title).font(LBSStyle.font(16, .bold)).foregroundColor(on ? LBSStyle.blue : LBSStyle.ink)
+                    .lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 14).frame(height: 54)
-            .background(RoundedRectangle(cornerRadius: 16).fill(on ? Color.white : Color.clear).shadow(color: on ? Color.css(0x2f5ea0, 0.11) : .clear, radius: 9, x: 0, y: 6))
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(on ? Color.css(0xe3ebf7) : Color.clear))
-            .overlay(alignment: .leading) { Capsule().fill(on ? Color.css(0x2f79e6) : Color.clear).frame(width: 3, height: 38) }
+            .padding(.horizontal, 14).frame(height: 50)
+            .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(on ? Color.css(0xeaf3ff) : Color.white)
+                .shadow(color: Color.css(0x3a5a9a, 0.08), radius: 5, x: 0, y: 3))
+            .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .strokeBorder(on ? Color.css(0x2f79e6) : Color.css(0xe6ecf7), lineWidth: on ? 1.5 : 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    /// Without the rail: the button that brings it back, and where you are.
+    private var path: some View {
+        HStack(spacing: 10) {
+            Button { setMenu(.rail) } label: {
+                Image(systemName: "line.3.horizontal").font(.system(size: 18, weight: .semibold)).foregroundColor(LBSStyle.blue)
+                    .frame(width: 44, height: 40)
+                    .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.css(0xdbe8fc)))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Show sections")
+            HStack(spacing: 6) {
+                Text("Baggage /").font(LBSStyle.font(15)).foregroundColor(LBSStyle.muted)
+                Text(LBSChannel.rail.first(where: isCurrent)?.title ?? "").font(LBSStyle.font(15, .bold)).foregroundColor(LBSStyle.blue)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14).frame(height: 40)
+            .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.white.opacity(0.6)))
+            .accessibilityElement(children: .combine)
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 2)
+        .transition(.opacity)
     }
 
     private var submitting: some View {
@@ -2610,13 +2752,6 @@ struct NativeLBSView: View {
     }
 }
 
-private struct LBSRightCorners: Shape {
-    let radius: CGFloat
-    func path(in rect: CGRect) -> Path {
-        Path(UIBezierPath(roundedRect: rect, byRoundingCorners: [.topRight, .bottomRight], cornerRadii: CGSize(width: radius, height: radius)).cgPath)
-    }
-}
-
 // MARK: - Case cards
 
 /// The ticket header: icon, bag tag(s), case type and the arrow; tap opens the case.
@@ -2626,9 +2761,10 @@ private struct LBSCardHead<Tags: View>: View {
     let open: Bool
     let toggle: () -> Void
     @ViewBuilder var tags: () -> Tags
+    @Environment(\.lbsCompact) private var compact
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: compact ? 8 : 10) {
             LBSArt(name: art, size: 26)
             VStack(alignment: .leading, spacing: 5) { tags() }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -2638,7 +2774,7 @@ private struct LBSCardHead<Tags: View>: View {
             Image(systemName: "chevron.down").font(.system(size: 15, weight: .semibold)).foregroundColor(.css(0x526e93))
                 .rotationEffect(.degrees(open ? 180 : 0))
         }
-        .padding(.leading, 20).padding(.trailing, 18).padding(.vertical, 14)
+        .padding(.leading, compact ? 10 : 20).padding(.trailing, compact ? 12 : 18).padding(.vertical, 14)
         .background(LinearGradient(colors: [Color.css(0xf7faff), Color.css(0xeef4fd)], startPoint: .top, endPoint: .bottom))
         .contentShape(Rectangle())
         .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { toggle() } }
@@ -2664,10 +2800,11 @@ private struct LBSSummaryRow<Value: View>: View {
     let label: String
     var last = false
     @ViewBuilder var value: () -> Value
+    @Environment(\.lbsCompact) private var compact
 
     var body: some View {
         HStack(spacing: 10) {
-            Text(label).font(LBSStyle.font(14)).foregroundColor(.css(0x33445f)).frame(width: 138, alignment: .leading)
+            Text(label).font(LBSStyle.font(14)).foregroundColor(.css(0x33445f)).frame(width: compact ? 104 : 138, alignment: .leading)
             value().font(LBSStyle.font(15, .heavy)).foregroundColor(LBSStyle.ink).frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, 10)
@@ -4318,6 +4455,7 @@ private struct LBSPlainButton: View {
     var body: some View {
         Button(action: action) {
             Text(title).font(LBSStyle.font(14, .bold)).foregroundColor(LBSStyle.blue)
+                .lineLimit(1).minimumScaleFactor(0.7)
                 .padding(.horizontal, 16).frame(height: 40)
                 .background(RoundedRectangle(cornerRadius: 11).fill(Color.white))
                 .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Color.css(0xbfd7f6)))
