@@ -783,7 +783,9 @@ private func lbsPassengerProgress(_ row: LBSRow, name: (String) -> String) -> (l
         else if pickup { title = event.title == "Pick-up Bags - available" ? "Ready for Pickup Email Sent" : "Pick-up Bags Email Sent" }
         else if event.key == "email" { title = event.title }
         else { title = lbsStageText(event.key) ?? (event.title.isEmpty ? "Update" : event.title) }
-        let detailFields = event.fields.filter { lbsHas($0.1) }
+        // FedEx has no BDO; older shipments were saved with a placeholder such as 0000.
+        let fedex = event.fields.contains { $0.0 == "Shipping Method" && $0.1 == "FedEx Delivery" }
+        let detailFields = event.fields.filter { lbsHas($0.1) && !(fedex && $0.0 == "BDO") }
         var details = event.key.hasPrefix("record-") ? ["Record saved — use the PNR/TKT tabs to view it."]
             : detailFields.map { "\($0.0): \(lbsRender($0.1))" }
         let repeats = group.repeats.enumerated().map { offset, repeatEvent -> String in
@@ -2706,6 +2708,8 @@ private struct LBSPassengerCard: View {
     @ObservedObject var model: LBSModel
     let row: LBSRow
     let editBaggage: () -> Void
+    /// In the FedEx shipment list the price stands where the case type is elsewhere.
+    var price: String?
 
     private var id: String { lbsText(row["rowNumber"]) }
     private var key: String { "row-" + id }
@@ -2724,7 +2728,7 @@ private struct LBSPassengerCard: View {
         let open = model.expanded.contains(key)
         VStack(spacing: 12) {
             LBSTicket(open: open) {
-                LBSCardHead(art: "passenger", type: lbsCaseType(row), open: open, toggle: { toggle() }) {
+                LBSCardHead(art: "passenger", type: price ?? lbsCaseType(row), open: open, toggle: { toggle() }) {
                     if tags.isEmpty { LBSTagText(tag: "-") }
                     ForEach(tags, id: \.self) { tag in LBSTagText(tag: tag, copy: true) }
                     if let note = photoNote {
@@ -4796,6 +4800,17 @@ private struct LBSEmailForm {
     }
 }
 
+/// shipmentPriceText: "1234.50" → "$1,234.50".
+private func lbsPriceText(_ price: String) -> String {
+    guard let amount = Double(price) else { return price }
+    let format = NumberFormatter()
+    format.locale = Locale(identifier: "en_US")
+    format.numberStyle = .decimal
+    format.minimumFractionDigits = 2
+    format.maximumFractionDigits = 2
+    return "$" + (format.string(from: NSNumber(value: amount)) ?? price)
+}
+
 private struct LBSShipment: Identifiable {
     let id: String
     let row: LBSRow
@@ -4805,6 +4820,8 @@ private struct LBSShipment: Identifiable {
     let method: String
     let date: String
     let bdo: String
+    let invoice: String
+    let price: String
 
     /// shipmentDetails: the latest shipping event with a known courier.
     init?(row: LBSRow, onHand: Bool) {
@@ -4827,6 +4844,8 @@ private struct LBSShipment: Identifiable {
         method = label
         date = event.at.isEmpty ? lbsFirst(row, "updatedAt", "submittedAt") : event.at
         bdo = event.fields.first { $0.0.uppercased() == "BDO" }?.1 ?? ""
+        invoice = lbsTrim(fields["Invoice Number"] ?? "")
+        price = lbsPriceText(lbsTrim(fields["Price"] ?? ""))
         self.row = row
         self.onHand = onHand
         id = (onHand ? "onhand-" : "case-") + lbsText(row["rowNumber"])
@@ -5081,13 +5100,17 @@ private struct LBSShipmentSection: View {
                 Text(LBSDate.full(item.date)).font(LBSStyle.font(13, .semibold)).foregroundColor(LBSStyle.muted)
                 Spacer(minLength: 4)
                 Text(item.method).font(LBSStyle.font(12, .heavy)).foregroundColor(LBSStyle.blue)
-                if !lbsTrim(item.bdo).isEmpty { Text("BDO " + item.bdo).font(LBSStyle.font(12, .heavy)).foregroundColor(.css(0x067647)) }
+                if item.category == "fedex" {
+                    Text("Invoice # " + (item.invoice.isEmpty ? "—" : item.invoice))
+                        .font(LBSStyle.font(12, .heavy)).foregroundColor(.css(0x067647)).lineLimit(1).minimumScaleFactor(0.7)
+                } else if !lbsTrim(item.bdo).isEmpty { Text("BDO " + item.bdo).font(LBSStyle.font(12, .heavy)).foregroundColor(.css(0x067647)) }
             }
             .padding(.horizontal, 6)
             if item.onHand {
                 onHandCard(item.row)
             } else {
-                LBSPassengerCard(model: model, row: item.row, editBaggage: { model.editBaggage(item.row) })
+                LBSPassengerCard(model: model, row: item.row, editBaggage: { model.editBaggage(item.row) },
+                                 price: item.category == "fedex" ? (item.price.isEmpty ? "—" : item.price) : nil)
             }
         }
         .padding(.top, 4)
