@@ -5095,12 +5095,14 @@ private struct LBSShipmentSection: View {
     }
 
     private func card(_ item: LBSShipment) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let fedex = item.category == "fedex"
+        let day = LBSDate.event(item.date).date
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Text(LBSDate.full(item.date)).font(LBSStyle.font(13, .semibold)).foregroundColor(LBSStyle.muted)
+                Text(fedex && !day.isEmpty ? day : LBSDate.full(item.date)).font(LBSStyle.font(13, .semibold)).foregroundColor(LBSStyle.muted)
                 Spacer(minLength: 4)
-                Text(item.method).font(LBSStyle.font(12, .heavy)).foregroundColor(LBSStyle.blue)
-                if item.category == "fedex" {
+                if !fedex { Text(item.method).font(LBSStyle.font(12, .heavy)).foregroundColor(LBSStyle.blue) }
+                if fedex {
                     Text("Invoice # " + (item.invoice.isEmpty ? "—" : item.invoice))
                         .font(LBSStyle.font(12, .heavy)).foregroundColor(.css(0x067647)).lineLimit(1).minimumScaleFactor(0.7)
                 } else if !lbsTrim(item.bdo).isEmpty { Text("BDO " + item.bdo).font(LBSStyle.font(12, .heavy)).foregroundColor(.css(0x067647)) }
@@ -5110,7 +5112,7 @@ private struct LBSShipmentSection: View {
                 onHandCard(item.row)
             } else {
                 LBSPassengerCard(model: model, row: item.row, editBaggage: { model.editBaggage(item.row) },
-                                 price: item.category == "fedex" ? (item.price.isEmpty ? "—" : item.price) : nil)
+                                 price: fedex ? (item.price.isEmpty ? "—" : item.price) : nil)
             }
         }
         .padding(.top, 4)
