@@ -150,7 +150,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - **推送通知**：登录后或打开 App 看到原生页面时，如果这台 iPhone 还没允许通知，先出说明页（`NotificationIntro`，已经登录的人也会看到）。iOS 没问过的，页面只有 Continue，点了 iOS 就询问（App 审核 5.1.1(iv) 不允许这里有 Not Now）；以前拒绝过的，可以去 iPhone 设置或点 Not Now，之后 7 天内不再出现，退出登录后下次登录会再问（头像菜单的 Notifications 行有开关，只管这台 iPhone 上的这个账号；关掉后不再询问，iOS 里拒绝过的，打开时会去 iPhone 设置；点这一行的文字：没问过就问，问过就打开设置里的通知页）。询问、向服务器登记 device token、点通知打开页面都在 `NativePushCenter.swift`，不靠网页脚本。用 Firebase Cloud Messaging + APNs，配置文件是 `ios/App/App/GoogleService-Info.plist`。
 
 ### 各功能页面
-- **Briefing**：和设计稿一样的样式（Checklist / Default / Clear / Saved 一排，Membership / Important Info / Price 一排，Contact Info / Instructions / Lost and Found 一排（每个按钮左边有图标），Flight / Duty / Time 标签，深蓝航班横幅，右对齐的数值，带头像的排班行）。左边缘的蓝色箭头打开 **Today's Team**，长按一个人拖到 assignment 上。Arrival 没有 Gate Lead 标签。
+- **Briefing**：和设计稿一样的样式（Checklist / Default / Clear / Saved 一排，Membership / Important Info / Price 一排，Contact Info / Instructions / Lost and Found 一排（每个按钮左边有图标），Flight / Duty / Time 标签，深蓝航班横幅，右对齐的数值，带头像的排班行）。标签下面的 **Team** 条点开后从底部弹出 Today's Team（两列、带班次；左边缘的蓝色箭头已去掉），长按一个人拖到 assignment 上：拖的时候名单自动让开；名单开着时页面照样能滚动。Arrival 没有 Gate Lead 标签。
   - 网站上的 Briefing 在**手机浏览器**里也是同样样式（`has/public/briefing-app.css` / `briefing-app.js`），电脑上不变。**改 App 的 Briefing 样式时，记得同步这两个文件。**
 - **Schedule**：标题下面的 Req History 直接打开 Requests 的 Completed；红色图标打开 Pending。Request Off 先在日历里选日期，再回答「Use CTO?」才能提交；Call Off / Sick 是浅色卡片。
 - **Read & Sign**：没有 To sign / My history 按钮，上面 3 个统计框（待我签、我已签、我逾期）点一下就筛选下面的列表，选中的框高亮；默认显示待我签。没有 All memos 按钮。点一个 memo 就在那张卡片下面展开，一次一个；再点一次收起（手机和窄屏网页都一样，`has/public/read-sign.js` 末尾）。
@@ -241,7 +241,7 @@ TestFlight → Internal Testing → 建组、加自己 → iPhone 装 TestFlight
    - Face ID 解锁和 Face ID 登录（账号密码只存在 iPhone 钥匙串，必须通过 Face ID 才能读取）；
    - 原生推送通知（APNs / Firebase），首次登录时询问是否打开；
    - LBS 和 Report 页面打包在 App 里，用 iPhone 自己的设备密钥签名请求（和桌面版同一套保护）；
-   - Briefing 用箭头拉出 Today's Team，长按拖人到排班；右滑出侧栏菜单；
+   - Briefing 点 Team 条打开 Today's Team，长按拖人到排班；右滑出侧栏菜单；
    - Report 的 Sales Report 用 iOS 分享菜单下载；
    - 断网页、原生启动页，禁止页面缩放。
    以后的方向：把最常用的页面（Flights、登机扫描/BAB、240、Miss FLT、CBS Form）逐个改成原生 SwiftUI 界面，剩下的再一页页替换。审核备注里要把这些原生功能写清楚（下面英文说明已经写好）。
@@ -263,7 +263,7 @@ Native features beyond the website:
 - Face ID sign-in: after the first email/password sign-in the user can enable Face ID login; credentials are stored only in the iOS Keychain with biometric access control.
 - Native push notifications (APNs) for schedule approvals and new Read & Sign memos; after sign-in the app explains what they are for, then iOS asks for permission.
 - Baggage (LBS) and Report screens are bundled in the app and authenticate with a per-device key held in the iOS Keychain.
-- Briefing: open the Today's Team panel from the edge tab and long-press to drag staff onto assignments.
+- Briefing: open Today's Team from the Team bar under the tabs and long-press to drag staff onto assignments.
 - Sales reports are exported through the iOS share sheet.
 - Native account menu (profile, change password, notification settings, sign out), native Read & Sign memo composer with file attachments, and native Briefing express / PDF preview with the iOS share sheet.
 - Native offline screen with automatic reconnect; external links open in Safari.
