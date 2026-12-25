@@ -53,6 +53,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - **TestFlight build 162（2026-12-21，main `885062b`，PR #2068）**：Briefing Today's Team 长按拖人修好了（名字行的点按手势原来在拖动手势里面，SwiftUI 让里面的点按优先）。
 - **App 清理和原生化（2026-12-21，本 PR，还没在真机上试过）**：
   - 头像菜单是原生的（`AccountMenu`，NativeProfile.swift；浅色实底，不用系统透明玻璃，否则深色页面上看不清字）：Logged in as、Profile、Change Password（原生弹窗，Firebase `accounts:update`，改完自动登出，和网页一样）、Notifications（打开 iPhone 设置 → MUFC）、Log Out（确认后 `WebNavigator.signOut()`：关掉这台 iPhone 的通知、Firebase 登出、回登录页，在一个站点地址的小页面里做）。Flights、LBS、Briefing、Schedule、Read & Sign、Profile 的头像和 Baggage、Report 的账号菜单都用它。
+  - 更新提示（`AppUpdate.swift`）：打开 App 时用 Apple 的公开接口查 App Store 上的版本号，比手机上的新就提示，点「去更新」打开 App Store；点「以后再说」一天后再提示。只比较版本号，不看 build，所以每次上架都要用更高的版本号。
   - Briefing：Express 是原生的（`BriefingExpressDialog`：名单增删改存、Print preview 海报 PDF、Email 预览和发送，接口同 arrival-express.js）；Checklist 按钮去掉了。
   - Briefing：不能编辑的员工也看原生的 Flight / Duty / Time 页面（只读，Time 和 Notes 能填），不再显示服务器给的 HALLMARK 员工表（`employeeView` 恒为 false）。
   - Read & Sign：「＋ New Read & Sign」是原生的（`ReadSignComposeSheet`：收件范围、标题、Memo #、截止时间、正文、最多 5 个附件 10 MB、先预览再发布，POST /read-sign-api）。
