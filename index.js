@@ -1014,6 +1014,7 @@ app.use(
 app.use(desktopProtection.createApiGuard());
 app.get('/desktop-access',(req,res)=>res.json({approved:true,uid:req.desktopUser.uid}));
 require('./notesBook').mountNotesBook(app);
+require('./notesBook').mountBroadcastBook(app);
 require('./visaRoutes').mountVisaRoutes(app, visaStore, visaMonitor);
 
 // Publish lightweight invalidations instead of making every open dashboard

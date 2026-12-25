@@ -39,16 +39,19 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Bags saved in Baggage as Outbound rush now also appear in LBS Rush Bag and are sent to Discord.
   - 240, CBS Form and Miss FLT are now together under FORM on the Flights page: tap FORM, then choose the form.
   - New NOTES button on the Flights page: the shared notes of MUFC Desktop, by section and page, with search over all notes and pictures you can enlarge. Administrators can add and edit sections and pages, colour text and add photos; changes also appear in MUFC Desktop.
+  - New BROADCAST button on the Flights page: the announcements for Departure and Arrival, each language on its own card in large text. Administrators can add and edit them.
 - 中文：
   - Baggage 页面换了新样式：左边是 Bag Tag Search、No Tag、Departure Rush Bag 三个图标（右滑看名字），提交按钮一直显示在底部栏上面，不会再被挡住。
   - 在 Baggage 里存成 Outbound rush 的行李，现在也会出现在 LBS 的 Rush Bag，并发到 Discord。
   - Flights 页面的 240、CBS Form、Miss FLT 合并成一个 FORM 按钮，点进去再选要填的表格。
   - Flights 页面新增 NOTES 按钮：和电脑客户端同一份笔记，左边选分区、右边选页面，可以搜索全部笔记，图片可以放大。管理员可以在手机上添加和编辑分区、页面，给文字加颜色，加照片；改完客户端也会更新。
+  - Flights 页面新增 BROADCAST 按钮：Departure 和 Arrival 的广播词，每种语言一张卡片，字体放大方便照着读。管理员可以添加和编辑。
 
 ### 下一步
 - **Notes（1.0.2，用户要求 Discord 风格，可以添加和编辑）**：`NativeNotes.swift`，app 里的路径是 `/app-notes.html`（网站的 `/notes` 仍然不在 app 里）。和 Desktop 共用服务器的 `/notes-book`（`notesBook.js`）：
   - 所有在批准设备上登录的员工能看，只有 `serverOwners.js` 里的账号能改（服务器返回 `canEdit`）。
   - app 用 `GET /notes-book?view=app` 读（不含图片数据，每页带 `tag`），图片用 `/notes-book/image/:id` 单独读；保存时用 `POST /notes-book {change}` 只发一个改动。别人改过同一页时服务器返回 409，编辑框里的文字会保留。**先部署服务器，再发 app。**
+  - Broadcast 是同一个页面的另一本（`NotesBook.broadcast`，`/app-broadcast.html`，服务器 `/notes-broadcast`，数据在 `data/broadcast-book.json`）：分区固定是 Departure 和 Arrival；标题写成 `【BOARDING】名字` 会按前缀分组；正文里单独一行 ➖➖➖ 或 --- 把不同语言分成几张卡片。广播词内容不放进 git。
   - `NotesMark.rebase` 和 `notesFormat.js` 的 `rebase` 是同一套规则，改的时候两边一起改。
 - **Baggage（1.0.2，用户要求做成和 LBS / Report 一样的侧栏）**：也用 `ChannelLayout`。表单的提交按钮不在卡片里，在页面底部的 `actionBar`（`formAction`），新表单也放这里，不要放回滚动内容里（以前会被底部栏挡住）。
   - `POST /test-baggage` 存 Outbound rush 时，服务器会自动建 LBS Rush Bag 案件并发 Discord（`linkOutboundRushBag`，网页、LBS Add Baggage 和旧版 app 也一样）；已有的案件不会被改。行程只有这班航班，目的地不是三个字母时写 PVG。

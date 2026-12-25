@@ -65,11 +65,11 @@ function applyChange(notebook,change){
  return book;
 }
 
-function createNotesBook({file=process.env.MUFC_NOTES_FILE||path.join(__dirname,'data','notes-book.json'),now=()=>new Date()}={}){
+function createNotesBook({file=process.env.MUFC_NOTES_FILE||path.join(__dirname,'data','notes-book.json'),now=()=>new Date(),empty=null}={}){
  let queue=Promise.resolve();
  async function read(){
   try{const stored=JSON.parse(await fs.readFile(file,'utf8'));return {revision:Number(stored.revision)||0,updatedAt:stored.updatedAt||'',updatedBy:stored.updatedBy||'',notebook:stored.notebook?validateNotebook(stored.notebook):null};}
-  catch(error){if(error.code==='ENOENT')return {revision:0,updatedAt:'',updatedBy:'',notebook:null};throw error;}
+  catch(error){if(error.code==='ENOENT')return {revision:0,updatedAt:'',updatedBy:'',notebook:structuredClone(empty)};throw error;}
  }
  // Saves run one at a time; a save based on an older revision is refused so two
  // open editors never silently overwrite each other.
@@ -95,21 +95,22 @@ function createNotesBook({file=process.env.MUFC_NOTES_FILE||path.join(__dirname,
  return {read,save,change};
 }
 
-function mountNotesBook(app,options={}){
+// `path` is where the book is served; it must begin with /notes, which the desktop API guard protects.
+function mountNotesBook(app,{path:base='/notes-book',...options}={}){
  const book=createNotesBook(options);
  const email=req=>String(req.desktopUser?.email||'').trim().toLowerCase();
- app.get('/notes-book',async(req,res)=>{
+ app.get(base,async(req,res)=>{
   try{const state=await book.read();res.set('Cache-Control','private, no-store');if(req.query?.view==='app')state.notebook=appView(state.notebook);return res.json({...state,canEdit:Boolean(req.desktopUser)&&isOwner(email(req))});}
   catch(error){return res.status(500).json({error:error.message||'Notes lookup failed.'});}
  });
- app.get('/notes-book/image/:id',async(req,res)=>{
+ app.get(base+'/image/:id',async(req,res)=>{
   try{
    const image=findImage((await book.read()).notebook,req.params.id);
    if(!image)return res.status(404).json({error:'This picture is no longer in Notes.'});
    return res.set('Cache-Control','private, no-store').type(image.type).send(image.data);
   }catch(error){return res.status(500).json({error:error.message||'Notes lookup failed.'});}
  });
- app.post('/notes-book',async(req,res)=>{
+ app.post(base,async(req,res)=>{
   if(!req.desktopUser||!isOwner(email(req)))return res.status(403).json({error:'Notes are read-only for this account.'});
   try{
    if(req.body?.change){const stored=await book.change(req.body.change,email(req));return res.json({...stored,notebook:appView(stored.notebook),canEdit:true});}
@@ -118,4 +119,7 @@ function mountNotesBook(app,options={}){
  });
  return book;
 }
-module.exports={createNotesBook,mountNotesBook,validateNotebook,appView,pageTag};
+// The announcements of the app's Broadcast page: a book of its own with two fixed sections.
+const EMPTY_BROADCAST={version:1,updatedAt:'',sections:[{id:'departure',title:'Departure',pages:[]},{id:'arrival',title:'Arrival',pages:[]}]};
+const mountBroadcastBook=(app,options={})=>mountNotesBook(app,{path:'/notes-broadcast',file:process.env.MUFC_BROADCAST_FILE||path.join(__dirname,'data','broadcast-book.json'),empty:EMPTY_BROADCAST,...options});
+module.exports={mountBroadcastBook,createNotesBook,mountNotesBook,validateNotebook,appView,pageTag};

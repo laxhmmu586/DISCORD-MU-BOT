@@ -2,19 +2,19 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const express=require('express');
-const {mountNotesBook}=require('../notesBook');
+const {mountNotesBook,mountBroadcastBook}=require('../notesBook');
 const {privateApi}=require('../desktopProtection');
 
 const notebook=(title='Flight Control')=>({version:1,updatedAt:'',sections:[{id:'s1',title,pages:[{id:'p1',title:'EDIT FLIGHT',body:'FU MU586',marks:[{id:'m1',start:0,end:2,type:'color',value:'#ff0000'}]}]}]});
 
-async function serve(){
+async function serve(mount=mountNotesBook,base_='/notes-book'){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'notes-')),file=path.join(dir,'notes-book.json');
  const app=express();app.use(express.json({limit:'5mb'}));
  app.use((req,_res,next)=>{const email=req.get('x-test-user');if(email)req.desktopUser={uid:'u',email};next();});
- mountNotesBook(app,{file});
+ mount(app,{file});
  const server=await new Promise(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s));});
  const base='http://127.0.0.1:'+server.address().port;
- const call=async(method,user,body,suffix='')=>{const r=await fetch(base+'/notes-book'+suffix,{method,headers:{'Content-Type':'application/json',...(user?{'x-test-user':user}:{})},body:body&&JSON.stringify(body)});return {status:r.status,data:await r.json()};};
+ const call=async(method,user,body,suffix='')=>{const r=await fetch(base+base_+suffix,{method,headers:{'Content-Type':'application/json',...(user?{'x-test-user':user}:{})},body:body&&JSON.stringify(body)});return {status:r.status,data:await r.json()};};
  return {server,file,call};
 }
 
@@ -83,4 +83,15 @@ test('the app changes one page or section at a time',async t=>{
  assert.equal((await change('lax@mu.com',{type:'deleteSection',sectionId:'s2'})).status,200);
  assert.equal((await change('lax@mu.com',{type:'other'})).status,400);
  assert.deepEqual(stored().map(s=>s.id),['s1']);
+});
+
+test('Broadcast is its own book with Departure and Arrival, behind the same guard',async t=>{
+ const {server,file,call}=await serve(mountBroadcastBook,'/notes-broadcast');t.after(()=>server.close());
+ assert.equal(privateApi('/notes-broadcast'),true);
+ let r=await call('GET','agent@mu.com',undefined,'?view=app');
+ assert.deepEqual(r.data.notebook.sections,[{id:'departure',title:'Departure',pages:[]},{id:'arrival',title:'Arrival',pages:[]}]);
+ const add={change:{type:'addPage',sectionId:'arrival',pageId:'a1',title:'Carousel',body:'Good morning',marks:[]}};
+ assert.equal((await call('POST','agent@mu.com',add)).status,403);
+ r=await call('POST','lax@mu.com',add);assert.equal(r.status,200);
+ assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).notebook.sections[1].pages[0].title,'Carousel');
 });

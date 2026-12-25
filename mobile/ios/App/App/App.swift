@@ -561,7 +561,7 @@ struct AppTab: Identifiable {
     var id: String { path }
 
     static let all = [
-        AppTab(title: "Flights", icon: "airplane", path: "/flights.html", matches: ["/flights.html", "/flights", "/index.html", "/index", "/baggage.html", "/baggage", "/forms.html", "/app-notes.html"]),
+        AppTab(title: "Flights", icon: "airplane", path: "/flights.html", matches: ["/flights.html", "/flights", "/index.html", "/index", "/baggage.html", "/baggage", "/forms.html", "/app-notes.html", "/app-broadcast.html"]),
         AppTab(title: "Briefing", icon: "list.clipboard", path: "/briefing", matches: ["/briefing", "/briefing.html"]),
         AppTab(title: "Schedule", icon: "calendar.day.timeline.left", path: "/schedule.html", matches: ["/schedule.html", "/schedule"]),
         AppTab(title: "LBS", icon: "suitcase.fill", path: "/cbs.html", matches: ["/cbs.html", "/cbs", "/lbs", "/lbs.html"])
@@ -869,7 +869,8 @@ struct NativeFlightsView: View {
         Service(title: "JET BRIDGE", icon: .jetBridge, path: Self.jetBridge.absoluteString),
         // 240, CBS Form and Miss FLT are chosen there.
         Service(title: "FORM", icon: .cbsForm, path: "/forms.html"),
-        Service(title: "NOTES", icon: .notes, path: "/app-notes.html")
+        Service(title: "NOTES", icon: .notes, path: "/app-notes.html"),
+        Service(title: "BROADCAST", icon: .broadcast, path: "/app-broadcast.html")
     ]
 
     /// Colours and sizes from flights.css / flights-glass.css at phone width.
@@ -1099,7 +1100,6 @@ struct NativeFlightsView: View {
     }
 
     private var servicesGrid: some View {
-        // Three tiles, then two wider ones.
         VStack(spacing: 13) {
             serviceRow(services.prefix(3))
             serviceRow(services.dropFirst(3))
@@ -1520,7 +1520,7 @@ private struct CardWave: View {
 
 /// The white line icons of the app's Flights tiles (24 × 24 SVG paths from CapacitorView).
 struct FlightServiceIcon: Shape {
-    enum Kind { case baggage, report, jetBridge, transit240, cbsForm, missFlight, notes }
+    enum Kind { case baggage, report, jetBridge, transit240, cbsForm, missFlight, notes, broadcast }
     let kind: Kind
 
     func path(in rect: CGRect) -> Path {
@@ -1580,6 +1580,11 @@ struct FlightServiceIcon: Shape {
             path.addRoundedRect(in: CGRect(x: ox + 6 * s, y: oy + 3 * s, width: 14 * s, height: 18 * s), cornerSize: CGSize(width: 2 * s, height: 2 * s))
             poly([(4, 7), (8, 7)]); poly([(4, 12), (8, 12)]); poly([(4, 17), (8, 17)])
             poly([(11, 8), (16.5, 8)]); poly([(11, 12), (16.5, 12)])
+        case .broadcast:
+            // A megaphone.
+            poly([(3, 9.5), (7, 9.5), (17, 4.5), (17, 18.5), (7, 13.5), (3, 13.5)], close: true)
+            poly([(7, 13.5), (8.5, 20), (11.5, 20), (10.4, 15.2)])
+            path.move(to: p(20, 8.5)); path.addQuadCurve(to: p(20, 14.5), control: p(22.6, 11.5))
         }
         return path
     }
@@ -1589,7 +1594,7 @@ struct FlightServiceIcon: Shape {
 
 /// Pages of the site that have a native SwiftUI version in the app.
 enum NativePage: Hashable {
-    case flights, dashboard, boarding, bab, forms, notes, transit240, missFlight, cbsForm
+    case flights, dashboard, boarding, bab, forms, notes, broadcast, transit240, missFlight, cbsForm
     case briefing, schedule, readSign, lbs, baggage, report, box, pirForm, profile
 
     init?(path: String) {
@@ -1601,6 +1606,7 @@ enum NativePage: Hashable {
         case "/box.html", "/box": self = .box
         case "/forms.html": self = .forms // only in the app
         case "/app-notes.html": self = .notes // only in the app
+        case "/app-broadcast.html": self = .broadcast // only in the app
         case "/240.html", "/240": self = .transit240
         case "/contact-form.html", "/contact-form": self = .missFlight
         case "/cbs-form.html", "/cbs-form": self = .cbsForm
@@ -1619,7 +1625,7 @@ enum NativePage: Hashable {
     /// Light pages (the pearl-white boarding and form pages) get dark status bar text.
     var isLight: Bool {
         switch self {
-        case .flights, .dashboard, .box, .baggage, .report, .forms, .notes: return false
+        case .flights, .dashboard, .box, .baggage, .report, .forms, .notes, .broadcast: return false
         default: return true
         }
     }
@@ -1637,6 +1643,7 @@ struct NativePageView: View {
         case .bab: NativeBABView(nav: nav)
         case .forms: NativeFormsView(nav: nav)
         case .notes: NativeNotesView(nav: nav)
+        case .broadcast: NativeNotesView(nav: nav, book: .broadcast)
         case .transit240: NativeTransit240View(nav: nav)
         case .missFlight: NativeMissFlightView(nav: nav)
         case .cbsForm: NativeCBSFormView(nav: nav)

@@ -6,6 +6,7 @@ import UIKit
 //
 // The shared notebook of MUFC Desktop (server notesBook.js), laid out like Discord: the sections are
 // the icon rail, the pages of the chosen section are its channels, and a page opens over them.
+// Broadcast (the announcements) is a second book on the same page.
 // Everyone reads it; only the server owners' accounts can add and edit (`canEdit` from the server).
 // The app loads the pages without their pictures and sends one change at a time.
 
@@ -74,14 +75,56 @@ struct NotesPage: Identifiable, Equatable {
     var marks: [NotesMark] = []
 }
 
+extension NotesPage {
+    /// The page cut at its divider lines (➖➖➖ or ---): one part for each language.
+    var parts: [NotesPage] {
+        let text = body as NSString
+        guard let divider = try? NSRegularExpression(pattern: "(?m)^[ \\t]*(?:(?:\\u2796[ \\t]*){3,}|-{3,}[ \\t]*)$") else { return [self] }
+        var out: [NotesPage] = [], from = 0
+        func add(_ end: Int) {
+            guard end > from else { return }
+            let piece = text.substring(with: NSRange(location: from, length: end - from))
+            guard !piece.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            let own = marks.compactMap { mark -> NotesMark? in
+                guard mark.start < end, mark.end > from else { return nil }
+                var moved = mark
+                moved.start = max(mark.start, from) - from
+                moved.end = min(mark.end, end) - from
+                return moved
+            }
+            out.append(NotesPage(id: id + "-\(out.count)", title: title, body: piece, marks: own))
+        }
+        for match in divider.matches(in: body, range: NSRange(location: 0, length: text.length)) {
+            add(match.range.location)
+            from = match.range.location + match.range.length
+        }
+        add(text.length)
+        return out
+    }
+}
+
 struct NotesSection: Identifiable, Equatable {
     let id: String
     var title: String
     var pages: [NotesPage]
 }
 
+/// The two books this page shows.
+enum NotesBook {
+    /// The notebook of MUFC Desktop.
+    case notes
+    /// Announcements for the gate and arrivals: two fixed sections; pages named 【GROUP】 are grouped.
+    case broadcast
+
+    var title: String { self == .notes ? "Notes" : "Broadcast" }
+    var path: String { self == .notes ? "/notes-book" : "/notes-broadcast" }
+}
+
 @MainActor
 final class NotesModel: ObservableObject {
+    let book: NotesBook
+    init(_ book: NotesBook) { self.book = book }
+
     @Published private(set) var sections: [NotesSection] = []
     @Published private(set) var canEdit = false
     @Published private(set) var loaded = false
@@ -90,7 +133,7 @@ final class NotesModel: ObservableObject {
 
     func load() async {
         do {
-            let response = try await NativeAPI.request("/notes-book?view=app").check("Notes could not be loaded.")
+            let response = try await NativeAPI.request(book.path + "?view=app").check("\(book.title) could not be loaded.")
             take(response.object)
             problem = nil
         } catch {
@@ -105,7 +148,7 @@ final class NotesModel: ObservableObject {
         guard !busy else { throw NativeAPI.Failure.message("Still saving. Please wait a moment.") }
         busy = true
         defer { busy = false }
-        take(try await NativeAPI.request("/notes-book", method: "POST", json: ["change": change]).check("Notes could not be saved.").object)
+        take(try await NativeAPI.request(book.path, method: "POST", json: ["change": change]).check("\(book.title) could not be saved.").object)
     }
 
     private func take(_ state: [String: Any]) {
@@ -149,16 +192,17 @@ private enum NotesStyle {
     /// A symbol for the section names in use; other sections show their first letters.
     static func symbol(_ title: String) -> String? {
         switch title.trimmingCharacters(in: .whitespaces).uppercased() {
-        case "FLIGHT CONTROL": return "airplane.departure"
+        case "FLIGHT CONTROL": return "airplane"
         case "ERROR": return "exclamationmark.triangle.fill"
         case "DELAY": return "clock.fill"
         case "CODE": return "terminal.fill"
-        case "DEPARTURE": return "suitcase.fill"
+        case "DEPARTURE": return "airplane.departure"
         case "ANNOUNCEMENT": return "megaphone.fill"
         case "PROMOTION": return "tag.fill"
         case "PASSPORT": return "person.text.rectangle.fill"
         case "VISA": return "globe"
         case "RESERVATION": return "ticket.fill"
+        case "ARRIVAL": return "airplane.arrival"
         case "GATE": return "door.left.hand.open"
         case "备降": return "airplane.arrival"
         case "非自愿改签": return "arrow.triangle.2.circlepath"
@@ -259,6 +303,7 @@ private struct NotesBlock: Identifiable {
 /// A picture of a page. A mark that is not saved yet carries its data; others come from the server.
 private struct NotesPicture: View {
     let mark: NotesMark
+    let book: NotesBook
     var open: ((UIImage) -> Void)?
     @State private var image: UIImage?
     @State private var failed = false
@@ -302,7 +347,7 @@ private struct NotesPicture: View {
                 data = Data(base64Encoded: String(value[value.index(after: comma)...]))
             } else {
                 let id = mark.id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? mark.id
-                data = try await NativeAPI.request("/notes-book/image/" + id).check().body
+                data = try await NativeAPI.request(book.path + "/image/" + id).check().body
             }
             guard let data = data, let picture = UIImage(data: data) else { failed = true; return }
             Self.cache.setObject(picture, forKey: mark.id as NSString)
@@ -336,8 +381,8 @@ struct NativeNotesView: View {
     }
 
     @ObservedObject var nav: WebNavigator
-    @StateObject private var model = NotesModel()
-    @AppStorage("mufc.notes.section") private var chosen = ""
+    @StateObject private var model: NotesModel
+    @AppStorage private var chosen: String
     @State private var place: Place?
     @State private var query = ""
     @State private var editing: Editing?
@@ -350,6 +395,15 @@ struct NativeNotesView: View {
     @FocusState private var searching: Bool
     @Namespace private var drops
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(nav: WebNavigator, book: NotesBook = .notes) {
+        self.nav = nav
+        _model = StateObject(wrappedValue: NotesModel(book))
+        _chosen = AppStorage(wrappedValue: "", book == .notes ? "mufc.notes.section" : "mufc.broadcast.section")
+    }
+
+    /// Broadcast always has Departure and Arrival; in Notes the sections can be changed.
+    private var canEditSections: Bool { model.canEdit && model.book == .notes }
 
     private var section: NotesSection? { model.sections.first { $0.id == chosen } ?? model.sections.first }
     private var openPage: NotesPage? {
@@ -377,7 +431,7 @@ struct NativeNotesView: View {
         .environment(\.colorScheme, .dark)
         .task { await start() }
         .fullScreenCover(item: $editing) { item in
-            NotesEditor(page: item.page, isNew: item.page.tag.isEmpty) { page in try await save(page, in: item.section) }
+            NotesEditor(page: item.page, isNew: item.page.tag.isEmpty, book: model.book) { page in try await save(page, in: item.section) }
         }
         .fullScreenCover(item: $photo) { item in NotesPhotoView(image: item.image) }
         .alert(namingTitle, isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
@@ -385,7 +439,7 @@ struct NativeNotesView: View {
             Button("Cancel", role: .cancel) {}
             Button("Save") { saveName() }
         }
-        .alert("Notes", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+        .alert(model.book.title, isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(failure ?? "")
@@ -411,7 +465,7 @@ struct NativeNotesView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Open Flights")
-            Text("Notes").font(.system(size: 22, weight: .bold)).foregroundColor(NotesStyle.ink)
+            Text(model.book.title).font(.system(size: 22, weight: .bold)).foregroundColor(NotesStyle.ink)
                 .accessibilityAddTraits(.isHeader)
             if model.busy { ProgressView().tint(.white) }
             Spacer(minLength: 0)
@@ -430,7 +484,7 @@ struct NativeNotesView: View {
             ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let problem = model.problem {
             VStack {
-                NativeErrorCard(title: "Notes unavailable", message: problem) { Task { await model.load() } }
+                NativeErrorCard(title: "\(model.book.title) unavailable", message: problem) { Task { await model.load() } }
                 Spacer()
             }
             .padding(20)
@@ -450,7 +504,7 @@ struct NativeNotesView: View {
                     ForEach(Array(model.sections.enumerated()), id: \.element.id) { index, item in
                         railButton(item, index)
                     }
-                    if model.canEdit {
+                    if canEditSections {
                         Button { name = ""; naming = .add } label: {
                             railLabel("Add") {
                                 Image(systemName: "plus").font(.system(size: 18, weight: .semibold)).foregroundColor(.css(0x4fd08b))
@@ -530,10 +584,13 @@ struct NativeNotesView: View {
                         results
                     } else if let section = section {
                         sectionHeader(section)
-                        ForEach(section.pages) { page in
-                            row(page) { open(page, in: section) }
+                        ForEach(groups(section)) { group in
+                            if !group.title.isEmpty { groupHeader(group.title) }
+                            ForEach(group.pages) { page in
+                                row(page, title: Self.split(page.title, model.book).name) { open(page, in: section) }
+                            }
                         }
-                        if section.pages.isEmpty { hint("No pages in this section yet.") }
+                        if section.pages.isEmpty { hint(model.canEdit ? "Nothing here yet. Tap + to add." : "Nothing here yet.") }
                     } else {
                         hint(model.canEdit ? "Tap + to add the first section." : "There are no notes yet.")
                     }
@@ -550,7 +607,7 @@ struct NativeNotesView: View {
     private var search: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .semibold)).foregroundColor(NotesStyle.muted)
-            TextField("", text: $query, prompt: Text("Search all notes").foregroundColor(NotesStyle.muted))
+            TextField("", text: $query, prompt: Text(model.book == .notes ? "Search all notes" : "Search broadcasts").foregroundColor(NotesStyle.muted))
                 .font(.system(size: 16)).foregroundColor(NotesStyle.ink)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
@@ -577,7 +634,7 @@ struct NativeNotesView: View {
                 .lineLimit(2)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
-            if model.canEdit {
+            if canEditSections {
                 Menu {
                     Button { name = section.title; naming = .rename(section.id) } label: { Label("Rename section", systemImage: "pencil") }
                     Button(role: .destructive) {
@@ -588,6 +645,8 @@ struct NativeNotesView: View {
                         .frame(width: 40, height: 44).contentShape(Rectangle())
                 }
                 .accessibilityLabel("Section options")
+            }
+            if model.canEdit {
                 Button { editing = Editing(section: section.id, page: NotesPage(id: UUID().uuidString.lowercased(), title: "", body: "")) } label: {
                     Image(systemName: "plus").font(.system(size: 18, weight: .semibold)).foregroundColor(NotesStyle.accent)
                         .frame(width: 40, height: 44).contentShape(Rectangle())
@@ -603,12 +662,57 @@ struct NativeNotesView: View {
         }
     }
 
-    private func row(_ page: NotesPage, detail: String? = nil, action: @escaping () -> Void) -> some View {
+    private struct PageGroup: Identifiable {
+        let title: String
+        var pages: [NotesPage]
+        var id: String { title }
+    }
+
+    /// "【BOARDING】Pre-Board" is Pre-Board in the group BOARDING.
+    private static func split(_ title: String, _ book: NotesBook) -> (group: String, name: String) {
+        guard book == .broadcast, title.hasPrefix("【"), let end = title.firstIndex(of: "】") else { return ("", title) }
+        let group = title[title.index(after: title.startIndex)..<end].trimmingCharacters(in: .whitespaces).uppercased()
+        let name = title[title.index(after: end)...].trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? ("", title) : (group, name)
+    }
+
+    private func groups(_ section: NotesSection) -> [PageGroup] {
+        var out: [PageGroup] = []
+        for page in section.pages {
+            let title = Self.split(page.title, model.book).group
+            if let index = out.firstIndex(where: { $0.title == title }) { out[index].pages.append(page) } else { out.append(PageGroup(title: title, pages: [page])) }
+        }
+        return out
+    }
+
+    private static func groupColor(_ title: String) -> Color {
+        switch title {
+        case "LOUNGE": return .css(0x55acee)
+        case "DEPARTURE": return .css(0x78b159)
+        case "BOARDING": return .css(0xaa8ed6)
+        case "DELAY": return .css(0xe5484d)
+        case "ARRIVAL": return .css(0xf4900c)
+        default: return NotesStyle.accent
+        }
+    }
+
+    private func groupHeader(_ title: String) -> some View {
+        HStack(spacing: 8) {
+            Circle().fill(Self.groupColor(title)).frame(width: 9, height: 9)
+            Text(title).font(.system(size: 12, weight: .heavy)).tracking(1.5).foregroundColor(NotesStyle.muted)
+        }
+        .padding(.leading, 10)
+        .padding(.top, 12)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private func row(_ page: NotesPage, title: String? = nil, detail: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text("#").font(.system(size: 19, weight: .semibold)).foregroundColor(NotesStyle.muted)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(page.title).font(.system(size: 16, weight: .medium)).foregroundColor(NotesStyle.text)
+                    Text(title ?? page.title).font(.system(size: 16, weight: .medium)).foregroundColor(NotesStyle.text)
                         .multilineTextAlignment(.leading)
                     if let detail = detail {
                         Text(detail).font(.system(size: 13)).foregroundColor(NotesStyle.muted).lineLimit(2).multilineTextAlignment(.leading)
@@ -688,18 +792,10 @@ struct NativeNotesView: View {
             .overlay(Rectangle().fill(NotesStyle.edge).frame(height: 1), alignment: .bottom)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    let blocks = NotesBlock.blocks(page)
-                    if blocks.isEmpty { hint("This page is empty.") }
-                    ForEach(blocks) { block in
-                        switch block.content {
-                        case let .text(text, notes):
-                            Text(text).font(.system(size: 16)).foregroundColor(NotesStyle.text).lineSpacing(5)
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            ForEach(Array(notes.enumerated()), id: \.offset) { _, note in annotation(note) }
-                        case let .image(mark):
-                            NotesPicture(mark: mark) { photo = NotesPhoto(image: $0) }
-                        }
+                    let parts = model.book == .broadcast ? page.parts : [page]
+                    if parts.allSatisfy({ NotesBlock.blocks($0).isEmpty }) { hint("This page is empty.") }
+                    ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                        if model.book == .broadcast { card(part) } else { content(part, size: 16) }
                     }
                 }
                 .padding(.horizontal, 18)
@@ -712,12 +808,36 @@ struct NativeNotesView: View {
         .simultaneousGesture(DragGesture(minimumDistance: 30, coordinateSpace: .global).onEnded { value in
             if value.startLocation.x < 60, value.translation.width > 60, abs(value.translation.height) < value.translation.width * 0.6 { close() }
         })
-        .confirmationDialog("Delete page “\(page.title)”? It is also deleted from MUFC Desktop.", isPresented: $deletingPage, titleVisibility: .visible) {
+        .confirmationDialog("Delete page “\(page.title)”? \(model.book == .notes ? "It is also deleted from MUFC Desktop." : "")", isPresented: $deletingPage, titleVisibility: .visible) {
             Button("Delete page", role: .destructive) {
                 guard let place = place else { return }
                 send(["type": "deletePage", "sectionId": place.section, "pageId": page.id, "tag": page.tag]) { self.place = nil }
             }
         }
+    }
+
+    @ViewBuilder private func content(_ page: NotesPage, size: CGFloat) -> some View {
+        ForEach(NotesBlock.blocks(page)) { block in
+            switch block.content {
+            case let .text(text, notes):
+                Text(text).font(.system(size: size)).foregroundColor(NotesStyle.text).lineSpacing(size * 0.32)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                ForEach(Array(notes.enumerated()), id: \.offset) { _, note in annotation(note) }
+            case let .image(mark):
+                NotesPicture(mark: mark, book: model.book) { photo = NotesPhoto(image: $0) }
+            }
+        }
+    }
+
+    /// One language of an announcement, large enough to read aloud from.
+    private func card(_ page: NotesPage) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        return VStack(alignment: .leading, spacing: 14) { content(page, size: 20) }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(shape.fill(NotesStyle.row))
+            .overlay(shape.strokeBorder(NotesStyle.edge))
     }
 
     private func tool(_ symbol: String) -> some View {
@@ -776,6 +896,15 @@ struct NativeNotesView: View {
     #if DEBUG
     /// Made-up pages for the layout pictures.
     private func preview(_ shot: String) {
+        if model.book == .broadcast {
+            let body = "请乘坐 MU000 的旅客前往 ____ 号登机口登机。感谢您的配合。\n➖➖➖➖➖\n請乘坐 MU000 的旅客前往 ____ 號登機口登機。感謝您的配合。\n➖➖➖➖➖\nLadies and gentlemen, MU000 is now boarding at Gate ____. Thank you for your cooperation."
+            let titles = ["【LOUNGE】贵宾室广播", "【DEPARTURE】Duty Free", "【DEPARTURE】登机顺序", "【DEPARTURE】GATE CHANGE", "【BOARDING】Pre-Board", "【BOARDING】ALL PASSENGERS", "【DELAY】Delay Boarding Announcement"]
+            let pages = titles.map { NotesPage(id: $0, title: $0, body: body, tag: "x") }
+            model.preview([NotesSection(id: "departure", title: "Departure", pages: pages), NotesSection(id: "arrival", title: "Arrival", pages: [])])
+            if shot.contains("page") { place = Place(section: "departure", page: titles[0]) }
+            if shot.contains("edit") { editing = Editing(section: "departure", page: pages[0]) }
+            return
+        }
         let body = "CHECK IN\nPA 1        Check in\nBC 1        Print boarding pass\n\nGO SHOW FIRST\nPA #1,OVR/DATE\n\nUPGRADE TO I CLASS"
         let marks = [NotesMark(start: 0, end: 8, kind: .highlight, value: "#fff1a8"), NotesMark(start: 9, end: 13, kind: .color, value: "#c62828"),
                      NotesMark(start: 67, end: 80, kind: .color, value: "#2b29c7"), NotesMark(start: 98, end: 116, kind: .annotation, value: "Ask the supervisor first")]
@@ -862,6 +991,7 @@ private struct NotesZoom: UIViewRepresentable {
 
 private struct NotesEditor: View {
     let isNew: Bool
+    let book: NotesBook
     let save: (NotesPage) async throws -> Void
     private let original: NotesPage
     @State private var page: NotesPage
@@ -873,8 +1003,9 @@ private struct NotesEditor: View {
     @FocusState private var titleFocused: Bool
     @Environment(\.dismiss) private var dismiss
 
-    init(page: NotesPage, isNew: Bool, save: @escaping (NotesPage) async throws -> Void) {
+    init(page: NotesPage, isNew: Bool, book: NotesBook, save: @escaping (NotesPage) async throws -> Void) {
         self.isNew = isNew
+        self.book = book
         self.save = save
         original = page
         _page = State(initialValue: page)
@@ -901,7 +1032,7 @@ private struct NotesEditor: View {
             .overlay(Rectangle().fill(NotesStyle.edge).frame(height: 1), alignment: .bottom)
             HStack(spacing: 10) {
                 Text("#").font(.system(size: 21, weight: .semibold)).foregroundColor(NotesStyle.muted)
-                TextField("", text: $page.title, prompt: Text("Page name").foregroundColor(NotesStyle.muted))
+                TextField("", text: $page.title, prompt: Text(book == .notes ? "Page name" : "【BOARDING】Name").foregroundColor(NotesStyle.muted))
                     .font(.system(size: 19, weight: .bold)).foregroundColor(NotesStyle.ink)
                     .focused($titleFocused)
             }
@@ -946,12 +1077,27 @@ private struct NotesEditor: View {
                 Image(systemName: "photo").frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
             }
             .accessibilityLabel("Add picture")
+            if book == .broadcast {
+                Button { addDivider() } label: { Image(systemName: "minus").frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle()) }
+                    .accessibilityLabel("Start another language")
+            }
         }
         .font(.system(size: 19, weight: .semibold))
         .foregroundColor(NotesStyle.accent)
         .buttonStyle(.plain)
         .padding(.horizontal, 10)
         .background(Color.css(0x14304f))
+    }
+
+    /// The line between two languages: each part gets a card of its own.
+    private func addDivider() {
+        let body = page.body as NSString
+        let at = min(selection.location + selection.length, body.length)
+        let line = (at == 0 || body.substring(with: NSRange(location: at - 1, length: 1)) == "\n" ? "" : "\n") + "➖➖➖➖➖\n"
+        let next = body.replacingCharacters(in: NSRange(location: at, length: 0), with: line)
+        page.marks = NotesMark.rebase(page.marks, from: page.body, to: next)
+        page.body = next
+        selection = NSRange(location: at + line.utf16.count, length: 0)
     }
 
     private func swatch(_ value: String, _ kind: NotesMark.Kind, _ label: String) -> some View {
