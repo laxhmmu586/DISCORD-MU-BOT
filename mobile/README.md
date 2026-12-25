@@ -31,43 +31,11 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - 上传要提交审核的 build 后，把整理好的中英文说明一起发给用户：英文贴 App Store Connect 的「What's New in This Version」，中文发给同事。从 App Store 上现在那一版算起，不是从上一个 build 算起。
 - 上架后把「下一版」改成版本号，上面再开一个新的空「下一版」。版本号每次都要更高（1.0.2、1.0.3……），不然手机上不会出现更新提示。
 
-#### 下一版（1.0.2，还没开始）
+1.0.1 已在 2026-12-24 提交审核，说明从 1.0.2 开始写；之后的 build 都用 1.0.2 上传（`version` 填 1.0.2）。
+
+#### 下一版（1.0.2）
 - English:
 - 中文：
-
-#### 1.0.1（build 260）
-```
-What's new in 1.0.1
-
-- New app icon.
-- Update reminder: from this version on, MUFC tells you when a newer version is on the App Store.
-- Notifications: MUFC now asks to turn on notifications when you open the app. You can switch them on or off from the account menu.
-- New side menus in Briefing, Schedule, Report and LBS. Swipe right to open the full menu.
-- Briefing: redesigned flight card with an animated load factor ring, and a new Today's Team list.
-- Schedule: new quick buttons and Req History, with requests that are easier to tell apart.
-- LBS: new "Final Destination make Report" step that emails the passenger and closes the case, more room for an open case, a simpler Missing Bag Report, and FedEx invoice and price on shipments.
-- Baggage: new look for Bag Tag Search and Departure Rush Bag.
-- Flights: open the latest SY and see when it was updated.
-- Jet Bridge is now on the home screen.
-- Attachments up to 30 MB per file in Miss Flight and 240, and profile photos up to 30 MB.
-- Bug fixes and small improvements.
-```
-```
-MUFC 1.0.1 更新
-
-- 新的 App 图标
-- 更新提示：从这一版开始，App Store 有新版本时，打开 App 会提醒你
-- 通知：打开 App 时会询问是否开启，头像菜单里可以随时开关
-- Briefing、Schedule、Report、LBS 换成新的侧栏，向右滑展开菜单
-- Briefing：新的航班卡片和载客率圆圈，Today's Team 改版
-- Schedule：新的快捷按钮，新增 Req History，每条申请更容易分清
-- LBS：新增 Final Destination make Report，会发邮件给旅客并自动结案；处理案件时画面更大，Missing Bag Report 更简洁，FedEx 显示 Invoice 和价格
-- Baggage：Bag Tag Search 和 Departure Rush Bag 换新样式
-- Flights：可以打开最新的 SY，并看到更新时间
-- 首页新增 Jet Bridge
-- Miss Flight 和 240 的附件每个文件可以到 30 MB，头像照片也可以到 30 MB
-- 其他修复和小改进
-```
 
 ### 下一步
 - **Briefing、Schedule、Report 的侧栏（2026-12-24 用户要求，和 LBS 一样的 A / B / C，还没在真机上试过）**：共用 `ChannelLayout`（`NativeChannelRail.swift`）：A 左边常驻图标栏（默认）；左半边右滑到 B（分组和名字）；左滑到 C（没有侧栏，顶部是菜单按钮和路径）。会左右滚的部分加 `.channelScrollsSideways()`，从那里开始的滑动不切换菜单。
