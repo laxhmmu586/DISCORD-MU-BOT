@@ -202,6 +202,7 @@ struct ChannelLayout<Header: View, Page: View>: View {
                     if menu != .hidden { rail.transition(.move(edge: .leading).combined(with: .opacity)) }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(.top, menu == .hidden ? 12 : 0) // the page scrolls away below the path, not against it
             }
             .contentShape(Rectangle())
             .simultaneousGesture(swipe(proxy.frame(in: .global)))

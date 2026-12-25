@@ -38,12 +38,14 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Baggage has a new layout: Bag Tag Search, No Tag and Departure Rush Bag are icons at the left (swipe right to see their names), and the Submit button always stays above the tab bar.
   - Bags saved in Baggage as Outbound rush now also appear in LBS Rush Bag and are sent to Discord.
   - 240, CBS Form and Miss FLT are now together under FORM on the Flights page: tap FORM, then choose the form.
+  - LBS, Briefing, Schedule, Report and Baggage: there is now a space between the menu bar at the top and the page below it.
   - New NOTES button on the Flights page: the shared notes of MUFC Desktop, by section and page, with search over all notes and pictures you can enlarge. Administrators can add and edit sections and pages, colour text and add photos; changes also appear in MUFC Desktop.
   - New BROADCAST button on the Flights page: the announcements for Departure and Arrival, each language on its own card in large text. Administrators can add and edit them.
 - 中文：
   - Baggage 页面换了新样式：左边是 Bag Tag Search、No Tag、Departure Rush Bag 三个图标（右滑看名字），提交按钮一直显示在底部栏上面，不会再被挡住。
   - 在 Baggage 里存成 Outbound rush 的行李，现在也会出现在 LBS 的 Rush Bag，并发到 Discord。
   - Flights 页面的 240、CBS Form、Miss FLT 合并成一个 FORM 按钮，点进去再选要填的表格。
+  - LBS、Briefing、Schedule、Report、Baggage：顶部菜单栏和下面的内容之间加了间距。
   - Flights 页面新增 NOTES 按钮：和电脑客户端同一份笔记，左边选分区、右边选页面，可以搜索全部笔记，图片可以放大。管理员可以在手机上添加和编辑分区、页面，给文字加颜色，加照片；改完客户端也会更新。
   - Flights 页面新增 BROADCAST 按钮：Departure 和 Arrival 的广播词，每种语言一张卡片，字体放大方便照着读。管理员可以添加和编辑。
 

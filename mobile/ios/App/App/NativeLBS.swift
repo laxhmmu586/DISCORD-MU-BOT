@@ -2309,6 +2309,7 @@ struct NativeLBSView: View {
                         if menu == .browser { browser.transition(.move(edge: .leading).combined(with: .opacity)) }
                     }
                     .padding(.leading, menu == .hidden ? 0 : Self.railWidth + 8)
+                    .padding(.top, menu == .hidden ? 12 : 0) // the page scrolls away below the path, not against it
                 }
                 if menu != .hidden { rail.transition(.move(edge: .leading).combined(with: .opacity)) }
                 if model.writing > 0 { submitting }
