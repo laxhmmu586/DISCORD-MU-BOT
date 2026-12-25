@@ -587,7 +587,7 @@ final class AccountActions: ObservableObject {
 }
 
 /// The website's account menu as a native menu on the account photo: who is signed in,
-/// Profile, Change Password, Memo, Notifications and Log Out (no web page is opened).
+/// Profile, Change Password, Memo, What's New, Notifications and Log Out (no web page is opened).
 /// From iOS 16.4 it is the app's own list, so every name stays on one line whatever the
 /// iPhone's text size is (the system menu broke "Change Password" over two lines).
 struct AccountMenu<Content: View>: View {
@@ -618,6 +618,7 @@ struct AccountMenu<Content: View>: View {
             Entry(title: "Profile", icon: "person.crop.circle") { nav.load(path: "/profile") },
             Entry(title: "Change Password", icon: "key") { AccountActions.shared.changingPassword = true },
             Entry(title: "Memo", icon: "signature") { nav.load(path: "/read-sign") },
+            Entry(title: "What's New", icon: "sparkles") { WhatsNew.shared.show() },
             Entry(title: "Notifications", icon: "bell") { AccountActions.shared.openNotificationSettings() },
             Entry(title: "Log Out", icon: "rectangle.portrait.and.arrow.right", destructive: true) { AccountActions.shared.confirmingSignOut = true }
         ]

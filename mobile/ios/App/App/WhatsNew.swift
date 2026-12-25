@@ -1,0 +1,228 @@
+import SwiftUI
+
+/// What a version added, with a picture each: shown once after the app was updated, and again from
+/// the account menu. Write the pages of the next version in `releases`; the pictures are
+/// screenshots with made-up content only (Assets.xcassets/WhatsNew*), as everyone sees them.
+@MainActor
+final class WhatsNew {
+    static let shared = WhatsNew()
+
+    struct Item: Identifiable {
+        enum Picture {
+            case screen(String)
+            /// The account menu with this row marked, over a screen.
+            case menu(row: String, over: String)
+        }
+        let id: Int
+        let picture: Picture
+        let title: String
+        let text: String
+    }
+
+    private static let seenKey = "mufc.whatsnew.seen"
+
+    /// Waiting to come up by itself: the app's other questions let it go first.
+    private(set) var isWaiting = false
+
+    static var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    }
+
+    /// In the iPhone's own language: Chinese, or English for every other one.
+    static var chinese: Bool { Locale.preferredLanguages.first?.hasPrefix("zh") ?? false }
+
+    /// Safe to call often: comes up once for each version, when a page is on screen.
+    func check() {
+        guard !isWaiting, NativeAuth.shared.hasSession, !Self.items(for: Self.version).isEmpty,
+              UserDefaults.standard.string(forKey: Self.seenKey) != Self.version else { return }
+        isWaiting = true
+        Task {
+            defer { isWaiting = false }
+            guard await NativePushCenter.shared.readyToAsk(first: true), show() else { return }
+            UserDefaults.standard.set(Self.version, forKey: Self.seenKey)
+        }
+    }
+
+    /// True once it is on screen.
+    @discardableResult
+    func show() -> Bool {
+        let items = Self.items(for: Self.version)
+        guard !items.isEmpty, let top = WebNavigator.topViewController() else { return false }
+        let page = UIHostingController(rootView: WhatsNewView(items: items, version: Self.version, chinese: Self.chinese) { [weak top] in
+            top?.dismiss(animated: true)
+        })
+        page.overrideUserInterfaceStyle = .dark
+        top.present(page, animated: true)
+        return page.presentingViewController != nil
+    }
+
+    static func items(for version: String) -> [Item] {
+        guard let pages = releases[version] else { return [] }
+        return pages.enumerated().map { index, page in
+            let words = chinese ? page.zh : page.en
+            return Item(id: index, picture: page.picture, title: words.title, text: words.text)
+        }
+    }
+
+    private typealias Words = (title: String, text: String)
+
+    private static let releases: [String: [(picture: Item.Picture, en: Words, zh: Words)]] = [
+        "1.0.2": [
+            (.screen("WhatsNewBaggage"),
+             ("Baggage, redesigned", "Bag Tag Search, No Tag and Departure Rush Bag are icons at the left. Swipe right to see their names. The Submit button always stays above the tab bar."),
+             ("Baggage 新样式", "左边三个图标是 Bag Tag Search、No Tag 和 Departure Rush Bag，右滑可以看名字。提交按钮一直在底部栏上面，不会再被挡住。")),
+            (.screen("WhatsNewRush"),
+             ("Outbound rush goes to LBS", "A bag saved in Baggage as Outbound rush now also appears in LBS Rush Bag and is sent to Discord. No need to enter it twice."),
+             ("Outbound rush 自动进 LBS", "在 Baggage 里存成 Outbound rush 的行李，会自动出现在 LBS 的 Rush Bag，并发到 Discord，不用再录一次。")),
+            (.screen("WhatsNewForm"),
+             ("One FORM button", "240, CBS Form and Miss FLT are now together. Tap FORM on the Flights page, then choose the form."),
+             ("三个表格合并成 FORM", "240、CBS Form 和 Miss FLT 放在一起了。在 Flights 页面点 FORM，再选要填的表格。")),
+            (.screen("WhatsNewNotes"),
+             ("Notes", "The same notes as in MUFC Desktop. Choose a section at the left, or search all notes. Administrators can add and edit pages, colours and photos."),
+             ("Notes 笔记", "和电脑客户端是同一份笔记。左边选分区，也可以搜索全部笔记。管理员可以添加和编辑页面、文字颜色和照片。")),
+            (.screen("WhatsNewBroadcast"),
+             ("Broadcast", "The announcements for Departure and Arrival, each language on its own card in large text. Administrators can add and edit them."),
+             ("Broadcast 广播词", "Departure 和 Arrival 的广播词，每种语言一张卡片，字体放大，方便照着读。管理员可以添加和编辑。")),
+            (.menu(row: "Memo", over: "WhatsNewFlights"),
+             ("Read & Sign is now Memo", "You find it in the menu of your photo, at the top right. What's New is in the same menu, to read this again."),
+             ("Read & Sign 改名为 Memo", "点右上角的头像就能找到。想再看一遍这些介绍，点同一个菜单里的 What's New。"))
+        ]
+    ]
+}
+
+private struct WhatsNewView: View {
+    let items: [WhatsNew.Item]
+    let version: String
+    let chinese: Bool
+    let close: () -> Void
+    @State private var page = 0
+
+    private var isLast: Bool { page >= items.count - 1 }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("MUFC " + version).font(.system(size: 12, weight: .semibold)).foregroundColor(.css(0x7fb8ff))
+                    Text(chinese ? "新功能" : "What's New").font(.system(size: 24, weight: .bold)).foregroundColor(.white)
+                }
+                Spacer()
+                Button(action: close) {
+                    Image(systemName: "xmark").font(.system(size: 14, weight: .bold)).foregroundColor(.css(0xb9c8de))
+                        .frame(width: 34, height: 34)
+                        .background(Circle().fill(Color.white.opacity(0.1)))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(chinese ? "关闭" : "Close")
+            }
+            .padding(.leading, 24)
+            .padding(.trailing, 14)
+            .padding(.top, 18)
+
+            TabView(selection: $page) {
+                ForEach(items) { item in
+                    VStack(spacing: 0) {
+                        WhatsNewPicture(picture: item.picture)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .padding(.vertical, 16)
+                        VStack(spacing: 8) {
+                            Text(item.title).font(.system(size: 20, weight: .bold)).foregroundColor(.white)
+                            Text(item.text).font(.system(size: 15)).foregroundColor(.css(0xc3d0e4)).lineSpacing(3)
+                        }
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(height: 138, alignment: .top)
+                        .padding(.horizontal, 26)
+                        .accessibilityElement(children: .combine)
+                    }
+                    .tag(item.id)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+
+            HStack(spacing: 7) {
+                ForEach(items) { item in
+                    Capsule().fill(item.id == page ? Color.css(0x4ea1ff) : Color.white.opacity(0.22))
+                        .frame(width: item.id == page ? 20 : 7, height: 7)
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: page)
+            .accessibilityHidden(true)
+            .padding(.bottom, 16)
+
+            Button {
+                if isLast { close() } else { withAnimation { page += 1 } }
+            } label: {
+                Text(isLast ? (chinese ? "开始使用" : "Done") : (chinese ? "下一个" : "Next"))
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 50)
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.css(0x1763c6)))
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 24)
+            .padding(.bottom, 14)
+        }
+        .background(LinearGradient(colors: [.css(0x10233f), .css(0x08172a)], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
+        #if DEBUG
+        .onAppear { page = Int(ProcessInfo.processInfo.environment["MUFC_PAGE"] ?? "") ?? 0 }
+        #endif
+    }
+}
+
+private struct WhatsNewPicture: View {
+    let picture: WhatsNew.Item.Picture
+
+    var body: some View {
+        switch picture {
+        case .screen(let name):
+            phone(name)
+        case .menu(let row, let screen):
+            phone(screen, dimmed: true)
+                .overlay {
+                    GeometryReader { proxy in
+                        menu(marked: row, width: proxy.size.width * 0.74)
+                            .position(x: proxy.size.width * 0.57, y: proxy.size.height * 0.4)
+                    }
+                }
+        }
+    }
+
+    private func phone(_ name: String, dimmed: Bool = false) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        return Image(name)
+            .resizable()
+            .scaledToFit()
+            .overlay(Color.black.opacity(dimmed ? 0.45 : 0))
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(Color.white.opacity(0.28), lineWidth: 1.5))
+            .shadow(color: .black.opacity(0.4), radius: 14, y: 6)
+            .accessibilityHidden(true)
+    }
+
+    private func menu(marked: String, width: CGFloat) -> some View {
+        let rows = [("Profile", "person.crop.circle"), ("Change Password", "key"), ("Memo", "signature"), ("What's New", "sparkles"), ("Notifications", "bell")]
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(rows, id: \.0) { row in
+                HStack(spacing: width * 0.05) {
+                    Image(systemName: row.1).frame(width: width * 0.12)
+                    Text(row.0).lineLimit(1).minimumScaleFactor(0.7)
+                    Spacer(minLength: 0)
+                }
+                .font(.system(size: width * 0.078, weight: row.0 == marked ? .bold : .regular))
+                .foregroundColor(row.0 == marked ? .white : .css(0x172645))
+                .padding(.horizontal, width * 0.06)
+                .frame(height: width * 0.19)
+                .background(row.0 == marked ? Color.css(0x1763c6) : .clear)
+            }
+        }
+        .padding(.vertical, width * 0.03)
+        .frame(width: width)
+        .background(Color.css(0xeef4fa))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityHidden(true)
+    }
+}

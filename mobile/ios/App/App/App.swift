@@ -60,6 +60,7 @@ struct CapacitorApp: App {
             .onChange(of: scenePhase) { phase in
                 appLock.handle(phase)
                 if phase == .active {
+                    WhatsNew.shared.check()
                     AppUpdate.shared.check()
                     NativePushCenter.shared.sync()
                 }
@@ -427,6 +428,7 @@ final class WebNavigator: ObservableObject {
     /// instead, if any, and see to the notification permission.
     private func nativePageShown() {
         if let target = NativePushCenter.shared.takePendingPath() { openFromNotification(target) }
+        WhatsNew.shared.check()
         AppUpdate.shared.check()
         NativePushCenter.shared.sync()
     }

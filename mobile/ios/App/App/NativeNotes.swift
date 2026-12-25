@@ -922,14 +922,14 @@ struct NativeNotesView: View {
             if shot.contains("edit") { editing = Editing(section: "departure", page: pages[0]) }
             return
         }
-        let body = "CHECK IN\nPA 1        Check in\nBC 1        Print boarding pass\n\nGO SHOW FIRST\nPA #1,OVR/DATE\n\nUPGRADE TO I CLASS"
-        let marks = [NotesMark(start: 0, end: 8, kind: .highlight, value: "#fff1a8"), NotesMark(start: 9, end: 13, kind: .color, value: "#c62828"),
-                     NotesMark(start: 67, end: 80, kind: .color, value: "#2b29c7"), NotesMark(start: 98, end: 116, kind: .annotation, value: "Ask the supervisor first")]
-        let page = NotesPage(id: "p1", title: "GO SHOW", body: body, tag: "x", marks: marks)
-        let names = ["GO SHOW -STAFF", "GO SHOW- INFANT", "API", "AVIH", "EXTRA SEAT For purchase at counter", "CREW TAG / RUSH TAG", "分离pnr"]
+        let body = "BEFORE\nStep 1      Open the counter\nStep 2      Check the list\n\nDURING THE FLIGHT\nAsk at the desk\n\nWHAT TO DO AFTERWARDS"
+        let marks = [NotesMark(start: 0, end: 6, kind: .highlight, value: "#fff1a8"), NotesMark(start: 7, end: 13, kind: .color, value: "#c62828"),
+                     NotesMark(start: 64, end: 81, kind: .color, value: "#2b29c7"), NotesMark(start: 110, end: 120, kind: .annotation, value: "Ask the supervisor first")]
+        let page = NotesPage(id: "p1", title: "Sample page", body: body, tag: "x", marks: marks)
+        let names = ["Opening the counter", "Boarding steps", "Baggage questions", "Delay checklist", "示例页面"]
         let pages = [page] + names.map { NotesPage(id: $0, title: $0, body: "Text", tag: "x") }
-        model.preview(["Flight Control", "ERROR", "DELAY", "CODE", "DEPARTURE", "ANNOUNCEMENT", "Promotion", "Passport", "VISA", "Reservation", "备降", "非自愿改签", "GATE"]
-            .map { NotesSection(id: $0, title: $0, pages: pages, isPrivate: $0 == "Reservation") })
+        model.preview(["Check-in", "Gate", "DELAY", "CODE", "Arrival", "Training"]
+            .map { NotesSection(id: $0, title: $0, pages: pages, isPrivate: $0 == "Training") })
         chosen = "CODE"
         if shot.contains("page") { place = Place(section: "CODE", page: "p1") }
         if shot.contains("edit") { editing = Editing(section: "CODE", page: page) }
