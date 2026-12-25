@@ -19,9 +19,12 @@ function validateNotebook(data){
  const text=(v,max)=>{if(typeof v!=='string'||v.length>max)throw Error('Invalid note text.');return v;};
  return {version:1,updatedAt:typeof data.updatedAt==='string'?data.updatedAt:'',sections:data.sections.map(s=>{
   if(!Array.isArray(s?.pages)||s.pages.length>500)throw Error('Too many pages.');
-  return {id:id(s.id),title:text(s.title,200),pages:s.pages.map(n=>({id:id(n?.id),title:text(n.title,200),body:text(n.body,200000),marks:validateMarks(n.marks,n.body)}))};
+  return {id:id(s.id),title:text(s.title,200),...(s.private===true?{private:true}:{}),pages:s.pages.map(n=>({id:id(n?.id),title:text(n.title,200),body:text(n.body,200000),marks:validateMarks(n.marks,n.body)}))};
  })};
 }
+
+// A private section is only for the server owners: nobody else gets its pages, pictures or name.
+const visibleTo=(notebook,owner)=>notebook&&(owner?notebook:{...notebook,sections:notebook.sections.filter(s=>!s.private)});
 
 // ---- The iPhone app: pages without their pictures, and one change at a time ----
 // The whole notebook with its base64 pictures is too much for a phone to load and send back
@@ -29,7 +32,7 @@ function validateNotebook(data){
 // { change } instead of { baseRevision, notebook }.
 const pageTag=page=>crypto.createHash('sha256').update(JSON.stringify([page.title,page.body,page.marks||[]])).digest('hex').slice(0,16);
 function appView(notebook){
- return notebook&&{version:1,updatedAt:notebook.updatedAt,sections:notebook.sections.map(s=>({id:s.id,title:s.title,pages:s.pages.map(p=>({
+ return notebook&&{version:1,updatedAt:notebook.updatedAt,sections:notebook.sections.map(s=>({id:s.id,title:s.title,...(s.private?{private:true}:{}),pages:s.pages.map(p=>({
   id:p.id,title:p.title,body:p.body,tag:pageTag(p),marks:(p.marks||[]).map(m=>m.type==='image'?{id:m.id,start:m.start,end:m.end,type:m.type}:m)}))}))};
 }
 function findImage(notebook,id){
@@ -51,6 +54,7 @@ function applyChange(notebook,change){
  switch(change?.type){
   case 'addSection':book.sections.push({id:change.sectionId,title:title(change.title),pages:[]});break;
   case 'renameSection':section().title=title(change.title);break;
+  case 'setPrivate':{const s=section();if(change.private===true)s.private=true;else delete s.private;break;}
   case 'deleteSection':{const s=section();if(s.pages.length)throw refuse(409,'Delete the pages of this section first.');book.sections.splice(book.sections.indexOf(s),1);break;}
   case 'addPage':section().pages.push({id:change.pageId,title:title(change.title),body:change.body,marks:change.marks||[]});break;
   case 'savePage':{
@@ -76,7 +80,9 @@ function createNotesBook({file=process.env.MUFC_NOTES_FILE||path.join(__dirname,
  function save(notebook,baseRevision,email){
   return write(email,current=>{
    if(Number(baseRevision)!==current.revision)throw refuse(409,'Notes were changed elsewhere. Reload Notes before saving.');
-   return notebook;
+   // MUFC Desktop does not know private sections: its save must never open one.
+   const closed=new Set((current.notebook?.sections||[]).filter(s=>s.private).map(s=>s.id));
+   return Array.isArray(notebook?.sections)?{...notebook,sections:notebook.sections.map(s=>closed.has(s?.id)?{...s,private:true}:s)}:notebook;
   });
  }
  const change=(edit,email)=>write(email,current=>applyChange(current.notebook,edit));
@@ -99,19 +105,20 @@ function createNotesBook({file=process.env.MUFC_NOTES_FILE||path.join(__dirname,
 function mountNotesBook(app,{path:base='/notes-book',...options}={}){
  const book=createNotesBook(options);
  const email=req=>String(req.desktopUser?.email||'').trim().toLowerCase();
+ const owner=req=>Boolean(req.desktopUser)&&isOwner(email(req));
  app.get(base,async(req,res)=>{
-  try{const state=await book.read();res.set('Cache-Control','private, no-store');if(req.query?.view==='app')state.notebook=appView(state.notebook);return res.json({...state,canEdit:Boolean(req.desktopUser)&&isOwner(email(req))});}
+  try{const state=await book.read();res.set('Cache-Control','private, no-store');state.notebook=visibleTo(state.notebook,owner(req));if(req.query?.view==='app')state.notebook=appView(state.notebook);return res.json({...state,canEdit:owner(req)});}
   catch(error){return res.status(500).json({error:error.message||'Notes lookup failed.'});}
  });
  app.get(base+'/image/:id',async(req,res)=>{
   try{
-   const image=findImage((await book.read()).notebook,req.params.id);
+   const image=findImage(visibleTo((await book.read()).notebook,owner(req)),req.params.id);
    if(!image)return res.status(404).json({error:'This picture is no longer in Notes.'});
    return res.set('Cache-Control','private, no-store').type(image.type).send(image.data);
   }catch(error){return res.status(500).json({error:error.message||'Notes lookup failed.'});}
  });
  app.post(base,async(req,res)=>{
-  if(!req.desktopUser||!isOwner(email(req)))return res.status(403).json({error:'Notes are read-only for this account.'});
+  if(!owner(req))return res.status(403).json({error:'Notes are read-only for this account.'});
   try{
    if(req.body?.change){const stored=await book.change(req.body.change,email(req));return res.json({...stored,notebook:appView(stored.notebook),canEdit:true});}
    const stored=await book.save(req.body?.notebook,req.body?.baseRevision,email(req));return res.json(stored);}

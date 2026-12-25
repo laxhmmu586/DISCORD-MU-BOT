@@ -95,3 +95,23 @@ test('Broadcast is its own book with Departure and Arrival, behind the same guar
  r=await call('POST','lax@mu.com',add);assert.equal(r.status,200);
  assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).notebook.sections[1].pages[0].title,'Carousel');
 });
+
+test('a private section is only for the server owners, and a Desktop save cannot open it',async t=>{
+ const {server,call}=await serve();t.after(()=>server.close());
+ const book=withPicture();book.sections.push({id:'s2',title:'Open',pages:[]});
+ await call('POST','lax@mu.com',{baseRevision:0,notebook:book});
+ let r=await call('POST','lax@mu.com',{change:{type:'setPrivate',sectionId:'s1',private:true}});
+ assert.equal(r.status,200);assert.equal(r.data.notebook.sections[0].private,true);
+ for(const view of ['','?view=app']){
+  r=await call('GET','agent@mu.com',undefined,view);
+  assert.deepEqual(r.data.notebook.sections.map(s=>s.id),['s2']);assert.doesNotMatch(JSON.stringify(r.data),/EDIT FLIGHT|Flight Control/);
+ }
+ const picture=user=>fetch('http://127.0.0.1:'+server.address().port+'/notes-book/image/pic',{headers:{'x-test-user':user}}).then(x=>x.status);
+ assert.equal(await picture('agent@mu.com'),404);assert.equal(await picture('lax@mu.com'),200);
+ r=await call('GET','lax@mu.com');assert.equal(r.data.notebook.sections.length,2);
+ const desktop=structuredClone(r.data.notebook);for(const s of desktop.sections)delete s.private;
+ r=await call('POST','lax@mu.com',{baseRevision:r.data.revision,notebook:desktop});assert.equal(r.status,200);
+ assert.deepEqual((await call('GET','agent@mu.com')).data.notebook.sections.map(s=>s.id),['s2']);
+ await call('POST','lax@mu.com',{change:{type:'setPrivate',sectionId:'s1',private:false}});
+ assert.equal((await call('GET','agent@mu.com')).data.notebook.sections.length,2);
+});

@@ -107,6 +107,8 @@ struct NotesSection: Identifiable, Equatable {
     let id: String
     var title: String
     var pages: [NotesPage]
+    /// Only the server owners get this section.
+    var isPrivate = false
 }
 
 /// The two books this page shows.
@@ -159,7 +161,7 @@ final class NotesModel: ObservableObject {
                          pages: (section["pages"] as? [[String: Any]] ?? []).map { page in
                 NotesPage(id: page["id"] as? String ?? "", title: page["title"] as? String ?? "", body: page["body"] as? String ?? "",
                           tag: page["tag"] as? String ?? "", marks: (page["marks"] as? [[String: Any]] ?? []).compactMap(NotesMark.init))
-            })
+            }, isPrivate: section["private"] as? Bool ?? false)
         }
     }
 
@@ -537,7 +539,15 @@ struct NativeNotesView: View {
             searching = false
             chosen = item.id
         } label: {
-            railLabel(item.title, selected: selected) { tile(item.title, index, 36) }
+            railLabel(item.title, selected: selected) {
+                tile(item.title, index, 36)
+                    .overlay(alignment: .bottomTrailing) {
+                        if item.isPrivate {
+                            Image(systemName: "lock.fill").font(.system(size: 8, weight: .bold)).foregroundColor(.white)
+                                .frame(width: 16, height: 16).background(Circle().fill(Color.css(0x0b1d33))).offset(x: 5, y: 5)
+                        }
+                    }
+            }
         }
         .buttonStyle(WaterPress(tint: NotesStyle.accent))
         .accessibilityLabel(item.title)
@@ -633,10 +643,17 @@ struct NativeNotesView: View {
             Text(section.title).font(.system(size: 18, weight: .bold)).foregroundColor(NotesStyle.ink)
                 .lineLimit(2)
                 .accessibilityAddTraits(.isHeader)
+            if section.isPrivate {
+                Image(systemName: "lock.fill").font(.system(size: 12)).foregroundColor(NotesStyle.muted)
+                    .accessibilityLabel("Only administrators see this section")
+            }
             Spacer(minLength: 0)
             if canEditSections {
                 Menu {
                     Button { name = section.title; naming = .rename(section.id) } label: { Label("Rename section", systemImage: "pencil") }
+                    Button { send(["type": "setPrivate", "sectionId": section.id, "private": !section.isPrivate]) } label: {
+                        if section.isPrivate { Label("Show to everyone", systemImage: "lock.open") } else { Label("Only administrators", systemImage: "lock") }
+                    }
                     Button(role: .destructive) {
                         if section.pages.isEmpty { deletingSection = true } else { failure = "Delete the pages of this section first." }
                     } label: { Label("Delete section", systemImage: "trash") }
@@ -912,7 +929,7 @@ struct NativeNotesView: View {
         let names = ["GO SHOW -STAFF", "GO SHOW- INFANT", "API", "AVIH", "EXTRA SEAT For purchase at counter", "CREW TAG / RUSH TAG", "分离pnr"]
         let pages = [page] + names.map { NotesPage(id: $0, title: $0, body: "Text", tag: "x") }
         model.preview(["Flight Control", "ERROR", "DELAY", "CODE", "DEPARTURE", "ANNOUNCEMENT", "Promotion", "Passport", "VISA", "Reservation", "备降", "非自愿改签", "GATE"]
-            .map { NotesSection(id: $0, title: $0, pages: pages) })
+            .map { NotesSection(id: $0, title: $0, pages: pages, isPrivate: $0 == "Reservation") })
         chosen = "CODE"
         if shot.contains("page") { place = Place(section: "CODE", page: "p1") }
         if shot.contains("edit") { editing = Editing(section: "CODE", page: page) }
