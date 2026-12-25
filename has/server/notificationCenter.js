@@ -5,7 +5,7 @@ const catalog=[
  {key:'schedule_approval',label:'Schedule approvals',description:'Request Off, I Can Work and Trade Shift approvals'},
  {key:'report_time',label:'Report Time approvals',description:'Time and punch correction approvals'},
  {key:'schedule_announcement',label:'Schedule announcements',description:'New announcements published in Schedule'},
- {key:'read_sign',label:'Read & Sign',description:'Documents requiring a signature'},
+ {key:'read_sign',label:'Memo',description:'Documents requiring a signature'},
  {key:'has_approval',label:'HAS request approvals',description:'Uniform, New Access, Incident, Expense and Terrific requests'},
  {key:'reminder',label:'Scheduled reminders',description:'Weekly reports, monthly reports, timecard close and custom reminders'}
 ];

@@ -299,7 +299,7 @@ struct NotificationIntro: View {
                     VStack(alignment: .leading, spacing: 18) {
                         row("calendar", "Schedule announcements", "排班公告")
                         row("checkmark.circle", "Requests and approvals", "申请和审批")
-                        row("signature", "Read & Sign", "需要阅读签字的文件")
+                        row("signature", "Memo", "需要阅读签字的文件")
                         row("alarm", "Reminders", "提醒")
                     }
                     .padding(18)

@@ -3,7 +3,7 @@
  let loading=false;
  async function load(){if(loading)return;loading=true;
   await Promise.allSettled([
-   peopleApi('/read-sign-api').then(data=>{$('profile-pending-sign').textContent=`${data.memos.filter(m=>['pending','overdue'].includes(m.myStatus)).length} pending items`;$('profile-signed-count').textContent=`${data.memos.filter(m=>m.myStatus==='signed').length} signed acknowledgments`;}).catch(()=>{$('profile-pending-sign').textContent='Open Read & Sign to load records';}),
+   peopleApi('/read-sign-api').then(data=>{$('profile-pending-sign').textContent=`${data.memos.filter(m=>['pending','overdue'].includes(m.myStatus)).length} pending items`;$('profile-signed-count').textContent=`${data.memos.filter(m=>m.myStatus==='signed').length} signed acknowledgments`;}).catch(()=>{$('profile-pending-sign').textContent='Open Memo to load records';}),
    peopleApi('/attendance-api/history').then(data=>{
     const today=attendanceOverview.today();
     attendanceOverview.create($('profile-month-mini'),{records:data.records,month:today.slice(0,7),onSelect:month=>location.assign('/attendance.html?month='+month+'#attendance-records'),onYearChange:updateCount});

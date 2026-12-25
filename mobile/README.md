@@ -40,6 +40,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - 240, CBS Form and Miss FLT are now together under FORM on the Flights page: tap FORM, then choose the form.
   - LBS, Briefing, Schedule, Report and Baggage: there is now a space between the menu bar at the top and the page below it.
   - New NOTES button on the Flights page: the shared notes of MUFC Desktop, by section and page, with search over all notes and pictures you can enlarge. Administrators can add and edit sections and pages, colour text and add photos; changes also appear in MUFC Desktop. A section can be shown to administrators only.
+  - Read & Sign is now called Memo.
   - New BROADCAST button on the Flights page: the announcements for Departure and Arrival, each language on its own card in large text. Administrators can add and edit them.
 - 中文：
   - Baggage 页面换了新样式：左边是 Bag Tag Search、No Tag、Departure Rush Bag 三个图标（右滑看名字），提交按钮一直显示在底部栏上面，不会再被挡住。
@@ -47,9 +48,11 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Flights 页面的 240、CBS Form、Miss FLT 合并成一个 FORM 按钮，点进去再选要填的表格。
   - LBS、Briefing、Schedule、Report、Baggage：顶部菜单栏和下面的内容之间加了间距。
   - Flights 页面新增 NOTES 按钮：和电脑客户端同一份笔记，左边选分区、右边选页面，可以搜索全部笔记，图片可以放大。管理员可以在手机上添加和编辑分区、页面，给文字加颜色，加照片；改完客户端也会更新。分区可以设成只有管理员能看到。
+  - Read & Sign 改名为 Memo。
   - Flights 页面新增 BROADCAST 按钮：Departure 和 Arrival 的广播词，每种语言一张卡片，字体放大方便照着读。管理员可以添加和编辑。
 
 ### 下一步
+- **Read & Sign 改名为 Memo（1.0.2，用户要求）**：app、网页、邮件和推送上的文字都改了；网址 `/read-sign`、接口和代码里的名字不变。本文下面写的 Read & Sign 就是 Memo。
 - **Notes（1.0.2，用户要求 Discord 风格，可以添加和编辑）**：`NativeNotes.swift`，app 里的路径是 `/app-notes.html`（网站的 `/notes` 仍然不在 app 里）。和 Desktop 共用服务器的 `/notes-book`（`notesBook.js`）：
   - 所有在批准设备上登录的员工能看，只有 `serverOwners.js` 里的账号能改（服务器返回 `canEdit`）。
   - app 用 `GET /notes-book?view=app` 读（不含图片数据，每页带 `tag`），图片用 `/notes-book/image/:id` 单独读；保存时用 `POST /notes-book {change}` 只发一个改动。别人改过同一页时服务器返回 409，编辑框里的文字会保留。**先部署服务器，再发 app。**

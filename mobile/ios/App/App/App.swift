@@ -910,7 +910,7 @@ struct NativeFlightsView: View {
                         .padding(.horizontal, side)
                         .padding(.top, 36)
                         .padding(.bottom, 120)
-                        // The account photo, where Schedule, Briefing and Read & Sign have it.
+                        // The account photo, where Schedule, Briefing and Memo have it.
                         AccountAvatarButton(nav: nav)
                             .frame(height: 60)
                             .padding(.trailing, 14)

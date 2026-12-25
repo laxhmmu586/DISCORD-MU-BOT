@@ -544,7 +544,7 @@ final class AccountAvatarStore: ObservableObject {
 }
 
 /// The round account photo in a glass ring (SchedHeader's), 60 pt tall row, 14 pt from the right.
-/// Tapping it opens the account menu (Profile, Change Password, Read & Sign, Notifications, Log Out).
+/// Tapping it opens the account menu (Profile, Change Password, Memo, Notifications, Log Out).
 struct AccountAvatarButton: View {
     @ObservedObject var nav: WebNavigator
     @ObservedObject private var store = AccountAvatarStore.shared
@@ -587,7 +587,7 @@ final class AccountActions: ObservableObject {
 }
 
 /// The website's account menu as a native menu on the account photo: who is signed in,
-/// Profile, Change Password, Read & Sign, Notifications and Log Out (no web page is opened).
+/// Profile, Change Password, Memo, Notifications and Log Out (no web page is opened).
 /// From iOS 16.4 it is the app's own list, so every name stays on one line whatever the
 /// iPhone's text size is (the system menu broke "Change Password" over two lines).
 struct AccountMenu<Content: View>: View {
@@ -617,7 +617,7 @@ struct AccountMenu<Content: View>: View {
         [
             Entry(title: "Profile", icon: "person.crop.circle") { nav.load(path: "/profile") },
             Entry(title: "Change Password", icon: "key") { AccountActions.shared.changingPassword = true },
-            Entry(title: "Read & Sign", icon: "signature") { nav.load(path: "/read-sign") },
+            Entry(title: "Memo", icon: "signature") { nav.load(path: "/read-sign") },
             Entry(title: "Notifications", icon: "bell") { AccountActions.shared.openNotificationSettings() },
             Entry(title: "Log Out", icon: "rectangle.portrait.and.arrow.right", destructive: true) { AccountActions.shared.confirmingSignOut = true }
         ]

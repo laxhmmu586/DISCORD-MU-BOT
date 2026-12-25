@@ -19,7 +19,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
     for(const node of document.querySelectorAll('.profile-sidebar [data-report-access],.home-sidebar [data-report-access],.profile-sidebar [data-checklist-access],.home-sidebar [data-checklist-access]'))node.hidden=false;
     window.dispatchEvent(new CustomEvent('workspace-profile',{detail:{user:{uid:'qa'},profile:{name:'Example',station:'LAX',account:'MU',canViewOperations:true,canViewForm:true}}}));
    });
-   const expected=['Home','BRIEFING','SCHEDULE','REPORT','CHECKLIST','READ & SIGN','Admin'];
+   const expected=['Home','BRIEFING','SCHEDULE','REPORT','CHECKLIST','MEMO','Admin'];
    await page.waitForFunction(expected=>JSON.stringify([...document.querySelectorAll('.profile-topbar .top-nav>a')].filter(node=>!node.hidden).map(node=>node.textContent.trim()))===JSON.stringify(expected),expected);
    for(const width of [2560,1440,900,390,320]){
     await page.setViewportSize({width,height:950});const nav=page.locator('.profile-topbar .top-nav');
@@ -37,7 +37,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
     for(const node of document.querySelectorAll('.profile-sidebar [data-report-access],.home-sidebar [data-report-access],.profile-sidebar [data-checklist-access],.home-sidebar [data-checklist-access]'))node.hidden=true;
     window.dispatchEvent(new CustomEvent('workspace-profile',{detail:{user:{uid:'qa'},profile:{station:'SFO',account:'CZ',canViewOperations:false}}}));
    });
-   await page.waitForFunction(()=>[...document.querySelectorAll('.top-nav [data-workspace-operation]')].filter(node=>!node.hidden).map(node=>node.textContent).join(',')==='READ & SIGN');
+   await page.waitForFunction(()=>[...document.querySelectorAll('.top-nav [data-workspace-operation]')].filter(node=>!node.hidden).map(node=>node.textContent).join(',')==='MEMO');
    console.log('PASS:',name,'ordered navigation, permission changes and five viewport widths');
   }
   assert.deepEqual(errors,[]);console.log('PASS: Schedule has no left sidebar, artwork, footer or collapse control; other pages retain their sidebar.');

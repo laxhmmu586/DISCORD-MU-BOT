@@ -2401,7 +2401,7 @@ struct NativeLBSView: View {
             Spacer(minLength: 4)
             headerButton("arrow.triangle.2.circlepath", "Refresh") { Task { await model.refresh() } }
                 .disabled(model.refreshing)
-            // The account photo sits where Schedule, Briefing and Read & Sign have it.
+            // The account photo sits where Schedule, Briefing and Memo have it.
             AccountAvatarButton(nav: nav)
                 .padding(.leading, 6)
                 .padding(.trailing, 2)
