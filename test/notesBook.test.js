@@ -14,7 +14,7 @@ async function serve(){
  mountNotesBook(app,{file});
  const server=await new Promise(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s));});
  const base='http://127.0.0.1:'+server.address().port;
- const call=async(method,user,body)=>{const r=await fetch(base+'/notes-book',{method,headers:{'Content-Type':'application/json',...(user?{'x-test-user':user}:{})},body:body&&JSON.stringify(body)});return {status:r.status,data:await r.json()};};
+ const call=async(method,user,body,suffix='')=>{const r=await fetch(base+'/notes-book'+suffix,{method,headers:{'Content-Type':'application/json',...(user?{'x-test-user':user}:{})},body:body&&JSON.stringify(body)});return {status:r.status,data:await r.json()};};
  return {server,file,call};
 }
 
@@ -45,4 +45,42 @@ test('invalid notebooks are rejected without changing the stored copy',async t=>
  const r=await call('POST','lax@mu.com',{baseRevision:1,notebook:bad});
  assert.equal(r.status,400);assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).revision,1);
  assert.equal((await call('GET')).data.canEdit,false);
+});
+
+const PNG='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const withPicture=()=>{const n=notebook();n.sections[0].pages[0]={id:'p1',title:'EDIT FLIGHT',body:'FU [Screenshot 1]',marks:[{id:'pic',start:3,end:17,type:'image',value:PNG}]};return n;};
+
+test('the app reads pages without picture data and loads a picture by id',async t=>{
+ const {server,call}=await serve();t.after(()=>server.close());
+ await call('POST','lax@mu.com',{baseRevision:0,notebook:withPicture()});
+ const {data}=await call('GET','agent@mu.com',undefined,'?view=app'),page=data.notebook.sections[0].pages[0];
+ assert.deepEqual(page.marks,[{id:'pic',start:3,end:17,type:'image'}]);assert.match(page.tag,/^[0-9a-f]{16}$/);assert.equal(data.canEdit,false);
+ assert.equal((await call('GET','agent@mu.com')).data.notebook.sections[0].pages[0].marks[0].value,PNG);
+ const picture=await fetch('http://127.0.0.1:'+server.address().port+'/notes-book/image/pic');
+ assert.equal(picture.headers.get('content-type'),'image/png');assert.equal(Buffer.from(await picture.arrayBuffer()).toString('base64'),PNG.split(',')[1]);
+ assert.equal((await call('GET','agent@mu.com',undefined,'/image/none')).status,404);
+});
+
+test('the app changes one page or section at a time',async t=>{
+ const {server,file,call}=await serve();t.after(()=>server.close());
+ await call('POST','lax@mu.com',{baseRevision:0,notebook:withPicture()});
+ const change=(user,c)=>call('POST',user,{change:c}),stored=()=>JSON.parse(fs.readFileSync(file,'utf8')).notebook.sections;
+ const page=(await call('GET','lax@mu.com',undefined,'?view=app')).data.notebook.sections[0].pages[0];
+ const edit={type:'savePage',sectionId:'s1',pageId:'p1',tag:page.tag,title:'EDIT',body:'NEW FU [Screenshot 1]',marks:[{id:'pic',start:7,end:21,type:'image'}]};
+ assert.equal((await change('agent@mu.com',edit)).status,403);
+ // Another section added meanwhile does not get in the way, and the picture keeps its data.
+ assert.equal((await change('lax@mu.com',{type:'addSection',sectionId:'s2',title:' VISA '})).status,200);
+ let r=await change('lax@mu.com',edit);
+ assert.equal(r.status,200);assert.equal(r.data.revision,3);assert.equal(r.data.canEdit,true);assert.equal(r.data.notebook.sections[0].pages[0].marks[0].value,undefined);
+ assert.equal(stored()[0].pages[0].marks[0].value,PNG);assert.equal(stored()[1].title,'VISA');
+ // The page has changed since it was loaded.
+ r=await change('lax@mu.com',{...edit,body:'OLD',marks:[]});assert.equal(r.status,409);assert.equal(stored()[0].pages[0].body,'NEW FU [Screenshot 1]');
+ assert.equal((await change('lax@mu.com',{type:'addPage',sectionId:'s2',pageId:'p2',title:'LAO',body:'',marks:[]})).status,200);
+ assert.equal((await change('lax@mu.com',{type:'deleteSection',sectionId:'s2'})).status,409);
+ const p2=(await call('GET','lax@mu.com',undefined,'?view=app')).data.notebook.sections[1].pages[0];
+ assert.equal((await change('lax@mu.com',{type:'deletePage',sectionId:'s2',pageId:'p2',tag:p2.tag})).status,200);
+ assert.equal((await change('lax@mu.com',{type:'renameSection',sectionId:'s2',title:''})).status,400);
+ assert.equal((await change('lax@mu.com',{type:'deleteSection',sectionId:'s2'})).status,200);
+ assert.equal((await change('lax@mu.com',{type:'other'})).status,400);
+ assert.deepEqual(stored().map(s=>s.id),['s1']);
 });
