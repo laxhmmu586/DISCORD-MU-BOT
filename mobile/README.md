@@ -26,6 +26,49 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - **LBS**（`NativeLBS.swift`，已接路由，还没在真机上试过）：Open / Closed Case 的 AHL/DPR、OHL、Unload 三组卡片、Case Progress、Current Stage / Resolution、Case Activity、Records、改旅客资料都是原生。Rush Bag、Add Baggage、Missing Bag Report、Email、Baggage Chart、Shipment 和改行李资料也是原生（`LBSTool`，build 122 之后，还没在真机上试过）；只有 Logout 打开网页版。Shipment 里来自 On-hand 的记录只能看，要在 On-hand 列表里改。
 - **不在 App 里的页面（2026-12-21 用户要求去掉）**：Emergency Boarding（scan2 / m-board2）、Wrong Baggage、Lounge、Request、Feedback、Home、Attendance、My Approvals、HR、QA、Info、Contact、Uniform、Admin、HAS Form、PBB。`CapacitorView.swift` 的 `AppScope.excludedNames`：App 里打开这些地址会回到 Flights，网页里指向它们的链接也藏起来；点通知原来会去 Home / HAS Form 的，现在去 Flights。以后哪个页面做成原生了，再从这个列表里拿掉。
 
+### What's New：每次开发好都要告诉大家新增了什么（2026-12-24 用户要求）
+- 每做完一项用户看得到的改动，就在同一个 PR 里往下面「下一版」加一行，中英文各一句。写同事看得懂的话：多了什么、在哪里、怎么用。不写代码、PR 号和内部修改；小修复合成最后一句。
+- 上传要提交审核的 build 后，把整理好的中英文说明一起发给用户：英文贴 App Store Connect 的「What's New in This Version」，中文发给同事。从 App Store 上现在那一版算起，不是从上一个 build 算起。
+- 上架后把「下一版」改成版本号，上面再开一个新的空「下一版」。版本号每次都要更高（1.0.2、1.0.3……），不然手机上不会出现更新提示。
+
+#### 下一版（1.0.2，还没开始）
+- English:
+- 中文：
+
+#### 1.0.1（build 260）
+```
+What's new in 1.0.1
+
+- New app icon.
+- Update reminder: from this version on, MUFC tells you when a newer version is on the App Store.
+- Notifications: MUFC now asks to turn on notifications when you open the app. You can switch them on or off from the account menu.
+- New side menus in Briefing, Schedule, Report and LBS. Swipe right to open the full menu.
+- Briefing: redesigned flight card with an animated load factor ring, and a new Today's Team list.
+- Schedule: new quick buttons and Req History, with requests that are easier to tell apart.
+- LBS: new "Final Destination make Report" step that emails the passenger and closes the case, more room for an open case, a simpler Missing Bag Report, and FedEx invoice and price on shipments.
+- Baggage: new look for Bag Tag Search and Departure Rush Bag.
+- Flights: open the latest SY and see when it was updated.
+- Jet Bridge is now on the home screen.
+- Attachments up to 30 MB per file in Miss Flight and 240, and profile photos up to 30 MB.
+- Bug fixes and small improvements.
+```
+```
+MUFC 1.0.1 更新
+
+- 新的 App 图标
+- 更新提示：从这一版开始，App Store 有新版本时，打开 App 会提醒你
+- 通知：打开 App 时会询问是否开启，头像菜单里可以随时开关
+- Briefing、Schedule、Report、LBS 换成新的侧栏，向右滑展开菜单
+- Briefing：新的航班卡片和载客率圆圈，Today's Team 改版
+- Schedule：新的快捷按钮，新增 Req History，每条申请更容易分清
+- LBS：新增 Final Destination make Report，会发邮件给旅客并自动结案；处理案件时画面更大，Missing Bag Report 更简洁，FedEx 显示 Invoice 和价格
+- Baggage：Bag Tag Search 和 Departure Rush Bag 换新样式
+- Flights：可以打开最新的 SY，并看到更新时间
+- 首页新增 Jet Bridge
+- Miss Flight 和 240 的附件每个文件可以到 30 MB，头像照片也可以到 30 MB
+- 其他修复和小改进
+```
+
 ### 下一步
 - **Briefing、Schedule、Report 的侧栏（2026-12-24 用户要求，和 LBS 一样的 A / B / C，还没在真机上试过）**：共用 `ChannelLayout`（`NativeChannelRail.swift`）：A 左边常驻图标栏（默认）；左半边右滑到 B（分组和名字）；左滑到 C（没有侧栏，顶部是菜单按钮和路径）。会左右滚的部分加 `.channelScrollsSideways()`，从那里开始的滑动不切换菜单。
   - Briefing：Team 在最上面（打开名单时切到 Duty），Flight / Duty / Time（出港是 Gate Lead）、资料弹窗、Default / Express / Clear 都在侧栏；页面上的标签条、资料按钮行、操作按钮行和 Team 条去掉了。打开名单或在 Duty 里输入人名时自动进入 C，做完回到 A。
@@ -128,6 +171,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - Schedule 只有 lake@mu.com 能看到（服务器 `staffSchedule.js` 控制）。
 
 ### 发版（TestFlight，不需要 Mac）
+- 发版前先看上面的「What's New」，上传后把中英文说明发给用户。
 - GitHub → Actions →「iOS app (MUFC)」→ Run workflow，选 main（或分支），填版本号 1.0.0，勾 upload。命令行：`gh workflow run ios-app.yml --ref main -f version=1.0.0 -f upload=true`。build 号自动加一。不要改 bundle id、证书、Firebase 项目名。
 
 ### 部署
