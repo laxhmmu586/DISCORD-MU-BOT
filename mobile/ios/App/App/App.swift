@@ -561,7 +561,7 @@ struct AppTab: Identifiable {
     var id: String { path }
 
     static let all = [
-        AppTab(title: "Flights", icon: "airplane", path: "/flights.html", matches: ["/flights.html", "/flights", "/index.html", "/index", "/baggage.html", "/baggage"]),
+        AppTab(title: "Flights", icon: "airplane", path: "/flights.html", matches: ["/flights.html", "/flights", "/index.html", "/index", "/baggage.html", "/baggage", "/forms.html"]),
         AppTab(title: "Briefing", icon: "list.clipboard", path: "/briefing", matches: ["/briefing", "/briefing.html"]),
         AppTab(title: "Schedule", icon: "calendar.day.timeline.left", path: "/schedule.html", matches: ["/schedule.html", "/schedule"]),
         AppTab(title: "LBS", icon: "suitcase.fill", path: "/cbs.html", matches: ["/cbs.html", "/cbs", "/lbs", "/lbs.html"])
@@ -843,7 +843,7 @@ struct NativeFlightsView: View {
     @State private var syFlight: NativeFlightsModel.Flight?
 
     /// The same background the app gives the web Flights page (embedded in AppStyle.css).
-    private static let background: UIImage? = {
+    fileprivate static let background: UIImage? = {
         let css = AppStyle.css
         guard let anchor = css.range(of: "html.mufc-flights body.airport-scene.flight-glass-page"),
               let start = css.range(of: "data:image/webp;base64,", range: anchor.upperBound..<css.endIndex),
@@ -867,9 +867,8 @@ struct NativeFlightsView: View {
         Service(title: "REPORT", icon: .report, path: "/report.html"),
         // Briefing has its own tab; its tile opens the Jet Bridge checklist of HAS Station.
         Service(title: "JET BRIDGE", icon: .jetBridge, path: Self.jetBridge.absoluteString),
-        Service(title: "240", icon: .transit240, path: "/240.html"),
-        Service(title: "CBS FORM", icon: .cbsForm, path: "/cbs-form.html"),
-        Service(title: "MISS FLT", icon: .missFlight, path: "/contact-form.html")
+        // 240, CBS Form and Miss FLT are chosen there.
+        Service(title: "FORM", icon: .cbsForm, path: "/forms.html")
     ]
 
     /// Colours and sizes from flights.css / flights-glass.css at phone width.
@@ -1100,7 +1099,7 @@ struct NativeFlightsView: View {
 
     private var servicesGrid: some View {
         let shape = RoundedRectangle(cornerRadius: 21, style: .continuous)
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 13), count: 3), spacing: 13) {
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 13), count: 2), spacing: 13) {
             ForEach(services) { service in
                 Button {
                     if service.icon == .jetBridge { showJetBridge = true } else { nav.load(path: service.path) }
@@ -1140,6 +1139,91 @@ struct NativeFlightsView: View {
                 .accessibilityLabel(service.title)
             }
         }
+    }
+}
+
+/// The FORM tile of Flights: choose 240, CBS Form or Miss FLT.
+struct NativeFormsView: View {
+    @ObservedObject var nav: WebNavigator
+
+    private struct Form: Identifiable {
+        let title: String
+        let detail: String
+        let icon: FlightServiceIcon.Kind
+        let path: String
+        var id: String { path }
+    }
+    private let forms = [
+        Form(title: "240", detail: "240-hour transit without visa", icon: .transit240, path: "/240.html"),
+        Form(title: "CBS Form", detail: "Delayed, lost or damaged baggage", icon: .cbsForm, path: "/cbs-form.html"),
+        Form(title: "Miss FLT", detail: "Passengers who missed their flight", icon: .missFlight, path: "/contact-form.html")
+    ]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Button { nav.load(path: "/flights.html") } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.left").font(.system(size: 13, weight: .medium))
+                        Text("Flight services").font(.system(size: 14))
+                    }
+                    .foregroundColor(.css(0xcee1fb))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Text("Form")
+                    .font(.system(size: 30, weight: .light))
+                    .foregroundColor(.white)
+                    .padding(.bottom, 10)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(forms) { form in row(form) }
+            }
+            .frame(maxWidth: 520)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 24)
+            .padding(.top, 12)
+            .padding(.bottom, 120)
+        }
+        .background(backdrop.ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var backdrop: some View {
+        GeometryReader { proxy in
+            ZStack {
+                Color.css(0x08172a)
+                if let image = NativeFlightsView.background {
+                    Image(uiImage: image).resizable().scaledToFill()
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .clipped()
+                }
+            }
+        }
+    }
+
+    private func row(_ form: Form) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 21, style: .continuous)
+        return Button { nav.load(path: form.path) } label: {
+            HStack(spacing: 18) {
+                FlightServiceIcon(kind: form.icon)
+                    .stroke(Color.white, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                    .frame(width: 30, height: 30)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(form.title).font(.system(size: 18, weight: .semibold)).foregroundColor(.white)
+                    Text(form.detail).font(.system(size: 13)).foregroundColor(.css(0xc1dcfc))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundColor(.css(0xc1dcfc))
+            }
+            .padding(.horizontal, 20)
+            .frame(maxWidth: .infinity, minHeight: 92)
+            .background(shape.fill(LinearGradient(colors: [.css(0x13253a, 0.6), .css(0x030a16, 0.72)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+            .overlay(shape.strokeBorder(Color.css(0xa8c6e4, 0.36)))
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -1491,7 +1575,7 @@ struct FlightServiceIcon: Shape {
 
 /// Pages of the site that have a native SwiftUI version in the app.
 enum NativePage: Hashable {
-    case flights, dashboard, boarding, bab, transit240, missFlight, cbsForm
+    case flights, dashboard, boarding, bab, forms, transit240, missFlight, cbsForm
     case briefing, schedule, readSign, lbs, baggage, report, box, pirForm, profile
 
     init?(path: String) {
@@ -1501,6 +1585,7 @@ enum NativePage: Hashable {
         case "/scan.html", "/scan": self = .boarding
         case "/m-board.html", "/m-board": self = .bab
         case "/box.html", "/box": self = .box
+        case "/forms.html": self = .forms // only in the app
         case "/240.html", "/240": self = .transit240
         case "/contact-form.html", "/contact-form": self = .missFlight
         case "/cbs-form.html", "/cbs-form": self = .cbsForm
@@ -1519,7 +1604,7 @@ enum NativePage: Hashable {
     /// Light pages (the pearl-white boarding and form pages) get dark status bar text.
     var isLight: Bool {
         switch self {
-        case .flights, .dashboard, .box, .baggage, .report: return false
+        case .flights, .dashboard, .box, .baggage, .report, .forms: return false
         default: return true
         }
     }
@@ -1535,6 +1620,7 @@ struct NativePageView: View {
         case .dashboard: NativeDashboardView(nav: nav)
         case .boarding: NativeBoardingView(nav: nav)
         case .bab: NativeBABView(nav: nav)
+        case .forms: NativeFormsView(nav: nav)
         case .transit240: NativeTransit240View(nav: nav)
         case .missFlight: NativeMissFlightView(nav: nav)
         case .cbsForm: NativeCBSFormView(nav: nav)

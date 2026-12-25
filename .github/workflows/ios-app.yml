@@ -13,9 +13,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "App version shown in the App Store, e.g. 1.0.0"
+        description: "App version shown in the App Store, e.g. 1.0.2"
         required: true
-        default: "1.0.0"
+        default: "1.0.2"
       upload:
         description: "Upload to App Store Connect (TestFlight)"
         type: boolean
@@ -39,7 +39,7 @@ jobs:
         working-directory: mobile
     env:
       BUILD_NUMBER: ${{ github.run_number }}
-      MARKETING_VERSION: ${{ inputs.version || '1.0.0' }}
+      MARKETING_VERSION: ${{ inputs.version || '1.0.2' }}
       SIGNED: ${{ github.event_name == 'workflow_dispatch' }}
     steps:
       - uses: actions/checkout@v4

@@ -9,7 +9,8 @@ import UIKit
 // GET /cbs-unresolved-baggage, POST /cbs-unresolved-baggage/:row/update and
 // POST /cbs-worldtracer-cases. The look is services.css + report-admin.css +
 // baggage-rush.css + baggage-identification-picker.css at 390 px with the app's mufc-svc
-// overrides (the same dark glass as the native Report page).
+// overrides (the same dark glass as the native Report page), with the section menu of
+// NativeChannelRail.swift at the left and the form's button in a bar above the tab bar.
 
 // MARK: Guide (baggage-guide.js)
 
@@ -260,8 +261,11 @@ private final class BaggageModel: ObservableObject {
     @Published var accountAvatar: String?
     @Published var profileAllowed = false
 
+    /// The part of the page chosen in the menu.
+    enum Section { case search, noTag, rush }
+    @Published private(set) var section = Section.search
+
     // Departure Rush Bag (baggage-rush.js)
-    @Published var rushOpen = false
     @Published var rushWorldTracer = ""
     @Published var rushOriginal = ""
     @Published var rushTag = ""
@@ -367,10 +371,46 @@ private final class BaggageModel: ObservableObject {
         }
     }
 
+    // MARK: Section menu
+
+    var busy: Bool { searching || submitting || rushSaving }
+
+    func open(_ next: Section) {
+        guard !busy else { return }
+        switch next {
+        case .search:
+            if showsNoTag { output = .hint; formStatus = "" }
+        case .noTag:
+            // What was already filled in stays when coming back from another part.
+            if !showsNoTag { openNoTag() }
+        case .rush:
+            if rushFlights.isEmpty { resetRushFlights() }
+        }
+        section = next
+    }
+
+    private var showsNoTag: Bool {
+        switch output {
+        case .add: return entry.noTag
+        case .noTagSaved: return true
+        default: return false
+        }
+    }
+
+    /// A bag or an update that takes the whole width, without the icon rail.
+    var showsRecord: Bool {
+        guard section != .rush else { return false }
+        switch output {
+        case .record, .exchanged: return true
+        default: return false
+        }
+    }
+
     // MARK: Create (renderTestAddForm)
 
     func openNoTag() {
-        guard !searching else { return }
+        guard !busy else { return }
+        section = .noTag
         var bag = BagEntry(flight: "MU583", date: bagToday())
         bag.noTag = true
         bag.bagTags = ["No Tag"]
@@ -390,7 +430,7 @@ private final class BaggageModel: ObservableObject {
     }
 
     func back() {
-        if case .add = output, entry.noTag { output = .hint; return }
+        if section == .noTag { open(.search); return }
         output = .choice(bagNormalize(search))
     }
 
@@ -438,6 +478,7 @@ private final class BaggageModel: ObservableObject {
                 if entry.rushTagNumber.isEmpty { return "Please fill out the rush tag number." }
                 if entry.rushToWhere.isEmpty { return "Please fill out Rush To where?" }
                 if entry.akeNumber.isEmpty { return "Please fill out the AKE number." }
+                if entry.bagTags.count > 1 { return "Each bag has its own rush tag. Please save rush bags one at a time." }
             }
         } else if entry.location.trimmingCharacters(in: .whitespaces).isEmpty {
             return "Please fill out the current location."
@@ -458,6 +499,7 @@ private final class BaggageModel: ObservableObject {
                 let tags = outbound ? bag.bagTags.map(bagNormalize) : [bagNormalize(bag.bagTags.first ?? "")]
                 if tags.isEmpty { throw NativeAPI.Failure.message("Please add at least one bag.") }
                 var saved: [ReportJSON] = []
+                var rushNote = ""
                 for tag in tags {
                     if !bag.noTag, !bagValid(tag) {
                         throw NativeAPI.Failure.message("Each bag tag must match MU123456, B6123456, or 3U515289 format.")
@@ -484,10 +526,11 @@ private final class BaggageModel: ObservableObject {
                     }
                     let data = try await api("/test-baggage", body: payload)
                     if let record = data["record"], record.truthy { saved.append(record) }
+                    if isRush { rushNote = rushBagNote(data) }
                 }
                 if bag.noTag, !saved.isEmpty { output = .noTagSaved; return }
                 if let last = saved.last {
-                    showRecord(last, message: "Saved \(saved.count) bag\(saved.count == 1 ? "" : "s").")
+                    showRecord(last, message: "Saved \(saved.count) bag\(saved.count == 1 ? "" : "s")." + rushNote)
                 } else {
                     formStatus = ""
                 }
@@ -495,6 +538,20 @@ private final class BaggageModel: ObservableObject {
                 formStatus = message(error, "Save failed.")
             }
         }
+    }
+
+    /// The server also makes the LBS Rush Bag case of an Outbound rush bag and tells Discord.
+    private func rushBagNote(_ data: ReportJSON) -> String {
+        if let failure = data["rushBagError"], failure.truthy { return " The LBS Rush Bag case was not saved: \(failure.text)" }
+        guard let rush = data["rushBag"], rush.truthy else { return "" }
+        return (rush["created"]?.truthy == true ? " Added to LBS Rush Bag." : "") + discordNote(rush)
+    }
+
+    private func discordNote(_ result: ReportJSON) -> String {
+        if let failure = result["discordError"], failure.truthy { return " Discord notification failed: \(failure.text)" }
+        if result["discord"]?["sent"]?.truthy == true { return " Discord notification sent." }
+        if let reason = result["discord"]?["reason"], reason.truthy { return " \(reason.text)" }
+        return ""
     }
 
     // MARK: Update (submitTestUpdate)
@@ -583,10 +640,15 @@ private final class BaggageModel: ObservableObject {
         rushFlights = [BagRushFlight(flightDate: bagToday(), flightNumber: "MU586", from: "LAX", to: "PVG")]
     }
 
-    func toggleRush(_ open: Bool) {
-        guard !rushSaving else { return }
-        if open, rushFlights.isEmpty { resetRushFlights() }
-        rushOpen = open
+    /// Departure Rush Bag with the tags of a bag that was updated to Rush.
+    func openRush(for record: ReportJSON) {
+        guard !busy else { return }
+        rushOriginal = rushTagInput(bagText(record["bagTag"]))
+        rushTag = rushTagInput(bagText(record["rushTagNumber"]))
+        rushWorldTracer = bagText(record["worldTracerFileNumber"])
+        rushStatus = ""
+        resetRushFlights()
+        section = .rush
     }
 
     func addRushFlight() {
@@ -651,15 +713,8 @@ private final class BaggageModel: ObservableObject {
                 rushOriginal = ""
                 rushTag = ""
                 resetRushFlights()
-                var text = result["updated"]?.truthy == true ? "Rush Bag updated in CBS." : "Rush Bag saved to CBS."
-                if let failure = result["discordError"], failure.truthy {
-                    rushStatusTone = 1
-                    text += " Discord notification failed: \(failure.text)"
-                } else if result["discord"]?["sent"]?.truthy == true {
-                    text += " Discord notification sent."
-                } else if let reason = result["discord"]?["reason"], reason.truthy {
-                    text += " \(reason.text)"
-                }
+                let text = (result["updated"]?.truthy == true ? "Rush Bag updated in LBS." : "Rush Bag saved to LBS.") + discordNote(result)
+                if result["discordError"]?.truthy == true { rushStatusTone = 1 }
                 rushStatus = text
             } catch {
                 rushStatusTone = 2
@@ -683,35 +738,6 @@ private enum BagStyle {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return shape.fill(Color.css(0x061325, bagAlpha(0x99)))
             .overlay(shape.strokeBorder(Color.css(0x9fc6ff, bagAlpha(0x33)), lineWidth: 1))
-    }
-}
-
-/// The glowing submit / .report-run button (mufc-svc).
-private struct BagGlowButton: View {
-    let title: String
-    var height: CGFloat = 40
-    var size: CGFloat = 13
-    var bold = false
-    var disabled = false
-    let action: () -> Void
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-        Button(action: action) {
-            Text(title)
-                .font(bagArial(size, bold: bold))
-                .foregroundColor(.white)
-                .padding(.horizontal, 18)
-                .frame(maxWidth: .infinity, minHeight: height)
-                .background(shape.fill(LinearGradient(colors: [.css(0x183d6a), .css(0x0b2546)], startPoint: .top, endPoint: .bottom)))
-                .overlay(shape.strokeBorder(Color.css(0x6fc0ff), lineWidth: 1.5))
-                .overlay(shape.inset(by: 1.5).stroke(LinearGradient(colors: [Color.white.opacity(0.12), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.1)), lineWidth: 1))
-                .shadow(color: .css(0x3d9bff, bagAlpha(0x59)), radius: 8)
-                .contentShape(shape)
-        }
-        .buttonStyle(.plain)
-        .disabled(disabled)
-        .opacity(disabled ? 0.55 : 1)
     }
 }
 
@@ -768,23 +794,6 @@ private struct BagFlow: Layout {
     }
 }
 
-/// The bag icon of the Departure Rush Bag tile and the Flights BAGGAGE tile.
-private struct BagIcon: Shape {
-    func path(in rect: CGRect) -> Path {
-        let s = min(rect.width, rect.height) / 24
-        let ox = rect.minX + (rect.width - 24 * s) / 2, oy = rect.minY + (rect.height - 24 * s) / 2
-        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: ox + x * s, y: oy + y * s) }
-        var path = Path()
-        path.addRoundedRect(in: CGRect(x: ox + 5 * s, y: oy + 7 * s, width: 14 * s, height: 13 * s), cornerSize: CGSize(width: 2 * s, height: 2 * s))
-        path.move(to: p(9, 7)); path.addLine(to: p(9, 3)); path.addLine(to: p(15, 3)); path.addLine(to: p(15, 7))
-        path.move(to: p(9, 10)); path.addLine(to: p(9, 17))
-        path.move(to: p(15, 10)); path.addLine(to: p(15, 17))
-        path.move(to: p(8, 20)); path.addLine(to: p(8, 22))
-        path.move(to: p(16, 20)); path.addLine(to: p(16, 22))
-        return path
-    }
-}
-
 private struct BagPicker: Identifiable {
     let kind: String // color, type, descriptors
     var id: String { kind }
@@ -796,6 +805,7 @@ struct NativeBaggageView: View {
     @ObservedObject var nav: WebNavigator
     @StateObject private var model = BaggageModel()
     @State private var menuOpen = false
+    @State private var menu = ChannelMenu.rail
     @State private var picker: BagPicker?
     @State private var typeTab = "zipped"
     @FocusState private var searchFocused: Bool
@@ -810,43 +820,142 @@ struct NativeBaggageView: View {
     }()
 
     var body: some View {
+        ZStack(alignment: .top) {
+            ChannelLayout(menu: $menu, name: "Baggage", groups: channels, theme: .dark, working: model.showsRecord,
+                          canSwipe: { picker == nil && !menuOpen }) {
+                header
+            } page: {
+                page
+            }
+            if menuOpen { accountMenu }
+            if let picker = picker { pickerSheet(picker) }
+        }
+        .background(backdrop.ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
+        .onAppear { model.start() }
+        .onDisappear { if picker != nil { nav.setPageHidesTabs(false) } }
+    }
+
+    /// Behind the page, so that its size never changes how far the page scrolls.
+    private var backdrop: some View {
         GeometryReader { proxy in
-            ZStack(alignment: .top) {
-                Color.css(0x0a2233).ignoresSafeArea()
+            ZStack {
+                Color.css(0x0a2233)
                 if let image = Self.background {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFill()
-                        .frame(width: proxy.size.width, height: proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom, alignment: .top)
+                        .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
                         .clipped()
-                        .ignoresSafeArea()
                 }
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        header
-                        VStack(alignment: .leading, spacing: 18) {
-                            intro
-                            sections
-                            if model.rushOpen {
-                                rushPanel
-                            } else {
-                                searchCard
-                                output
-                            }
-                        }
-                        .padding(.horizontal, 18)
-                        .padding(.top, 14)
-                        .padding(.bottom, 110)
-                    }
-                }
-                .scrollDismissesKeyboard(.interactively)
-                if menuOpen { accountMenu }
-                if let picker = picker { pickerSheet(picker) }
             }
         }
-        .environment(\.colorScheme, .dark)
-        .onAppear { model.start() }
-        .onDisappear { if picker != nil { nav.setPageHidesTabs(false) } }
+    }
+
+    private var channels: [ChannelGroup] {
+        func part(_ title: String, _ symbol: String, _ color: UInt32, _ section: BaggageModel.Section) -> Channel {
+            Channel(title: title, symbol: symbol, color: color, selected: model.section == section) {
+                searchFocused = false
+                model.open(section)
+            }
+        }
+        return [
+            ChannelGroup(title: "BAG TAG", channels: [
+                part("Bag Tag Search", "magnifyingglass", 0x2f79e6, .search), part("No Tag", "tag.slash.fill", 0x7a5af0, .noTag)
+            ]),
+            ChannelGroup(title: "RUSH", channels: [part("Departure Rush Bag", "suitcase.fill", 0xe08a1e, .rush)])
+        ]
+    }
+
+    private var compact: Bool { menu != .hidden }
+
+    /// The part of the page, and under it the button of the open form.
+    private var page: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    intro
+                    switch model.section {
+                    case .search:
+                        searchCard
+                        output
+                    case .noTag:
+                        output
+                    case .rush:
+                        rushPanel
+                    }
+                }
+                .padding(.leading, compact ? 4 : 14)
+                .padding(.trailing, compact ? 10 : 14)
+                .padding(.top, 16)
+                .padding(.bottom, formAction == nil ? Self.tabBar + 10 : 16)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            if let action = formAction { actionBar(action) }
+        }
+    }
+
+    // MARK: The form's button, always in view
+
+    /// The height that the tab bar and its Scan button cover.
+    private static let tabBar: CGFloat = 104
+
+    private struct FormAction {
+        let title: String
+        var status = ""
+        var tone = 0
+        var busy = false
+        var disabled = false
+        let run: () -> Void
+    }
+
+    private var formAction: FormAction? {
+        if model.section == .rush {
+            return FormAction(title: "Create Case", status: model.rushStatus, tone: model.rushStatusTone, busy: model.rushSaving) { model.submitRush() }
+        }
+        switch model.output {
+        case let .add(_, outbound):
+            return FormAction(title: "Submit", status: model.formStatus, busy: model.submitting) { model.submitCreate(outbound: outbound) }
+        case let .record(record, mode?, _):
+            return FormAction(title: "Update", status: model.formStatus, busy: model.submitting) { model.submitUpdate(record: record, mode: mode) }
+        case let .exchange(tag, rows):
+            return FormAction(title: "Exchange", status: model.formStatus, busy: model.submitting, disabled: rows.isEmpty) { model.submitExchange(newTag: tag) }
+        default:
+            return nil
+        }
+    }
+
+    private func actionBar(_ action: FormAction) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return VStack(alignment: .leading, spacing: 8) {
+            if !action.status.isEmpty {
+                Text(action.status)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(action.tone == 2 ? .css(0xff9c93) : action.tone == 1 ? .css(0xf5c86b) : BagStyle.white)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
+            }
+            Button(action: action.run) {
+                HStack(spacing: 8) {
+                    if action.busy { ProgressView().tint(.white) }
+                    Text(action.title).font(.system(size: 17, weight: .bold))
+                }
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(shape.fill(BagStyle.active))
+                .overlay(shape.strokeBorder(Color.css(0x6fc0ff), lineWidth: 1.2))
+                .shadow(color: .css(0x3d9bff, 0.4), radius: 7)
+                .contentShape(shape)
+            }
+            .buttonStyle(.plain)
+            .disabled(action.busy || action.disabled)
+            .opacity(action.busy || action.disabled ? 0.55 : 1)
+        }
+        .padding(.leading, compact ? 4 : 14)
+        .padding(.trailing, compact ? 10 : 14)
+        .padding(.top, 10)
+        .padding(.bottom, Self.tabBar)
+        .overlay(Rectangle().fill(Color.css(0x9fc6ff, 0.18)).frame(height: 1), alignment: .top)
     }
 
     // MARK: Header (same as the native Report page)
@@ -947,72 +1056,38 @@ struct NativeBaggageView: View {
         .overlay(Rectangle().fill(Color.css(0x72889d, bagAlpha(0x44))).frame(height: 1), alignment: .top)
     }
 
-    // MARK: Title and the two parts of the page
+    // MARK: Title
 
     private var intro: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let title = model.section == .rush ? "Departure Rush Bag" : model.section == .noTag ? "No Tag" : "Bag Tag Search"
+        return VStack(alignment: .leading, spacing: 4) {
             Button { nav.load(path: "/flights.html") } label: {
-                HStack(spacing: 7) {
-                    Image(systemName: "arrow.left").font(.system(size: 13, weight: .medium))
-                    Text("Flight services").font(.system(size: 14))
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.left").font(.system(size: 12, weight: .medium))
+                    Text("Flight services").font(.system(size: 13))
                 }
-                .foregroundColor(.css(0xdbe7f7))
-                .frame(minHeight: 32)
+                .foregroundColor(.css(0xb9c8de))
+                .frame(minHeight: 28)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             NativeTitle(nav: nav) {
-                Text("Baggage")
-                    .font(.system(size: 30, weight: .bold))
+                Text(title)
+                    .font(.system(size: 24, weight: .bold))
                     .foregroundColor(.css(0xf5f9ff))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
 
-    private var sections: some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        return HStack(spacing: 0) {
-            sectionButton("Bag Tag Search", selected: !model.rushOpen) {
-                Image(systemName: "tag").font(.system(size: 19, weight: .medium)).scaleEffect(x: -1, y: 1)
-            } action: { model.toggleRush(false) }
-            sectionButton("Departure Rush Bag", selected: model.rushOpen) {
-                BagIcon().stroke(Color.white, style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round)).frame(width: 23, height: 23)
-            } action: { model.toggleRush(true) }
-        }
-        .background(shape.fill(Color.css(0x0a2540, 0.6)))
-        .overlay(shape.strokeBorder(Color.css(0x9fc6ff, 0.28), lineWidth: 1).allowsHitTesting(false))
-        .disabled(model.rushSaving)
-    }
-
-    private func sectionButton<Icon: View>(_ title: String, selected: Bool, @ViewBuilder icon: () -> Icon, action: @escaping () -> Void) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        return Button {
-            searchFocused = false
-            withAnimation(.easeOut(duration: 0.18)) { action() }
-        } label: {
-            HStack(spacing: 7) {
-                icon()
-                Text(title).font(.system(size: 14, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
-            }
-            .foregroundColor(.white)
-            .padding(.horizontal, 9)
-            .frame(maxWidth: .infinity, minHeight: 50)
-            .background(shape.fill(BagStyle.active).opacity(selected ? 1 : 0))
-            .overlay(shape.strokeBorder(Color.css(0x6fc0ff), lineWidth: 1.2).opacity(selected ? 1 : 0))
-            .shadow(color: .css(0x3d9bff, selected ? 0.45 : 0), radius: 7)
-            .contentShape(shape)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
     // MARK: Bag Tag Search
 
     private func glassCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         return VStack(alignment: .leading, spacing: 0, content: content)
-            .padding(20)
+            .padding(compact ? 14 : 18)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(shape.fill(LinearGradient(colors: [.css(0x14304f, bagAlpha(0xb8)), .css(0x081a30, bagAlpha(0xcc))],
                                                   startPoint: UnitPoint(x: 0.33, y: 0), endPoint: UnitPoint(x: 0.67, y: 1))))
@@ -1030,6 +1105,7 @@ struct NativeBaggageView: View {
                     Text("Format: MU123456").font(.system(size: 13)).foregroundColor(.css(0xb9c8de))
                 }
                 .lineLimit(1)
+                .minimumScaleFactor(0.75)
                 TextField("MU123456", text: Binding(get: { model.search }, set: { model.setSearch($0) }))
                     .font(.system(size: 19, weight: .medium))
                     .foregroundColor(.css(0xf2f6ff))
@@ -1042,12 +1118,12 @@ struct NativeBaggageView: View {
                     .frame(height: 52)
                     .background(BagStyle.inputBox())
                     .accessibilityLabel("Bag tag number")
-                HStack(spacing: 14) {
+                HStack(spacing: 10) {
                     searchButton("Search", main: true) { model.runSearch() }
                         .disabled(model.searching)
                         .opacity(model.searching ? 0.55 : 1)
                     searchButton("No Tag", main: false) { model.openNoTag() }
-                        .frame(width: 122)
+                        .frame(width: 96)
                 }
             }
         }
@@ -1148,14 +1224,13 @@ struct NativeBaggageView: View {
     private func reportCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         return VStack(alignment: .leading, spacing: 0, content: content)
-            .padding(22)
+            .padding(compact ? 14 : 18)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(shape.fill(LinearGradient(colors: [.css(0x0c2442, bagAlpha(0xaa)), .css(0x06132d, bagAlpha(0xb8))],
                                                   startPoint: UnitPoint(x: 0.2, y: 0), endPoint: UnitPoint(x: 0.8, y: 1))))
             .overlay(shape.strokeBorder(Color.css(0x8eb9e7, bagAlpha(0x4d)), lineWidth: 1))
             .shadow(color: .black.opacity(0.36), radius: 30, y: 28)
             .shadow(color: .css(0x47c4ff, 0.13), radius: 17)
-            .padding(.bottom, 16)
     }
 
     private func cardTitle(_ title: String, _ detail: String) -> some View {
@@ -1186,8 +1261,11 @@ struct NativeBaggageView: View {
                     .padding(.bottom, 10)
                 updateForm(record, mode: mode)
             } else {
-                HStack {
+                HStack(spacing: 10) {
                     Spacer(minLength: 0)
+                    if bagText(record["status"]) == "Rush", bagValid(bagText(record["rushTagNumber"])) {
+                        BagDarkButton(title: "LBS Rush Bag") { model.openRush(for: record) }
+                    }
                     BagDarkButton(title: "Update") { model.showRecord(record, mode: .rush) }
                 }
                 .padding(.top, 4)
@@ -1425,22 +1503,6 @@ struct NativeBaggageView: View {
             .overlay(shape.strokeBorder(Color.css(0x98c4ef, bagAlpha(0x48)), lineWidth: 1))
     }
 
-    private func actions(_ title: String, action: @escaping () -> Void) -> some View {
-        actions(title, action: action) { EmptyView() }
-    }
-
-    private func actions<Extra: View>(_ title: String, action: @escaping () -> Void, @ViewBuilder extra: () -> Extra) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                BagGlowButton(title: title.uppercased(), size: 16, bold: true, disabled: model.submitting, action: action)
-                    .fixedSize(horizontal: true, vertical: false)
-                extra()
-            }
-            if !model.formStatus.isEmpty { muted(model.formStatus) }
-        }
-        .padding(.top, 4)
-    }
-
     // MARK: Update form (renderTestUpdateForm)
 
     private func updateBinding(_ key: String) -> Binding<String> {
@@ -1473,9 +1535,8 @@ struct NativeBaggageView: View {
                     exchangeSummary(old: record["bagTag"]?.text ?? "", new: "New tag", wide: true)
                     field("New tag number") { tagInput(updateBinding("newTagNumber")) }
                 }
-                actions("Update", action: { model.submitUpdate(record: record, mode: mode) }) {
-                    BagDarkButton(title: "Close") { model.showRecord(record) }
-                }
+                BagDarkButton(title: "Close") { model.showRecord(record) }
+                    .padding(.top, 4)
             }
             .padding(.top, 12)
         }
@@ -1553,38 +1614,27 @@ struct NativeBaggageView: View {
     private func choiceCard(_ tag: String) -> some View {
         reportCard {
             cardTitle(tag, "No matching bag found.")
-            VStack(spacing: 14) {
+            VStack(spacing: 10) {
                 choice("🛬", "Inbound", color: .css(0xbaf6ff)) { model.chooseCreate(false) }
                 choice("🛫", "Outbound", color: .css(0xc8ffd7)) { model.chooseCreate(true) }
                 choice("⇄", "Exchange", color: .css(0xc9dcff)) { model.openExchange() }
             }
-            .padding(.top, 28)
-            .padding(.bottom, 10)
         }
     }
 
     private func choice(_ icon: String, _ title: String, color: Color, action: @escaping () -> Void) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         return Button(action: action) {
-            VStack(spacing: 12) {
-                Text(icon)
-                    .font(.system(size: 64))
-                    .frame(width: 150, height: 96)
-                    .shadow(color: Color(red: 175 / 255, green: 246 / 255, blue: 1, opacity: 0.18), radius: 10, y: 12)
-                Text(title.uppercased())
-                    .font(bagArial(22, bold: true))
-                    .tracking(1)
-                    .foregroundColor(color)
+            HStack(spacing: 14) {
+                Text(icon).font(.system(size: 30)).foregroundColor(color).frame(width: 40)
+                Text(title).font(.system(size: 18, weight: .bold)).foregroundColor(color)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundColor(BagStyle.muted)
             }
-            .padding(28)
-            .frame(maxWidth: .infinity, minHeight: 230)
-            .background(shape.fill(LinearGradient(colors: [Color(red: 229 / 255, green: 247 / 255, blue: 1, opacity: 0.12),
-                                                           Color(red: 10 / 255, green: 58 / 255, blue: 75 / 255, opacity: 0.32)],
-                                                  startPoint: UnitPoint(x: 0.3, y: 0), endPoint: UnitPoint(x: 0.7, y: 1))))
-            .background(shape.fill(RadialGradient(colors: [Color(red: 102 / 255, green: 218 / 255, blue: 1, opacity: 0.22), .clear],
-                                                  center: UnitPoint(x: 0.5, y: 0.2), startRadius: 0, endRadius: 192)))
-            .overlay(shape.strokeBorder(Color(red: 106 / 255, green: 225 / 255, blue: 1, opacity: 0.52), lineWidth: 1))
-            .shadow(color: Color(red: 4 / 255, green: 20 / 255, blue: 34 / 255, opacity: 0.24), radius: 23, y: 18)
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, minHeight: 64)
+            .background(shape.fill(Color.css(0x163557, 0.85)))
+            .overlay(shape.strokeBorder(Color.css(0x6ae1ff, 0.35), lineWidth: 1))
             .contentShape(shape)
         }
         .buttonStyle(.plain)
@@ -1599,10 +1649,10 @@ struct NativeBaggageView: View {
         return reportCard {
             cardTitle(noTag ? "NO TAG BAGS" : (tag.isEmpty ? "New bag" : tag),
                       noTag ? "Register an inbound bag without a tag." : "No matching bag found.")
-            HStack {
+            if !noTag {
                 BagDarkButton(title: "Back") { model.back() }
+                    .padding(.bottom, 14)
             }
-            .padding(.bottom, 14)
             VStack(alignment: .leading, spacing: 0) {
                 Text(outbound ? "OUTBOUND BAG" : "INBOUND BAG")
                     .font(bagArial(12, bold: true))
@@ -1633,8 +1683,8 @@ struct NativeBaggageView: View {
                             }
                         }
                         if model.rushMode {
-                            field("Rush tag number") { input(text: entry.rushTagNumber) }
-                            field("Rush To where?") { input(text: entry.rushToWhere) }
+                            field("Rush tag number") { tagInput(entry.rushTagNumber) }
+                            field("Rush To where?") { input("PVG", text: entry.rushToWhere, characters: true) }
                             field("AKE number?") { input(text: entry.akeNumber) }
                             field("Option: world tracer file #") { input(text: entry.worldTracerFileNumber) }
                         }
@@ -1667,11 +1717,8 @@ struct NativeBaggageView: View {
                 }
                 .padding(.top, 12)
             }
-            .padding(.top, 16)
+            .padding(.top, 8)
             .overlay(Rectangle().fill(Color(red: 210 / 255, green: 231 / 255, blue: 1, opacity: 0.14)).frame(height: 1), alignment: .top)
-            .padding(.top, 18)
-            actions("Submit", action: { model.submitCreate(outbound: outbound) })
-                .padding(.top, 12)
         }
     }
 
@@ -1710,12 +1757,6 @@ struct NativeBaggageView: View {
                 if rows.isEmpty {
                     muted("There are no Open On-hand cases available to exchange.")
                 }
-                VStack(alignment: .leading, spacing: 10) {
-                    BagGlowButton(title: "EXCHANGE", size: 16, bold: true, disabled: rows.isEmpty || model.submitting) { model.submitExchange(newTag: tag) }
-                        .fixedSize(horizontal: true, vertical: false)
-                    if !model.formStatus.isEmpty { muted(model.formStatus) }
-                }
-                .padding(.top, 4)
             }
             .padding(.top, 12)
         }
@@ -1944,74 +1985,60 @@ struct NativeBaggageView: View {
 
     private var rushPanel: some View {
         glassCard {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 14) {
+                rushInput("Original Tag Number", $model.rushOriginal, placeholder: "MU123456", tag: true)
+                rushInput("RUSH Tag Number", $model.rushTag, placeholder: "MU123456", tag: true)
                 rushInput("WorldTracer File Number (Optional)", $model.rushWorldTracer, placeholder: "Can be added later")
-                rushInput("Original Tag Number", $model.rushOriginal, tag: true)
-                rushInput("RUSH Tag Number", $model.rushTag, tag: true)
                 itinerary
-                if !model.rushStatus.isEmpty {
-                    Text(model.rushStatus)
-                        .font(bagArial(16))
-                        .lineSpacing(16 * 0.45)
-                        .foregroundColor(model.rushStatusTone == 2 ? .css(0xff9c93) : model.rushStatusTone == 1 ? .css(0xf5c86b) : BagStyle.white)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                BagGlowButton(title: "Create Case", size: 16, bold: true, disabled: model.rushSaving) { model.submitRush() }
-                    .fixedSize(horizontal: true, vertical: false)
             }
         }
     }
 
     private var itinerary: some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        return VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("RUSH Itinerary")
-                    .font(bagArial(18, bold: true))
-                    .foregroundColor(.white)
-                Button { model.addRushFlight() } label: {
-                    Text("+ Add Flight")
-                        .font(bagArial(16, bold: true))
-                        .foregroundColor(BagStyle.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(Capsule().fill(Color.css(0x1a2d4c)))
-                        .overlay(Capsule().strokeBorder(Color.css(0x6fc0ff, 0.7), lineWidth: 1))
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .disabled(model.rushSaving || model.rushFlights.count >= 20)
-                .opacity(model.rushSaving || model.rushFlights.count >= 20 ? 0.55 : 1)
-            }
+        VStack(alignment: .leading, spacing: 12) {
+            Text("RUSH Itinerary")
+                .font(.system(size: 17, weight: .bold))
+                .foregroundColor(.white)
             ForEach($model.rushFlights) { $flight in
-                VStack(alignment: .leading, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 7) {
-                        rushLabel("Date")
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
                         dateInput($flight.flightDate)
-                            .frame(minHeight: 52)
+                        if model.rushFlights.count > 1 {
+                            Button { model.removeRushFlight(flight.id) } label: {
+                                Image(systemName: "trash.fill")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundColor(.css(0xff9c93))
+                                    .frame(width: 44, height: 44)
+                                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.css(0xd8383d, 0.2)))
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Remove flight")
+                        }
                     }
-                    rushInput("Flight Number", $flight.flightNumber, placeholder: "MU586")
-                    rushInput("From", $flight.from, placeholder: "LAX")
-                    rushInput("To", $flight.to, placeholder: "PVG")
-                    Button { model.removeRushFlight(flight.id) } label: {
-                        Text("Remove")
-                            .font(bagArial(16, bold: true))
-                            .foregroundColor(.css(0xff9c93))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.css(0xd8383d, 0.16)))
-                            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.css(0xff9c93, 0.4), lineWidth: 1))
-                            .contentShape(Rectangle())
+                    HStack(alignment: .bottom, spacing: 8) {
+                        rushInput("Flight", $flight.flightNumber, placeholder: "MU586").layoutPriority(1)
+                        rushInput("From", $flight.from, placeholder: "LAX").frame(width: compact ? 66 : 84)
+                        rushInput("To", $flight.to, placeholder: "PVG").frame(width: compact ? 66 : 84)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(model.rushSaving)
-                    .accessibilityLabel("Remove flight")
                 }
-                .padding(.top, flight.id == model.rushFlights.first?.id ? 0 : 6)
+                .disabled(model.rushSaving)
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.css(0x061325, bagAlpha(0x55))))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.css(0x9fc6ff, bagAlpha(0x33)), lineWidth: 1))
             }
+            Button { model.addRushFlight() } label: {
+                Text("+ Add Flight")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(BagStyle.white)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(Capsule().fill(Color.css(0x1a2d4c)))
+                    .overlay(Capsule().strokeBorder(Color.css(0x6fc0ff, 0.6), lineWidth: 1))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(model.rushSaving || model.rushFlights.count >= 20)
+            .opacity(model.rushSaving || model.rushFlights.count >= 20 ? 0.55 : 1)
         }
-        .padding(12)
-        .background(shape.fill(Color.css(0x061325, bagAlpha(0x55))))
-        .overlay(shape.strokeBorder(Color.css(0x9fc6ff, bagAlpha(0x33)), lineWidth: 1))
     }
 }

@@ -64,7 +64,31 @@ function findLinkedRushBagRecords(records = [], seed = {}) {
   return linked;
 }
 
+// A bag saved in Baggage as "Outbound rush" is also a Rush Bag case. The bag form has
+// no itinerary, so the case starts with the bag's own flight from LAX.
+function outboundRushBagRecord(bag = {}) {
+  if (normalize(bag.direction, 20) !== 'OUTBOUND' || normalize(bag.status, 80) !== 'OUTBOUND RUSH') return null;
+  const originalTagNumber = normalize(bag.bagTag, 120).replace(/[\s-]+/g, '');
+  const rushTagNumber = normalize(bag.rushTagNumber, 120).replace(/[\s-]+/g, '');
+  if (!originalTagNumber || !rushTagNumber) return null;
+  const to = normalize(bag.rushToWhere, 40);
+  return {
+    worldTracerFileNumber: normalize(bag.worldTracerFileNumber, 120),
+    originalTagNumber,
+    rushTagNumber,
+    flightRows: [{
+      flightDate: normalize(bag.date, 40),
+      flightNumber: normalize(bag.flight, 40),
+      from: 'LAX',
+      // People also type a container or a note here. The LAX flights go to PVG.
+      to: /^[A-Z]{3}$/.test(to) ? to : 'PVG'
+    }],
+    createdAt: new Date().toISOString()
+  };
+}
+
 module.exports = {
+  outboundRushBagRecord,
   findLinkedRushBagRecords,
   isDuplicateRushBagNotification,
   isWorldTracerOnlyRushBagUpdate
