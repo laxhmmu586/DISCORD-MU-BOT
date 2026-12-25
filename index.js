@@ -34,7 +34,7 @@ const {
 } = require('./flightParser');
 const { matchMuFlight, parseEmergencyBoardScan } = require('./cbsScanParser');
 const { parseSpmlLog } = require('./spmlParser');
-const { findLinkedRushBagRecords } = require('./rushBagNotification');
+const { findLinkedRushBagRecords, outboundRushBagRecord } = require('./rushBagNotification');
 const { createWchcNotifier } = require('./wchcNotification');
 
 const {
@@ -1014,6 +1014,7 @@ app.use(
 app.use(desktopProtection.createApiGuard());
 app.get('/desktop-access',(req,res)=>res.json({approved:true,uid:req.desktopUser.uid}));
 require('./notesBook').mountNotesBook(app);
+require('./notesBook').mountBroadcastBook(app);
 require('./visaRoutes').mountVisaRoutes(app, visaStore, visaMonitor);
 
 // Publish lightweight invalidations instead of making every open dashboard
@@ -2471,7 +2472,7 @@ function withRushBagWriteLock(operation) {
   return pending;
 }
 
-async function saveLinkedRushBag(record) {
+async function saveLinkedRushBag(record, { keepExisting = false } = {}) {
   return withRushBagWriteLock(async () => {
     const existing = await getCbsWorldTracerCases();
     const linked = findLinkedRushBagRecords(existing, record);
@@ -2479,6 +2480,9 @@ async function saveLinkedRushBag(record) {
       const saved = await appendCbsWorldTracerCase(record);
       return addRushBagDiscordResult({ created:true, record:saved }, saved);
     }
+
+    // A bag form knows less than the case, so it leaves a case that is already there as it is.
+    if (keepExisting) return addDuplicateRushBagDiscordResult({ created:false, updated:false, record:linked[0] });
 
     // Original and RUSH tags identify one logical RUSH across every workflow.
     // Update every historically linked sheet record instead of appending another
@@ -2521,6 +2525,21 @@ async function matchBagRoomUnloadCasesForRush(rushBag = {}) {
     matched.push({ ...(closed?.record || linked.record || row), worldTracerFileNumber:rushBag.worldTracerFileNumber || row.worldTracerFileNumber });
   }
   return matched;
+}
+
+// Outbound rush bags saved in Baggage or LBS Add Baggage also get their Rush Bag case and
+// Discord notice. The bag itself is already saved, so a failure here is only reported.
+async function linkOutboundRushBag(result, bag) {
+  const record = outboundRushBagRecord(bag);
+  if (!record) return result;
+  try {
+    result.rushBag = await saveLinkedRushBag(record, { keepExisting:true });
+    await matchBagRoomUnloadCasesForRush(result.rushBag.record);
+  } catch (err) {
+    result.rushBagError = err?.message || 'Rush Bag case save failed.';
+    console.error('Outbound rush Rush Bag case error:', err);
+  }
+  return result;
 }
 
 function isBagRoomUnloadRow(row = {}) {
@@ -4686,6 +4705,7 @@ app.post('/test-baggage', async (req, res) => {
       worldTracerFileNumber: cleanBodyText(req.body?.worldTracerFileNumber, 120),
       submittedBy: cleanBodyText(req.body?.submittedBy, 160)
     });
+    if (!noTag) await linkOutboundRushBag(result, { ...req.body, bagTag, direction, date, flight, rushTagNumber });
     return res.status(result.created ? 201 : 200).json(result);
   } catch (err) {
     console.error('Test baggage create error:', err);

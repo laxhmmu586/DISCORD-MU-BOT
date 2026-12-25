@@ -35,9 +35,32 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 
 #### 下一版（1.0.2）
 - English:
+  - Baggage has a new layout: Bag Tag Search, No Tag and Departure Rush Bag are icons at the left (swipe right to see their names), and the Submit button always stays above the tab bar.
+  - Bags saved in Baggage as Outbound rush now also appear in LBS Rush Bag and are sent to Discord.
+  - 240, CBS Form and Miss FLT are now together under FORM on the Flights page: tap FORM, then choose the form.
+  - LBS, Briefing, Schedule, Report and Baggage: there is now a space between the menu bar at the top and the page below it.
+  - New NOTES button on the Flights page: the shared notes of MUFC Desktop, by section and page, with search over all notes and pictures you can enlarge. Administrators can add and edit sections and pages, colour text and add photos; changes also appear in MUFC Desktop. A section can be shown to administrators only.
+  - Read & Sign is now called Memo.
+  - New BROADCAST button on the Flights page: the announcements for Departure and Arrival, each language on its own card in large text. Administrators can add and edit them.
 - 中文：
+  - Baggage 页面换了新样式：左边是 Bag Tag Search、No Tag、Departure Rush Bag 三个图标（右滑看名字），提交按钮一直显示在底部栏上面，不会再被挡住。
+  - 在 Baggage 里存成 Outbound rush 的行李，现在也会出现在 LBS 的 Rush Bag，并发到 Discord。
+  - Flights 页面的 240、CBS Form、Miss FLT 合并成一个 FORM 按钮，点进去再选要填的表格。
+  - LBS、Briefing、Schedule、Report、Baggage：顶部菜单栏和下面的内容之间加了间距。
+  - Flights 页面新增 NOTES 按钮：和电脑客户端同一份笔记，左边选分区、右边选页面，可以搜索全部笔记，图片可以放大。管理员可以在手机上添加和编辑分区、页面，给文字加颜色，加照片；改完客户端也会更新。分区可以设成只有管理员能看到。
+  - Read & Sign 改名为 Memo。
+  - Flights 页面新增 BROADCAST 按钮：Departure 和 Arrival 的广播词，每种语言一张卡片，字体放大方便照着读。管理员可以添加和编辑。
 
 ### 下一步
+- **Read & Sign 改名为 Memo（1.0.2，用户要求）**：app、网页、邮件和推送上的文字都改了；网址 `/read-sign`、接口和代码里的名字不变。本文下面写的 Read & Sign 就是 Memo。
+- **Notes（1.0.2，用户要求 Discord 风格，可以添加和编辑）**：`NativeNotes.swift`，app 里的路径是 `/app-notes.html`（网站的 `/notes` 仍然不在 app 里）。和 Desktop 共用服务器的 `/notes-book`（`notesBook.js`）：
+  - 所有在批准设备上登录的员工能看，只有 `serverOwners.js` 里的账号能改（服务器返回 `canEdit`）。
+  - app 用 `GET /notes-book?view=app` 读（不含图片数据，每页带 `tag`），图片用 `/notes-book/image/:id` 单独读；保存时用 `POST /notes-book {change}` 只发一个改动。别人改过同一页时服务器返回 409，编辑框里的文字会保留。**先部署服务器，再发 app。**
+  - Broadcast 是同一个页面的另一本（`NotesBook.broadcast`，`/app-broadcast.html`，服务器 `/notes-broadcast`，数据在 `data/broadcast-book.json`）：分区固定是 Departure 和 Arrival；标题写成 `【BOARDING】名字` 会按前缀分组；正文里单独一行 ➖➖➖ 或 --- 把不同语言分成几张卡片。广播词内容不放进 git。
+  - 分区可以设成只给管理员看（`private`，分区菜单里的锁）：其他账号读不到它的名字、内容和图片；Desktop 不认识这个设置，它保存时服务器会保留。
+  - `NotesMark.rebase` 和 `notesFormat.js` 的 `rebase` 是同一套规则，改的时候两边一起改。
+- **Baggage（1.0.2，用户要求做成和 LBS / Report 一样的侧栏）**：也用 `ChannelLayout`。表单的提交按钮不在卡片里，在页面底部的 `actionBar`（`formAction`），新表单也放这里，不要放回滚动内容里（以前会被底部栏挡住）。
+  - `POST /test-baggage` 存 Outbound rush 时，服务器会自动建 LBS Rush Bag 案件并发 Discord（`linkOutboundRushBag`，网页、LBS Add Baggage 和旧版 app 也一样）；已有的案件不会被改。行程只有这班航班，目的地不是三个字母时写 PVG。
 - **Briefing、Schedule、Report 的侧栏（2026-12-24 用户要求，和 LBS 一样的 A / B / C，还没在真机上试过）**：共用 `ChannelLayout`（`NativeChannelRail.swift`）：A 左边常驻图标栏（默认）；左半边右滑到 B（分组和名字）；左滑到 C（没有侧栏，顶部是菜单按钮和路径）。会左右滚的部分加 `.channelScrollsSideways()`，从那里开始的滑动不切换菜单。
   - Briefing：Team 在最上面（打开名单时切到 Duty），Flight / Duty / Time（出港是 Gate Lead）、资料弹窗、Default / Express / Clear 都在侧栏；页面上的标签条、资料按钮行、操作按钮行和 Team 条去掉了。打开名单或在 Duty 里输入人名时自动进入 C，做完回到 A。
   - Schedule：Current Schedule / History / Req History / Rules / Employee View / Add/Edit；原来滑出的菜单（`SchedSideMenu`）去掉了。
@@ -85,7 +108,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - TestFlight build 132（2026-12-21，main `31a6fc0a`，PR #2046 和 #2049）：Schedule 的修复（下面「build 122 之后」那些）、Come Late / Call Off 新表单、LBS 全部分区原生（只剩 Logout 打开网页版）。这些只通过了云端编译，没有在真机上运行过；先在真机上试 Schedule（只有 lake@mu.com）、Briefing、LBS 和 Flights 的两个新按钮，有问题先修这些。
 - TestFlight build 122（2026-12-20，main `04f4f4da`）：Schedule、Briefing、LBS 第一版原生。
 - 没做：下面「其他还不是原生的页面」。
-- 发版：`gh workflow run ios-app.yml --ref main -f version=1.0.0 -f upload=true`（构建号自动加 1）。
+- 发版：`gh workflow run ios-app.yml --ref main -f version=1.0.2 -f upload=true`（构建号自动加 1）。
 - 网站（`has/public`）的 Schedule 改动已经部署。
 
 ### build 159（2026-12-21，main `cf44b8e2`，PR #2065、#2066）
@@ -140,7 +163,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 
 ### 发版（TestFlight，不需要 Mac）
 - 发版前先看上面的「What's New」，上传后把中英文说明发给用户。
-- GitHub → Actions →「iOS app (MUFC)」→ Run workflow，选 main（或分支），填版本号 1.0.0，勾 upload。命令行：`gh workflow run ios-app.yml --ref main -f version=1.0.0 -f upload=true`。build 号自动加一。不要改 bundle id、证书、Firebase 项目名。
+- GitHub → Actions →「iOS app (MUFC)」→ Run workflow，选 main（或分支），填版本号 1.0.2，勾 upload。命令行：`gh workflow run ios-app.yml --ref main -f version=1.0.2 -f upload=true`。build 号自动加一。不要改 bundle id、证书、Firebase 项目名。
 
 ### 部署
 - 网站：`has/public` 是源文件，`public/public/has` 是不进 git 的副本。先复制过去，再用 `diff -rq --strip-trailing-cr has/public public/public/has` 检查（只允许 `.has-generated.json` 不同）。然后 `cd public && npx -y firebase-tools@latest deploy --only hosting --project china-eastern`。改了 css/js 记得改 html 里的 `?v=` 版本号。
@@ -225,7 +248,7 @@ GitHub 仓库 → Settings → Secrets and variables → Actions → New reposit
 | `APP_STORE_CONNECT_KEY_P8` | 用记事本打开 .p8，整段复制（含 BEGIN/END 行） |
 
 ### 5. 打包上传
-GitHub → Actions → **iOS app (MUFC)** → Run workflow → 版本号填 `1.0.0` → Run。
+GitHub → Actions → **iOS app (MUFC)** → Run workflow → 版本号填 `1.0.2` → Run。
 约 10–20 分钟后，构建出现在 App Store Connect → TestFlight（Apple 处理还要 5–30 分钟）。
 之后每次更新：改版本号再跑一次，Build 号自动递增。
 

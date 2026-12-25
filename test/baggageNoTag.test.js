@@ -25,7 +25,7 @@ test('API saves No Tag directly to On Hand and rejects outbound, bad date, and o
  let handler;const onHand=[],normal=[];
  const start=server.indexOf("app.post('/test-baggage',");
  const src=server.slice(start,server.indexOf('\n});',start)+4);
- const ctx={BaggageGuide:require('../public/public/baggage-guide'),app:{post:(_,fn)=>handler=fn},cleanBodyText:(v)=>String(v||'').trim(),normalizeTestBagTag:v=>String(v||'').replace(/\s/g,'').toUpperCase(),isValidTestBagTag:v=>/^[A-Z0-9]{2}\d{6}$/.test(v),isValidRushBagTag:()=>true,appendCbsUnresolvedBaggageCase:async r=>{onHand.push(r);return {created:true,record:r}},appendTestBaggageRecord:async r=>{normal.push(r);return {created:true,record:r}},console};
+ const ctx={BaggageGuide:require('../public/public/baggage-guide'),app:{post:(_,fn)=>handler=fn},cleanBodyText:(v)=>String(v||'').trim(),normalizeTestBagTag:v=>String(v||'').replace(/\s/g,'').toUpperCase(),isValidTestBagTag:v=>/^[A-Z0-9]{2}\d{6}$/.test(v),isValidRushBagTag:()=>true,linkOutboundRushBag:async result=>result,appendCbsUnresolvedBaggageCase:async r=>{onHand.push(r);return {created:true,record:r}},appendTestBaggageRecord:async r=>{normal.push(r);return {created:true,record:r}},console};
  vm.runInNewContext(src,ctx);
  const call=async patch=>{let status=200,data;await handler({body:{noTag:true,direction:'inbound',bagTag:'No Tag',date:'2026-10-16',flight:'MU583',bagType:'Passenger bag',location:'Office',bagIdentification:{color:'BE',type:'25',descriptors:'X-M,K'},...patch}},{status(n){status=n;return this},json(v){data=v;return this}});return {status,data};};
  for(let i=0;i<2;i++){const r=await call({});assert.equal(r.status,201);assert.equal(r.data.record.bagTag,'No Tag');assert.equal(r.data.record.bagIdentification.descriptors,'X-M,K');}

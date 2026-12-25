@@ -3,9 +3,9 @@ import QuickLook
 import UIKit
 import UniformTypeIdentifiers
 
-// MARK: - Native Read & Sign
+// MARK: - Native Memo
 
-/// Read & Sign as it looks in the app (read-sign.css + portal-light / workspace-glass at phone
+/// Memo as it looks in the app (read-sign.css + portal-light / workspace-glass at phone
 /// width, plus the app's own rules: no "All memos" button, opens on "To sign"). Same calls as
 /// read-sign.js through people-api.js: GET /read-sign-api, GET /read-sign-api/:id, POST …/sign,
 /// …/recipients, …/completion, GET …/attachments/:file, and POST /read-sign-api to publish a new
@@ -243,7 +243,7 @@ private final class ReadSignModel: ObservableObject {
     @Published var subtitle = "Stay informed. Read, acknowledge and sign."
     @Published var loaded = false
     @Published var loadError: String?
-    @Published var status = "Loading Read & Sign…"
+    @Published var status = "Loading memos…"
     @Published var filter = "pending"
     @Published var search = ""
     @Published var selected: ReadSignMemo?
@@ -310,7 +310,7 @@ private final class ReadSignModel: ObservableObject {
     /// firebase.auth().onAuthStateChanged in read-sign.js, plus the app's "To sign" default.
     private func initial(query: [String: String]) async {
         loadError = nil
-        status = "Loading Read & Sign…"
+        status = "Loading memos…"
         do {
             try await load()
             loaded = true
@@ -630,7 +630,7 @@ private final class ReadSignModel: ObservableObject {
     }
 }
 
-// MARK: - New Read & Sign (read-sign.js publisher)
+// MARK: - New Memo (read-sign.js publisher)
 
 /// A recipient choice of the publisher.
 private struct ReadSignPublishOption: Identifiable {
@@ -670,7 +670,7 @@ private struct ReadSignComposeSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("New Read & Sign").font(ReadSignStyle.font(20, bold: true)).foregroundColor(ReadSignStyle.heading)
+                Text("New Memo").font(ReadSignStyle.font(20, bold: true)).foregroundColor(ReadSignStyle.heading)
                 Spacer()
                 Button { if !busy { dismiss() } } label: {
                     Text("×").font(.system(size: 24, weight: .semibold)).foregroundColor(ReadSignStyle.buttonText).frame(width: 36, height: 36)
@@ -973,7 +973,7 @@ private struct ReadSignContent: View {
                     .padding(.top, 26)
             }
             if let error = model.loadError {
-                NativeErrorCard(title: "Read & Sign unavailable", message: error, dark: false,
+                NativeErrorCard(title: "Memo unavailable", message: error, dark: false,
                                 retry: { model.retry() })
                     .padding(.top, 26)
             } else if model.loaded {
@@ -992,7 +992,7 @@ private struct ReadSignContent: View {
         HStack(alignment: .top, spacing: 20) {
             NativeTitle(nav: nav) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Read & Sign")
+                    Text("Memo")
                         .font(ReadSignStyle.font(25, bold: true))
                         .foregroundColor(ReadSignStyle.heading)
                         .rsLine(25, 1.5)
@@ -1007,7 +1007,7 @@ private struct ReadSignContent: View {
             }
             Spacer(minLength: 0)
             if model.canPublish {
-                Button("＋ New Read & Sign") { model.composing = true }
+                Button("＋ New Memo") { model.composing = true }
                     .buttonStyle(ReadSignButtonStyle(primary: true, padding: EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10)))
             }
         }
@@ -1090,7 +1090,7 @@ private struct ReadSignContent: View {
                 }
             }
             if memos.isEmpty {
-                Text("No Read & Sign records in this view.")
+                Text("No memos in this view.")
                     .font(ReadSignStyle.font(13))
                     .foregroundColor(ReadSignStyle.muted)
                     .rsLine(13, 1.7)
@@ -1556,7 +1556,7 @@ private struct ReadSignDetail: View {
         }
     }
 
-    // MARK: Read and Sign Register (managers)
+    // MARK: Memo Register (managers)
 
     private var register: some View {
         let total = memo.int("total") ?? 0, signed = memo.int("signed") ?? 0
@@ -1576,7 +1576,7 @@ private struct ReadSignDetail: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 0) {
-                    sectionTitle("Read and Sign Register", size: 15)
+                    sectionTitle("Memo Register", size: 15)
                         .padding(.vertical, 15)
                     Text("\(signed) signed · \(total - signed) pending")
                         .font(ReadSignStyle.font(12))
