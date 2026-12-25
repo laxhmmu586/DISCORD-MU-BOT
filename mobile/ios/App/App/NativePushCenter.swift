@@ -175,12 +175,13 @@ final class NativePushCenter: NSObject, ObservableObject {
 
     /// Waits until a page is on screen: not behind the Face ID lock, nor over another question
     /// (Enable Face ID login). If that takes over a minute, the next return to the app asks.
-    func readyToAsk() async -> Bool {
+    /// What's New goes before the questions (`first`).
+    func readyToAsk(first: Bool = false) async -> Bool {
         for _ in 0..<120 {
             guard !Task.isCancelled, NativeAuth.shared.hasSession else { return false }
             let nav = WebNavigator.shared
             if UIApplication.shared.applicationState == .active, nav.nativePath != nil,
-               !AppLock.covers, !nav.showsDialog { return true }
+               !AppLock.covers, !nav.showsDialog, first || !WhatsNew.shared.isWaiting { return true }
             try? await Task.sleep(nanoseconds: 500_000_000)
         }
         return false

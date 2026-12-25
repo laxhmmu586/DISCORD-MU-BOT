@@ -32,6 +32,7 @@
 		9575E9013026900000000020 /* AppUpdate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E9023026900000000020 /* AppUpdate.swift */; };
 		9575E9013026900000000019 /* NativeChannelRail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E9023026900000000019 /* NativeChannelRail.swift */; };
 		9575E901302690000000001A /* NativeNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E902302690000000001A /* NativeNotes.swift */; };
+		9575E901302690000000001A /* WhatsNew.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E902302690000000001A /* WhatsNew.swift */; };
 		9575E9013026900000000017 /* dashboard-core.js in Resources */ = {isa = PBXBuildFile; fileRef = 9575E9023026900000000017 /* dashboard-core.js */; };
 		9575E9013026900000000005 /* NativeCBSForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E9023026900000000005 /* NativeCBSForm.swift */; };
 		9575E9013026900000000004 /* NativeMissFlight.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E9023026900000000004 /* NativeMissFlight.swift */; };
@@ -70,6 +71,7 @@
 		9575E9023026900000000020 /* AppUpdate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdate.swift; sourceTree = "<group>"; };
 		9575E9023026900000000019 /* NativeChannelRail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeChannelRail.swift; sourceTree = "<group>"; };
 		9575E902302690000000001A /* NativeNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeNotes.swift; sourceTree = "<group>"; };
+		9575E902302690000000001A /* WhatsNew.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNew.swift; sourceTree = "<group>"; };
 		9575E9023026900000000017 /* dashboard-core.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "dashboard-core.js"; sourceTree = "<group>"; };
 		9575E9023026900000000005 /* NativeCBSForm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeCBSForm.swift; sourceTree = "<group>"; };
 		9575E9023026900000000004 /* NativeMissFlight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeMissFlight.swift; sourceTree = "<group>"; };
@@ -128,6 +130,7 @@
 				9575E9023026900000000020 /* AppUpdate.swift */,
 				9575E9023026900000000019 /* NativeChannelRail.swift */,
 				9575E902302690000000001A /* NativeNotes.swift */,
+				9575E902302690000000001A /* WhatsNew.swift */,
 				9575E9023026900000000017 /* dashboard-core.js */,
 				9575E9023026900000000005 /* NativeCBSForm.swift */,
 				9575E9023026900000000004 /* NativeMissFlight.swift */,
@@ -248,6 +251,7 @@
 				9575E9013026900000000020 /* AppUpdate.swift in Sources */,
 				9575E9013026900000000019 /* NativeChannelRail.swift in Sources */,
 				9575E901302690000000001A /* NativeNotes.swift in Sources */,
+				9575E901302690000000001A /* WhatsNew.swift in Sources */,
 				9575E9013026900000000005 /* NativeCBSForm.swift in Sources */,
 				9575E9013026900000000004 /* NativeMissFlight.swift in Sources */,
 				9575E9013026900000000003 /* Native240.swift in Sources */,
