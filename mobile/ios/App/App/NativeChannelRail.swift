@@ -1,6 +1,6 @@
 import SwiftUI
 
-// The section menu of Briefing, Schedule and Report, as LBS has it:
+// The section menu of Briefing, Schedule and Baggage, as LBS has it (Report has its icons in a row, ChannelRow):
 //   A  the icon rail beside the page (the page opens like this)
 //   B  swipe right: the sections by group, with their names
 //   C  swipe left, or while working: no rail, the page has the whole width
@@ -15,6 +15,8 @@ struct Channel: Identifiable {
     let symbol: String
     let color: UInt32
     var selected = false
+    /// Under the icon in a ChannelRow.
+    var shortTitle = ""
     let action: () -> Void
     var id: String { title }
 }
@@ -40,7 +42,7 @@ struct ChannelTheme {
     static let light = ChannelTheme(panel: [.css(0xf8fbff), .css(0xeaf2fd)], edge: Color.white.opacity(0.9),
                                     row: .white, rowEdge: .css(0xe6ecf7), selected: .css(0xdfecff), accent: .css(0x2f79e6),
                                     ink: .css(0x10264a), muted: .css(0x56688a), button: .css(0xdbe8fc))
-    /// Report's dark page.
+    /// The dark pages: Report and Baggage.
     static let dark = ChannelTheme(panel: [.css(0x14304f, 0.92), .css(0x081a30, 0.94)], edge: .css(0x9fc6ff, 0.18),
                                    row: .css(0x163557, 0.85), rowEdge: .css(0x9fc6ff, 0.22), selected: .css(0x1f4f86), accent: .css(0x6fc0ff),
                                    ink: .css(0xf2f6ff), muted: .css(0x9eb2d1), button: .css(0x1a3c64), isDark: true)
@@ -147,6 +149,64 @@ private struct WaterPressBody<Label: View>: View {
     }
 }
 
+private struct ChannelIcon: View {
+    let channel: Channel
+    let size: CGFloat
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: size * 0.29, style: .continuous)
+        shape.fill(Color.css(channel.color))
+            .overlay(shape.fill(LinearGradient(colors: [Color.white.opacity(0.32), Color.white.opacity(0)], startPoint: .top, endPoint: .bottom)))
+            .overlay(Image(systemName: channel.symbol).font(.system(size: size * 0.47, weight: .semibold)).foregroundColor(.white))
+            .frame(width: size, height: size)
+            .shadow(color: Color.css(channel.color, 0.28), radius: 4, x: 0, y: 3)
+    }
+}
+
+/// The menu as one row under the header, with the way back at its left; the page has the whole width.
+struct ChannelRow: View {
+    let channels: [Channel]
+    let theme: ChannelTheme
+    let back: () -> Void
+    @Namespace private var drops
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button(action: back) {
+                Image(systemName: "chevron.left").font(.system(size: 18, weight: .semibold)).foregroundColor(theme.accent)
+                    .frame(width: 40, height: 70)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Back to Flights")
+            ForEach(channels) { channel in
+                Button(action: channel.action) {
+                    VStack(spacing: 1) {
+                        ChannelIcon(channel: channel, size: 34)
+                            .frame(width: 52, height: 52)
+                            .background { if channel.selected { WaterDrop(dark: theme.isDark).placed(in: drops) } }
+                        Text(channel.shortTitle)
+                            .font(.system(size: 11, weight: channel.selected ? .bold : .medium))
+                            .foregroundColor(channel.selected ? theme.ink : theme.muted)
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(WaterPress(tint: theme.accent))
+                .accessibilityLabel(channel.title)
+                .accessibilityAddTraits(channel.selected ? .isSelected : [])
+            }
+        }
+        .animation(reduceMotion ? nil : WaterDrop.glide, value: channels.first { $0.selected }?.id)
+        .padding(.leading, 4)
+        .padding(.trailing, 8)
+        .padding(.vertical, 6)
+        .overlay(Rectangle().fill(theme.edge).frame(height: 1), alignment: .bottom)
+    }
+}
+
 /// Header, then the page with the menu at its left.
 struct ChannelLayout<Header: View, Page: View>: View {
     @Binding var menu: ChannelMenu
@@ -246,15 +306,7 @@ struct ChannelLayout<Header: View, Page: View>: View {
         channel.action()
     }
 
-    private func icon(_ channel: Channel, _ size: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: size * 0.29, style: .continuous)
-            .fill(Color.css(channel.color))
-            .overlay(RoundedRectangle(cornerRadius: size * 0.29, style: .continuous)
-                .fill(LinearGradient(colors: [Color.white.opacity(0.32), Color.white.opacity(0)], startPoint: .top, endPoint: .bottom)))
-            .overlay(Image(systemName: channel.symbol).font(.system(size: size * 0.47, weight: .semibold)).foregroundColor(.white))
-            .frame(width: size, height: size)
-            .shadow(color: Color.css(channel.color, 0.28), radius: 4, x: 0, y: 3)
-    }
+    private func icon(_ channel: Channel, _ size: CGFloat) -> some View { ChannelIcon(channel: channel, size: size) }
 
     /// The icons stay where they are while the page scrolls. On a small iPhone they move closer together.
     private var rail: some View {
