@@ -1,0 +1,9 @@
+/* Select Your Flight: the flight card uses the same sapphire glass panel as the login (a1-sapphire-login.svg).
+   Linked in <body>, so it follows desktop-a1.css, which the client adds last in <head>. */
+body:has(.flight-cards) .flight-card,body:has(.flight-cards) .flight-card.is-active,body:has(.flight-cards) .flight-card:hover,body:has(.flight-cards) .flight-card:focus-within{border:0!important;border-radius:25px!important;background:url('/a1-sapphire-login.svg') center/100% 100% no-repeat!important;box-shadow:0 30px 60px -20px #000d,0 18px 44px -26px #3f7fc080!important}
+body:has(.flight-cards) .flight-card:hover{filter:brightness(1.06)}
+body:has(.flight-cards) .flight-card>.flight-date{color:#c8d6e6!important}
+body:has(.flight-cards) .flight-card>.flight-stats{border-top-color:#9ac9eb33!important}
+body:has(.flight-cards) .flight-card>.flight-stats span{color:#d3e0ee!important}
+body:has(.flight-cards) .flight-card .flight-enter,body:has(.flight-cards) .flight-card .flight-card-actions .flight-enter{border:1px solid #9ac9eb8c!important;background:linear-gradient(180deg,#6293c6,#4373a9 52%,#335f93)!important;color:#fff!important;text-shadow:0 1px 1px #0b1f3a80;box-shadow:inset 0 1px 0 #ffffff4d,0 8px 20px -8px #0a1d38cc!important}
+body:has(.flight-cards) .flight-card .flight-enter:hover{border-color:#b6dbf5!important;background:linear-gradient(180deg,#6d9dd0,#4b7cb3 52%,#3a689c)!important;box-shadow:inset 0 1px 0 #ffffff59,0 8px 22px -8px #0a1d38cc!important}

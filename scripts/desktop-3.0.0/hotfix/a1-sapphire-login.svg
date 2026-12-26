@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="460" height="402" viewBox="0 0 460 402" preserveAspectRatio="none" role="img" aria-label="MUFC sapphire glass login panel">
+  <defs>
+    <linearGradient id="navyGlass" x1="0.27" y1="0" x2="0.62" y2="1">
+      <stop offset="0" stop-color="#203A56" stop-opacity=".83"/>
+      <stop offset=".37" stop-color="#12263F" stop-opacity=".87"/>
+      <stop offset="1" stop-color="#0B1A2C" stop-opacity=".91"/>
+    </linearGradient>
+    <radialGradient id="cloudReflection" cx=".95" cy=".025" r=".49" fx=".95" fy=".025">
+      <stop offset="0" stop-color="#B2D7F5" stop-opacity=".52"/>
+      <stop offset=".19" stop-color="#81B6E6" stop-opacity=".32"/>
+      <stop offset=".47" stop-color="#4E83B1" stop-opacity=".16"/>
+      <stop offset="1" stop-color="#294C73" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="edge" x1=".79" y1="0" x2=".24" y2="1">
+      <stop offset="0" stop-color="#9AC9EB" stop-opacity=".95"/>
+      <stop offset=".20" stop-color="#6F9DBF" stop-opacity=".83"/>
+      <stop offset=".63" stop-color="#42698D" stop-opacity=".72"/>
+      <stop offset="1" stop-color="#6598BC" stop-opacity=".78"/>
+    </linearGradient>
+    <linearGradient id="innerEdge" x1="0" y1="0" x2=".94" y2="1">
+      <stop offset="0" stop-color="#D9EDFF" stop-opacity=".16"/>
+      <stop offset=".48" stop-color="#A4C8E4" stop-opacity=".035"/>
+      <stop offset="1" stop-color="#6A9DC2" stop-opacity=".12"/>
+    </linearGradient>
+    <clipPath id="panelClip">
+      <rect x="1" y="1" width="458" height="400" rx="25"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#panelClip)">
+    <rect x="1" y="1" width="458" height="400" rx="25" fill="url(#navyGlass)"/>
+    <rect x="1" y="1" width="458" height="400" rx="25" fill="url(#cloudReflection)"/>
+  </g>
+  <rect x="1" y="1" width="458" height="400" rx="25" fill="none" stroke="url(#edge)" stroke-width="1.4"/>
+  <rect x="2.5" y="2.5" width="455" height="397" rx="23.5" fill="none" stroke="url(#innerEdge)" stroke-width=".65"/>
+</svg>
