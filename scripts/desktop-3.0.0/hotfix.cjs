@@ -3,7 +3,7 @@
 // the 3.0.0 hotfix changes, for publish.cjs (hotfix.root = OUTPUT/web). Keep every earlier
 // edit here: a hotfix is always applied to the bundled 3.0.0 web, not to the previous hotfix.
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
-const ID = '3.0.0-15-one-row-timeline';
+const ID = '3.0.0-16-sapphire-login';
 const SOURCE = path.join(__dirname, 'hotfix');
 // WCH: a permanent fourth card above the rail (placed by a1-glass-header.css). It counts like the
 // iOS app's WCH tile: passengers with a boarding number and WCHR, WCHS or WCHC in their record.
@@ -112,6 +112,8 @@ const EDITS = {
     [/ *<button class="node"[\s\S]*<\/button>\r?\n(?= *<article class="node-card")/, oneRow],
     // Timeline icons like the iOS app's tiles.
     ['</body>', '<script defer src="/a1-app-icons.js"></script></body>']],
+  // Login: the sapphire glass panel (a1-sapphire-login.css), after desktop-a1.css.
+  'login.html': [['<body class="login-orbit airport-scene">', '<body class="login-orbit airport-scene"><link rel="stylesheet" href="/a1-sapphire-login.css">']],
   // LBS Shipment: FedEx invoice and price. Missing Bag Report: no Airline and Source columns.
   'cbs.html': [...require('./hotfix/cbs-fedex-invoice.cjs'), ['</head>', LBS_SETTINGS],
     ['<a class="brand" href="/flights.html">LAKE</a>', '<a class="brand" href="/flights.html" aria-label="LAKE">LAKE<span class="brand-me" aria-hidden="true"></span></a>'],
@@ -131,7 +133,7 @@ const EDITS = {
     ["<td>${escapeHtml(row.airline)}</td><td>${escapeHtml(row.sourceAttachment || '-')}</td><td>${escapeHtml(status)}</td>", '<td>${escapeHtml(status)}</td>']],
 };
 // New files. Clients refuse a hotfix with a file named desktop-*, flight-session.js or assets/firebase/*.
-const ADD = ['a1-glass-header.css', 'a1-glass-header.svg', 'a1-app-icons.js'];
+const ADD = ['a1-glass-header.css', 'a1-glass-header.svg', 'a1-app-icons.js', 'a1-sapphire-login.css', 'a1-sapphire-login.svg'];
 // Bundled 3.0.0 files replaced whole. desktop-a1.css (not changeable by a hotfix) shows this picture on
 // the login, Select Your Flight and Flight Control pages: the blue clouds instead of the lake.
 const REPLACE = ['assets/a1/lake-background.webp'];
