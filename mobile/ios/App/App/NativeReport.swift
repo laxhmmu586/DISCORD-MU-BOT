@@ -1342,15 +1342,8 @@ struct NativeReportView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.top, 10)
-            .padding(.bottom, 12)
-            Text("Choose a report above to view saved rows, search by flight date, or download the current results.")
-                .font(reportArial(12))
-                .lineSpacing(7.2 - 4)
-                .foregroundColor(.css(0x9eb0cd))
-                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.bottom, 4)
-        .padding(.bottom, 27)
+        .padding(.bottom, 18)
     }
 
     private func reportCard(content: CGFloat) -> some View {
