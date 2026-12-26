@@ -45,6 +45,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Notifications: every day at 10:00 AM, today's Gate Bag, Spotter and Jet-Bridge staff of the departure briefing are told which position they have.
   - What's New: after an update the app shows once, with pictures, what the version added. Open it again from the menu of your photo.
   - New BROADCAST button on the Flights page: the announcements for Departure and Arrival, each language on its own card in large text. Administrators can add and edit them, box by box, and create, reorder and delete the categories.
+  - Tapping your photo opens the same menu on every page, Baggage and Report included.
 - 中文：
   - Baggage 现在只做添加：在最上面一排选 Inbound、Outbound、No Tag 或 Rush Bag，直接填表格。填的时候如果这件行李已经有了，会自动打开它在 LBS 里的案件。查询、更新和换行李都在 LBS 里做。提交按钮不会再被底部栏挡住。
   - 在 Baggage 里存成 Outbound rush 的行李，现在也会出现在 LBS 的 Rush Bag，并发到 Discord。
@@ -56,6 +57,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - 新增通知：每天早上 10 点，提醒当天出发航班的 Gate Bag、Spotter 和 Jet-Bridge 自己是什么岗位。
   - 新增 What's New：更新后第一次打开 app 会用图片和文字介绍新功能，头像菜单里可以再看一遍。
   - Flights 页面新增 BROADCAST 按钮：Departure 和 Arrival 的广播词，每种语言一张卡片，字体放大方便照着读。管理员可以一个框一个框地添加和编辑，也可以创建、排序、删除分类。
+  - 每个页面点头像弹出的都是同一个菜单（Baggage 和 Report 也一样了）。
 
 ### 下一步
 - **App 里的图文 What's New（1.0.2，用户要求）**：`WhatsNew.swift`。每个版本更新后第一次打开时显示一次（在更新提示和通知询问之前），头像菜单的 What's New 可以再看；手机是中文就显示中文，其他语言显示英文。
