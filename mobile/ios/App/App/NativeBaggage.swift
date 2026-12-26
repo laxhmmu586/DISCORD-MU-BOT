@@ -1351,11 +1351,11 @@ struct NativeBaggageView: View {
                 } else {
                     VStack(alignment: .leading, spacing: 7) {
                         ForEach(details.indices, id: \.self) { index in
-                            HStack(alignment: .top, spacing: 12) {
+                            HStack(alignment: .top, spacing: 8) {
                                 Text(bagTitleCase(details[index].key).uppercased())
                                     .font(bagArial(12, bold: true))
                                     .foregroundColor(Color(red: 210 / 255, green: 231 / 255, blue: 1, opacity: 0.72))
-                                    .frame(width: 100, alignment: .leading)
+                                    .frame(width: 94, alignment: .leading)
                                     .fixedSize(horizontal: false, vertical: true)
                                 Text(details[index].value.text)
                                     .font(bagArial(16))
@@ -1365,7 +1365,7 @@ struct NativeBaggageView: View {
                             }
                         }
                     }
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 10)
                     .padding(.vertical, 12)
                     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(red: 239 / 255, green: 245 / 255, blue: 1, opacity: 0.1)))
                     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color(red: 210 / 255, green: 231 / 255, blue: 1, opacity: 0.16)))
