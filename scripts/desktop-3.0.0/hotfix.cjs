@@ -3,7 +3,7 @@
 // the 3.0.0 hotfix changes, for publish.cjs (hotfix.root = OUTPUT/web). Keep every earlier
 // edit here: a hotfix is always applied to the bundled 3.0.0 web, not to the previous hotfix.
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
-const ID = '3.0.0-20-settings-icon-centre';
+const ID = '3.0.0-21-missing-bag-buttons';
 const SOURCE = path.join(__dirname, 'hotfix');
 // WCH: a permanent fourth card above the rail (placed by a1-glass-header.css). It counts like the
 // iOS app's WCH tile: passengers with a boarding number and WCHR, WCHS or WCHC in their record.
@@ -131,6 +131,9 @@ const EDITS = {
     ['        const closed = worldTracer && isClosedCase(row) ?', `        const finalDestination = chronological.filter((event) => event.key === 'final_destination').at(-1);
         if (finalDestination) return [created || pending('create', 'Create Case'), ...(worldTracer ? [worldTracer] : []), finalDestination, (isClosedCase(row) && chronological.filter((event) => event.key === 'closed').at(-1)) || pending('closed', 'Case Close')];
         const closed = worldTracer && isClosedCase(row) ?`],
+    // Missing Bag Report: Create Rush and Acknowledge side by side instead of one above the other.
+    ['.missing-actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:flex-start; max-width:100%; }\n    .missing-actions button { padding:10px 14px; white-space:normal; }',
+      '.missing-actions { display:flex; gap:8px; flex-wrap:nowrap; align-items:center; justify-content:flex-end; max-width:none; }\n    .missing-actions button { padding:10px 14px; white-space:nowrap; }'],
     ['<th>Airline</th><th>Source</th><th>Status</th>', '<th>Status</th>'],
     ["<td>${escapeHtml(row.airline)}</td><td>${escapeHtml(row.sourceAttachment || '-')}</td><td>${escapeHtml(status)}</td>", '<td>${escapeHtml(status)}</td>']],
 };
