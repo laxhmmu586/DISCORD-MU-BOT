@@ -109,6 +109,15 @@ struct NotesSection: Identifiable, Equatable {
     var pages: [NotesPage]
     /// Only the server owners get this section.
     var isPrivate = false
+
+    var deleteQuestion: String {
+        let pages = self.pages.count
+        let what = pages == 0 ? "" : pages == 1 ? " and its page" : " and its \(pages) pages"
+        return "Delete section “\(title)”\(what)? It is also deleted from MUFC Desktop."
+    }
+
+    /// The server refuses it when the section has another number of pages by now.
+    var deletion: [String: Any] { ["type": "deleteSection", "sectionId": id, "pages": pages.count] }
 }
 
 /// The two books this page shows.
@@ -391,6 +400,7 @@ struct NativeNotesView: View {
     @State private var naming: Naming?
     @State private var name = ""
     @State private var deletingSection = false
+    @State private var arranging = false
     @State private var deletingPage = false
     @State private var failure: String?
     @State private var photo: NotesPhoto?
@@ -435,6 +445,7 @@ struct NativeNotesView: View {
         .fullScreenCover(item: $editing) { item in
             NotesEditor(page: item.page, isNew: item.page.tag.isEmpty, book: model.book) { page in try await save(page, in: item.section) }
         }
+        .sheet(isPresented: $arranging) { NotesSectionsEditor(model: model) { item, index in AnyView(tile(item.title, index, 32)) } }
         .fullScreenCover(item: $photo) { item in NotesPhotoView(image: item.image) }
         .alert(namingTitle, isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
             TextField("Section name", text: $name)
@@ -459,14 +470,15 @@ struct NativeNotesView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            Button { nav.load(path: "/flights.html") } label: {
+            // The only back button: from a page to the list, from the list to Flights.
+            Button { if openPage != nil { close() } else { nav.load(path: "/flights.html") } } label: {
                 Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold))
                     .foregroundColor(NotesStyle.accent)
-                    .frame(width: 40, height: 44)
+                    .frame(width: 44, height: 52)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Open Flights")
+            .accessibilityLabel(openPage != nil ? "Back to pages" : "Open Flights")
             Text(model.book.title).font(.system(size: 22, weight: .bold)).foregroundColor(NotesStyle.ink)
                 .accessibilityAddTraits(.isHeader)
             if model.busy { ProgressView().tint(.white) }
@@ -516,6 +528,17 @@ struct NativeNotesView: View {
                         }
                         .buttonStyle(WaterPress(tint: .css(0x4fd08b)))
                         .accessibilityLabel("Add section")
+                        if !model.sections.isEmpty {
+                            Button { arranging = true } label: {
+                                railLabel("Edit") {
+                                    Image(systemName: "arrow.up.arrow.down").font(.system(size: 15, weight: .semibold)).foregroundColor(NotesStyle.accent)
+                                        .frame(width: 38, height: 38)
+                                        .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(NotesStyle.row))
+                                }
+                            }
+                            .buttonStyle(WaterPress(tint: NotesStyle.accent))
+                            .accessibilityLabel("Reorder or delete sections")
+                        }
                     }
                 }
                 .padding(.vertical, 8)
@@ -654,9 +677,8 @@ struct NativeNotesView: View {
                     Button { send(["type": "setPrivate", "sectionId": section.id, "private": !section.isPrivate]) } label: {
                         if section.isPrivate { Label("Show to everyone", systemImage: "lock.open") } else { Label("Only administrators", systemImage: "lock") }
                     }
-                    Button(role: .destructive) {
-                        if section.pages.isEmpty { deletingSection = true } else { failure = "Delete the pages of this section first." }
-                    } label: { Label("Delete section", systemImage: "trash") }
+                    Button { arranging = true } label: { Label("Reorder sections", systemImage: "arrow.up.arrow.down") }
+                    Button(role: .destructive) { deletingSection = true } label: { Label("Delete section", systemImage: "trash") }
                 } label: {
                     Image(systemName: "ellipsis").font(.system(size: 16, weight: .semibold)).foregroundColor(NotesStyle.muted)
                         .frame(width: 40, height: 44).contentShape(Rectangle())
@@ -674,8 +696,8 @@ struct NativeNotesView: View {
         }
         .padding(.leading, 8)
         .frame(minHeight: 44)
-        .confirmationDialog("Delete section “\(section.title)”?", isPresented: $deletingSection, titleVisibility: .visible) {
-            Button("Delete section", role: .destructive) { send(["type": "deleteSection", "sectionId": section.id]) }
+        .confirmationDialog(section.deleteQuestion, isPresented: $deletingSection, titleVisibility: .visible) {
+            Button("Delete section", role: .destructive) { send(section.deletion) }
         }
     }
 
@@ -780,12 +802,6 @@ struct NativeNotesView: View {
     private func reader(_ page: NotesPage) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
-                Button(action: close) {
-                    Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold)).foregroundColor(NotesStyle.accent)
-                        .frame(width: 40, height: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Back to pages")
                 Text("#").font(.system(size: 19, weight: .semibold)).foregroundColor(NotesStyle.muted)
                 Text(page.title).font(.system(size: 17, weight: .bold)).foregroundColor(NotesStyle.ink)
                     .lineLimit(2).minimumScaleFactor(0.85)
@@ -804,7 +820,8 @@ struct NativeNotesView: View {
                         .accessibilityLabel("Delete page")
                 }
             }
-            .padding(.horizontal, 6)
+            .padding(.leading, 18)
+            .padding(.trailing, 6)
             .frame(minHeight: 52)
             .overlay(Rectangle().fill(NotesStyle.edge).frame(height: 1), alignment: .bottom)
             ScrollView {
@@ -934,8 +951,85 @@ struct NativeNotesView: View {
         if shot.contains("page") { place = Place(section: "CODE", page: "p1") }
         if shot.contains("edit") { editing = Editing(section: "CODE", page: page) }
         if shot.contains("search") { query = "boarding" }
+        if shot.contains("arrange") { arranging = true }
     }
     #endif
+}
+
+/// The sections in a list: drag to reorder, the red button to delete. Only for who can edit.
+private struct NotesSectionsEditor: View {
+    @ObservedObject var model: NotesModel
+    let tile: (NotesSection, Int) -> AnyView
+    @Environment(\.dismiss) private var dismiss
+    @State private var list: [NotesSection] = []
+    @State private var deleting: NotesSection?
+    @State private var failure: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
+                        HStack(spacing: 12) {
+                            tile(item, index)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.title).font(.system(size: 16, weight: .semibold)).foregroundColor(NotesStyle.ink).lineLimit(2)
+                                Text(item.pages.count == 1 ? "1 page" : "\(item.pages.count) pages").font(.system(size: 13)).foregroundColor(NotesStyle.muted)
+                            }
+                            Spacer(minLength: 0)
+                            if item.isPrivate {
+                                Image(systemName: "lock.fill").font(.system(size: 12)).foregroundColor(NotesStyle.muted)
+                                    .accessibilityLabel("Only administrators see this section")
+                            }
+                        }
+                        .padding(.vertical, 4)
+                        .listRowBackground(Color.css(0x163557))
+                    }
+                    .onMove { from, to in
+                        list.move(fromOffsets: from, toOffset: to)
+                        send(["type": "orderSections", "sectionIds": list.map(\.id)])
+                    }
+                    .onDelete { rows in deleting = rows.first.map { list[$0] } }
+                } footer: {
+                    Text("Drag to reorder. The order also changes in MUFC Desktop.").foregroundColor(NotesStyle.muted)
+                }
+            }
+            .environment(\.editMode, .constant(.active))
+            .disabled(model.busy)
+            .scrollContentBackground(.hidden)
+            .background(NotesStyle.background.ignoresSafeArea())
+            .navigationTitle("Sections")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { if model.busy { ProgressView().tint(.white) } }
+            }
+        }
+        .tint(NotesStyle.accent)
+        .preferredColorScheme(.dark)
+        .onAppear { list = model.sections }
+        // An alert, not a sheet from below: it stays readable over the list.
+        .alert(deleting?.deleteQuestion ?? "", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { item in
+            Button("Cancel", role: .cancel) { list = model.sections }
+            Button("Delete", role: .destructive) { send(item.deletion) }
+        }
+        .alert("Notes", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(failure ?? "")
+        }
+    }
+
+    /// The list then shows what the server has, also when it refused the change.
+    private func send(_ change: [String: Any]) {
+        Task {
+            do { try await model.send(change) } catch {
+                failure = error.localizedDescription
+                await model.load()
+            }
+            list = model.sections
+        }
+    }
 }
 
 private struct NotesRowPress: ButtonStyle {

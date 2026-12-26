@@ -77,12 +77,31 @@ test('the app changes one page or section at a time',async t=>{
  r=await change('lax@mu.com',{...edit,body:'OLD',marks:[]});assert.equal(r.status,409);assert.equal(stored()[0].pages[0].body,'NEW FU [Screenshot 1]');
  assert.equal((await change('lax@mu.com',{type:'addPage',sectionId:'s2',pageId:'p2',title:'LAO',body:'',marks:[]})).status,200);
  assert.equal((await change('lax@mu.com',{type:'deleteSection',sectionId:'s2'})).status,409);
+ // The app says how many pages go too; another number means that it showed an older section.
+ assert.equal((await change('lax@mu.com',{type:'deleteSection',sectionId:'s2',pages:2})).status,409);
+ assert.equal((await change('agent@mu.com',{type:'orderSections',sectionIds:['s2','s1']})).status,403);
+ assert.equal((await change('lax@mu.com',{type:'orderSections',sectionIds:['s2']})).status,200);
+ assert.deepEqual(stored().map(s=>s.id),['s2','s1']);
+ assert.equal((await change('lax@mu.com',{type:'orderSections',sectionIds:['s1','s2']})).status,200);
  const p2=(await call('GET','lax@mu.com',undefined,'?view=app')).data.notebook.sections[1].pages[0];
  assert.equal((await change('lax@mu.com',{type:'deletePage',sectionId:'s2',pageId:'p2',tag:p2.tag})).status,200);
  assert.equal((await change('lax@mu.com',{type:'renameSection',sectionId:'s2',title:''})).status,400);
  assert.equal((await change('lax@mu.com',{type:'deleteSection',sectionId:'s2'})).status,200);
  assert.equal((await change('lax@mu.com',{type:'other'})).status,400);
  assert.deepEqual(stored().map(s=>s.id),['s1']);
+});
+
+test('a section with pages can be deleted when the count is confirmed, and is kept beside the book',async t=>{
+ const {server,file,call}=await serve(mountNotesBook,'/notes-book');t.after(()=>server.close());
+ const change=c=>call('POST','lax@mu.com',{change:c});
+ assert.equal((await change({type:'addSection',sectionId:'s9',title:'Old'})).status,200);
+ assert.equal((await change({type:'addPage',sectionId:'s9',pageId:'p9',title:'Page',body:'Text',marks:[]})).status,200);
+ const r=await change({type:'deleteSection',sectionId:'s9',pages:1});
+ assert.equal(r.status,200);assert.deepEqual(r.data.notebook.sections,[]);
+ const dir=path.dirname(file),kept=fs.readdirSync(dir).filter(n=>n.startsWith(path.basename(file)+'.deleted-'));
+ assert.equal(kept.length,1);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,kept[0]),'utf8'));
+ assert.equal(saved.section.pages[0].body,'Text');assert.equal(saved.deletedBy,'lax@mu.com');
 });
 
 test('Broadcast is its own book with Departure and Arrival, behind the same guard',async t=>{

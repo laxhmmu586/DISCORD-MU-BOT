@@ -39,7 +39,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Bags saved in Baggage as Outbound rush now also appear in LBS Rush Bag and are sent to Discord.
   - 240, CBS Form and Miss FLT are now together under FORM on the Flights page: tap FORM, then choose the form.
   - LBS, Briefing, Schedule, Report and Baggage: there is now a space between the menu bar at the top and the page below it.
-  - New NOTES button on the Flights page: the shared notes of MUFC Desktop, by section and page, with search over all notes and pictures you can enlarge. Administrators can add and edit sections and pages, colour text and add photos; changes also appear in MUFC Desktop. A section can be shown to administrators only.
+  - New NOTES button on the Flights page: the shared notes of MUFC Desktop, by section and page, with search over all notes and pictures you can enlarge. Administrators can add, reorder and delete sections, edit pages, colour text and add photos; changes also appear in MUFC Desktop. A section can be shown to administrators only.
   - Read & Sign is now called Memo.
   - What's New: after an update the app shows once, with pictures, what the version added. Open it again from the menu of your photo.
   - New BROADCAST button on the Flights page: the announcements for Departure and Arrival, each language on its own card in large text. Administrators can add and edit them.
@@ -48,7 +48,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - 在 Baggage 里存成 Outbound rush 的行李，现在也会出现在 LBS 的 Rush Bag，并发到 Discord。
   - Flights 页面的 240、CBS Form、Miss FLT 合并成一个 FORM 按钮，点进去再选要填的表格。
   - LBS、Briefing、Schedule、Report、Baggage：顶部菜单栏和下面的内容之间加了间距。
-  - Flights 页面新增 NOTES 按钮：和电脑客户端同一份笔记，左边选分区、右边选页面，可以搜索全部笔记，图片可以放大。管理员可以在手机上添加和编辑分区、页面，给文字加颜色，加照片；改完客户端也会更新。分区可以设成只有管理员能看到。
+  - Flights 页面新增 NOTES 按钮：和电脑客户端同一份笔记，左边选分区、右边选页面，可以搜索全部笔记，图片可以放大。管理员可以在手机上添加、排序、删除分区，编辑页面，给文字加颜色，加照片；改完客户端也会更新。分区可以设成只有管理员能看到。
   - Read & Sign 改名为 Memo。
   - 新增 What's New：更新后第一次打开 app 会用图片和文字介绍新功能，头像菜单里可以再看一遍。
   - Flights 页面新增 BROADCAST 按钮：Departure 和 Arrival 的广播词，每种语言一张卡片，字体放大方便照着读。管理员可以添加和编辑。
@@ -61,6 +61,8 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - app 用 `GET /notes-book?view=app` 读（不含图片数据，每页带 `tag`），图片用 `/notes-book/image/:id` 单独读；保存时用 `POST /notes-book {change}` 只发一个改动。别人改过同一页时服务器返回 409，编辑框里的文字会保留。**先部署服务器，再发 app。**
   - Broadcast 是同一个页面的另一本（`NotesBook.broadcast`，`/app-broadcast.html`，服务器 `/notes-broadcast`，数据在 `data/broadcast-book.json`）：分区固定是 Departure 和 Arrival；标题写成 `【BOARDING】名字` 会按前缀分组；正文里单独一行 ➖➖➖ 或 --- 把不同语言分成几张卡片。广播词内容不放进 git。
   - 分区可以设成只给管理员看（`private`，分区菜单里的锁）：其他账号读不到它的名字、内容和图片；Desktop 不认识这个设置，它保存时服务器会保留。
+  - 分区排序和删除（用户要求，只有 `serverOwners.js` 的账号）：侧栏最下面的 Edit 或分区菜单打开 `NotesSectionsEditor`。`orderSections` 发全部分区 id；`deleteSection` 带 `pages`（确认时看到的页数），对不上就拒绝。删掉的有内容的分区会另存成 `data/notes-book.json.deleted-<时间>.json`，要恢复时手动加回去。
+  - 打开一页时只有最上面一个返回键（回列表；在列表里才回 Flights），不要再放第二个（用户说容易误点）。
   - `NotesMark.rebase` 和 `notesFormat.js` 的 `rebase` 是同一套规则，改的时候两边一起改。
 - **Baggage（1.0.2，用户要求做成和 LBS / Report 一样的侧栏）**：也用 `ChannelLayout`。表单的提交按钮是卡片里的最后一项（`submitButton` / `formAction`）；页面底部留 `tabBar + 20` 的空位，滑到底时不会被底部栏和 Scan 挡住。不要做成悬浮在底部栏上面的按钮（用户说很奇怪）。
   - `POST /test-baggage` 存 Outbound rush 时，服务器会自动建 LBS Rush Bag 案件并发 Discord（`linkOutboundRushBag`，网页、LBS Add Baggage 和旧版 app 也一样）；已有的案件不会被改。行程只有这班航班，目的地不是三个字母时写 PVG。

@@ -55,7 +55,13 @@ function applyChange(notebook,change){
   case 'addSection':book.sections.push({id:change.sectionId,title:title(change.title),pages:[]});break;
   case 'renameSection':section().title=title(change.title);break;
   case 'setPrivate':{const s=section();if(change.private===true)s.private=true;else delete s.private;break;}
-  case 'deleteSection':{const s=section();if(s.pages.length)throw refuse(409,'Delete the pages of this section first.');book.sections.splice(book.sections.indexOf(s),1);break;}
+  // `pages`: how many pages the person was told would go too.
+  case 'deleteSection':{const s=section();if(s.pages.length!==(Number(change.pages)||0))throw refuse(409,change.pages===undefined?'Delete the pages of this section first.':'This section was changed elsewhere. Refresh Notes.');book.sections.splice(book.sections.indexOf(s),1);break;}
+  // Sections that were added elsewhere meanwhile stay at the end.
+  case 'orderSections':{
+   const ids=Array.isArray(change.sectionIds)?change.sectionIds:[],place=s=>{const i=ids.indexOf(s.id);return i<0?ids.length:i;};
+   book.sections.sort((a,b)=>place(a)-place(b));break;
+  }
   case 'addPage':section().pages.push({id:change.pageId,title:title(change.title),body:change.body,marks:change.marks||[]});break;
   case 'savePage':{
    const s=section(),i=at(s),old=new Map((s.pages[i].marks||[]).map(m=>[m.id,m]));
@@ -85,11 +91,17 @@ function createNotesBook({file=process.env.MUFC_NOTES_FILE||path.join(__dirname,
    return Array.isArray(notebook?.sections)?{...notebook,sections:notebook.sections.map(s=>closed.has(s?.id)?{...s,private:true}:s)}:notebook;
   });
  }
- const change=(edit,email)=>write(email,current=>applyChange(current.notebook,edit));
+ const change=(edit,email)=>write(email,async current=>{
+  const next=applyChange(current.notebook,edit);
+  // A deleted section that had pages is kept in a file of its own beside the book, for a restore by hand.
+  const gone=edit.type==='deleteSection'?current.notebook.sections.find(s=>s.id===edit.sectionId):null;
+  if(gone&&gone.pages.length)await fs.writeFile(`${file}.deleted-${now().toISOString().replace(/[:.]/g,'-')}.json`,JSON.stringify({deletedBy:email,section:gone})+'\n');
+  return next;
+ });
  function write(email,next){
   const run=queue.then(async()=>{
    const current=await read();
-   const clean=validateNotebook(next(current)),at=now().toISOString();clean.updatedAt=at;
+   const clean=validateNotebook(await next(current)),at=now().toISOString();clean.updatedAt=at;
    const stored={revision:current.revision+1,updatedAt:at,updatedBy:email,notebook:clean};
    await fs.mkdir(path.dirname(file),{recursive:true});
    await fs.copyFile(file,file+'.bak').catch(error=>{if(error.code!=='ENOENT')throw error;});
