@@ -38,20 +38,22 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Baggage has a new layout: Bag Tag Search, No Tag and Departure Rush Bag are icons at the left (swipe right to see their names), and the Submit button at the end of each form is no longer hidden behind the tab bar.
   - Bags saved in Baggage as Outbound rush now also appear in LBS Rush Bag and are sent to Discord.
   - 240, CBS Form and Miss FLT are now together under FORM on the Flights page: tap FORM, then choose the form.
-  - LBS, Briefing, Schedule, Report and Baggage: there is now a space between the menu bar at the top and the page below it.
-  - New NOTES button on the Flights page: the shared notes of MUFC Desktop, by section and page, with search over all notes and pictures you can enlarge. Administrators can add and edit sections and pages, colour text and add photos; changes also appear in MUFC Desktop. A section can be shown to administrators only.
+  - LBS, Briefing, Schedule and Baggage: there is now a space between the menu bar at the top and the page below it.
+  - Report: the reports are now a row of icons at the top, so the page has the whole width.
+  - New NOTES button on the Flights page: the shared notes of MUFC Desktop, by section and page, with search over all notes and pictures you can enlarge. Administrators can add, reorder and delete sections, edit pages, colour text and add photos; changes also appear in MUFC Desktop. A section can be shown to administrators only.
   - Read & Sign is now called Memo.
   - What's New: after an update the app shows once, with pictures, what the version added. Open it again from the menu of your photo.
-  - New BROADCAST button on the Flights page: the announcements for Departure and Arrival, each language on its own card in large text. Administrators can add and edit them.
+  - New BROADCAST button on the Flights page: the announcements for Departure and Arrival, each language on its own card in large text. Administrators can add and edit them, box by box, and create, reorder and delete the categories.
 - 中文：
   - Baggage 页面换了新样式：左边是 Bag Tag Search、No Tag、Departure Rush Bag 三个图标（右滑看名字），提交按钮在表格最下面，不会再被底部栏挡住。
   - 在 Baggage 里存成 Outbound rush 的行李，现在也会出现在 LBS 的 Rush Bag，并发到 Discord。
   - Flights 页面的 240、CBS Form、Miss FLT 合并成一个 FORM 按钮，点进去再选要填的表格。
-  - LBS、Briefing、Schedule、Report、Baggage：顶部菜单栏和下面的内容之间加了间距。
-  - Flights 页面新增 NOTES 按钮：和电脑客户端同一份笔记，左边选分区、右边选页面，可以搜索全部笔记，图片可以放大。管理员可以在手机上添加和编辑分区、页面，给文字加颜色，加照片；改完客户端也会更新。分区可以设成只有管理员能看到。
+  - LBS、Briefing、Schedule、Baggage：顶部菜单栏和下面的内容之间加了间距。
+  - Report：六种报表的图标改到最上面一排，内容用满整个宽度。
+  - Flights 页面新增 NOTES 按钮：和电脑客户端同一份笔记，左边选分区、右边选页面，可以搜索全部笔记，图片可以放大。管理员可以在手机上添加、排序、删除分区，编辑页面，给文字加颜色，加照片；改完客户端也会更新。分区可以设成只有管理员能看到。
   - Read & Sign 改名为 Memo。
   - 新增 What's New：更新后第一次打开 app 会用图片和文字介绍新功能，头像菜单里可以再看一遍。
-  - Flights 页面新增 BROADCAST 按钮：Departure 和 Arrival 的广播词，每种语言一张卡片，字体放大方便照着读。管理员可以添加和编辑。
+  - Flights 页面新增 BROADCAST 按钮：Departure 和 Arrival 的广播词，每种语言一张卡片，字体放大方便照着读。管理员可以一个框一个框地添加和编辑，也可以创建、排序、删除分类。
 
 ### 下一步
 - **App 里的图文 What's New（1.0.2，用户要求）**：`WhatsNew.swift`。每个版本更新后第一次打开时显示一次（在更新提示和通知询问之前），头像菜单的 What's New 可以再看；手机是中文就显示中文，其他语言显示英文。
@@ -60,14 +62,18 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - 所有在批准设备上登录的员工能看，只有 `serverOwners.js` 里的账号能改（服务器返回 `canEdit`）。
   - app 用 `GET /notes-book?view=app` 读（不含图片数据，每页带 `tag`），图片用 `/notes-book/image/:id` 单独读；保存时用 `POST /notes-book {change}` 只发一个改动。别人改过同一页时服务器返回 409，编辑框里的文字会保留。**先部署服务器，再发 app。**
   - Broadcast 是同一个页面的另一本（`NotesBook.broadcast`，`/app-broadcast.html`，服务器 `/notes-broadcast`，数据在 `data/broadcast-book.json`）：分区固定是 Departure 和 Arrival；标题写成 `【BOARDING】名字` 会按前缀分组；正文里单独一行 ➖➖➖ 或 --- 把不同语言分成几张卡片。广播词内容不放进 git。
+  - Broadcast 分类（用户要求可以创建、排序、删除；新建时选分类，只打标题）：分类名还是存在标题前缀 `【BOARDING】` 里，旧版 app 照常能读；分区的 `groups` 只记顺序和空的分类（`addGroup`、`renameGroup`、`deleteGroup`、`orderGroups`）。删除分类不删广播词，它们归到最后的 OTHER。`NotesPage.split` 和服务器的 `splitTitle` 是同一套规则，改的时候两边一起改。
+  - Broadcast 编辑页是一个个框（用户不要用横线分段）：打开时按 ➖➖➖ 或 --- 拆成框，保存时用 ➖➖➖➖➖ 接回去，空的框不保存。
   - 分区可以设成只给管理员看（`private`，分区菜单里的锁）：其他账号读不到它的名字、内容和图片；Desktop 不认识这个设置，它保存时服务器会保留。
+  - 分区排序和删除（用户要求，只有 `serverOwners.js` 的账号）：侧栏最下面的 Edit 或分区菜单打开 `NotesArranger`。`orderSections` 发全部分区 id；`deleteSection` 带 `pages`（确认时看到的页数），对不上就拒绝。删掉的有内容的分区会另存成 `data/notes-book.json.deleted-<时间>.json`，要恢复时手动加回去。
+  - 打开一页时只有最上面一个返回键（回列表；在列表里才回 Flights），不要再放第二个（用户说容易误点）。
   - `NotesMark.rebase` 和 `notesFormat.js` 的 `rebase` 是同一套规则，改的时候两边一起改。
 - **Baggage（1.0.2，用户要求做成和 LBS / Report 一样的侧栏）**：也用 `ChannelLayout`。表单的提交按钮是卡片里的最后一项（`submitButton` / `formAction`）；页面底部留 `tabBar + 20` 的空位，滑到底时不会被底部栏和 Scan 挡住。不要做成悬浮在底部栏上面的按钮（用户说很奇怪）。
   - `POST /test-baggage` 存 Outbound rush 时，服务器会自动建 LBS Rush Bag 案件并发 Discord（`linkOutboundRushBag`，网页、LBS Add Baggage 和旧版 app 也一样）；已有的案件不会被改。行程只有这班航班，目的地不是三个字母时写 PVG。
-- **Briefing、Schedule、Report 的侧栏（2026-12-24 用户要求，和 LBS 一样的 A / B / C，还没在真机上试过）**：共用 `ChannelLayout`（`NativeChannelRail.swift`）：A 左边常驻图标栏（默认）；左半边右滑到 B（分组和名字）；左滑到 C（没有侧栏，顶部是菜单按钮和路径）。会左右滚的部分加 `.channelScrollsSideways()`，从那里开始的滑动不切换菜单。
+- **Briefing、Schedule 的侧栏（2026-12-24 用户要求，和 LBS 一样的 A / B / C，还没在真机上试过）**：共用 `ChannelLayout`（`NativeChannelRail.swift`）：A 左边常驻图标栏（默认）；左半边右滑到 B（分组和名字）；左滑到 C（没有侧栏，顶部是菜单按钮和路径）。会左右滚的部分加 `.channelScrollsSideways()`，从那里开始的滑动不切换菜单。
   - Briefing：Team 在最上面（打开名单时切到 Duty），Flight / Duty / Time（出港是 Gate Lead）、资料弹窗、Default / Express / Clear 都在侧栏；页面上的标签条、资料按钮行、操作按钮行和 Team 条去掉了。打开名单或在 Duty 里输入人名时自动进入 C，做完回到 A。
   - Schedule：Current Schedule / History / Req History / Rules / Employee View / Add/Edit；原来滑出的菜单（`SchedSideMenu`）去掉了。
-  - Report：六种报表在侧栏；点 Search / Download 后自动进入 C。
+  - Report（1.0.2 用户要求改成上面一排）：不用侧栏，六种报表的图标和返回键横排在顶部栏下面（`ChannelRow`），页面用满宽度。
   - LBS 用自己的一套（图标是图片，`NativeLBS.swift`）。
 - **FedEx 账单和 Schedule 日期（2026-12-24 用户要求，还没在真机上试过）**：
   - LBS Shipment：FedEx 不再有 BDO。电脑上展开一条 FedEx 寄送，在「FedEx Invoice」框里填或改 Invoice # 和 Price（美元），已关闭的案件也能改；列表的 Shipment Details 显示 Invoice #，多一列 Price。App 只显示：卡片上方是日期（不带时间、不写寄送方式）和 Invoice #，原来 AHL 的位置是价格（没填显示「—」）。ADC / MBI 卡片上方也只有日期和 BDO。

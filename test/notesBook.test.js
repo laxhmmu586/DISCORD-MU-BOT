@@ -77,12 +77,31 @@ test('the app changes one page or section at a time',async t=>{
  r=await change('lax@mu.com',{...edit,body:'OLD',marks:[]});assert.equal(r.status,409);assert.equal(stored()[0].pages[0].body,'NEW FU [Screenshot 1]');
  assert.equal((await change('lax@mu.com',{type:'addPage',sectionId:'s2',pageId:'p2',title:'LAO',body:'',marks:[]})).status,200);
  assert.equal((await change('lax@mu.com',{type:'deleteSection',sectionId:'s2'})).status,409);
+ // The app says how many pages go too; another number means that it showed an older section.
+ assert.equal((await change('lax@mu.com',{type:'deleteSection',sectionId:'s2',pages:2})).status,409);
+ assert.equal((await change('agent@mu.com',{type:'orderSections',sectionIds:['s2','s1']})).status,403);
+ assert.equal((await change('lax@mu.com',{type:'orderSections',sectionIds:['s2']})).status,200);
+ assert.deepEqual(stored().map(s=>s.id),['s2','s1']);
+ assert.equal((await change('lax@mu.com',{type:'orderSections',sectionIds:['s1','s2']})).status,200);
  const p2=(await call('GET','lax@mu.com',undefined,'?view=app')).data.notebook.sections[1].pages[0];
  assert.equal((await change('lax@mu.com',{type:'deletePage',sectionId:'s2',pageId:'p2',tag:p2.tag})).status,200);
  assert.equal((await change('lax@mu.com',{type:'renameSection',sectionId:'s2',title:''})).status,400);
  assert.equal((await change('lax@mu.com',{type:'deleteSection',sectionId:'s2'})).status,200);
  assert.equal((await change('lax@mu.com',{type:'other'})).status,400);
  assert.deepEqual(stored().map(s=>s.id),['s1']);
+});
+
+test('a section with pages can be deleted when the count is confirmed, and is kept beside the book',async t=>{
+ const {server,file,call}=await serve(mountNotesBook,'/notes-book');t.after(()=>server.close());
+ const change=c=>call('POST','lax@mu.com',{change:c});
+ assert.equal((await change({type:'addSection',sectionId:'s9',title:'Old'})).status,200);
+ assert.equal((await change({type:'addPage',sectionId:'s9',pageId:'p9',title:'Page',body:'Text',marks:[]})).status,200);
+ const r=await change({type:'deleteSection',sectionId:'s9',pages:1});
+ assert.equal(r.status,200);assert.deepEqual(r.data.notebook.sections,[]);
+ const dir=path.dirname(file),kept=fs.readdirSync(dir).filter(n=>n.startsWith(path.basename(file)+'.deleted-'));
+ assert.equal(kept.length,1);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,kept[0]),'utf8'));
+ assert.equal(saved.section.pages[0].body,'Text');assert.equal(saved.deletedBy,'lax@mu.com');
 });
 
 test('Broadcast is its own book with Departure and Arrival, behind the same guard',async t=>{
@@ -94,6 +113,27 @@ test('Broadcast is its own book with Departure and Arrival, behind the same guar
  assert.equal((await call('POST','agent@mu.com',add)).status,403);
  r=await call('POST','lax@mu.com',add);assert.equal(r.status,200);
  assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).notebook.sections[1].pages[0].title,'Carousel');
+});
+
+test('Broadcast categories can be added, renamed, ordered and deleted; their pages stay',async t=>{
+ const {server,call}=await serve(mountBroadcastBook,'/notes-broadcast');t.after(()=>server.close());
+ const change=(user,c)=>call('POST',user,{change:{sectionId:'departure',...c}});
+ const add=(pageId,title)=>change('lax@mu.com',{type:'addPage',pageId,title,body:'Text',marks:[]});
+ await add('b1','【LOUNGE】One');await add('b2','【BOARDING】Two');
+ assert.equal((await change('agent@mu.com',{type:'addGroup',title:'Delay'})).status,403);
+ let r=await change('lax@mu.com',{type:'addGroup',title:' delay '});
+ assert.equal(r.status,200);const now=()=>r.data.notebook.sections[0];
+ assert.deepEqual(now().groups,['LOUNGE','BOARDING','DELAY']);
+ assert.equal((await change('lax@mu.com',{type:'addGroup',title:'Lounge'})).status,400);
+ assert.equal((await change('lax@mu.com',{type:'addGroup',title:'【】'})).status,400);
+ r=await change('lax@mu.com',{type:'orderGroups',groups:['DELAY','BOARDING','LOUNGE']});
+ assert.deepEqual(now().groups,['DELAY','BOARDING','LOUNGE']);
+ r=await change('lax@mu.com',{type:'renameGroup',group:'BOARDING',title:'Gate'});
+ assert.deepEqual(now().groups,['DELAY','GATE','LOUNGE']);assert.equal(now().pages[1].title,'【GATE】Two');
+ r=await change('lax@mu.com',{type:'deleteGroup',group:'LOUNGE'});
+ assert.deepEqual(now().groups,['DELAY','GATE']);assert.deepEqual(now().pages.map(p=>p.title),['One','【GATE】Two']);
+ r=await call('GET','agent@mu.com',undefined,'?view=app');
+ assert.deepEqual(r.data.notebook.sections[0].groups,['DELAY','GATE']);
 });
 
 test('a private section is only for the server owners, and a Desktop save cannot open it',async t=>{
