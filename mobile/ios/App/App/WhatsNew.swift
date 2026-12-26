@@ -12,6 +12,8 @@ final class WhatsNew {
             case screen(String)
             /// The account menu with this row marked, over a screen.
             case menu(row: String, over: String)
+            /// A notification as the iPhone shows it, over a screen.
+            case notification(title: String, body: String, over: String)
         }
         let id: Int
         let picture: Picture
@@ -78,14 +80,17 @@ final class WhatsNew {
              ("One FORM button", "240, CBS Form and Miss FLT are now together. Tap FORM on the Flights page, then choose the form."),
              ("三个表格合并成 FORM", "240、CBS Form 和 Miss FLT 放在一起了。在 Flights 页面点 FORM，再选要填的表格。")),
             (.screen("WhatsNewReport"),
-             ("Report, all in one row", "The six reports are icons at the top now, so the results have the whole width. Tap an icon to change the report, or the arrow to go back to Flights."),
-             ("Report 图标排成一排", "六种报表的图标移到最上面一排，内容用满整个宽度。点图标换报表，点左边的箭头回到 Flights。")),
+             ("Report, all in one row", "The six reports are icons at the top now, so the results have the whole width. Tap an icon to change the report."),
+             ("Report 图标排成一排", "六种报表的图标移到最上面一排，内容用满整个宽度。点图标换报表。")),
             (.screen("WhatsNewNotes"),
              ("Notes", "The same notes as in MUFC Desktop. Choose a section at the left, or search all notes. Administrators can add pages and photos, and reorder or delete sections."),
              ("Notes 笔记", "和电脑客户端是同一份笔记。左边选分区，也可以搜索全部笔记。管理员可以添加页面和照片，也可以排序、删除分区。")),
             (.screen("WhatsNewBroadcast"),
              ("Broadcast", "The announcements for Departure and Arrival, each language on its own card in large text. Administrators edit them box by box and sort them by category."),
              ("Broadcast 广播词", "Departure 和 Arrival 的广播词，每种语言一张卡片，字体放大，方便照着读。管理员可以一个框一个框地编辑，也可以创建、排序、删除分类。")),
+            (.notification(title: "Your position today", body: "Gate Bag / Boxcount · MU586", over: "WhatsNewFlights"),
+             ("Your position at 10 AM", "Every morning at 10:00, today's Gate Bag, Spotter and Jet-Bridge staff of the departure flight get a notification with their position. Notifications must be on."),
+             ("10 点岗位提醒", "每天早上 10 点，出发航班的 Gate Bag、Spotter 和 Jet-Bridge 会收到通知，告诉你今天的岗位。要先打开通知才收得到。")),
             (.menu(row: "Memo", over: "WhatsNewFlights"),
              ("Read & Sign is now Memo", "You find it in the menu of your photo, at the top right. What's New is in the same menu, to read this again."),
              ("Read & Sign 改名为 Memo", "点右上角的头像就能找到。想再看一遍这些介绍，点同一个菜单里的 What's New。"))
@@ -191,6 +196,14 @@ private struct WhatsNewPicture: View {
                             .position(x: proxy.size.width * 0.57, y: proxy.size.height * 0.4)
                     }
                 }
+        case .notification(let title, let body, let screen):
+            phone(screen, dimmed: true)
+                .overlay {
+                    GeometryReader { proxy in
+                        banner(title, body, width: proxy.size.width * 1.16)
+                            .position(x: proxy.size.width / 2, y: proxy.size.height * 0.19)
+                    }
+                }
         }
     }
 
@@ -204,6 +217,30 @@ private struct WhatsNewPicture: View {
             .overlay(shape.strokeBorder(Color.white.opacity(0.28), lineWidth: 1.5))
             .shadow(color: .black.opacity(0.4), radius: 14, y: 6)
             .accessibilityHidden(true)
+    }
+
+    /// Wider than the phone, so that its text is easy to read.
+    private func banner(_ title: String, _ body: String, width: CGFloat) -> some View {
+        HStack(spacing: width * 0.04) {
+            Image(systemName: "bell.badge.fill")
+                .font(.system(size: width * 0.075, weight: .semibold))
+                .foregroundColor(.white)
+                .frame(width: width * 0.15, height: width * 0.15)
+                .background(RoundedRectangle(cornerRadius: width * 0.035, style: .continuous).fill(Color.css(0x1763c6)))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: width * 0.062, weight: .bold))
+                Text(body).font(.system(size: width * 0.055))
+            }
+            .foregroundColor(.css(0x172645))
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            Spacer(minLength: 0)
+        }
+        .padding(width * 0.04)
+        .frame(width: width)
+        .background(RoundedRectangle(cornerRadius: width * 0.075, style: .continuous).fill(Color.css(0xeef4fa)))
+        .shadow(color: .black.opacity(0.45), radius: 12, y: 6)
+        .accessibilityHidden(true)
     }
 
     private func menu(marked: String, width: CGFloat) -> some View {

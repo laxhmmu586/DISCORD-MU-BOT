@@ -1199,7 +1199,7 @@ struct NativeReportView: View {
                 }
                 VStack(spacing: 0) {
                     header
-                    ChannelRow(channels: channels, theme: .dark) { nav.load(path: "/flights.html") }
+                    ChannelRow(channels: channels, theme: .dark)
                     ScrollView { shell(width: proxy.size.width) }
                 }
                 if menuOpen { accountMenu }
