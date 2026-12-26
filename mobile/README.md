@@ -35,20 +35,20 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 
 #### 下一版（1.0.2）
 - English:
-  - Baggage has a new layout: Bag Tag Search, No Tag and Departure Rush Bag are icons at the left (swipe right to see their names), and the Submit button at the end of each form is no longer hidden behind the tab bar.
+  - Baggage is now only for adding bags: choose Inbound, Outbound, No Tag or Rush Bag in the row at the top and fill in the form. If the bag is already there, the app opens its case in LBS. Search, updates and exchanges are in LBS. The Submit button is no longer hidden behind the tab bar.
   - Bags saved in Baggage as Outbound rush now also appear in LBS Rush Bag and are sent to Discord.
   - 240, CBS Form and Miss FLT are now together under FORM on the Flights page: tap FORM, then choose the form.
-  - LBS, Briefing, Schedule and Baggage: there is now a space between the menu bar at the top and the page below it.
+  - LBS, Briefing and Schedule: there is now a space between the menu bar at the top and the page below it.
   - Report: the reports are now a row of icons at the top, so the page has the whole width.
   - New NOTES button on the Flights page: the shared notes of MUFC Desktop, by section and page, with search over all notes and pictures you can enlarge. Administrators can add, reorder and delete sections, edit pages, colour text and add photos; changes also appear in MUFC Desktop. A section can be shown to administrators only.
   - Read & Sign is now called Memo.
   - What's New: after an update the app shows once, with pictures, what the version added. Open it again from the menu of your photo.
   - New BROADCAST button on the Flights page: the announcements for Departure and Arrival, each language on its own card in large text. Administrators can add and edit them, box by box, and create, reorder and delete the categories.
 - 中文：
-  - Baggage 页面换了新样式：左边是 Bag Tag Search、No Tag、Departure Rush Bag 三个图标（右滑看名字），提交按钮在表格最下面，不会再被底部栏挡住。
+  - Baggage 现在只做添加：在最上面一排选 Inbound、Outbound、No Tag 或 Rush Bag，直接填表格。填的时候如果这件行李已经有了，会自动打开它在 LBS 里的案件。查询、更新和换行李都在 LBS 里做。提交按钮不会再被底部栏挡住。
   - 在 Baggage 里存成 Outbound rush 的行李，现在也会出现在 LBS 的 Rush Bag，并发到 Discord。
   - Flights 页面的 240、CBS Form、Miss FLT 合并成一个 FORM 按钮，点进去再选要填的表格。
-  - LBS、Briefing、Schedule、Baggage：顶部菜单栏和下面的内容之间加了间距。
+  - LBS、Briefing、Schedule：顶部菜单栏和下面的内容之间加了间距。
   - Report：六种报表的图标改到最上面一排，内容用满整个宽度。
   - Flights 页面新增 NOTES 按钮：和电脑客户端同一份笔记，左边选分区、右边选页面，可以搜索全部笔记，图片可以放大。管理员可以在手机上添加、排序、删除分区，编辑页面，给文字加颜色，加照片；改完客户端也会更新。分区可以设成只有管理员能看到。
   - Read & Sign 改名为 Memo。
@@ -68,7 +68,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - 分区排序和删除（用户要求，只有 `serverOwners.js` 的账号）：侧栏最下面的 Edit 或分区菜单打开 `NotesArranger`。`orderSections` 发全部分区 id；`deleteSection` 带 `pages`（确认时看到的页数），对不上就拒绝。删掉的有内容的分区会另存成 `data/notes-book.json.deleted-<时间>.json`，要恢复时手动加回去。
   - 打开一页时只有最上面一个返回键（回列表；在列表里才回 Flights），不要再放第二个（用户说容易误点）。
   - `NotesMark.rebase` 和 `notesFormat.js` 的 `rebase` 是同一套规则，改的时候两边一起改。
-- **Baggage（1.0.2，用户要求做成和 LBS / Report 一样的侧栏）**：也用 `ChannelLayout`。表单的提交按钮是卡片里的最后一项（`submitButton` / `formAction`）；页面底部留 `tabBar + 20` 的空位，滑到底时不会被底部栏和 Scan 挡住。不要做成悬浮在底部栏上面的按钮（用户说很奇怪）。
+- **Baggage（1.0.2，用户要求只做添加）**：最上面一排 `ChannelRow` 是 Inbound、Outbound、No Tag、Departure Rush Bag，一打开就是 Inbound 的表格。没有查询页、行李记录页、Update 和 Exchange，这些都在 LBS 里，不要加回来（用户说多余）。标签号填满 8 位就查 `GET /test-baggage/:tag`，提交前再查一次；已经有的不存，直接打开 `/cbs.html?bag=标签`，由 `LBSModel.openBag` 找到案件（先开着的，再 Rush Bag，再已关闭的）。Outbound 一次填几件时，其他标签留到下次打开 Baggage。Departure Rush Bag 不跳转，因为这种行李通常已经有了，由服务器更新案件。提交按钮是卡片里的最后一项（`submitButton`）；页面底部留 `tabBar + 20` 的空位，不要做成悬浮在底部栏上面的按钮（用户说很奇怪）。
   - `POST /test-baggage` 存 Outbound rush 时，服务器会自动建 LBS Rush Bag 案件并发 Discord（`linkOutboundRushBag`，网页、LBS Add Baggage 和旧版 app 也一样）；已有的案件不会被改。行程只有这班航班，目的地不是三个字母时写 PVG。
 - **Briefing、Schedule 的侧栏（2026-12-24 用户要求，和 LBS 一样的 A / B / C，还没在真机上试过）**：共用 `ChannelLayout`（`NativeChannelRail.swift`）：A 左边常驻图标栏（默认）；左半边右滑到 B（分组和名字）；左滑到 C（没有侧栏，顶部是菜单按钮和路径）。会左右滚的部分加 `.channelScrollsSideways()`，从那里开始的滑动不切换菜单。
   - Briefing：Team 在最上面（打开名单时切到 Duty），Flight / Duty / Time（出港是 Gate Lead）、资料弹窗、Default / Express / Clear 都在侧栏；页面上的标签条、资料按钮行、操作按钮行和 Team 条去掉了。打开名单或在 Duty 里输入人名时自动进入 C，做完回到 A。
