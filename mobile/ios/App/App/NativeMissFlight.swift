@@ -785,7 +785,7 @@ private struct MissFlightSpinner: View {
 }
 
 /// "Take Photo" of the file input's menu.
-private struct MissFlightCameraPicker: UIViewControllerRepresentable {
+struct MissFlightCameraPicker: UIViewControllerRepresentable {
     let onImage: (UIImage) -> Void
     let onDone: () -> Void
 

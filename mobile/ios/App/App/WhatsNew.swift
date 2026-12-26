@@ -69,6 +69,14 @@ final class WhatsNew {
     private typealias Words = (title: String, text: String)
 
     private static let releases: [String: [(picture: Item.Picture, en: Words, zh: Words)]] = [
+        "1.0.3": [
+            (.screen("WhatsNewCasePhotos"),
+             ("LBS: photos in a case", "Open a case and tap the photo button at the top right of Records. Take a photo, or choose some from your library. Tap a photo to enlarge or delete it."),
+             ("LBS 案件可以加照片", "打开案件，点 Records 右上角的照片按钮，拍照或从相册选。点照片可以放大或删除。")),
+            (.screen("WhatsNewCaseProgress"),
+             ("LBS: progress at the left", "The coloured dots at the left of an open case are its steps. Tap them to see the whole Case Progress, and × to close it."),
+             ("LBS 进度条在左侧", "打开案件后，左侧的彩色圆点就是进度。点一下展开完整的 Case Progress，点 × 收起。")),
+        ],
         "1.0.2": [
             (.screen("WhatsNewBaggage"),
              ("Baggage: straight to adding", "Choose Inbound, Outbound, No Tag or Rush Bag at the top and fill in the form. If the bag is already there, the app opens its case in LBS."),

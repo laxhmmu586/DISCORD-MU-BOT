@@ -25,3 +25,6 @@ data/EP.DB-shm
 # Approved desktop device registry is managed on the API host.
 data/desktop-devices.json
 data/large-attachments/
+
+# Photos added to LBS cases.
+data/cbs-photos/

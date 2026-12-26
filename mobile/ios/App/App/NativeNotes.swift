@@ -1180,7 +1180,7 @@ private struct NotesPhotoView: View {
     }
 }
 
-private struct NotesZoom: UIViewRepresentable {
+struct NotesZoom: UIViewRepresentable {
     let image: UIImage
 
     final class ZoomView: UIScrollView, UIScrollViewDelegate {
