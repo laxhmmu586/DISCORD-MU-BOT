@@ -3,7 +3,7 @@
 // the 3.0.0 hotfix changes, for publish.cjs (hotfix.root = OUTPUT/web). Keep every earlier
 // edit here: a hotfix is always applied to the bundled 3.0.0 web, not to the previous hotfix.
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
-const ID = '3.0.0-16-sapphire-login';
+const ID = '3.0.0-17-sapphire-flight';
 const SOURCE = path.join(__dirname, 'hotfix');
 // WCH: a permanent fourth card above the rail (placed by a1-glass-header.css). It counts like the
 // iOS app's WCH tile: passengers with a boarding number and WCHR, WCHS or WCHC in their record.
@@ -96,7 +96,9 @@ const LBS_AVATAR = `    async function showSidebarAvatar(email) {
     async function loadActivityAvatars() {`;
 const EDITS = {
   // No "Arrival Time Record" / "Gate Lead Control Sheet" buttons on the flight card.
-  'flights.html': [['<script defer src="/flight-briefing.js"></script>', '']],
+  'flights.html': [['<script defer src="/flight-briefing.js"></script>', ''],
+    // Select Your Flight: the sapphire glass flight card (a1-sapphire-flight.css), after desktop-a1.css.
+    ['<body class="is-loading airport-scene">', '<body class="is-loading airport-scene"><link rel="stylesheet" href="/a1-sapphire-flight.css">']],
   // STANDBY LIST: wide Name, wider Ticket number, narrow Class and Time (screen and print).
   'flight-forms.css': [[
     '.flight-form-sheet[data-template="2"] tbody tr { height: 13mm; }',
@@ -133,7 +135,7 @@ const EDITS = {
     ["<td>${escapeHtml(row.airline)}</td><td>${escapeHtml(row.sourceAttachment || '-')}</td><td>${escapeHtml(status)}</td>", '<td>${escapeHtml(status)}</td>']],
 };
 // New files. Clients refuse a hotfix with a file named desktop-*, flight-session.js or assets/firebase/*.
-const ADD = ['a1-glass-header.css', 'a1-glass-header.svg', 'a1-app-icons.js', 'a1-sapphire-login.css', 'a1-sapphire-login.svg'];
+const ADD = ['a1-glass-header.css', 'a1-glass-header.svg', 'a1-app-icons.js', 'a1-sapphire-login.css', 'a1-sapphire-login.svg', 'a1-sapphire-flight.css'];
 // Bundled 3.0.0 files replaced whole. desktop-a1.css (not changeable by a hotfix) shows this picture on
 // the login, Select Your Flight and Flight Control pages: the blue clouds instead of the lake.
 const REPLACE = ['assets/a1/lake-background.webp'];
