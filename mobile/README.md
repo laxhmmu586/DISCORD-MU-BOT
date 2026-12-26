@@ -75,7 +75,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - **Briefing、Schedule 的侧栏（2026-12-24 用户要求，和 LBS 一样的 A / B / C，还没在真机上试过）**：共用 `ChannelLayout`（`NativeChannelRail.swift`）：A 左边常驻图标栏（默认）；左半边右滑到 B（分组和名字）；左滑到 C（没有侧栏，顶部是菜单按钮和路径）。会左右滚的部分加 `.channelScrollsSideways()`，从那里开始的滑动不切换菜单。
   - Briefing：Team 在最上面（打开名单时切到 Duty），Flight / Duty / Time（出港是 Gate Lead）、资料弹窗、Default / Express / Clear 都在侧栏；页面上的标签条、资料按钮行、操作按钮行和 Team 条去掉了。打开名单或在 Duty 里输入人名时自动进入 C，做完回到 A。
   - Schedule：Current Schedule / History / Req History / Rules / Employee View / Add/Edit；原来滑出的菜单（`SchedSideMenu`）去掉了。
-  - Report（1.0.2 用户要求改成上面一排）：不用侧栏，六种报表的图标和返回键横排在顶部栏下面（`ChannelRow`），页面用满宽度。标题下面不放说明文字（用户划掉了）。
+  - Report（1.0.2 用户要求改成上面一排）：不用侧栏，六种报表的图标横排在顶部栏下面（`ChannelRow`），没有返回箭头（用户去掉了；点 MUFC 或底部栏回 Flights），页面用满宽度。标题下面不放说明文字（用户划掉了）。
   - LBS 用自己的一套（图标是图片，`NativeLBS.swift`）。
 - **FedEx 账单和 Schedule 日期（2026-12-24 用户要求，还没在真机上试过）**：
   - LBS Shipment：FedEx 不再有 BDO。电脑上展开一条 FedEx 寄送，在「FedEx Invoice」框里填或改 Invoice # 和 Price（美元），已关闭的案件也能改；列表的 Shipment Details 显示 Invoice #，多一列 Price。App 只显示：卡片上方是日期（不带时间、不写寄送方式）和 Invoice #，原来 AHL 的位置是价格（没填显示「—」）。ADC / MBI 卡片上方也只有日期和 BDO。

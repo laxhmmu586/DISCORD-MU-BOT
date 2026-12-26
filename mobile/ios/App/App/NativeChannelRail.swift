@@ -163,23 +163,16 @@ private struct ChannelIcon: View {
     }
 }
 
-/// The menu as one row under the header, with the way back at its left; the page has the whole width.
+/// The menu as one row under the header; the page has the whole width. No back arrow: MUFC in the
+/// header and the tab bar open Flights.
 struct ChannelRow: View {
     let channels: [Channel]
     let theme: ChannelTheme
-    let back: () -> Void
     @Namespace private var drops
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 0) {
-            Button(action: back) {
-                Image(systemName: "chevron.left").font(.system(size: 18, weight: .semibold)).foregroundColor(theme.accent)
-                    .frame(width: 40, height: 70)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Back to Flights")
             ForEach(channels) { channel in
                 Button(action: channel.action) {
                     VStack(spacing: 1) {
@@ -200,8 +193,7 @@ struct ChannelRow: View {
             }
         }
         .animation(reduceMotion ? nil : WaterDrop.glide, value: channels.first { $0.selected }?.id)
-        .padding(.leading, 4)
-        .padding(.trailing, 8)
+        .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .overlay(Rectangle().fill(theme.edge).frame(height: 1), alignment: .bottom)
     }

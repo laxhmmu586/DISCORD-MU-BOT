@@ -611,7 +611,7 @@ struct NativeBaggageView: View {
         ZStack(alignment: .top) {
             VStack(spacing: 0) {
                 header
-                ChannelRow(channels: channels, theme: .dark) { nav.load(path: "/flights.html") }
+                ChannelRow(channels: channels, theme: .dark)
                 page
             }
             if menuOpen { accountMenu }
