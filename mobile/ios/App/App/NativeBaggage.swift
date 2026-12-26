@@ -238,6 +238,14 @@ private final class BaggageModel: ObservableObject {
     func start() {
         guard !started else { return }
         started = true
+        let shot = ProcessInfo.processInfo.environment["MUFC_SHOT"] ?? ""
+        if shot.hasPrefix("rush") { open(.rush) }
+        if shot.hasPrefix("notag") { open(.noTag) }
+        if shot.hasPrefix("inbound") { entry.bagTags = ["DL123456"]; checking = "DL123456" }
+        if shot.hasPrefix("outbound") { open(.outbound); entry.bagTags = ["DL123456"] }
+        if shot.hasPrefix("outrush") { open(.outbound); setOutboundStatus("Outbound rush"); entry.location = "Office"; entry.bagTags = ["DL123456"]; entry.rushTagNumber = "MU654321"; entry.rushToWhere = "PVG"; entry.akeNumber = "AKE12345MU" }
+        if shot.hasPrefix("saved") { open(.outbound); saved = Saved(title: "DL123456", text: "Saved 1 bag to LBS. Added to LBS Rush Bag. Discord notification sent.", tag: "DL123456") }
+        if !shot.isEmpty { return }
         if let kept = Self.kept {
             Self.kept = nil
             section = kept.section
@@ -661,6 +669,7 @@ struct NativeBaggageView: View {
             .padding(.bottom, Self.tabBar + 20)
         }
         .scrollDismissesKeyboard(.interactively)
+        .shotBottom()
     }
 
     // MARK: The form's button, the last thing in its card

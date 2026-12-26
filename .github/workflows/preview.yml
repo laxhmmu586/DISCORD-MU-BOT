@@ -1,0 +1,42 @@
+name: preview
+on:
+  push:
+    branches: [claude/baggage-preview]
+permissions:
+  contents: write
+jobs:
+  shots:
+    runs-on: xcode-27
+    timeout-minutes: 50
+    defaults: {run: {working-directory: mobile}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - run: sudo xcode-select -s /Applications/Xcode_27.2.app
+      - run: |
+          mkdir -p www/private
+          cp ../public/public/report.html ../public/public/report.js www/private/
+          cp pages/cbs.html www/private/cbs.html
+          npm ci && npx cap sync ios
+      - run: |
+          B() { xcodebuild build -project ios/App/App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO MARKETING_VERSION=1.0.2 > x.log && r=0 || r=1; grep -E "error:|BUILD" x.log | head -20; return $r; }
+          APP="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app"
+          B; mkdir -p shots
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,re,sys;d=json.load(sys.stdin)['devices'];l=[x for k in sorted(d) for x in d[k] if re.fullmatch(r'iPhone \d+( Pro)?',x['name'])];print(l[-1]['name'],file=sys.stderr);print(l[-1]['udid'])")
+          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" -b
+          xcrun simctl status_bar "$ID" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4
+          xcrun simctl install "$ID" "$APP"
+          for s in inbound inbound outrush report; do
+            SIMCTL_CHILD_MUFC_SHOT=$s xcrun simctl launch --terminate-running-process "$ID" net.mufcapp.app
+            sleep 20; xcrun simctl io "$ID" screenshot shots/$s.png
+          done
+          for l in zh-Hans en; do
+            SIMCTL_CHILD_MUFC_SHOT=whats SIMCTL_CHILD_MUFC_PAGE=6 xcrun simctl launch --terminate-running-process "$ID" net.mufcapp.app -AppleLanguages "($l)"
+            sleep 15; xcrun simctl io "$ID" screenshot shots/$l-6.png
+          done
+      - if: always()
+        run: |
+          cd shots; for f in *.png; do sips -Z 1696 -s format jpeg "$f" --out "${f%.png}.jpg" >/dev/null; done; rm *.png
+          git init -q; git checkout -q -b s; git add .; git -c user.name=preview -c user.email=preview@users.noreply.github.com commit -qm shots
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" s:refs/heads/claude/baggage-preview-shots

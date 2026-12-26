@@ -1886,6 +1886,13 @@ private final class LBSModel: ObservableObject {
         }
     }
 
+    func sample() {
+        let row: LBSRow = ["rowNumber": "9", "bagTag": "DL123456", "flight": "MU583", "flightDate": "2026-12-25", "bagType": "Passenger bag", "status": "Bag location update", "location": "Office", "createdAt": "2026-12-25T19:56:02.140Z", "createdBy": "Test"]
+        group = .onHand; unresolvedRows = [row]; unresolvedLoaded = true; unresolvedLoad = .ready
+        search = "DL123456"; notice = "DL123456 is already in LBS."
+        if let item = onHandCases(.onHand).first { expanded.insert(item.key) }
+    }
+
     /// The same rules as onHandCases: these rows are under Closed Case …
     private static func archived(_ row: LBSRow) -> Bool {
         lbsHas(row["resolvedAt"]) && archivedResolutions.contains(lbsText(row["resolution"]).lowercased())
@@ -2411,6 +2418,7 @@ struct NativeLBSView: View {
         .environment(\.colorScheme, .light)
         .onAppear {
             model.onSignedOut = { nav.nativeSignedOutLocally() }
+            if ProcessInfo.processInfo.environment["MUFC_SHOT"] == "lbs" { model.sample(); return }
             model.start()
             // Flight Control's MISSING BAG tile opens the report (cbs.html?section=missing).
             if nav.nativeQuery["section"] == "missing" { model.openTool(.missing) }

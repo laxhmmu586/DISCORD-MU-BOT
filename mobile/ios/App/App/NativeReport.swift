@@ -1200,7 +1200,7 @@ struct NativeReportView: View {
                 VStack(spacing: 0) {
                     header
                     ChannelRow(channels: channels, theme: .dark)
-                    ScrollView { shell(width: proxy.size.width) }
+                    ScrollView { VStack(spacing: 0) { shell(width: proxy.size.width).frame(minHeight: 900, alignment: .top); Color.red.frame(height: 10) } }.shotBottom()
                 }
                 if menuOpen { accountMenu }
                 if calendar != nil { calendarSheet }
@@ -1997,5 +1997,11 @@ private struct UnevenTopRoundedRectangle: Shape {
         path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
         path.closeSubpath()
         return path
+    }
+}
+
+extension View {
+    @ViewBuilder func shotBottom() -> some View {
+        if #available(iOS 17.0, *), (ProcessInfo.processInfo.environment["MUFC_SHOT"] ?? "").hasSuffix("bottom") { defaultScrollAnchor(.bottom) } else { self }
     }
 }

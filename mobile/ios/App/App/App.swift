@@ -13,6 +13,13 @@ struct CapacitorApp: App {
 
     var body: some Scene {
         WindowGroup {
+            if let shot = ProcessInfo.processInfo.environment["MUFC_SHOT"] {
+                ZStack(alignment: .bottom) {
+                    if shot.hasPrefix("report") { NativeReportView(nav: nav) } else if shot.hasPrefix("notes") { NativeNotesView(nav: nav) } else if shot.hasPrefix("cast") { NativeNotesView(nav: nav, book: .broadcast) } else if shot == "lbs" { NativeLBSView(nav: nav) } else if shot == "memo" { NativeReadSignView(nav: nav) } else if shot == "flights" { NativeFlightsView(nav: nav) } else if shot == "whats" { NativeFlightsView(nav: nav).task { try? await Task.sleep(nanoseconds: 1_000_000_000); WhatsNew.shared.show() } } else if shot == "forms" { NativeFormsView(nav: nav) } else { NativeBaggageView(nav: nav) }
+                    MUFCTabBar(nav: nav).padding(.horizontal, 12).padding(.bottom, 6)
+                }
+                .preferredColorScheme(.dark)
+            } else {
             ZStack {
                 ZStack(alignment: .bottom) {
                     CapacitorView()
@@ -64,6 +71,7 @@ struct CapacitorApp: App {
                     AppUpdate.shared.check()
                     NativePushCenter.shared.sync()
                 }
+            }
             }
         }
     }
