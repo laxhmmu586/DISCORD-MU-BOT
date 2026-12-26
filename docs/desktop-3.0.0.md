@@ -56,8 +56,9 @@ Every hotfix is applied to the bundled 3.0.0 web files, so `scripts/desktop-3.0.
 | 17 | `3.0.0-16-sapphire-login` | 2026-12-26 | 2027-03-29 | 2026-12-26, 06:27 UTC | Login: the supplied MUFC-Sapphire-Login-Panel (navy glass, light-blue rim) replaces the teal card; logo waves, fields and the Login button turn blue (`a1-sapphire-login.css`, `a1-sapphire-login.svg`, linked in `login.html`). Includes sequence 16. |
 | 18 | `3.0.0-17-sapphire-flight` | 2026-12-26 | 2027-03-29 | 2026-12-26, 06:30 UTC | Select Your Flight: the flight card uses the sapphire glass panel of the login and a blue Enter Dashboard button (`a1-sapphire-flight.css`, linked in `flights.html`). Includes sequence 17. |
 | 19 | `3.0.0-18-sapphire-buttons` | 2026-12-26 | 2027-03-29 | 2026-12-26, 06:32 UTC | Login and Enter Dashboard buttons in sapphire glass: deep sapphire body, glossy upper half, light-blue rim and soft glow (`a1-sapphire-button.css`, linked in `login.html` and `flights.html`). Includes sequence 18. |
+| 20 | `3.0.0-19-settings-icon` | 2026-12-26 | 2027-03-29 | 2026-12-26, 06:37 UTC | Settings button is a three-slider icon on a small sapphire glass button on every page (`a1-settings-icon.css`, linked at the end of each page but `cbs.html` and `reports.html`); the LBS sidebar keeps its label with the same icon. Includes sequence 19. |
 
-Sequence 1 was only signed locally as a test and never uploaded; the next one is 20. New files are in `scripts/desktop-3.0.0/hotfix/`. Clients refuse a hotfix that contains a file named `desktop-*`, `flight-session.js` or `assets/firebase/*`, so `desktop-a1.css` cannot be changed by one: style changes go in a new file that the page loads.
+Sequence 1 was only signed locally as a test and never uploaded; the next one is 21. New files are in `scripts/desktop-3.0.0/hotfix/`. Clients refuse a hotfix that contains a file named `desktop-*`, `flight-session.js` or `assets/firebase/*`, so `desktop-a1.css` cannot be changed by one: style changes go in a new file that the page loads.
 
 Next hotfix: extract the installed 3.0.0 `resources/app.asar`, add the edit to `hotfix.cjs` and give it a new `ID`, then
 
