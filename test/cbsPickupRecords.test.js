@@ -142,7 +142,7 @@ test('Drive lookup imports only the matching arrival PNR/TKT from mixed-flight l
   const parser = require('../cbsRecordParser');
   const log = ['PR: MU586/12OCT26*LAX\nBAGTAG/MU000001\nI/TEST', 'PR: MU583/11OCT26*PVG\nBAGTAG/MU000001\nI/TEST', 'PR: MU583/12OCT26*PVG\nBAGTAG/MU000001\nI/TEST\n2026 October 12, Monday, 09:00:00\n>ETKD\nTKT EXAMPLE'].join('\n');
   const context = vm.createContext({
-    ...parser, console:{ warn() {} }, CBS_RECORD_TODAY_FOLDER_ID:'today',
+    ...parser, console:{ warn() {} }, CBS_RECORD_TODAY_FOLDER_ID:'today', CBS_RECORD_LIVE_FOLDER_ID:'live',
     cbsRecordDateKeys:() => ['12OCT26'], findCbsRecordDateFolders:async () => [],
     cbsRecordMisses:new Map(), listCbsRecordFiles:async () => [{ id:'log', name:'mixed.txt' }, { id:'filename-only', name:'000001.txt' }],
     readCbsRecordFileOnce:async (file) => file.id === 'log' ? log : 'PR: MU586/12OCT26*LAX\nBAGTAG/MU999999'
@@ -158,7 +158,7 @@ test('Drive arrival lookup accepts the supplied pr1pd date/station suffix', asyn
   const driveSource = fs.readFileSync(path.join(__dirname, '../googleDrive.js'), 'utf8');
   const parser = require('../cbsRecordParser');
   const context = vm.createContext({
-    ...parser, console:{ warn() {} }, CBS_RECORD_TODAY_FOLDER_ID:'today',
+    ...parser, console:{ warn() {} }, CBS_RECORD_TODAY_FOLDER_ID:'today', CBS_RECORD_LIVE_FOLDER_ID:'live',
     cbsRecordDateKeys:() => ['12OCT26'], findCbsRecordDateFolders:async () => [],
     cbsRecordMisses:new Map(), listCbsRecordFiles:async () => [{ id:'log', name:'arrival.txt' }],
     readCbsRecordFileOnce:async () => '2026 October 12, Monday, 15:19:19\n>pr1pd\n PR: MU583/12OCT26IPVG,1PD          PNR RL  SAMPLE\n     BAGTAG/3781820272/LAX /3781111492/LAX\n      I/MU5326/12OCT\n     RES AUTO 11OCT1310 +'
@@ -186,18 +186,18 @@ test('lookups share the archive listing, and a miss is read again only when file
         const id = q.match(/^'([^']+)'/)[1];
         lists.push(id);
         if (id === 'day12') return { data:{ files:[log] } };
-        if (id === 'today' || id === 'day11') return { data:{ files:[] } };
+        if (id === 'today' || id === 'live' || id === 'day11') return { data:{ files:[] } };
         return { data:{ files:[{ id:'day11', name:'MU586 11OCT26', mimeType:folder }, { id:'day12', name:'MU586 12OCT26', mimeType:folder }] } };
       },
       get:async ({ fileId }) => { reads.push(fileId); return { data:text }; }
     } }
   });
   const start = driveSource.indexOf('const CBS_RECORD_ARCHIVE_FOLDER_ID');
-  vm.runInContext(driveSource.slice(start, driveSource.indexOf('const cbsStorage', start)).replace(/'1cKM[^']+'/, "'today'"), context);
+  vm.runInContext(driveSource.slice(start, driveSource.indexOf('const cbsStorage', start)).replace(/'1cKM[^']+'/, "'today'").replace(/'1Shm[^']+'/, "'live'"), context);
   const find = (tag) => context.findCbsPnrRecordsByBagTag(tag, '2026-10-12', ['MU583']);
   assert.equal((await find('000001')).records.length, 0);
   assert.equal((await find('000002')).records.length, 0);
-  assert.equal(lists.length, 3);
+  assert.equal(lists.length, 4);
   assert.ok(!lists.includes('day11'));
   assert.deepEqual(reads, ['log']);
   // Nothing new in the folder: listed again, not read again.
@@ -210,4 +210,18 @@ test('lookups share the archive listing, and a miss is read again only when file
   text = 'PR: MU583/12OCT26SPVG,1PD\nBAGTAG/MU000001';
   assert.equal((await find('000001')).records.length, 1);
   assert.deepEqual(reads, ['log', 'log']);
+});
+
+test('a same-day case is found in the live Eterm log before the archive is filed', async () => {
+  const driveSource = fs.readFileSync(path.join(__dirname, '../googleDrive.js'), 'utf8');
+  const context = vm.createContext({
+    ...require('../cbsRecordParser'), console:{ warn() {} }, CBS_RECORD_TODAY_FOLDER_ID:'today', CBS_RECORD_LIVE_FOLDER_ID:'live',
+    cbsRecordDateKeys:() => ['12OCT26'], findCbsRecordDateFolders:async () => [],
+    cbsRecordMisses:new Map(), listCbsRecordFiles:async (id) => id === 'live' ? [{ id:'log', name:'Lake.log' }] : [],
+    readCbsRecordFileOnce:async () => '2026 October 12, Monday, 11:50:02\n>pr1\n PR: MU583/12OCT26TPVG,1\n BAGTAG/MU000001'
+  });
+  vm.runInContext(functionSource(driveSource, 'findCbsPnrRecordsByBagTag'), context);
+  const result = await context.findCbsPnrRecordsByBagTag('000001', '2026-10-12', ['MU583']);
+  assert.equal(result.records.length, 1);
+  assert.equal(result.records[0].source, 'Eterm log');
 });

@@ -47,6 +47,8 @@ const drive =
 // CBS PNR / Ticket records: read from the record folders in Google Drive (restored 2026-12-21).
 const CBS_RECORD_ARCHIVE_FOLDER_ID = process.env.CBS_RECORD_ARCHIVE_FOLDER_ID || '1QbP-_qSoyIfv_H6NG8fSTxpTK8vfYSvR';
 const CBS_RECORD_TODAY_FOLDER_ID = process.env.CBS_RECORD_TODAY_FOLDER_ID || '1cKMKdeW4BbBY47_hMAW_N_lxnCt0Pulo';
+// Eterm logs of the current day. They are filed in the archive only at the end of the day.
+const CBS_RECORD_LIVE_FOLDER_ID = process.env.ETERM_LOG_FOLDER_ID || '1ShmxrxPLFd27Wf4JTuuZ1fdaU2zEcNV2';
 const GOOGLE_FOLDER_MIME_TYPE = 'application/vnd.google-apps.folder';
 
 function cbsRecordDateKeys(value) {
@@ -138,7 +140,7 @@ async function readCbsRecordFileOnce(file) {
 
 /** Files of one record folder. Folders of past flights no longer change, so they are kept longer. */
 function listCbsRecordFiles(folderId, flightDate) {
-  const past = folderId !== CBS_RECORD_TODAY_FOLDER_ID && Date.now() - Date.parse(`${flightDate}T00:00:00Z`) > 4 * 24 * 60 * 60 * 1000;
+  const past = ![CBS_RECORD_TODAY_FOLDER_ID, CBS_RECORD_LIVE_FOLDER_ID].includes(folderId) && Date.now() - Date.parse(`${flightDate}T00:00:00Z`) > 4 * 24 * 60 * 60 * 1000;
   return cachedCbsRecordListing(`files:${folderId}`, past ? 6 * 60 * 60 * 1000 : 60 * 1000, () => listDriveDescendantFiles(folderId));
 }
 
@@ -188,7 +190,7 @@ async function findCbsPnrRecordsByBagTag(bagTag, flightDate, flightNumbers = [])
   if (!dateKeys.length) throw new Error('DATE must use YYYY-MM-DD format');
 
   const matchingFolders = await findCbsRecordDateFolders(dateKeys);
-  const sources = [{ id:CBS_RECORD_TODAY_FOLDER_ID, label:'Today' }, ...matchingFolders.map((folder) => ({ id:folder.id, label:folder.name }))];
+  const sources = [{ id:CBS_RECORD_TODAY_FOLDER_ID, label:'Today' }, { id:CBS_RECORD_LIVE_FOLDER_ID, label:'Eterm log' }, ...matchingFolders.map((folder) => ({ id:folder.id, label:folder.name }))];
   const uniqueSources = [...new Map(sources.map((source) => [source.id, source])).values()];
   // Record exports are sometimes placed inside an extra batch/date folder.
   // Walk descendants instead of assuming every file is an immediate child.
