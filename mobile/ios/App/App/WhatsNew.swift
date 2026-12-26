@@ -69,8 +69,8 @@ final class WhatsNew {
     private static let releases: [String: [(picture: Item.Picture, en: Words, zh: Words)]] = [
         "1.0.2": [
             (.screen("WhatsNewBaggage"),
-             ("Baggage, redesigned", "Bag Tag Search, No Tag and Departure Rush Bag are icons at the left. Swipe right to see their names. The Submit button always stays above the tab bar."),
-             ("Baggage 新样式", "左边三个图标是 Bag Tag Search、No Tag 和 Departure Rush Bag，右滑可以看名字。提交按钮一直在底部栏上面，不会再被挡住。")),
+             ("Baggage, redesigned", "Bag Tag Search, No Tag and Departure Rush Bag are icons at the left. Swipe right to see their names. The Submit button is at the end of each form, clear of the tab bar."),
+             ("Baggage 新样式", "左边三个图标是 Bag Tag Search、No Tag 和 Departure Rush Bag，右滑可以看名字。提交按钮在表格最下面，不会再被底部栏挡住。")),
             (.screen("WhatsNewRush"),
              ("Outbound rush goes to LBS", "A bag saved in Baggage as Outbound rush now also appears in LBS Rush Bag and is sent to Discord. No need to enter it twice."),
              ("Outbound rush 自动进 LBS", "在 Baggage 里存成 Outbound rush 的行李，会自动出现在 LBS 的 Rush Bag，并发到 Discord，不用再录一次。")),
