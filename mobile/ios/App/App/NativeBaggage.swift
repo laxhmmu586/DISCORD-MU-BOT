@@ -869,33 +869,30 @@ struct NativeBaggageView: View {
 
     private var compact: Bool { menu != .hidden }
 
-    /// The part of the page, and under it the button of the open form.
     private var page: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    intro
-                    switch model.section {
-                    case .search:
-                        searchCard
-                        output
-                    case .noTag:
-                        output
-                    case .rush:
-                        rushPanel
-                    }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                intro
+                switch model.section {
+                case .search:
+                    searchCard
+                    output
+                case .noTag:
+                    output
+                case .rush:
+                    rushPanel
                 }
-                .padding(.leading, compact ? 4 : 14)
-                .padding(.trailing, compact ? 10 : 14)
-                .padding(.top, 16)
-                .padding(.bottom, formAction == nil ? Self.tabBar + 10 : 16)
             }
-            .scrollDismissesKeyboard(.interactively)
-            if let action = formAction { actionBar(action) }
+            .padding(.leading, compact ? 4 : 14)
+            .padding(.trailing, compact ? 10 : 14)
+            .padding(.top, 16)
+            // The end of a form, with its button, scrolls clear of the tab bar.
+            .padding(.bottom, Self.tabBar + 20)
         }
+        .scrollDismissesKeyboard(.interactively)
     }
 
-    // MARK: The form's button, always in view
+    // MARK: The form's button, the last thing in its card
 
     /// The height that the tab bar and its Scan button cover.
     private static let tabBar: CGFloat = 104
@@ -925,7 +922,11 @@ struct NativeBaggageView: View {
         }
     }
 
-    private func actionBar(_ action: FormAction) -> some View {
+    @ViewBuilder private var submitButton: some View {
+        if let action = formAction { formButton(action).padding(.top, 18) }
+    }
+
+    private func formButton(_ action: FormAction) -> some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         return VStack(alignment: .leading, spacing: 8) {
             if !action.status.isEmpty {
@@ -933,7 +934,6 @@ struct NativeBaggageView: View {
                     .font(.system(size: 14, weight: .medium))
                     .foregroundColor(action.tone == 2 ? .css(0xff9c93) : action.tone == 1 ? .css(0xf5c86b) : BagStyle.white)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 4)
             }
             Button(action: action.run) {
                 HStack(spacing: 8) {
@@ -951,11 +951,6 @@ struct NativeBaggageView: View {
             .disabled(action.busy || action.disabled)
             .opacity(action.busy || action.disabled ? 0.55 : 1)
         }
-        .padding(.leading, compact ? 4 : 14)
-        .padding(.trailing, compact ? 10 : 14)
-        .padding(.top, 10)
-        .padding(.bottom, Self.tabBar)
-        .overlay(Rectangle().fill(Color.css(0x9fc6ff, 0.18)).frame(height: 1), alignment: .top)
     }
 
     // MARK: Header (same as the native Report page)
@@ -1093,7 +1088,7 @@ struct NativeBaggageView: View {
                                                   startPoint: UnitPoint(x: 0.33, y: 0), endPoint: UnitPoint(x: 0.67, y: 1))))
             .overlay(shape.strokeBorder(Color.css(0x9fc6ff, bagAlpha(0x2e)), lineWidth: 1))
             .overlay(shape.inset(by: 1).stroke(LinearGradient(colors: [Color.white.opacity(bagAlpha(0x14)), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.04)), lineWidth: 1))
-            .shadow(color: .black.opacity(bagAlpha(0x59)), radius: 22, y: 22)
+            .shadow(color: .black.opacity(0.25), radius: 6, y: 5)
     }
 
     private var searchCard: some View {
@@ -1229,8 +1224,7 @@ struct NativeBaggageView: View {
             .background(shape.fill(LinearGradient(colors: [.css(0x0c2442, bagAlpha(0xaa)), .css(0x06132d, bagAlpha(0xb8))],
                                                   startPoint: UnitPoint(x: 0.2, y: 0), endPoint: UnitPoint(x: 0.8, y: 1))))
             .overlay(shape.strokeBorder(Color.css(0x8eb9e7, bagAlpha(0x4d)), lineWidth: 1))
-            .shadow(color: .black.opacity(0.36), radius: 30, y: 28)
-            .shadow(color: .css(0x47c4ff, 0.13), radius: 17)
+            .shadow(color: .black.opacity(0.25), radius: 6, y: 5)
     }
 
     private func cardTitle(_ title: String, _ detail: String) -> some View {
@@ -1535,10 +1529,11 @@ struct NativeBaggageView: View {
                     exchangeSummary(old: record["bagTag"]?.text ?? "", new: "New tag", wide: true)
                     field("New tag number") { tagInput(updateBinding("newTagNumber")) }
                 }
-                BagDarkButton(title: "Close") { model.showRecord(record) }
-                    .padding(.top, 4)
             }
             .padding(.top, 12)
+            submitButton
+            BagDarkButton(title: "Close") { model.showRecord(record) }
+                .padding(.top, 14)
         }
     }
 
@@ -1675,7 +1670,6 @@ struct NativeBaggageView: View {
                                     tagInput(Binding(get: { model.entry.bagTags.indices.contains(index) ? model.entry.bagTags[index] : "" },
                                                      set: { if model.entry.bagTags.indices.contains(index) { model.entry.bagTags[index] = $0 } }))
                                 }
-                                .frame(maxWidth: 320)
                                 squareButton(index == 0 ? "+" : "−") {
                                     if index == 0 { model.entry.bagTags.append("") } else { model.entry.bagTags.remove(at: index) }
                                 }
@@ -1700,7 +1694,6 @@ struct NativeBaggageView: View {
                                 tagInput(Binding(get: { model.entry.bagTags.first ?? "" }, set: { model.entry.bagTags = [$0] }))
                             }
                         }
-                        .frame(maxWidth: 320, alignment: .leading)
                         field("Date") { dateInput(entry.date) }
                         field("Bag type") {
                             select(model.entry.bagType, options: noTag ? ["Passenger bag", "Inbound rush"] : ["Passenger bag", "Inbound rush", "Co-mail"]) {
@@ -1716,6 +1709,7 @@ struct NativeBaggageView: View {
                     }
                 }
                 .padding(.top, 12)
+                submitButton
             }
             .padding(.top, 8)
             .overlay(Rectangle().fill(Color(red: 210 / 255, green: 231 / 255, blue: 1, opacity: 0.14)).frame(height: 1), alignment: .top)
@@ -1759,6 +1753,7 @@ struct NativeBaggageView: View {
                 }
             }
             .padding(.top, 12)
+            submitButton
         }
     }
 
@@ -1990,6 +1985,7 @@ struct NativeBaggageView: View {
                 rushInput("RUSH Tag Number", $model.rushTag, placeholder: "MU123456", tag: true)
                 rushInput("WorldTracer File Number (Optional)", $model.rushWorldTracer, placeholder: "Can be added later")
                 itinerary
+                submitButton
             }
         }
     }
