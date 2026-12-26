@@ -3,7 +3,7 @@
 // the 3.0.0 hotfix changes, for publish.cjs (hotfix.root = OUTPUT/web). Keep every earlier
 // edit here: a hotfix is always applied to the bundled 3.0.0 web, not to the previous hotfix.
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
-const ID = '3.0.0-18-sapphire-buttons';
+const ID = '3.0.0-19-settings-icon';
 const SOURCE = path.join(__dirname, 'hotfix');
 // WCH: a permanent fourth card above the rail (placed by a1-glass-header.css). It counts like the
 // iOS app's WCH tile: passengers with a boarding number and WCHR, WCHS or WCHC in their record.
@@ -58,7 +58,7 @@ function oneRow(block) {
 }
 // LBS sidebar: the client's Settings button (desktop-ui.js) looks like Form / Refresh / Logout, and
 // is only its icon when the sidebar is folded.
-const GEAR = encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#345780" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>');
+const GEAR = encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#345780" stroke-width="1.8" stroke-linecap="round"><path d="M3 6h10.5m5 0H21M3 12h2.5m5 0H21M3 18h10.5m5 0H21"/><circle cx="16" cy="6" r="2.5"/><circle cx="8" cy="12" r="2.5"/><circle cx="16" cy="18" r="2.5"/></svg>');
 const LBS_SETTINGS = `<style>
 #mufc-settings-button { display:grid!important; grid-template-columns:26px 1fr; align-items:center; flex:none; width:100%; height:auto!important; margin-top:-13px; padding:10px 13px!important; border:0!important; border-radius:10px!important; background:transparent!important; color:#345780!important; font-size:14px; font-weight:750; text-align:left; box-shadow:none; }
 #mufc-settings-button:hover { background:#ffffffb3!important; color:#14549c!important; }
@@ -134,8 +134,12 @@ const EDITS = {
     ['<th>Airline</th><th>Source</th><th>Status</th>', '<th>Status</th>'],
     ["<td>${escapeHtml(row.airline)}</td><td>${escapeHtml(row.sourceAttachment || '-')}</td><td>${escapeHtml(status)}</td>", '<td>${escapeHtml(status)}</td>']],
 };
+// Settings button: the sliders icon on every page (a1-settings-icon.css). LBS (cbs.html) styles it
+// in its sidebar; reports.html only redirects.
+const SETTINGS_PAGES = ['404', 'admin', 'attendance-request', 'attendance', 'baggage', 'briefing', 'cbs-form', 'flights', 'has-form', 'has-pbb-dashboard', 'has-pbb', 'has-report-dashboard', 'has-report', 'index', 'info', 'irr', 'login', 'lounge', 'mu-report', 'notes', 'pir-form', 'profile', 'read-sign', 'report', 'request', 'schedule', 'ticket-exchange-report', 'uniform'];
+for (const page of SETTINGS_PAGES) (EDITS[page + '.html'] ||= []).push(['</body>', '<link rel="stylesheet" href="/a1-settings-icon.css"></body>']);
 // New files. Clients refuse a hotfix with a file named desktop-*, flight-session.js or assets/firebase/*.
-const ADD = ['a1-glass-header.css', 'a1-glass-header.svg', 'a1-app-icons.js', 'a1-sapphire-login.css', 'a1-sapphire-login.svg', 'a1-sapphire-flight.css', 'a1-sapphire-button.css'];
+const ADD = ['a1-glass-header.css', 'a1-glass-header.svg', 'a1-app-icons.js', 'a1-sapphire-login.css', 'a1-sapphire-login.svg', 'a1-sapphire-flight.css', 'a1-sapphire-button.css', 'a1-settings-icon.css'];
 // Bundled 3.0.0 files replaced whole. desktop-a1.css (not changeable by a hotfix) shows this picture on
 // the login, Select Your Flight and Flight Control pages: the blue clouds instead of the lake.
 const REPLACE = ['assets/a1/lake-background.webp'];
