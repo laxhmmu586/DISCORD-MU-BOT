@@ -3,7 +3,7 @@
 // the 3.0.0 hotfix changes, for publish.cjs (hotfix.root = OUTPUT/web). Keep every earlier
 // edit here: a hotfix is always applied to the bundled 3.0.0 web, not to the previous hotfix.
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
-const ID = '3.0.0-13-lbs-final-destination';
+const ID = '3.0.0-14-cloud-background';
 const SOURCE = path.join(__dirname, 'hotfix');
 // WCH: a permanent fourth card above the rail (placed by a1-glass-header.css). It counts like the
 // iOS app's WCH tile: passengers with a boarding number and WCHR, WCHS or WCHC in their record.
@@ -121,6 +121,9 @@ const EDITS = {
 };
 // New files. Clients refuse a hotfix with a file named desktop-*, flight-session.js or assets/firebase/*.
 const ADD = ['a1-glass-header.css', 'a1-glass-header.svg', 'a1-app-icons.js'];
+// Bundled 3.0.0 files replaced whole. desktop-a1.css (not changeable by a hotfix) shows this picture on
+// the login, Select Your Flight and Flight Control pages: the blue clouds instead of the lake.
+const REPLACE = ['assets/a1/lake-background.webp'];
 function build(web, out) {
   const save = (name, data) => { const target = path.join(out, 'web', name); fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, data); };
   assert(!fs.existsSync(out), 'Output must be new');
@@ -130,7 +133,8 @@ function build(web, out) {
     save(name, text);
   }
   for (const name of ADD) { assert(!fs.existsSync(path.join(web, name)), name + ': already in 3.0.0'); save(name, fs.readFileSync(path.join(SOURCE, name))); }
-  return { id: ID, files: [...Object.keys(EDITS), ...ADD] };
+  for (const name of REPLACE) { assert(fs.existsSync(path.join(web, name)), name + ': not in 3.0.0'); save(name, fs.readFileSync(path.join(SOURCE, name))); }
+  return { id: ID, files: [...Object.keys(EDITS), ...ADD, ...REPLACE] };
 }
 if (require.main === module) console.log(JSON.stringify(build(...process.argv.slice(2, 4).map(p => path.resolve(p)))));
-module.exports = { build, ID, EDITS, ADD, LBS_SETTINGS, LBS_AVATAR };
+module.exports = { build, ID, EDITS, ADD, REPLACE, LBS_SETTINGS, LBS_AVATAR };
