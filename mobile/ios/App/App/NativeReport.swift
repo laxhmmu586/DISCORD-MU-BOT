@@ -1172,7 +1172,6 @@ private struct ReportCalendarState {
 struct NativeReportView: View {
     @ObservedObject var nav: WebNavigator
     @StateObject private var model = ReportModel()
-    @State private var menuOpen = false
     @State private var calendar: ReportCalendarState?
 
     /// The background the app gives service pages (the Flights waves, embedded in AppStyle.css).
@@ -1202,7 +1201,6 @@ struct NativeReportView: View {
                     ChannelRow(channels: channels, theme: .dark)
                     ScrollView { shell(width: proxy.size.width) }
                 }
-                if menuOpen { accountMenu }
                 if calendar != nil { calendarSheet }
             }
         }
@@ -1227,7 +1225,8 @@ struct NativeReportView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Open Flights")
             Spacer(minLength: 0)
-            Button { menuOpen.toggle() } label: {
+            // The app's one account menu (Flights' light list), as on every other page.
+            AccountMenu(nav: nav) {
                 HStack(spacing: 12) {
                     avatar
                     Text(model.accountName)
@@ -1239,8 +1238,6 @@ struct NativeReportView: View {
                 .foregroundColor(.css(0xf3f7ff))
                 .frame(height: 44)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Open login menu")
         }
         .padding(.horizontal, 19)
         .padding(.vertical, 12)
@@ -1266,54 +1263,6 @@ struct NativeReportView: View {
         .frame(width: 32, height: 32)
         .clipShape(Circle())
         .overlay(Circle().strokeBorder(Color.css(0x84b1d4), lineWidth: 1))
-    }
-
-    private var accountMenu: some View {
-        ZStack(alignment: .topTrailing) {
-            Color.black.opacity(0.001)
-                .ignoresSafeArea()
-                .onTapGesture { menuOpen = false }
-            VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("LOGGED IN AS")
-                        .font(reportArial(11, bold: true))
-                        .tracking(1)
-                        .foregroundColor(.css(0x9aaab8))
-                    Text(model.accountName)
-                        .font(reportArial(14, bold: true))
-                        .foregroundColor(.css(0xeff5ff))
-                }
-                .padding(18)
-                if model.profileAllowed { menuItem("PROFILE") { nav.load(path: "/profile") } }
-                menuItem("CHANGE PASSWORD") { AccountActions.shared.changingPassword = true }
-                menuItem("Notifications") { AccountActions.shared.openNotificationSettings() }
-                    .overlay(NotificationSwitch().padding(.trailing, 18), alignment: .trailing)
-                menuItem("LOGOUT") { AccountActions.shared.confirmingSignOut = true }
-            }
-            .frame(width: 270, alignment: .leading)
-            .background(Color.css(0x020e18))
-            .overlay(Rectangle().strokeBorder(Color.css(0x72889d, reportAlpha(0x66)), lineWidth: 1))
-            .shadow(color: .black.opacity(0.6), radius: 15, y: 12)
-            .padding(.top, 12 + 44 + 6)
-            .padding(.trailing, 19)
-        }
-    }
-
-    private func menuItem(_ title: String, action: @escaping () -> Void) -> some View {
-        Button {
-            menuOpen = false
-            action()
-        } label: {
-            Text(title)
-                .font(reportArial(14, bold: true))
-                .foregroundColor(.white)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 15)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .overlay(Rectangle().fill(Color.css(0x72889d, reportAlpha(0x44))).frame(height: 1), alignment: .top)
     }
 
     // MARK: Intro and the report card
@@ -1773,7 +1722,6 @@ struct NativeReportView: View {
         let end = ReportDates.parse(model.to) ?? start
         let parts = ReportDates.calendar.dateComponents([.year, .month], from: end)
         calendar = ReportCalendarState(start: start, end: end, view: ReportDates.calendar.date(from: parts) ?? end)
-        menuOpen = false
         nav.setPageHidesTabs(true)
     }
 
