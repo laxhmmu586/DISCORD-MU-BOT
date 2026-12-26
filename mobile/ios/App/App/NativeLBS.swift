@@ -1417,6 +1417,10 @@ private final class LBSModel: ObservableObject {
     @Published var tool: LBSTool?
     @Published var toolBusy = false
     @Published var rushRows: [LBSRow] = []
+    /// Only the Rush Bag cases of this tag (openBag); empty: all, with the form for a new one.
+    @Published var rushTag = ""
+    /// Why the page opened here by itself.
+    @Published var notice = ""
     @Published var rushLoad: LBSLoad = .loading("Loading cases...")
     @Published var rushForm = LBSRushForm()
     @Published var rushEdits: [String: LBSRushForm] = [:]
@@ -1504,6 +1508,7 @@ private final class LBSModel: ObservableObject {
 
     func show(_ next: LBSSection) {
         tool = nil
+        notice = ""
         if next != section {
             unresolvedLoaded = false
             passengerRows = []
@@ -1516,6 +1521,7 @@ private final class LBSModel: ObservableObject {
     }
 
     func select(_ next: LBSGroup) {
+        notice = ""
         group = next
         loadActive()
     }
@@ -1694,18 +1700,18 @@ private final class LBSModel: ObservableObject {
 
     // MARK: On-hand / Bag Room list (renderUnresolvedBaggageGroup)
 
+    private static let archivedResolutions: Set<String> = ["on-hand-rush", "shipped", "passenger-collected", "case-close", "linked-passenger-file", "change-type", "expired", "close-for-shipping"]
+
     func onHandCases(_ target: LBSGroup) -> [LBSOnHandCase] {
         let showClosed = section == .closed
         let month = showClosed ? effectiveClosedMonth : ""
         let query = self.query
-        let archivedResolutions: Set<String> = ["on-hand-rush", "shipped", "passenger-collected", "case-close", "linked-passenger-file", "change-type", "expired", "close-for-shipping"]
         var rows = unresolvedRows
         if !query.isEmpty { rows = rows.filter { lbsRowSearchText($0).contains(query) } }
         rows = rows.filter { target == .bagRoom ? lbsIsNotLoadBag($0) : !lbsIsNotLoadBag($0) }
         rows = rows.filter { row in
-            let archived = lbsHas(row["resolvedAt"]) && archivedResolutions.contains(lbsText(row["resolution"]).lowercased())
-            let rushClosed = !lbsHas(row["resolvedAt"]) && lbsIsNotLoadBag(row) && lbsHas(row["rushTagNumber"])
-            return showClosed ? archived && LBSDate.monthKey(lbsText(row["resolvedAt"])) == month : !archived && !rushClosed
+            let archived = Self.archived(row)
+            return showClosed ? archived && LBSDate.monthKey(lbsText(row["resolvedAt"])) == month : !archived && !Self.rushed(row)
         }
         var order: [String] = []
         var byTag: [String: [LBSRow]] = [:]
@@ -1835,6 +1841,91 @@ private final class LBSModel: ObservableObject {
                 baggageSearch = LBSBaggageSearch(bagTag: bagTag, error: error.localizedDescription)
             }
         }
+    }
+
+    // MARK: A bag from Baggage (cbs.html?bag=…)
+
+    /// Opens the case of a bag that Baggage found to be there already: an open case first, then its
+    /// Rush Bag case, then a closed one. Without a case the search shows the bag.
+    func openBag(_ value: String) async {
+        let tag = lbsNormalizeTag(value)
+        guard lbsMatch(tag, "^[A-Z0-9]{2}\\d{6}$", []) else { return }
+        notice = "Looking for \(tag)..."
+        func same(_ value: Any?) -> Bool {
+            lbsText(value).components(separatedBy: CharacterSet(charactersIn: "/,;")).contains { lbsNormalizedRushTag($0) == tag }
+        }
+        // Without a view the server sends open and closed cases.
+        async let bagData = try? readJSON("/cbs-unresolved-baggage", fallback: "")
+        async let caseData = try? readJSON("/cbs-cases", fallback: "")
+        async let rushData = try? readJSON("/cbs-worldtracer-cases", fallback: "")
+        let (bags, cases, rush) = await (bagData, caseData, rushData)
+        guard notice == "Looking for \(tag)..." else { return } // something else was opened meanwhile
+        let own = lbsDicts(bags?["rows"]).filter { row in
+            same(row["bagTag"]) || same(row["rushTagNumber"]) || lbsDicts(row["exchangeHistory"]).contains { same($0["oldTag"]) }
+        }.sorted { LBSDate.millis(lbsText($0["createdAt"])) > LBSDate.millis(lbsText($1["createdAt"])) }
+        let filed = lbsDicts(cases?["rows"]).filter { same($0["bagTag"]) }
+            .sorted { LBSDate.millis(lbsFirst($0, "submittedAt", "submitDate")) > LBSDate.millis(lbsFirst($1, "submittedAt", "submitDate")) }
+        let found = "\(tag) is already in LBS."
+        if let row = own.first(where: { !Self.archived($0) && !Self.rushed($0) }) {
+            await open(row, closed: false, notice: found)
+        } else if let row = filed.first(where: { !lbsIsClosedCase($0) }) {
+            await openPassenger(row, tag: tag, notice: found)
+        } else if lbsDicts(rush?["rows"]).contains(where: { same($0["originalTagNumber"]) || same($0["rushTagNumber"]) }) {
+            openTool(.rush)
+            rushTag = tag
+            notice = found
+        } else if let row = own.first(where: { Self.archived($0) }) {
+            await open(row, closed: true, notice: found)
+        } else if let row = filed.first {
+            await openPassenger(row, tag: tag, notice: found)
+        } else {
+            show(.open)
+            select(.passenger)
+            search = tag
+            notice = found
+        }
+    }
+
+    /// The same rules as onHandCases: these rows are under Closed Case …
+    private static func archived(_ row: LBSRow) -> Bool {
+        lbsHas(row["resolvedAt"]) && archivedResolutions.contains(lbsText(row["resolution"]).lowercased())
+    }
+
+    /// … and these are only in Rush Bag.
+    private static func rushed(_ row: LBSRow) -> Bool {
+        !lbsHas(row["resolvedAt"]) && lbsIsNotLoadBag(row) && lbsHas(row["rushTagNumber"])
+    }
+
+    private func open(_ row: LBSRow, closed: Bool, notice text: String) async {
+        let target: LBSGroup = lbsIsNotLoadBag(row) ? .bagRoom : .onHand
+        await go(closed ? .closed : .open, target, month: LBSDate.monthKey(lbsText(row["resolvedAt"])), search: lbsText(row["bagTag"]), notice: text)
+        if let item = onHandCases(target).first { expanded.insert(item.key) }
+    }
+
+    private func openPassenger(_ row: LBSRow, tag: String, notice text: String) async {
+        let closed = lbsIsClosedCase(row)
+        let query = lbsRowSearchText(row).contains(tag.lowercased()) ? tag : lbsText(row["bagTag"])
+        await go(closed ? .closed : .open, .passenger, month: LBSDate.monthKey(closedCaseDate(row)), search: query, notice: text)
+        expanded.insert("row-\(lbsText(row["rowNumber"]))")
+    }
+
+    private func go(_ next: LBSSection, _ target: LBSGroup, month: String, search text: String, notice message: String) async {
+        tool = nil
+        section = next
+        group = target
+        passengerRows = []
+        unresolvedRows = []
+        unresolvedLoaded = false
+        passengerLoad = .loading("Loading cases...")
+        unresolvedLoad = .loading("Loading cases...")
+        pages = [:]
+        if next == .closed {
+            closedMonthChosen = true
+            closedMonth = month
+        }
+        search = text
+        notice = message
+        await load(force: false, silent: false)
     }
 
     // MARK: Writes
@@ -2291,6 +2382,7 @@ struct NativeLBSView: View {
     /// The cases that were open at the last change, and whether opening one put the rail away.
     @State private var openCases = Set<String>()
     @State private var hidForCase = false
+    @State private var openedBag = false
     @FocusState private var searchFocused: Bool
     @Environment(\.scenePhase) private var scenePhase
 
@@ -2322,6 +2414,11 @@ struct NativeLBSView: View {
             model.start()
             // Flight Control's MISSING BAG tile opens the report (cbs.html?section=missing).
             if nav.nativeQuery["section"] == "missing" { model.openTool(.missing) }
+            // Baggage opens the case of a bag that is already there (cbs.html?bag=…).
+            if let bag = nav.nativeQuery["bag"], !openedBag {
+                openedBag = true
+                Task { await model.openBag(bag) }
+            }
         }
         .onDisappear { model.stop() }
         .onChange(of: scenePhase) { phase in
@@ -2373,6 +2470,7 @@ struct NativeLBSView: View {
     private var page: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                if !model.notice.isEmpty { noticeBar }
                 if let tool = model.tool { LBSToolCard(model: model, tool: tool) } else { card }
             }
             .padding(.leading, menu == .hidden ? 12 : 6)
@@ -2382,6 +2480,24 @@ struct NativeLBSView: View {
         .scrollDismissesKeyboard(.interactively)
         .pullToRefresh { await model.refresh() }
         .environment(\.lbsCompact, menu != .hidden)
+    }
+
+    private var noticeBar: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "suitcase.fill").font(.system(size: 14, weight: .semibold))
+            Text(model.notice).font(LBSStyle.font(15, .bold)).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button { model.notice = "" } label: {
+                Image(systemName: "xmark").font(.system(size: 12, weight: .bold)).frame(width: 36, height: 36).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close")
+        }
+        .foregroundColor(.css(0x17467c))
+        .padding(.leading, 14).padding(.trailing, 4)
+        .frame(minHeight: 46)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.css(0xdbe8fc)))
+        .padding(.top, 12)
     }
 
     private var header: some View {
@@ -4110,6 +4226,8 @@ private func lbsRowNumbers(_ row: LBSRow) -> [Int] { (row["rowNumbers"] as? [Any
 extension LBSModel {
     func openTool(_ next: LBSTool) {
         tool = next
+        rushTag = ""
+        notice = ""
         Task { await loadTool() }
         if next == .missing && !missingSynced {
             missingSynced = true
@@ -4546,19 +4664,25 @@ private struct LBSRushSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            LBSRushFields(form: $model.rushForm)
-            LBSToolMessage(text: model.rushStatus, failed: model.rushFailed)
-            LBSPurpleButton(title: "Create Case", fill: true, busy: model.toolBusy) { model.createRush() }
-            Text("All Rush Bag Cases").font(LBSStyle.font(20, .heavy)).foregroundColor(LBSStyle.ink).padding(.top, 10)
+            if model.rushTag.isEmpty {
+                LBSRushFields(form: $model.rushForm)
+                LBSToolMessage(text: model.rushStatus, failed: model.rushFailed)
+                LBSPurpleButton(title: "Create Case", fill: true, busy: model.toolBusy) { model.createRush() }
+                Text("All Rush Bag Cases").font(LBSStyle.font(20, .heavy)).foregroundColor(LBSStyle.ink).padding(.top, 10)
+            }
             switch model.rushLoad {
             case .loading(let text): LBSToolMessage(text: text)
             case .failed(let text): LBSToolMessage(text: text, failed: true)
             case .ready:
-                let page = model.paginate(model.rushRows, key: "rush-bags")
+                let rows = model.rushTag.isEmpty ? model.rushRows : model.rushRows.filter { row in
+                    [row["originalTagNumber"], row["rushTagNumber"]].contains { lbsNormalizedRushTag(lbsText($0)) == model.rushTag }
+                }
+                let page = model.paginate(rows, key: "rush-bags")
                 if model.rushRows.isEmpty { LBSToolMessage(text: "No Rush Bag cases yet.") }
                 ForEach(Array(page.rows.enumerated()), id: \.offset) { _, row in card(row) }
                 LBSToolPager(model: model, key: "rush-bags", page: page.pagination.page, count: page.pagination.pageCount,
                              summary: "Page \(page.pagination.page) of \(page.pagination.pageCount) · \(page.pagination.total) records")
+                if !model.rushTag.isEmpty { LBSPlainButton(title: "All Rush Bag Cases") { model.openTool(.rush) } }
             }
         }
     }
