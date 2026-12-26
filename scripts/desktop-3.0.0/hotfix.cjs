@@ -3,7 +3,7 @@
 // the 3.0.0 hotfix changes, for publish.cjs (hotfix.root = OUTPUT/web). Keep every earlier
 // edit here: a hotfix is always applied to the bundled 3.0.0 web, not to the previous hotfix.
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
-const ID = '3.0.0-14-cloud-background';
+const ID = '3.0.0-15-one-row-timeline';
 const SOURCE = path.join(__dirname, 'hotfix');
 // WCH: a permanent fourth card above the rail (placed by a1-glass-header.css). It counts like the
 // iOS app's WCH tile: passengers with a boarding number and WCHR, WCHS or WCHC in their record.
@@ -46,6 +46,16 @@ const WCH_EDITS = [
   // Without this the count would not follow a refresh that changes nothing else.
   ['sy.wchList || [], sy.infTicketAudit', 'wchRows(sy).map((row) => [row.bn, row.wch]), sy.infTicketAudit'],
 ];
+// One row of cards under the rail: the former top cards go in between the others. The page looks a card
+// up by its position, so data-index is numbered again in the new order.
+const ONE_ROW = [['MEAL_ORDER', 'CREW_APIS'], ['INF_TKT', 'NEXTDAY_INFO'], ['TKT', 'INF_TKT'], ['WCH', 'CHD']];
+function oneRow(block) {
+  const cards = block.match(/ *<button class="node"[\s\S]*?<\/button>\r?\n/g);
+  assert.equal(cards.join(''), block, 'index.html: unexpected text between the timeline cards');
+  const at = (key) => { const index = cards.findIndex((card) => card.includes(`data-key="${key}"`)); assert(index >= 0, 'index.html: no card ' + key); return index; };
+  for (const [key, after] of ONE_ROW) { const [card] = cards.splice(at(key), 1); cards.splice(at(after) + 1, 0, card.replace(' data-timeline-side="top"', '')); }
+  return cards.map((card, index) => card.replace(/data-index="\d+"/, `data-index="${index}"`)).join('');
+}
 // LBS sidebar: the client's Settings button (desktop-ui.js) looks like Form / Refresh / Logout, and
 // is only its icon when the sidebar is folded.
 const GEAR = encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#345780" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>');
@@ -99,6 +109,7 @@ const EDITS = {
 .flight-form-sheet[data-template="2"] thead th:nth-child(5) { width: 9%; }`]],
   // Flight Control header: in <body>, so it follows desktop-a1.css, which the client adds last in <head>.
   'index.html': [['<body class="is-loading airport-scene">', '<body class="is-loading airport-scene"><link rel="stylesheet" href="/a1-glass-header.css">'], ...WCH_EDITS,
+    [/ *<button class="node"[\s\S]*<\/button>\r?\n(?= *<article class="node-card")/, oneRow],
     // Timeline icons like the iOS app's tiles.
     ['</body>', '<script defer src="/a1-app-icons.js"></script></body>']],
   // LBS Shipment: FedEx invoice and price. Missing Bag Report: no Airline and Source columns.
@@ -129,7 +140,7 @@ function build(web, out) {
   assert(!fs.existsSync(out), 'Output must be new');
   for (const [name, list] of Object.entries(EDITS)) {
     let text = fs.readFileSync(path.join(web, name), 'utf8');
-    for (const [from, to] of list) { assert.equal(text.split(from).length, 2, name + ': 3.0.0 text not found once: ' + from); text = text.replace(from, () => to); }
+    for (const [from, to] of list) { assert.equal(text.split(from).length, 2, name + ': 3.0.0 text not found once: ' + from); text = text.replace(from, typeof to === 'function' ? to : () => to); }
     save(name, text);
   }
   for (const name of ADD) { assert(!fs.existsSync(path.join(web, name)), name + ': already in 3.0.0'); save(name, fs.readFileSync(path.join(SOURCE, name))); }

@@ -18,8 +18,11 @@ body:has(.timeline) .status-strip .status-metric:nth-child(1)>strong{top:60.5%!i
 body:has(.timeline) .flight-telex-position{border-inline-start:0!important}
 /* Short windows: keep the background's light wave below the header digits. */
 @media(max-height:820px){body.airport-scene:has(.timeline)::before{background-position:center top!important}}
-/* WARNING: below the Telex card (which scrolls inside, so it never grows down to it), clear of the WCH
-   card in narrow windows. */
-body:has(.timeline) .hero>#warning-action{right:max(44px,min(16vw,100vw - 940px))!important;top:clamp(210px,28.8vh,400px)!important}
-/* WCH, fourth card above the rail: as far from TKT as the first three are from each other. */
-body .timeline.a1-timeline .node.node[data-key="WCH"]{grid-column:12/span 2!important}
+/* WARNING: below the Telex card (which scrolls inside, so it never grows down to it). */
+body:has(.timeline) .hero>#warning-action{right:max(44px,16vw)!important;top:clamp(210px,28.8vh,400px)!important}
+/* All cards in one row, where the bottom row always was; the space above the rail stays free for WARNING.
+   --a1-sub is twice the number of visible cards. They get narrower to fit the window, down to 66px;
+   below that the row scrolls and can be dragged, as before. */
+body:has(.timeline) .timeline.a1-timeline.a1-timeline{--a1-gap:clamp(5px,.4vw,12px);--a1-card-w:clamp(66px,calc((100vw - 49px) * 2 / var(--a1-sub,36) - var(--a1-gap)),clamp(104px,7.4vw,140px))}
+body .timeline.a1-timeline.a1-timeline .node.node{padding-left:2px!important;padding-right:2px!important}
+@media(max-width:1450px){body .timeline.a1-timeline.a1-timeline .node.node .node-label{font-size:10px!important}}
