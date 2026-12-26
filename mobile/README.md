@@ -42,6 +42,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Report: the reports are now a row of icons at the top, so the page has the whole width.
   - New NOTES button on the Flights page: the shared notes of MUFC Desktop, by section and page, with search over all notes and pictures you can enlarge. Administrators can add, reorder and delete sections, edit pages, colour text and add photos; changes also appear in MUFC Desktop. A section can be shown to administrators only.
   - Read & Sign is now called Memo.
+  - Notifications: every day at 10:00 AM, today's Gate Bag, Spotter and Jet-Bridge staff of the departure briefing are told which position they have.
   - What's New: after an update the app shows once, with pictures, what the version added. Open it again from the menu of your photo.
   - New BROADCAST button on the Flights page: the announcements for Departure and Arrival, each language on its own card in large text. Administrators can add and edit them, box by box, and create, reorder and delete the categories.
 - 中文：
@@ -52,6 +53,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Report：六种报表的图标改到最上面一排，内容用满整个宽度。
   - Flights 页面新增 NOTES 按钮：和电脑客户端同一份笔记，左边选分区、右边选页面，可以搜索全部笔记，图片可以放大。管理员可以在手机上添加、排序、删除分区，编辑页面，给文字加颜色，加照片；改完客户端也会更新。分区可以设成只有管理员能看到。
   - Read & Sign 改名为 Memo。
+  - 新增通知：每天早上 10 点，提醒当天出发航班的 Gate Bag、Spotter 和 Jet-Bridge 自己是什么岗位。
   - 新增 What's New：更新后第一次打开 app 会用图片和文字介绍新功能，头像菜单里可以再看一遍。
   - Flights 页面新增 BROADCAST 按钮：Departure 和 Arrival 的广播词，每种语言一张卡片，字体放大方便照着读。管理员可以一个框一个框地添加和编辑，也可以创建、排序、删除分类。
 
