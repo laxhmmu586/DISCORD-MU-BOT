@@ -13,6 +13,13 @@ struct CapacitorApp: App {
 
     var body: some Scene {
         WindowGroup {
+            if let shot = ProcessInfo.processInfo.environment["MUFC_SHOT"] {
+                ZStack(alignment: .bottom) {
+                    if shot == "whats" { NativeFlightsView(nav: nav).task { try? await Task.sleep(nanoseconds: 1_000_000_000); WhatsNew.shared.show() } } else { NativeLBSView(nav: nav) }
+                    MUFCTabBar(nav: nav).padding(.horizontal, 12).padding(.bottom, 6)
+                }
+                .preferredColorScheme(.dark)
+            } else {
             ZStack {
                 ZStack(alignment: .bottom) {
                     CapacitorView()
@@ -64,6 +71,7 @@ struct CapacitorApp: App {
                     AppUpdate.shared.check()
                     NativePushCenter.shared.sync()
                 }
+            }
             }
         }
     }

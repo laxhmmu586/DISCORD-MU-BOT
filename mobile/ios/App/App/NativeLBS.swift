@@ -1898,6 +1898,27 @@ private final class LBSModel: ObservableObject {
         }
     }
 
+    func sample(_ shot: String) {
+        func event(_ key: String, _ title: String, _ at: String, _ fields: [[String]] = []) -> LBSRow { ["key": key, "title": title, "at": at, "by": "Lake", "fields": fields] }
+        let pnr = " PR: MU583/24JAN27VQ8,8PD\n  1. PAX001/TESTPNR    BN125  32A\n\n ASVC- C/0AA/PDBG/1PC  23KG\n CTC-/CTCE  DEMOAIR/0515//GMAIL\n PAXLST   :PAX001/TESTPNR/\n DEST ADDR:LOSANGELES/LAX\n BAGTAG/3124501098/LAX"
+        let events: [LBSRow] = [event("record-pnr", "Record - PNR", "2026-12-23T21:38:22.000Z", [["Record - PNR", pnr]]), event("worldtracer", "WorldTracer", "2026-12-24T18:00:00.000Z", [["WorldTracer", "LAXMU12345"]]),
+            event("email", "Sent authorization form to passenger", "2026-12-25T23:26:00.000Z", [["Email To", "Passenger email on file"]]),
+            event("email", "Pick-up Bags - available", "2026-12-26T19:58:00.000Z", [["Email To", "Passenger email on file"]])]
+        if shot == "lbsonhand" {
+            group = .onHand
+            unresolvedRows = [["rowNumber": "9", "bagTag": "DL123456", "flightNumber": "MU583", "flightDate": "2026-12-25", "bagType": "Passenger bag", "location": "Office", "createdAt": "2026-12-25T19:56:02.140Z", "createdBy": "Lake", "updateEvents": Array(events.prefix(1))]]
+            unresolvedLoaded = true; unresolvedLoad = .ready
+        } else {
+            passengerRows = [["rowNumber": "9", "caseType": "AHL", "bagTag": "MU123456", "status": "Open", "worldTracerFileNumber": "LAXMU12345", "submittedAt": "2026-12-23T20:00:00.000Z", "submittedBy": "Lake", "updateEvents": events]]
+            passengerLoad = .ready
+        }
+        let key = shot == "lbsonhand" ? onHandCases(.onHand)[0].key : "row-9"
+        photos[key] = (0..<3).map { LBSPhoto(id: "p\($0)", at: "2026-12-26T19:00:00.000Z", by: "Lake") }
+        for index in 0..<3 { photoThumbs["p\(index)"] = UIImage(named: "Shot\(index)"); photoFiles.setObject(UIImage(named: "Shot\(index)")!.jpegData(compressionQuality: 0.9)! as NSData, forKey: "p\(index)" as NSString) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.expanded.insert(key) }
+        if shot == "lbsopen" { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.progressOpen = true } }
+    }
+
     /// The same rules as onHandCases: these rows are under Closed Case …
     private static func archived(_ row: LBSRow) -> Bool {
         lbsHas(row["resolvedAt"]) && archivedResolutions.contains(lbsText(row["resolution"]).lowercased())
@@ -1969,6 +1990,7 @@ private final class LBSModel: ObservableObject {
     // MARK: Photos of a case (cbsCasePhotos.js)
 
     func loadPhotos(_ place: LBSPhotoCase) async {
+        if ProcessInfo.processInfo.environment["MUFC_SHOT"] != nil { return }
         do {
             let rows = place.rows.map { lbsEncode($0) }.joined(separator: ",")
             let response = try await NativeAPI.request("/cbs-case-photos?kind=\(place.kind)&rows=\(rows)").check("Photos could not load.")
@@ -2534,6 +2556,7 @@ struct NativeLBSView: View {
         .environment(\.colorScheme, .light)
         .onAppear {
             model.onSignedOut = { nav.nativeSignedOutLocally() }
+            if let shot = ProcessInfo.processInfo.environment["MUFC_SHOT"] { model.sample(shot); return }
             model.start()
             // Flight Control's MISSING BAG tile opens the report (cbs.html?section=missing).
             if nav.nativeQuery["section"] == "missing" { model.openTool(.missing) }
@@ -4164,6 +4187,7 @@ private struct LBSRecordsCard: View {
             if let place = photos { gallery(place) }
             if let record = result.records.first(where: { $0.type == active }) { panel(record).padding(.top, 12) }
         }
+        .onAppear { if ProcessInfo.processInfo.environment["MUFC_SHOT"] == "lbsview" { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { viewing = model.photos[key]?.first } } }
         .task(id: Load(place: photos, round: model.photoRound)) {
             if let place = photos { await model.loadPhotos(place) }
         }
