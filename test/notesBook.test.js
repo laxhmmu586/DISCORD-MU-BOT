@@ -115,6 +115,27 @@ test('Broadcast is its own book with Departure and Arrival, behind the same guar
  assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).notebook.sections[1].pages[0].title,'Carousel');
 });
 
+test('Broadcast categories can be added, renamed, ordered and deleted; their pages stay',async t=>{
+ const {server,call}=await serve(mountBroadcastBook,'/notes-broadcast');t.after(()=>server.close());
+ const change=(user,c)=>call('POST',user,{change:{sectionId:'departure',...c}});
+ const add=(pageId,title)=>change('lax@mu.com',{type:'addPage',pageId,title,body:'Text',marks:[]});
+ await add('b1','【LOUNGE】One');await add('b2','【BOARDING】Two');
+ assert.equal((await change('agent@mu.com',{type:'addGroup',title:'Delay'})).status,403);
+ let r=await change('lax@mu.com',{type:'addGroup',title:' delay '});
+ assert.equal(r.status,200);const now=()=>r.data.notebook.sections[0];
+ assert.deepEqual(now().groups,['LOUNGE','BOARDING','DELAY']);
+ assert.equal((await change('lax@mu.com',{type:'addGroup',title:'Lounge'})).status,400);
+ assert.equal((await change('lax@mu.com',{type:'addGroup',title:'【】'})).status,400);
+ r=await change('lax@mu.com',{type:'orderGroups',groups:['DELAY','BOARDING','LOUNGE']});
+ assert.deepEqual(now().groups,['DELAY','BOARDING','LOUNGE']);
+ r=await change('lax@mu.com',{type:'renameGroup',group:'BOARDING',title:'Gate'});
+ assert.deepEqual(now().groups,['DELAY','GATE','LOUNGE']);assert.equal(now().pages[1].title,'【GATE】Two');
+ r=await change('lax@mu.com',{type:'deleteGroup',group:'LOUNGE'});
+ assert.deepEqual(now().groups,['DELAY','GATE']);assert.deepEqual(now().pages.map(p=>p.title),['One','【GATE】Two']);
+ r=await call('GET','agent@mu.com',undefined,'?view=app');
+ assert.deepEqual(r.data.notebook.sections[0].groups,['DELAY','GATE']);
+});
+
 test('a private section is only for the server owners, and a Desktop save cannot open it',async t=>{
  const {server,call}=await serve();t.after(()=>server.close());
  const book=withPicture();book.sections.push({id:'s2',title:'Open',pages:[]});

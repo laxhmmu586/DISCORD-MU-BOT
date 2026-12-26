@@ -19,8 +19,19 @@ function validateNotebook(data){
  const text=(v,max)=>{if(typeof v!=='string'||v.length>max)throw Error('Invalid note text.');return v;};
  return {version:1,updatedAt:typeof data.updatedAt==='string'?data.updatedAt:'',sections:data.sections.map(s=>{
   if(!Array.isArray(s?.pages)||s.pages.length>500)throw Error('Too many pages.');
-  return {id:id(s.id),title:text(s.title,200),...(s.private===true?{private:true}:{}),pages:s.pages.map(n=>({id:id(n?.id),title:text(n.title,200),body:text(n.body,200000),marks:validateMarks(n.marks,n.body)}))};
+  return {id:id(s.id),title:text(s.title,200),...(s.private===true?{private:true}:{}),...(s.groups===undefined?{}:{groups:validateGroups(s.groups)}),pages:s.pages.map(n=>({id:id(n?.id),title:text(n.title,200),body:text(n.body,200000),marks:validateMarks(n.marks,n.body)}))};
  })};
+}
+
+// Broadcast: a page named 【GROUP】Name is in the category GROUP. `groups` of a section is the order of
+// its categories, with the empty ones; categories that only page names have follow after it.
+const groupName=v=>typeof v==='string'?v.replace(/[【】]/g,'').trim().toUpperCase():'';
+function splitTitle(title){const m=/^【([^】]*)】\s*(.*\S)\s*$/s.exec(title);return m&&groupName(m[1])?{group:groupName(m[1]),name:m[2]}:{group:'',name:title};}
+const groupsOf=s=>[...new Set([...(s.groups||[]),...s.pages.map(p=>splitTitle(p.title).group)])].filter(Boolean);
+function validateGroups(groups){
+ if(!Array.isArray(groups)||groups.length>50)throw Error('Too many categories.');
+ if(groups.some(g=>typeof g!=='string'||!g||g.length>60||g!==groupName(g))||new Set(groups).size!==groups.length)throw Error('Invalid category.');
+ return [...groups];
 }
 
 // A private section is only for the server owners: nobody else gets its pages, pictures or name.
@@ -32,7 +43,7 @@ const visibleTo=(notebook,owner)=>notebook&&(owner?notebook:{...notebook,section
 // { change } instead of { baseRevision, notebook }.
 const pageTag=page=>crypto.createHash('sha256').update(JSON.stringify([page.title,page.body,page.marks||[]])).digest('hex').slice(0,16);
 function appView(notebook){
- return notebook&&{version:1,updatedAt:notebook.updatedAt,sections:notebook.sections.map(s=>({id:s.id,title:s.title,...(s.private?{private:true}:{}),pages:s.pages.map(p=>({
+ return notebook&&{version:1,updatedAt:notebook.updatedAt,sections:notebook.sections.map(s=>({id:s.id,title:s.title,...(s.private?{private:true}:{}),...(s.groups?{groups:s.groups}:{}),pages:s.pages.map(p=>({
   id:p.id,title:p.title,body:p.body,tag:pageTag(p),marks:(p.marks||[]).map(m=>m.type==='image'?{id:m.id,start:m.start,end:m.end,type:m.type}:m)}))}))};
 }
 function findImage(notebook,id){
@@ -51,6 +62,8 @@ function applyChange(notebook,change){
  const at=s=>{const i=s.pages.findIndex(x=>x.id===change.pageId);
   if(i<0||pageTag(s.pages[i])!==change.tag)throw refuse(409,'This page was changed elsewhere. Copy your text, then refresh Notes.');return i;};
  const title=v=>{const t=typeof v==='string'?v.trim():'';if(!t)throw refuse(400,'Enter a name.');return t;};
+ const group=v=>{const g=groupName(v);if(!g)throw refuse(400,'Enter a name.');return g;};
+ const regroup=(s,from,to)=>{for(const p of s.pages){const t=splitTitle(p.title);if(t.group===from)p.title=to?`【${to}】${t.name}`:t.name;}};
  switch(change?.type){
   case 'addSection':book.sections.push({id:change.sectionId,title:title(change.title),pages:[]});break;
   case 'renameSection':section().title=title(change.title);break;
@@ -61,6 +74,19 @@ function applyChange(notebook,change){
   case 'orderSections':{
    const ids=Array.isArray(change.sectionIds)?change.sectionIds:[],place=s=>{const i=ids.indexOf(s.id);return i<0?ids.length:i;};
    book.sections.sort((a,b)=>place(a)-place(b));break;
+  }
+  case 'addGroup':{const s=section(),g=group(change.title),all=groupsOf(s);if(all.includes(g))throw refuse(400,'This category already exists.');s.groups=[...all,g];break;}
+  case 'renameGroup':{
+   const s=section(),from=group(change.group),to=group(change.title),all=groupsOf(s);
+   if(!all.includes(from))throw refuse(409,'This category was deleted elsewhere. Refresh the page.');
+   if(to!==from&&all.includes(to))throw refuse(400,'This category already exists.');
+   s.groups=all.map(g=>g===from?to:g);regroup(s,from,to);break;
+  }
+  // The pages stay, without a category.
+  case 'deleteGroup':{const s=section(),g=group(change.group);s.groups=groupsOf(s).filter(x=>x!==g);regroup(s,g,'');break;}
+  case 'orderGroups':{
+   const s=section(),ids=Array.isArray(change.groups)?change.groups:[],place=g=>{const i=ids.indexOf(g);return i<0?ids.length:i;};
+   s.groups=groupsOf(s).sort((a,b)=>place(a)-place(b));break;
   }
   case 'addPage':section().pages.push({id:change.pageId,title:title(change.title),body:change.body,marks:change.marks||[]});break;
   case 'savePage':{

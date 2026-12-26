@@ -81,8 +81,8 @@ final class WhatsNew {
              ("Notes", "The same notes as in MUFC Desktop. Choose a section at the left, or search all notes. Administrators can add and edit pages, colours and photos."),
              ("Notes 笔记", "和电脑客户端是同一份笔记。左边选分区，也可以搜索全部笔记。管理员可以添加和编辑页面、文字颜色和照片。")),
             (.screen("WhatsNewBroadcast"),
-             ("Broadcast", "The announcements for Departure and Arrival, each language on its own card in large text. Administrators can add and edit them."),
-             ("Broadcast 广播词", "Departure 和 Arrival 的广播词，每种语言一张卡片，字体放大，方便照着读。管理员可以添加和编辑。")),
+             ("Broadcast", "The announcements for Departure and Arrival, each language on its own card in large text. Administrators can add and edit them, and sort the categories."),
+             ("Broadcast 广播词", "Departure 和 Arrival 的广播词，每种语言一张卡片，字体放大，方便照着读。管理员可以添加、编辑，也可以整理分类。")),
             (.menu(row: "Memo", over: "WhatsNewFlights"),
              ("Read & Sign is now Memo", "You find it in the menu of your photo, at the top right. What's New is in the same menu, to read this again."),
              ("Read & Sign 改名为 Memo", "点右上角的头像就能找到。想再看一遍这些介绍，点同一个菜单里的 What's New。"))

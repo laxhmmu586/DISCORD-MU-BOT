@@ -83,16 +83,9 @@ extension NotesPage {
         var out: [NotesPage] = [], from = 0
         func add(_ end: Int) {
             guard end > from else { return }
-            let piece = text.substring(with: NSRange(location: from, length: end - from))
-            guard !piece.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-            let own = marks.compactMap { mark -> NotesMark? in
-                guard mark.start < end, mark.end > from else { return nil }
-                var moved = mark
-                moved.start = max(mark.start, from) - from
-                moved.end = min(mark.end, end) - from
-                return moved
-            }
-            out.append(NotesPage(id: id + "-\(out.count)", title: title, body: piece, marks: own))
+            let piece = cut(from, end, id: id + "-\(out.count)")
+            guard !piece.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            out.append(piece)
         }
         for match in divider.matches(in: body, range: NSRange(location: 0, length: text.length)) {
             add(match.range.location)
@@ -101,6 +94,42 @@ extension NotesPage {
         add(text.length)
         return out
     }
+
+    /// A piece of the page with its marks.
+    private func cut(_ from: Int, _ end: Int, id: String) -> NotesPage {
+        let own = marks.compactMap { mark -> NotesMark? in
+            guard mark.start < end, mark.end > from else { return nil }
+            var moved = mark
+            moved.start = max(mark.start, from) - from
+            moved.end = min(mark.end, end) - from
+            return moved
+        }
+        return NotesPage(id: id, title: title, body: (body as NSString).substring(with: NSRange(location: from, length: end - from)), marks: own)
+    }
+
+    /// Without the empty lines before and after the text.
+    var trimmed: NotesPage {
+        let text = Array(body.utf16)
+        var from = 0, end = text.count
+        while from < end, text[from] == 10 || text[from] == 13 { from += 1 }
+        while end > from, text[end - 1] == 10 || text[end - 1] == 13 { end -= 1 }
+        return cut(from, end, id: id)
+    }
+
+    // Broadcast: "【BOARDING】Pre-Board" is Pre-Board in the category BOARDING (splitTitle on the server).
+
+    static func groupName(_ text: String) -> String {
+        text.filter { $0 != "【" && $0 != "】" }.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    }
+
+    static func split(_ title: String) -> (group: String, name: String) {
+        guard title.hasPrefix("【"), let end = title.firstIndex(of: "】") else { return ("", title) }
+        let group = groupName(String(title[..<end]))
+        let name = title[title.index(after: end)...].trimmingCharacters(in: .whitespacesAndNewlines)
+        return group.isEmpty || name.isEmpty ? ("", title) : (group, name)
+    }
+
+    static func title(_ group: String, _ name: String) -> String { group.isEmpty ? name : "【\(group)】\(name)" }
 }
 
 struct NotesSection: Identifiable, Equatable {
@@ -109,6 +138,18 @@ struct NotesSection: Identifiable, Equatable {
     var pages: [NotesPage]
     /// Only the server owners get this section.
     var isPrivate = false
+    /// Broadcast: the categories in their order, also the empty ones.
+    var groups: [String] = []
+
+    /// With the categories that only page names have.
+    var allGroups: [String] {
+        var out = groups
+        for page in pages {
+            let group = NotesPage.split(page.title).group
+            if !group.isEmpty, !out.contains(group) { out.append(group) }
+        }
+        return out
+    }
 
     var deleteQuestion: String {
         let pages = self.pages.count
@@ -170,7 +211,7 @@ final class NotesModel: ObservableObject {
                          pages: (section["pages"] as? [[String: Any]] ?? []).map { page in
                 NotesPage(id: page["id"] as? String ?? "", title: page["title"] as? String ?? "", body: page["body"] as? String ?? "",
                           tag: page["tag"] as? String ?? "", marks: (page["marks"] as? [[String: Any]] ?? []).compactMap(NotesMark.init))
-            }, isPrivate: section["private"] as? Bool ?? false)
+            }, isPrivate: section["private"] as? Bool ?? false, groups: section["groups"] as? [String] ?? [])
         }
     }
 
@@ -199,6 +240,18 @@ private enum NotesStyle {
 
     private static let tiles: [UInt32] = [0x2f79e6, 0x7a5af0, 0xe08a1e, 0x1fa37a, 0xd9486e, 0x1797b8, 0x5b6cf0, 0xc2571f]
     static func tile(_ index: Int) -> UInt32 { tiles[index % tiles.count] }
+
+    static func group(_ title: String, _ all: [String]) -> Color {
+        switch title {
+        case "LOUNGE": return .css(0x55acee)
+        case "DEPARTURE": return .css(0x78b159)
+        case "BOARDING": return .css(0xaa8ed6)
+        case "DELAY": return .css(0xe5484d)
+        case "ARRIVAL": return .css(0xf4900c)
+        case "": return muted
+        default: return .css(tile(all.firstIndex(of: title) ?? all.count))
+        }
+    }
 
     /// A symbol for the section names in use; other sections show their first letters.
     static func symbol(_ title: String) -> String? {
@@ -443,9 +496,10 @@ struct NativeNotesView: View {
         .environment(\.colorScheme, .dark)
         .task { await start() }
         .fullScreenCover(item: $editing) { item in
-            NotesEditor(page: item.page, isNew: item.page.tag.isEmpty, book: model.book) { page in try await save(page, in: item.section) }
+            NotesEditor(page: item.page, isNew: item.page.tag.isEmpty, book: model.book,
+                        groups: model.sections.first { $0.id == item.section }?.allGroups ?? []) { page in try await save(page, in: item.section) }
         }
-        .sheet(isPresented: $arranging) { NotesSectionsEditor(model: model) { item, index in AnyView(tile(item.title, index, 32)) } }
+        .sheet(isPresented: $arranging) { arranger }
         .fullScreenCover(item: $photo) { item in NotesPhotoView(image: item.image) }
         .alert(namingTitle, isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
             TextField("Section name", text: $name)
@@ -618,9 +672,9 @@ struct NativeNotesView: View {
                     } else if let section = section {
                         sectionHeader(section)
                         ForEach(groups(section)) { group in
-                            if !group.title.isEmpty { groupHeader(group.title) }
+                            if !group.title.isEmpty || !section.allGroups.isEmpty { groupHeader(group.title, section) }
                             ForEach(group.pages) { page in
-                                row(page, title: Self.split(page.title, model.book).name) { open(page, in: section) }
+                                row(page, title: name(page)) { open(page, in: section) }
                             }
                         }
                         if section.pages.isEmpty { hint(model.canEdit ? "Nothing here yet. Tap + to add." : "Nothing here yet.") }
@@ -685,6 +739,14 @@ struct NativeNotesView: View {
                 }
                 .accessibilityLabel("Section options")
             }
+            if model.canEdit, model.book == .broadcast {
+                Button { arranging = true } label: {
+                    Image(systemName: "folder.badge.gearshape").font(.system(size: 16, weight: .semibold)).foregroundColor(NotesStyle.accent)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Edit categories")
+            }
             if model.canEdit {
                 Button { editing = Editing(section: section.id, page: NotesPage(id: UUID().uuidString.lowercased(), title: "", body: "")) } label: {
                     Image(systemName: "plus").font(.system(size: 18, weight: .semibold)).foregroundColor(NotesStyle.accent)
@@ -707,38 +769,49 @@ struct NativeNotesView: View {
         var id: String { title }
     }
 
-    /// "【BOARDING】Pre-Board" is Pre-Board in the group BOARDING.
-    private static func split(_ title: String, _ book: NotesBook) -> (group: String, name: String) {
-        guard book == .broadcast, title.hasPrefix("【"), let end = title.firstIndex(of: "】") else { return ("", title) }
-        let group = title[title.index(after: title.startIndex)..<end].trimmingCharacters(in: .whitespaces).uppercased()
-        let name = title[title.index(after: end)...].trimmingCharacters(in: .whitespaces)
-        return name.isEmpty ? ("", title) : (group, name)
-    }
+    private func name(_ page: NotesPage) -> String { model.book == .broadcast ? NotesPage.split(page.title).name : page.title }
 
+    /// The pages by category; pages without one come last.
     private func groups(_ section: NotesSection) -> [PageGroup] {
-        var out: [PageGroup] = []
-        for page in section.pages {
-            let title = Self.split(page.title, model.book).group
-            if let index = out.firstIndex(where: { $0.title == title }) { out[index].pages.append(page) } else { out.append(PageGroup(title: title, pages: [page])) }
+        guard model.book == .broadcast else { return [PageGroup(title: "", pages: section.pages)] }
+        return (section.allGroups + [""]).map { group in
+            PageGroup(title: group, pages: section.pages.filter { NotesPage.split($0.title).group == group })
         }
-        return out
+        .filter { !$0.pages.isEmpty || (model.canEdit && !$0.title.isEmpty) }
     }
 
-    private static func groupColor(_ title: String) -> Color {
-        switch title {
-        case "LOUNGE": return .css(0x55acee)
-        case "DEPARTURE": return .css(0x78b159)
-        case "BOARDING": return .css(0xaa8ed6)
-        case "DELAY": return .css(0xe5484d)
-        case "ARRIVAL": return .css(0xf4900c)
-        default: return NotesStyle.accent
+    private func pageCount(_ count: Int, _ one: String) -> String { count == 1 ? "1 \(one)" : "\(count) \(one)s" }
+
+    @ViewBuilder private var arranger: some View {
+        if model.book == .notes {
+            NotesArranger(model: model, title: "Sections", one: "section", footer: "Drag to reorder. Changes also appear in MUFC Desktop.", rows: {
+                model.sections.enumerated().map { index, item in
+                    .init(id: item.id, title: item.title, detail: pageCount(item.pages.count, "page"), isPrivate: item.isPrivate,
+                          icon: AnyView(tile(item.title, index, 32)), deleteQuestion: item.deleteQuestion, deletion: item.deletion)
+                }
+            }, order: { ["type": "orderSections", "sectionIds": $0] },
+               add: { ["type": "addSection", "sectionId": UUID().uuidString.lowercased(), "title": $0] },
+               rename: { ["type": "renameSection", "sectionId": $0, "title": $1] })
+        } else if let id = section?.id {
+            NotesArranger(model: model, title: "Categories", one: "category", footer: "Drag to reorder. Broadcasts of a deleted category are kept under OTHER.", rows: {
+                guard let section = model.sections.first(where: { $0.id == id }) else { return [] }
+                return section.allGroups.map { group in
+                    let count = section.pages.filter { NotesPage.split($0.title).group == group }.count
+                    return .init(id: group, title: group, detail: pageCount(count, "broadcast"),
+                                 icon: AnyView(Circle().fill(NotesStyle.group(group, section.allGroups)).frame(width: 14, height: 14)),
+                                 deleteQuestion: "Delete category “\(group)”?" + (count == 0 ? "" : " Its broadcasts are kept under OTHER."),
+                                 deletion: ["type": "deleteGroup", "sectionId": id, "group": group])
+                }
+            }, order: { ["type": "orderGroups", "sectionId": id, "groups": $0] },
+               add: { ["type": "addGroup", "sectionId": id, "title": $0] },
+               rename: { ["type": "renameGroup", "sectionId": id, "group": $0, "title": $1] })
         }
     }
 
-    private func groupHeader(_ title: String) -> some View {
+    private func groupHeader(_ title: String, _ section: NotesSection) -> some View {
         HStack(spacing: 8) {
-            Circle().fill(Self.groupColor(title)).frame(width: 9, height: 9)
-            Text(title).font(.system(size: 12, weight: .heavy)).tracking(1.5).foregroundColor(NotesStyle.muted)
+            Circle().fill(NotesStyle.group(title, section.allGroups)).frame(width: 9, height: 9)
+            Text(title.isEmpty ? "OTHER" : title).font(.system(size: 12, weight: .heavy)).tracking(1.5).foregroundColor(NotesStyle.muted)
         }
         .padding(.leading, 10)
         .padding(.top, 12)
@@ -778,7 +851,7 @@ struct NativeNotesView: View {
         }
         if found.isEmpty { hint("Nothing found for “\(words)”.") }
         ForEach(found, id: \.1.id) { section, page in
-            row(page, detail: section.title + snippet(page)) { open(page, in: section) }
+            row(page, title: name(page), detail: section.title + snippet(page)) { open(page, in: section) }
         }
     }
 
@@ -803,7 +876,7 @@ struct NativeNotesView: View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
                 Text("#").font(.system(size: 19, weight: .semibold)).foregroundColor(NotesStyle.muted)
-                Text(page.title).font(.system(size: 17, weight: .bold)).foregroundColor(NotesStyle.ink)
+                Text(name(page)).font(.system(size: 17, weight: .bold)).foregroundColor(NotesStyle.ink)
                     .lineLimit(2).minimumScaleFactor(0.85)
                     .padding(.leading, 4)
                     .accessibilityAddTraits(.isHeader)
@@ -842,7 +915,7 @@ struct NativeNotesView: View {
         .simultaneousGesture(DragGesture(minimumDistance: 30, coordinateSpace: .global).onEnded { value in
             if value.startLocation.x < 60, value.translation.width > 60, abs(value.translation.height) < value.translation.width * 0.6 { close() }
         })
-        .confirmationDialog("Delete page “\(page.title)”? \(model.book == .notes ? "It is also deleted from MUFC Desktop." : "")", isPresented: $deletingPage, titleVisibility: .visible) {
+        .confirmationDialog("Delete page “\(name(page))”? \(model.book == .notes ? "It is also deleted from MUFC Desktop." : "")", isPresented: $deletingPage, titleVisibility: .visible) {
             Button("Delete page", role: .destructive) {
                 guard let place = place else { return }
                 send(["type": "deletePage", "sectionId": place.section, "pageId": page.id, "tag": page.tag]) { self.place = nil }
@@ -937,6 +1010,8 @@ struct NativeNotesView: View {
             model.preview([NotesSection(id: "departure", title: "Departure", pages: pages), NotesSection(id: "arrival", title: "Arrival", pages: [])])
             if shot.contains("page") { place = Place(section: "departure", page: titles[0]) }
             if shot.contains("edit") { editing = Editing(section: "departure", page: pages[0]) }
+            if shot.contains("new") { editing = Editing(section: "departure", page: NotesPage(id: "new", title: "", body: "")) }
+            if shot.contains("arrange") { arranging = true }
             return
         }
         let body = "BEFORE\nStep 1      Open the counter\nStep 2      Check the list\n\nDURING THE FLIGHT\nAsk at the desk\n\nWHAT TO DO AFTERWARDS"
@@ -956,49 +1031,59 @@ struct NativeNotesView: View {
     #endif
 }
 
-/// The sections in a list: drag to reorder, the red button to delete. Only for who can edit.
-private struct NotesSectionsEditor: View {
+/// Sections or categories in a list: drag to reorder, the red button to delete, the pencil to rename.
+/// Only for who can edit.
+private struct NotesArranger: View {
+    struct Row: Identifiable {
+        let id: String
+        let title: String
+        let detail: String
+        var isPrivate = false
+        let icon: AnyView
+        let deleteQuestion: String
+        let deletion: [String: Any]
+    }
+
     @ObservedObject var model: NotesModel
-    let tile: (NotesSection, Int) -> AnyView
+    let title: String
+    let one: String
+    let footer: String
+    let rows: () -> [Row]
+    let order: ([String]) -> [String: Any]
+    let add: (String) -> [String: Any]
+    let rename: (String, String) -> [String: Any]
     @Environment(\.dismiss) private var dismiss
-    @State private var list: [NotesSection] = []
-    @State private var deleting: NotesSection?
+    @State private var list: [Row] = []
+    @State private var deleting: Row?
+    @State private var renaming: Row?
+    @State private var naming = false
+    @State private var name = ""
     @State private var failure: String?
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
-                        HStack(spacing: 12) {
-                            tile(item, index)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.title).font(.system(size: 16, weight: .semibold)).foregroundColor(NotesStyle.ink).lineLimit(2)
-                                Text(item.pages.count == 1 ? "1 page" : "\(item.pages.count) pages").font(.system(size: 13)).foregroundColor(NotesStyle.muted)
-                            }
-                            Spacer(minLength: 0)
-                            if item.isPrivate {
-                                Image(systemName: "lock.fill").font(.system(size: 12)).foregroundColor(NotesStyle.muted)
-                                    .accessibilityLabel("Only administrators see this section")
-                            }
+                    ForEach(list) { row in line(row).listRowBackground(Color.css(0x163557)) }
+                        .onMove { from, to in
+                            list.move(fromOffsets: from, toOffset: to)
+                            send(order(list.map(\.id)))
                         }
-                        .padding(.vertical, 4)
-                        .listRowBackground(Color.css(0x163557))
-                    }
-                    .onMove { from, to in
-                        list.move(fromOffsets: from, toOffset: to)
-                        send(["type": "orderSections", "sectionIds": list.map(\.id)])
-                    }
-                    .onDelete { rows in deleting = rows.first.map { list[$0] } }
+                        .onDelete { places in deleting = places.first.map { list[$0] } }
                 } footer: {
-                    Text("Drag to reorder. The order also changes in MUFC Desktop.").foregroundColor(NotesStyle.muted)
+                    Text(footer).foregroundColor(NotesStyle.muted)
+                }
+                Section {
+                    Button { ask(nil) } label: { Label("Add \(one)", systemImage: "plus").font(.system(size: 16, weight: .semibold)) }
+                        .foregroundColor(.css(0x4fd08b))
+                        .listRowBackground(Color.css(0x163557))
                 }
             }
             .environment(\.editMode, .constant(.active))
             .disabled(model.busy)
             .scrollContentBackground(.hidden)
             .background(NotesStyle.background.ignoresSafeArea())
-            .navigationTitle("Sections")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
@@ -1007,17 +1092,53 @@ private struct NotesSectionsEditor: View {
         }
         .tint(NotesStyle.accent)
         .preferredColorScheme(.dark)
-        .onAppear { list = model.sections }
-        // An alert, not a sheet from below: it stays readable over the list.
-        .alert(deleting?.deleteQuestion ?? "", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { item in
-            Button("Cancel", role: .cancel) { list = model.sections }
-            Button("Delete", role: .destructive) { send(item.deletion) }
+        .onAppear { list = rows() }
+        .alert(deleting?.deleteQuestion ?? "", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { row in
+            Button("Cancel", role: .cancel) { list = rows() }
+            Button("Delete", role: .destructive) { send(row.deletion) }
         }
-        .alert("Notes", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+        .alert(renaming == nil ? "New \(one)" : "Rename \(one)", isPresented: $naming) {
+            TextField("Name", text: $name)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") {
+                let text = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty else { return }
+                send(renaming.map { rename($0.id, text) } ?? add(text))
+            }
+        }
+        .alert(model.book.title, isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(failure ?? "")
         }
+    }
+
+    private func line(_ row: Row) -> some View {
+        HStack(spacing: 12) {
+            row.icon
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.title).font(.system(size: 16, weight: .semibold)).foregroundColor(NotesStyle.ink).lineLimit(2)
+                Text(row.detail).font(.system(size: 13)).foregroundColor(NotesStyle.muted)
+            }
+            Spacer(minLength: 0)
+            if row.isPrivate {
+                Image(systemName: "lock.fill").font(.system(size: 12)).foregroundColor(NotesStyle.muted)
+                    .accessibilityLabel("Only administrators see this section")
+            }
+            Button { ask(row) } label: {
+                Image(systemName: "pencil").font(.system(size: 15, weight: .semibold)).foregroundColor(NotesStyle.accent)
+                    .frame(width: 40, height: 40).contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Rename \(row.title)")
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func ask(_ row: Row?) {
+        renaming = row
+        name = row?.title ?? ""
+        naming = true
     }
 
     /// The list then shows what the server has, also when it refused the change.
@@ -1027,7 +1148,7 @@ private struct NotesSectionsEditor: View {
                 failure = error.localizedDescription
                 await model.load()
             }
-            list = model.sections
+            list = rows()
         }
     }
 }
@@ -1103,9 +1224,20 @@ private struct NotesZoom: UIViewRepresentable {
 private struct NotesEditor: View {
     let isNew: Bool
     let book: NotesBook
+    /// Broadcast: the categories to choose from.
+    let groups: [String]
     let save: (NotesPage) async throws -> Void
     private let original: NotesPage
-    @State private var page: NotesPage
+    /// Broadcast has a box for each language; a page of Notes is one box.
+    @State private var boxes: [NotesPage]
+    @State private var current: String
+    @State private var focusing: String?
+    @State private var title: String
+    @State private var group: String
+    @State private var newGroup: String?
+    @State private var namingGroup = false
+    @State private var name = ""
+    @State private var deletingBox: String?
     @State private var selection = NSRange(location: 0, length: 0)
     @State private var saving = false
     @State private var leaving = false
@@ -1114,36 +1246,95 @@ private struct NotesEditor: View {
     @FocusState private var titleFocused: Bool
     @Environment(\.dismiss) private var dismiss
 
-    init(page: NotesPage, isNew: Bool, book: NotesBook, save: @escaping (NotesPage) async throws -> Void) {
+    init(page: NotesPage, isNew: Bool, book: NotesBook, groups: [String], save: @escaping (NotesPage) async throws -> Void) {
         self.isNew = isNew
         self.book = book
+        self.groups = groups
         self.save = save
-        original = page
-        _page = State(initialValue: page)
+        var boxes = [page]
+        var named = (group: "", name: page.title)
+        if book == .broadcast {
+            boxes = page.parts.map(\.trimmed)
+            if boxes.isEmpty { boxes = [Self.emptyBox()] }
+            named = NotesPage.split(page.title)
+        }
+        original = Self.join(boxes, page, title: NotesPage.title(named.group, named.name), book)
+        _boxes = State(initialValue: boxes)
+        _current = State(initialValue: boxes[0].id)
+        _title = State(initialValue: named.name)
+        _group = State(initialValue: named.group)
+    }
+
+    private static func emptyBox() -> NotesPage { NotesPage(id: UUID().uuidString, title: "", body: "") }
+
+    /// The page as it is saved: the boxes with a divider line between them.
+    private static func join(_ boxes: [NotesPage], _ page: NotesPage, title: String, _ book: NotesBook) -> NotesPage {
+        var out = page
+        out.title = title
+        if book == .notes {
+            out.body = boxes[0].body
+            out.marks = boxes[0].marks
+            return out
+        }
+        out.body = ""
+        out.marks = []
+        var ids = Set<String>()
+        for box in boxes.map(\.trimmed) where !box.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if !out.body.isEmpty { out.body += "\n➖➖➖➖➖\n" }
+            let from = out.body.utf16.count
+            out.body += box.body
+            for mark in box.marks {
+                // A colour that ran over a divider is in two boxes now.
+                let id = ids.insert(mark.id).inserted ? mark.id : UUID().uuidString.lowercased()
+                out.marks.append(NotesMark(id: id, start: mark.start + from, end: mark.end + from, kind: mark.kind, value: mark.value))
+            }
+        }
+        return out
+    }
+
+    private var edited: NotesPage {
+        Self.join(boxes, original, title: NotesPage.title(group, title.trimmingCharacters(in: .whitespacesAndNewlines)), book)
+    }
+
+    /// The box that the colours and pictures go to.
+    private var page: NotesPage {
+        get { boxes.first { $0.id == current } ?? boxes[0] }
+        nonmutating set { if let index = boxes.firstIndex(where: { $0.id == newValue.id }) { boxes[index] = newValue } }
+    }
+
+    private func binding<Value>(_ box: NotesPage, _ key: WritableKeyPath<NotesPage, Value>) -> Binding<Value> {
+        Binding(get: { (boxes.first { $0.id == box.id } ?? box)[keyPath: key] },
+                set: { value in if let index = boxes.firstIndex(where: { $0.id == box.id }) { boxes[index][keyPath: key] = value } })
+    }
+
+    private var heading: String {
+        let what = book == .notes ? "page" : "broadcast"
+        return isNew ? "New \(what)" : "Edit \(what)"
     }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Button("Cancel") { if page == original { dismiss() } else { leaving = true } }
+                Button("Cancel") { if edited == original { dismiss() } else { leaving = true } }
                     .foregroundColor(NotesStyle.accent)
                     .disabled(saving)
                 Spacer()
-                Text(isNew ? "New page" : "Edit page").font(.system(size: 17, weight: .bold)).foregroundColor(NotesStyle.ink)
+                Text(heading).font(.system(size: 17, weight: .bold)).foregroundColor(NotesStyle.ink)
                 Spacer()
                 Button { submit() } label: {
                     if saving { ProgressView().tint(.white) } else { Text("Save").bold() }
                 }
                 .foregroundColor(NotesStyle.accent)
-                .disabled(saving || page == original)
+                .disabled(saving || edited == original)
             }
             .font(.system(size: 17))
             .padding(.horizontal, 18)
             .frame(height: 54)
             .overlay(Rectangle().fill(NotesStyle.edge).frame(height: 1), alignment: .bottom)
+            if book == .broadcast { categories }
             HStack(spacing: 10) {
                 Text("#").font(.system(size: 21, weight: .semibold)).foregroundColor(NotesStyle.muted)
-                TextField("", text: $page.title, prompt: Text(book == .notes ? "Page name" : "【BOARDING】Name").foregroundColor(NotesStyle.muted))
+                TextField("", text: $title, prompt: Text(book == .notes ? "Page name" : "Title").foregroundColor(NotesStyle.muted))
                     .font(.system(size: 19, weight: .bold)).foregroundColor(NotesStyle.ink)
                     .focused($titleFocused)
             }
@@ -1154,14 +1345,19 @@ private struct NotesEditor: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 18).padding(.bottom, 8)
             }
-            NotesTextView(text: $page.body, marks: $page.marks, selection: $selection)
-                .background(Color.css(0x061325, 0.6))
+            if book == .notes {
+                NotesTextView(text: binding(boxes[0], \.body), marks: binding(boxes[0], \.marks), selection: $selection)
+                    .background(Color.css(0x061325, 0.6))
+            } else {
+                boxList
+            }
             tools
         }
         .background(NotesStyle.background.ignoresSafeArea())
         .environment(\.colorScheme, .dark)
         .interactiveDismissDisabled()
-        .onAppear { if isNew { titleFocused = true } }
+        // A new broadcast starts with its category.
+        .onAppear { if isNew, book == .notes || groups.isEmpty { titleFocused = true } }
         .onChange(of: photo) { item in
             guard let item = item else { return }
             photo = nil
@@ -1170,6 +1366,129 @@ private struct NotesEditor: View {
         .confirmationDialog("Discard your changes?", isPresented: $leaving, titleVisibility: .visible) {
             Button("Discard changes", role: .destructive) { dismiss() }
             Button("Keep editing", role: .cancel) {}
+        }
+        .alert("New category", isPresented: $namingGroup) {
+            TextField("Name", text: $name)
+            Button("Cancel", role: .cancel) {}
+            Button("Add") {
+                let text = NotesPage.groupName(name)
+                guard !text.isEmpty else { return }
+                if !groups.contains(text) { newGroup = text }
+                choose(text)
+            }
+        }
+        .alert("Delete this box?", isPresented: Binding(get: { deletingBox != nil }, set: { if !$0 { deletingBox = nil } }), presenting: deletingBox) { id in
+            Button("Cancel", role: .cancel) {}
+            Button("Delete", role: .destructive) { remove(id) }
+        }
+    }
+
+    // MARK: Broadcast: category and boxes
+
+    private var categories: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(groups + (newGroup.map { [$0] } ?? []), id: \.self) { item in
+                    chip(item, color: NotesStyle.group(item, groups), selected: item == group) { choose(item == group ? "" : item) }
+                }
+                chip("New category", symbol: "plus", color: .css(0x4fd08b), selected: false) { name = ""; namingGroup = true }
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 12)
+            .padding(.bottom, 4)
+        }
+    }
+
+    private func chip(_ text: String, symbol: String? = nil, color: Color, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 7) {
+                if let symbol = symbol {
+                    Image(systemName: symbol).font(.system(size: 12, weight: .bold)).foregroundColor(color)
+                } else {
+                    Circle().fill(color).frame(width: 9, height: 9)
+                }
+                Text(text).font(.system(size: 14, weight: .semibold)).foregroundColor(selected ? .white : NotesStyle.text).lineLimit(1)
+            }
+            .padding(.horizontal, 13)
+            .frame(height: 38)
+            .background(Capsule().fill(selected ? Color.css(0x1763c6) : NotesStyle.row))
+            .overlay(Capsule().strokeBorder(selected ? NotesStyle.accent : NotesStyle.edge, lineWidth: 1))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func choose(_ value: String) {
+        group = value
+        status = ""
+        if title.isEmpty, !value.isEmpty { titleFocused = true }
+    }
+
+    private var boxList: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                ForEach(Array(boxes.enumerated()), id: \.element.id) { index, box in boxCard(box, index) }
+                Button {
+                    let box = Self.emptyBox()
+                    boxes.append(box)
+                    focusing = box.id
+                } label: {
+                    Label("Add box", systemImage: "plus")
+                        .font(.system(size: 16, weight: .semibold)).foregroundColor(NotesStyle.accent)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(NotesStyle.accent.opacity(0.6), style: StrokeStyle(lineWidth: 1.2, dash: [6, 5])))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.css(0x061325, 0.6))
+    }
+
+    private func boxCard(_ box: NotesPage, _ index: Int) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return VStack(spacing: 0) {
+            HStack {
+                Text("\(index + 1)").font(.system(size: 13, weight: .heavy)).foregroundColor(NotesStyle.muted)
+                Spacer(minLength: 0)
+                if boxes.count > 1 {
+                    Button {
+                        if box.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { remove(box.id) } else { deletingBox = box.id }
+                    } label: {
+                        Image(systemName: "trash").font(.system(size: 15, weight: .semibold)).foregroundColor(.css(0xff9c93))
+                            .frame(width: 44, height: 40).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Delete box \(index + 1)")
+                }
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 4)
+            .frame(height: 40)
+            NotesTextView(text: binding(box, \.body), marks: binding(box, \.marks),
+                          selection: Binding(get: { box.id == current ? selection : NSRange(location: 0, length: 0) },
+                                             set: { if box.id == current { selection = $0 } }),
+                          grows: true, focus: focusing == box.id) { range in
+                current = box.id
+                selection = range
+                focusing = nil
+            }
+        }
+        .background(shape.fill(NotesStyle.row))
+        .overlay(shape.strokeBorder(box.id == current ? NotesStyle.accent.opacity(0.7) : NotesStyle.edge))
+    }
+
+    private func remove(_ id: String) {
+        guard boxes.count > 1 else { return }
+        boxes.removeAll { $0.id == id }
+        if current == id {
+            current = boxes[0].id
+            selection = NSRange(location: 0, length: 0)
         }
     }
 
@@ -1188,27 +1507,12 @@ private struct NotesEditor: View {
                 Image(systemName: "photo").frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
             }
             .accessibilityLabel("Add picture")
-            if book == .broadcast {
-                Button { addDivider() } label: { Image(systemName: "minus").frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle()) }
-                    .accessibilityLabel("Start another language")
-            }
         }
         .font(.system(size: 19, weight: .semibold))
         .foregroundColor(NotesStyle.accent)
         .buttonStyle(.plain)
         .padding(.horizontal, 10)
         .background(Color.css(0x14304f))
-    }
-
-    /// The line between two languages: each part gets a card of its own.
-    private func addDivider() {
-        let body = page.body as NSString
-        let at = min(selection.location + selection.length, body.length)
-        let line = (at == 0 || body.substring(with: NSRange(location: at - 1, length: 1)) == "\n" ? "" : "\n") + "➖➖➖➖➖\n"
-        let next = body.replacingCharacters(in: NSRange(location: at, length: 0), with: line)
-        page.marks = NotesMark.rebase(page.marks, from: page.body, to: next)
-        page.body = next
-        selection = NSRange(location: at + line.utf16.count, length: 0)
     }
 
     private func swatch(_ value: String, _ kind: NotesMark.Kind, _ label: String) -> some View {
@@ -1279,12 +1583,16 @@ private struct NotesEditor: View {
     }
 
     private func submit() {
-        page.title = page.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !page.title.isEmpty else {
-            status = "Enter a page name."
+        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            status = book == .notes ? "Enter a page name." : "Enter a title."
             titleFocused = true
             return
         }
+        if isNew, book == .broadcast, group.isEmpty, !groups.isEmpty {
+            status = "Choose a category."
+            return
+        }
+        let page = edited
         saving = true
         status = ""
         Task {
@@ -1304,6 +1612,10 @@ private struct NotesTextView: UIViewRepresentable {
     @Binding var text: String
     @Binding var marks: [NotesMark]
     @Binding var selection: NSRange
+    /// As high as its text, inside a scrolling page.
+    var grows = false
+    var focus = false
+    var began: (NSRange) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -1312,7 +1624,9 @@ private struct NotesTextView: UIViewRepresentable {
         view.backgroundColor = .clear
         view.delegate = context.coordinator
         view.textContainerInset = UIEdgeInsets(top: 14, left: 13, bottom: 20, right: 13)
-        view.alwaysBounceVertical = true
+        view.alwaysBounceVertical = !grows
+        view.isScrollEnabled = !grows
+        if grows { view.textContainerInset = UIEdgeInsets(top: 2, left: 11, bottom: 14, right: 11) }
         view.keyboardDismissMode = .interactive
         view.tintColor = UIColor(NotesStyle.accent)
         view.keyboardAppearance = .dark
@@ -1338,6 +1652,12 @@ private struct NotesTextView: UIViewRepresentable {
             context.coordinator.setting = false
         }
         if changed || context.coordinator.styled != marks { context.coordinator.style(view) }
+        if focus, !view.isFirstResponder { DispatchQueue.main.async { view.becomeFirstResponder() } }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+        guard grows, let width = proposal.width, width > 0, width.isFinite else { return nil }
+        return CGSize(width: width, height: max(84, uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height))
     }
 
     static let plain: [NSAttributedString.Key: Any] = {
@@ -1353,7 +1673,30 @@ private struct NotesTextView: UIViewRepresentable {
 
         init(_ parent: NotesTextView) { self.parent = parent }
 
+        func textViewDidBeginEditing(_ view: UITextView) {
+            let range = view.selectedRange
+            DispatchQueue.main.async {
+                self.parent.began(range)
+                self.reveal(view)
+            }
+        }
+
+        /// A box does not scroll itself: the page around it follows the cursor.
+        private func reveal(_ view: UITextView) {
+            guard parent.grows, view.isFirstResponder, let end = view.selectedTextRange?.end else { return }
+            var outer = view.superview
+            while let next = outer, !(next is UIScrollView) { outer = next.superview }
+            guard let page = outer as? UIScrollView else { return }
+            let caret = view.caretRect(for: end)
+            guard caret.minY.isFinite else { return }
+            page.scrollRectToVisible(view.convert(caret, to: page).insetBy(dx: 0, dy: -24), animated: false)
+        }
+
         func textViewDidChange(_ view: UITextView) {
+            if parent.grows {
+                view.invalidateIntrinsicContentSize()
+                DispatchQueue.main.async { self.reveal(view) }
+            }
             guard !setting, view.markedTextRange == nil, let text = view.text, text != parent.text else { return }
             parent.marks = NotesMark.rebase(parent.marks, from: parent.text, to: text)
             parent.text = text
