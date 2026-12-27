@@ -41,6 +41,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - LBS: tap the four squares at the bottom of a case or in the chat to choose what to update: WorldTracer, Rush, Shipping, Email and the others.
   - LBS: tap Edit on Delivery Information to change how the passenger gets the bag (delivery or airport pickup) and the address.
   - LBS: Rush Bag opens on the list of cases. Tap New for a new case; the form has its own page, also for Update.
+  - LBS: tap LAKE at the top left to go back to Open Case with all cases closed.
 - 中文：
   - LBS：可以给案件添加照片。打开案件，点 Records 右上角的照片按钮，拍照或从相册选。点照片可以放大或删除。Records 在案件的最下面。
   - LBS：Case Progress 改成案件右侧的一排彩色圆点。点一下展开全部步骤，Email 标签里是发过的邮件，点 × 收起。
@@ -48,6 +49,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - LBS：点案件底部或聊天页的四宫格按钮，选择要更新的内容：WorldTracer、Rush、Shipping、Email 等。
   - LBS：点 Delivery Information 上的 Edit，可以改取件方式（寄送或机场自取）和地址。
   - LBS：Rush Bag 打开就是案件列表。点 New 新建案件，表格在单独的页面，Update 也一样。
+  - LBS：点左上角的 LAKE，回到 Open Case，所有案件收起。
 
 #### 1.0.2
 - English:
