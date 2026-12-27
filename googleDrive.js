@@ -4284,6 +4284,7 @@ async function correctCbsBagTag(rowNumber, {source='unresolved',field='bagTag',o
 async function updateCbsCase(rowNumber, update = {}) {
   const current = (await getCbsCases()).find((row) => cbsRecordMatchesId(row, rowNumber));
   if (!current) return { notFound: true };
+  if (update.deliveryPatch && String(current.caseType || '').toUpperCase() === 'DPR') return { noDelivery: true };
   const now = new Date().toISOString();
   const incomingNote = sanitizeSheetText(update.updateNote, 1000);
   const closesDprWorldTracer = update.updateEvent?.key === 'worldtracer' && String(current.caseType || '').toUpperCase() === 'DPR';
@@ -4294,6 +4295,7 @@ async function updateCbsCase(rowNumber, update = {}) {
     updateNote: incomingNote || current.updateNote || ''
   };
   if(update.passengerPatch){Object.assign(next,update.passengerPatch);next.phoneNumber=update.passengerPatch.phone;next.originalFormData=cbsOriginalFormData(next);}
+  if(update.deliveryPatch){Object.assign(next,update.deliveryPatch);next.originalFormData=cbsOriginalFormData(next);}
   if(update.baggagePatch){Object.assign(next,update.baggagePatch);next.bagIdentifications=next.bagIdentifications.map((bag,index)=>({...current.bagIdentifications?.[index],...bag}));next.originalFormData=cbsOriginalFormData(next);}
   if (update.updateEvent?.key === 'worldtracer') next.worldTracerFileNumber = sanitizeSheetText(update.updateEvent.fields?.[0]?.[1], 120).toUpperCase();
   if (update.updateEvent?.key === 'shipping') {

@@ -3,7 +3,7 @@
 // the 3.0.0 hotfix changes, for publish.cjs (hotfix.root = OUTPUT/web). Keep every earlier
 // edit here: a hotfix is always applied to the bundled 3.0.0 web, not to the previous hotfix.
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
-const ID = '3.0.0-20-settings-icon-centre';
+const ID = '3.0.0-21-lbs-chat';
 const SOURCE = path.join(__dirname, 'hotfix');
 // WCH: a permanent fourth card above the rail (placed by a1-glass-header.css). It counts like the
 // iOS app's WCH tile: passengers with a boarding number and WCHR, WCHS or WCHC in their record.
@@ -120,8 +120,6 @@ const EDITS = {
   'cbs.html': [...require('./hotfix/cbs-fedex-invoice.cjs'), ['</head>', LBS_SETTINGS],
     ['<a class="brand" href="/flights.html">LAKE</a>', '<a class="brand" href="/flights.html" aria-label="LAKE">LAKE<span class="brand-me" aria-hidden="true"></span></a>'],
     ['    async function loadActivityAvatars() {', LBS_AVATAR],
-    // Case Activity: one or two days fill the card; from three days on, three columns as before.
-    ['.case-activity-list > .activity-group { flex:0 0 calc((100% - 32px) / 3);', '.case-activity-list > .activity-group { flex:1 0 calc((100% - 32px) / 3);'],
     // Current Stage "Final Destination make Report": emails the passenger, then closes the case.
     ["      { key:'lost', text:'Lost' },", "      { key:'lost', text:'Lost' },\n      { key:'final_destination', text:'Final Destination make Report' },"],
     ["      if (/close/.test(text)) return 'closed';", "      if (/^final[\\s_-]*destination/.test(text)) return 'final_destination';\n      if (/close/.test(text)) return 'closed';"],
@@ -132,14 +130,16 @@ const EDITS = {
         if (finalDestination) return [created || pending('create', 'Create Case'), ...(worldTracer ? [worldTracer] : []), finalDestination, (isClosedCase(row) && chronological.filter((event) => event.key === 'closed').at(-1)) || pending('closed', 'Case Close')];
         const closed = worldTracer && isClosedCase(row) ?`],
     ['<th>Airline</th><th>Source</th><th>Status</th>', '<th>Status</th>'],
-    ["<td>${escapeHtml(row.airline)}</td><td>${escapeHtml(row.sourceAttachment || '-')}</td><td>${escapeHtml(status)}</td>", '<td>${escapeHtml(status)}</td>']],
+    ["<td>${escapeHtml(row.airline)}</td><td>${escapeHtml(row.sourceAttachment || '-')}</td><td>${escapeHtml(status)}</td>", '<td>${escapeHtml(status)}</td>'],
+    // Chat-style comments, + panel, editable Delivery Information.
+    ...require('./hotfix/cbs-chat.cjs')],
 };
 // Settings button: the sliders icon on every page (a1-settings-icon.css). LBS (cbs.html) styles it
 // in its sidebar; reports.html only redirects.
 const SETTINGS_PAGES = ['404', 'admin', 'attendance-request', 'attendance', 'baggage', 'briefing', 'cbs-form', 'flights', 'has-form', 'has-pbb-dashboard', 'has-pbb', 'has-report-dashboard', 'has-report', 'index', 'info', 'irr', 'login', 'lounge', 'mu-report', 'notes', 'pir-form', 'profile', 'read-sign', 'report', 'request', 'schedule', 'ticket-exchange-report', 'uniform'];
 for (const page of SETTINGS_PAGES) (EDITS[page + '.html'] ||= []).push(['</body>', '<link rel="stylesheet" href="/a1-settings-icon.css"></body>']);
 // New files. Clients refuse a hotfix with a file named desktop-*, flight-session.js or assets/firebase/*.
-const ADD = ['a1-glass-header.css', 'a1-glass-header.svg', 'a1-app-icons.js', 'a1-sapphire-login.css', 'a1-sapphire-login.svg', 'a1-sapphire-flight.css', 'a1-sapphire-button.css', 'a1-settings-icon.css'];
+const ADD = ['a1-glass-header.css', 'a1-glass-header.svg', 'a1-app-icons.js', 'a1-sapphire-login.css', 'a1-sapphire-login.svg', 'a1-sapphire-flight.css', 'a1-sapphire-button.css', 'a1-settings-icon.css', 'lbs-chat.js', 'lbs-chat.css'];
 // Bundled 3.0.0 files replaced whole. desktop-a1.css (not changeable by a hotfix) shows this picture on
 // the login, Select Your Flight and Flight Control pages: the blue clouds instead of the lake.
 const REPLACE = ['assets/a1/lake-background.webp'];
