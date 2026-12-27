@@ -47,7 +47,8 @@ struct CapacitorApp: App {
                 .background(
                     VStack(spacing: 0) { nav.topColor; nav.bottomColor }.ignoresSafeArea()
                 )
-                .preferredColorScheme(nav.nativePage.map { $0.isLight ? .light : .dark } ?? (nav.topIsLight ? .light : .dark))
+                // The lock page is dark, whatever page is under it.
+                .preferredColorScheme(appLock.isCovered ? .dark : nav.nativePage.map { $0.isLight ? .light : .dark } ?? (nav.topIsLight ? .light : .dark))
 
                 if appLock.isCovered {
                     AppLockView(lock: appLock)
@@ -165,65 +166,49 @@ struct AppLockView: View {
     @ObservedObject var lock: AppLock
 
     var body: some View {
-        // The Lake Horizon design (MUFC-H-Lake-Horizon.svg, 430 × 900): the picture holds the
-        // sky, the glass shield and the lake; text and the button sit on it at the design's places.
+        // The "Sapphire Security" design (899 × 1750): sizes follow the width of the screen, heights
+        // on the page follow its height, so the parts keep their places on every iPhone.
         GeometryReader { g in
             let w = g.size.width, h = g.size.height
-            let scale = max(w / 430, h / 900)
-            let y = { (svg: CGFloat) -> CGFloat in h / 2 + (svg - 450) * scale }
+            let scale = w / 899
+            let y = { (design: CGFloat) -> CGFloat in design / 1750 * h }
             ZStack(alignment: .top) {
-                Color.css(0x061624)
-                Image("LockHorizon")
+                Image("LockBackground")
                     .resizable()
-                    .frame(width: 430 * scale, height: 900 * scale)
-                    .position(x: w / 2, y: h / 2)
-                VStack(spacing: 0) {
+                    .scaledToFill()
+                    .frame(width: w, height: h)
+                    .clipped()
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 12 * scale) {
                     Text("MUFC")
-                        .font(.system(size: 40 * scale, weight: .semibold))
-                        .tracking(5.2 * scale)
-                        .foregroundColor(.css(0xf5f9fc))
-                        .shadow(color: Color.css(0x061523, 0.32), radius: 0, x: 0, y: 1.5)
+                        .font(.system(size: 104 * scale, weight: .bold).width(.expanded))
                     Text("Internal Access Only")
-                        .font(.system(size: 21 * scale))
-                        .foregroundColor(.css(0xb9c8d6))
-                        .padding(.top, 12 * scale)
+                        .font(.system(size: 47 * scale))
+                        .opacity(0.92)
                 }
-                .frame(width: w)
-                .position(x: w / 2, y: y(523))
+                .foregroundColor(.css(0xf7fbff))
+                .shadow(color: .css(0x001023, 0.5), radius: 5)
+                .lineLimit(1)
+                .frame(width: w - 138 * scale, alignment: .leading)
+                .position(x: w / 2, y: y(293))
+                Image("LockShield")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 460 * scale)
+                    .position(x: w / 2, y: y(762))
+                    .accessibilityHidden(true)
                 if lock.isLocked {
-                    VStack(spacing: 14) {
-                        Button(action: { lock.unlock() }) {
-                            HStack(spacing: 15 * scale) {
-                                Image(systemName: lock.biometryName == "Touch ID" ? "touchid" : lock.biometryName == "Face ID" ? "faceid" : "lock")
-                                    .font(.system(size: 30 * scale, weight: .light))
-                                Text("Unlock with \(lock.biometryName)")
-                                    .font(.system(size: 17.5 * scale, weight: .medium))
-                            }
-                            .foregroundColor(.css(0xf3f8fc))
-                            .frame(width: 278 * scale, height: 60 * scale)
-                            .background(
-                                Capsule().fill(LinearGradient(stops: [
-                                    .init(color: .css(0x7ba8be, 0.37), location: 0), .init(color: .css(0x284358, 0.66), location: 0.29),
-                                    .init(color: .css(0x153044, 0.83), location: 0.64), .init(color: .css(0x355a72, 0.58), location: 1)],
-                                    startPoint: .top, endPoint: .bottom))
-                                    .shadow(color: Color.css(0x00101d, 0.45), radius: 3, x: 0, y: 0)
-                            )
-                            .overlay(Capsule().strokeBorder(LinearGradient(colors: [.css(0xa9cbd8, 0.81), .css(0x57758a, 0.52), .css(0x55798e, 0.53)],
-                                                                           startPoint: .top, endPoint: .bottom), lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
-                        if let message = lock.message {
-                            Text(message)
-                                .font(.footnote)
-                                .foregroundColor(.css(0xb9c8d6))
-                        }
+                    unlockButton(scale)
+                        .position(x: w / 2, y: y(1443))
+                    if let message = lock.message {
+                        Text(message)
+                            .font(.footnote)
+                            .foregroundColor(.css(0xd3e2ee))
+                            .position(x: w / 2, y: y(1443) + 88 * scale)
                     }
-                    .frame(width: w)
-                    .position(x: w / 2, y: y(670) + (lock.message == nil ? 0 : 17))
                 }
             }
             .frame(width: w, height: h)
-            .clipped()
         }
         .ignoresSafeArea()
         .onAppear {
@@ -232,6 +217,32 @@ struct AppLockView: View {
                 if UIApplication.shared.applicationState == .active { lock.unlock() }
             }
         }
+    }
+
+    private func unlockButton(_ scale: CGFloat) -> some View {
+        Button(action: { lock.unlock() }) {
+            HStack(spacing: 48 * scale) {
+                Image(systemName: lock.biometryName == "Touch ID" ? "touchid" : lock.biometryName == "Face ID" ? "faceid" : "lock")
+                    .font(.system(size: 60 * scale, weight: .regular))
+                Text("Unlock with \(lock.biometryName)")
+                    .font(.system(size: 41 * scale, weight: .medium))
+            }
+            .foregroundColor(.css(0xf7fbff))
+            .frame(width: 676 * scale, height: 120 * scale)
+            .background(
+                Capsule().fill(LinearGradient(stops: [
+                    .init(color: .css(0x547c9d, 0.9), location: 0), .init(color: .css(0x335f80, 0.91), location: 0.1),
+                    .init(color: .css(0x143750, 0.95), location: 0.32), .init(color: .css(0x07283e, 0.95), location: 0.61),
+                    .init(color: .css(0x19405b, 0.93), location: 0.85), .init(color: .css(0x416e90, 0.83), location: 1)
+                ], startPoint: .top, endPoint: .bottom))
+            )
+            .overlay(Capsule().strokeBorder(LinearGradient(stops: [
+                .init(color: .css(0xf8fdff), location: 0), .init(color: .css(0xc3deed), location: 0.18), .init(color: .css(0x678da9), location: 0.46),
+                .init(color: .css(0xa2c2d8), location: 0.68), .init(color: .css(0x577c99), location: 1)
+            ], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.2))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -608,14 +619,14 @@ struct TabBarOutline: Shape {
     }
 }
 
-/// Floating glass tab bar with the raised SCAN button in the middle. The bar, its icons and its
-/// colours are the app's own (the owner did not like the line icons of the SVG design,
-/// 2026-12-22). Without Schedule, LBS has the right half to itself, so SCAN stays in the middle.
+/// Floating glass tab bar with the raised SCAN button in the middle, in the indigo glass of the
+/// home page. The icons are the app's own (the owner did not like the line icons of the SVG
+/// design, 2026-12-22). Without Schedule, LBS has the right half to itself, so SCAN stays in the middle.
 struct MUFCTabBar: View {
     @ObservedObject var nav: WebNavigator
 
-    private let selectedBlue = Color(red: 0.18, green: 0.45, blue: 0.78)
-    private let idleGray = Color(red: 0.36, green: 0.40, blue: 0.46)
+    private let selectedBlue = Color.css(0xbcddff)
+    private let idleWhite = Color.css(0xf4f8ff)
     private let orb: CGFloat = 76
     /// The glass rim around the button, and how far the rim stands above the bar.
     private let rim: CGFloat = 3
@@ -631,16 +642,23 @@ struct MUFCTabBar: View {
         .padding(8)
         .background(
             ZStack {
-                outline.fill(.ultraThinMaterial)
-                outline.fill(Color.white.opacity(0.72))
-                outline.stroke(LinearGradient(colors: [Color.white, Color.white.opacity(0.35)],
-                                              startPoint: .top, endPoint: .bottom), lineWidth: 1.2)
+                outline.fill(LinearGradient(stops: [
+                    .init(color: .css(0x43569c), location: 0), .init(color: .css(0x1d2b6a), location: 0.35),
+                    .init(color: .css(0x0c1545), location: 0.72), .init(color: .css(0x080f36), location: 1)
+                ], startPoint: .top, endPoint: .bottom))
+                RadialGradient(colors: [.css(0x5597fb, 0.38), .css(0x5597fb, 0)], center: UnitPoint(x: 0.5, y: 0.6),
+                               startRadius: 0, endRadius: 90)
+                    .clipShape(outline)
+                outline.stroke(LinearGradient(stops: [
+                    .init(color: .css(0xf3f9ff), location: 0), .init(color: .css(0x87b3ed), location: 0.37),
+                    .init(color: .css(0x46579f), location: 0.78), .init(color: .css(0x73a5e9), location: 1)
+                ], startPoint: .top, endPoint: .bottom), lineWidth: 1.2)
             }
-            .shadow(color: Color(red: 0.10, green: 0.20, blue: 0.40).opacity(0.22), radius: 18, x: 0, y: 8)
+            .shadow(color: Color.css(0x00031f, 0.4), radius: 14, x: 0, y: 8)
             .padding(.top, -lift)
         )
         .overlay(alignment: .top) { scanButton.offset(y: rim - lift) }
-        .environment(\.colorScheme, .light)
+        .environment(\.colorScheme, .dark)
         .animation(.easeOut(duration: 0.18), value: nav.currentPath)
         .confirmationDialog("Scan which flight?", isPresented: Binding(get: { !nav.scanFlights.isEmpty }, set: { if !$0 { nav.scanFlights = [] } }),
                             titleVisibility: .visible) {
@@ -664,21 +682,18 @@ struct MUFCTabBar: View {
                     VStack(spacing: 4) {
                         Image(systemName: tab.icon)
                             .font(.system(size: 21, weight: .semibold))
-                            .symbolRenderingMode(.hierarchical)
                             .frame(width: 30, height: 26)
                         Text(tab.title)
                             .font(.system(size: 11, weight: selected ? .semibold : .medium))
                             .lineLimit(1).minimumScaleFactor(0.8)
                     }
-                    .foregroundColor(selected ? selectedBlue : idleGray)
+                    .foregroundColor(selected ? selectedBlue : idleWhite)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 9)
                     .background(
                         RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .fill(LinearGradient(colors: [Color(red: 0.89, green: 0.94, blue: 1.0),
-                                                          Color(red: 0.84, green: 0.91, blue: 0.99)],
-                                                 startPoint: .top, endPoint: .bottom))
-                            .shadow(color: Color.white.opacity(0.9), radius: 0, x: 0, y: 1)
+                            .fill(RadialGradient(colors: [.css(0x4a68e0, 0.7), .css(0x2f46b5, 0)], center: .center,
+                                                 startRadius: 0, endRadius: 44))
                             .frame(maxWidth: 84)
                             .opacity(selected ? 1 : 0)
                     )
@@ -692,7 +707,7 @@ struct MUFCTabBar: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// Light blue glowing glass, as in the owner's picture; its words and icon match the tabs.
+    /// A glowing blue lens, as in the owner's picture.
     private var scanButton: some View {
         let selected = AppTab.scanPaths.contains(nav.currentPath)
         return Button { nav.openScan() } label: {
@@ -700,21 +715,21 @@ struct MUFCTabBar: View {
                 Image(systemName: "barcode.viewfinder")
                     .font(.system(size: 27, weight: .semibold))
                     .frame(height: 30)
+                    .foregroundColor(.css(0x0829a3))
                 Text("Scan")
                     .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(.white)
             }
-            .foregroundColor(selectedBlue)
             .frame(width: orb, height: orb)
             .background(
                 Circle().fill(RadialGradient(stops: [
-                    .init(color: .css(0xf3faff), location: 0), .init(color: .css(0xd7edff), location: 0.43), .init(color: .css(0xa7d8ff), location: 0.77),
-                    .init(color: .css(0xbcefff), location: 0.94), .init(color: .css(0xecffff), location: 1)
-                ], center: UnitPoint(x: 0.36, y: 0.23), startRadius: 0, endRadius: orb * 0.82))
-                .shadow(color: Color.css(0x9fdcff, selected ? 0.95 : 0.6), radius: 5)
+                    .init(color: .css(0xdcebff), location: 0), .init(color: .css(0xa9cbff), location: 0.42),
+                    .init(color: .css(0x5c88ee), location: 0.72), .init(color: .css(0x2440b9), location: 1)
+                ], center: UnitPoint(x: 0.42, y: 0.2), startRadius: 0, endRadius: orb * 0.86))
+                .shadow(color: Color.css(0x6ea4ff, selected ? 0.95 : 0.55), radius: selected ? 9 : 6)
             )
-            .overlay(Circle().strokeBorder(LinearGradient(colors: [.white, .css(0xa8e7ff, 0.93), .css(0xe5ffff)],
-                                                          startPoint: .top, endPoint: .bottom), lineWidth: 1.6))
-            .overlay(Circle().strokeBorder(selectedBlue.opacity(selected ? 0.55 : 0), lineWidth: 1.6))
+            .overlay(Circle().strokeBorder(LinearGradient(colors: [.white, .css(0xb8e3ff), .css(0x68a4f6)],
+                                                          startPoint: .top, endPoint: .bottom), lineWidth: selected ? 2.4 : 1.6))
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -841,85 +856,45 @@ final class NativeFlightsModel: ObservableObject {
     }
 }
 
+/// The home page, after the owner's "A Indigo Sapphire Glass" picture: the picked flight over the
+/// clouds, then the cards. Two or more flights are chosen with the names on top or by swiping.
 struct NativeFlightsView: View {
     @ObservedObject var nav: WebNavigator
     @StateObject private var model = NativeFlightsModel()
     @State private var syFlight: NativeFlightsModel.Flight?
+    /// The flight picked here; until then the one SCAN uses, or the first.
+    @State private var picked: String?
 
-    /// The same background the app gives the web Flights page (embedded in AppStyle.css).
-    fileprivate static let background: UIImage? = {
-        let css = AppStyle.css
-        guard let anchor = css.range(of: "html.mufc-flights body.airport-scene.flight-glass-page"),
-              let start = css.range(of: "data:image/webp;base64,", range: anchor.upperBound..<css.endIndex),
-              let end = css.range(of: "'", range: start.upperBound..<css.endIndex),
-              let data = Data(base64Encoded: String(css[start.upperBound..<end.lowerBound])) else { return nil }
-        return UIImage(data: data)
-    }()
-
+    /// The Jet Bridge checklist of HAS Station.
     private static let jetBridge = URL(string: "https://has-station.com/has-pbb.html")!
     @State private var showJetBridge = false
 
-    private struct Service: Identifiable {
-        let title: String
-        let icon: FlightServiceIcon.Kind
-        let path: String
-        var id: String { path }
-    }
-    // The app's own tiles on the web Flights page (CapacitorView), same order and pages.
-    private let services = [
-        Service(title: "BAGGAGE", icon: .baggage, path: "/baggage.html"),
-        Service(title: "REPORT", icon: .report, path: "/report.html"),
-        // Briefing has its own tab; its tile opens the Jet Bridge checklist of HAS Station.
-        Service(title: "JET BRIDGE", icon: .jetBridge, path: Self.jetBridge.absoluteString),
-        // 240, CBS Form and Miss FLT are chosen there.
-        Service(title: "FORM", icon: .cbsForm, path: "/forms.html"),
-        Service(title: "NOTES", icon: .notes, path: "/app-notes.html"),
-        Service(title: "BROADCAST", icon: .broadcast, path: "/app-broadcast.html")
-    ]
+    private let gap: CGFloat = 12
 
-    /// Colours and sizes from flights.css / flights-glass.css at phone width.
-    private static func hex(_ value: UInt32, _ alpha: Double = 1) -> Color {
-        Color(red: Double((value >> 16) & 0xff) / 255, green: Double((value >> 8) & 0xff) / 255,
-              blue: Double(value & 0xff) / 255, opacity: alpha)
+    private var current: NativeFlightsModel.Flight? {
+        model.flights.first { $0.id == picked }
+            ?? model.flights.first { $0.flightNo == NativeSession.flightNo && $0.flightDate == NativeSession.flightDate }
+            ?? model.flights.first
     }
-    private static func a(_ byte: UInt8) -> Double { Double(byte) / 255 }
-
-    private var glassBorder: Color { Self.hex(0xa8c6e4, Self.a(0x5c)) }
 
     var body: some View {
         GeometryReader { proxy in
-            let width = proxy.size.width
-            let side = min(max(width * 0.08, 20), 42)
+            // The cards end just above the tab bar; the flight has the room over them.
+            let bottom: CGFloat = 110
             ZStack {
-                Self.hex(0x08172a).ignoresSafeArea()
-                if let image = Self.background {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: width, height: proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom)
-                        .clipped()
-                        .ignoresSafeArea()
-                }
+                backdrop
                 ScrollView {
-                    ZStack(alignment: .topTrailing) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            welcome(width: width)
-                            content(width: width)
-                                .padding(.top, 33 + 23)
-                            servicesGrid
-                                .padding(.top, 31)
-                        }
-                        .frame(maxWidth: 520)
-                        .frame(maxWidth: .infinity)
-                        .padding(.horizontal, side)
-                        .padding(.top, 36)
-                        .padding(.bottom, 120)
-                        // The account photo, where Schedule, Briefing and Memo have it.
-                        AccountAvatarButton(nav: nav)
-                            .frame(height: 60)
-                            .padding(.trailing, 14)
-                            .padding(.top, 4)
+                    VStack(spacing: 0) {
+                        header
+                        flightArea.padding(.top, 14)
+                        Spacer(minLength: 18)
+                        pageDots
+                        cards
                     }
+                    .frame(maxWidth: 520)
+                    .frame(minHeight: max(0, proxy.size.height - bottom))
+                    .frame(maxWidth: .infinity)
+                    .padding(.bottom, bottom)
                 }
                 .pullToRefresh { await model.refresh(force: true) }
             }
@@ -931,130 +906,172 @@ struct NativeFlightsView: View {
         .fullScreenCover(isPresented: $showJetBridge) { SafariPage(url: Self.jetBridge).ignoresSafeArea() }
     }
 
-    private func welcome(width: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("WELCOME TO MUFC")
-                .font(.system(size: 10, weight: .medium))
-                .tracking(3.3)
-                .foregroundColor(Self.hex(0xcee1fb))
-            Text("Select Your Flight")
-                .font(.system(size: min(max(width * 0.074, 27), 38), weight: .light))
-                .tracking(-0.7)
-                .foregroundColor(.white)
+    private var backdrop: some View {
+        GeometryReader { proxy in
+            Image("HomeBackground")
+                .resizable()
+                .scaledToFill()
+                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
+                .clipped()
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.css(0x01062a))
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
     }
 
-    @ViewBuilder private func content(width: CGFloat) -> some View {
+    private var header: some View {
+        HStack {
+            Text("MUFC")
+                .font(.system(size: 19, weight: .semibold))
+                .tracking(5.5)
+                .foregroundColor(.css(0xf6f8ff))
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            // The account photo, where Schedule, Briefing and Memo have it.
+            AccountAvatarButton(nav: nav)
+        }
+        .frame(height: 60)
+        .padding(.leading, 24)
+        .padding(.trailing, 14)
+        .padding(.top, 4)
+    }
+
+    // MARK: The flight
+
+    @ViewBuilder private var flightArea: some View {
         if !model.loaded {
-            HStack { Spacer(); ThinkingLabel(); Spacer() }
-                .padding(.vertical, 60)
-        } else if model.flights.isEmpty {
-            VStack(spacing: 12) {
-                Text(model.message == nil ? "No flights detected" : "Flights unavailable")
-                    .font(.system(size: 23, weight: .bold))
-                    .foregroundColor(.white)
-                Text(model.message ?? "MU586 · MU9586 · MU578 · MU9578\nOnly today's LAX departures found in today’s SY logs appear here.")
-                    .font(.system(size: 15))
-                    .foregroundColor(Self.hex(0xc8d0e1))
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(5)
-            }
-            .padding(30)
-            .frame(maxWidth: .infinity)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Self.hex(0x070f1f, Self.a(0xed))))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Self.hex(0x4c69a2, Self.a(0x66))))
-        } else {
-            VStack(spacing: 22) {
-                ForEach(model.flights) { flight in
-                    flightCard(flight, width: width, showsTasks: flight.id == taskFlightID)
+            ThinkingLabel().padding(.vertical, 40)
+        } else if let current = current {
+            VStack(alignment: .leading, spacing: 0) {
+                if model.flights.count > 1 {
+                    flightTabs(current).padding(.bottom, 14)
                 }
-            }
-            if let message = model.message {
-                Text(message)
-                    .font(.system(size: 13))
-                    .foregroundColor(Self.hex(0xc8d0e1))
-                    .padding(.top, 14)
-            }
-        }
-    }
-
-    /// Briefing quick tasks sit on the MU586 card, or the first card, like the web page.
-    private var taskFlightID: String? {
-        (model.flights.first { $0.flightNo == "MU586" } ?? model.flights.first)?.id
-    }
-
-    private func flightCard(_ flight: NativeFlightsModel.Flight, width: CGFloat, showsTasks: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 27, style: .continuous)
-        return VStack(alignment: .leading, spacing: 0) {
-            Text(flight.flightNo)
-                .font(.custom("Arial-BoldMT", fixedSize: min(max(width * 0.135, 46), 68)).weight(.heavy))
-                .tracking(-1.5)
-                .foregroundColor(.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .padding(.top, 10)
-            Text(flight.flightDate)
-                .font(.system(size: 13))
-                .tracking(3.4)
-                .foregroundColor(Self.hex(0xc1dcfc))
-                .padding(.top, 12)
-            Button { model.openDashboard(flight) } label: {
-                Text("Flight Control Dashboard")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(.white)
-                    .shadow(color: Self.hex(0xb4e8ff, Self.a(0x47)), radius: 4.5)
-                    .frame(maxWidth: .infinity, minHeight: 43)
-                    .background(FlightButtonBackground())
-            }
-            .buttonStyle(.plain)
-            .padding(.top, 31)
-            .accessibilityLabel("\(flight.flightNo) Flight Control Dashboard")
-            if showsTasks && !model.tasks.isEmpty {
-                HStack(spacing: 12) {
-                    ForEach(model.tasks) { task in
-                        briefingTask(task)
+                TabView(selection: Binding(get: { current.id }, set: { pick($0) })) {
+                    ForEach(model.flights) { flight in
+                        flightTitle(flight).tag(flight.id)
                     }
                 }
-                .padding(.top, 16)
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                .frame(height: 96)
+                if !model.tasks.isEmpty {
+                    HStack(spacing: 12) {
+                        ForEach(model.tasks) { task in briefingTask(task) }
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.top, 14)
+                }
+                if let message = model.message {
+                    Text(message)
+                        .font(.system(size: 13))
+                        .foregroundColor(.css(0xc8d0e1))
+                        .padding(.horizontal, 24)
+                        .padding(.top, 12)
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(model.message == nil ? "No flights detected" : "Flights unavailable")
+                    .font(.system(size: 26, weight: .semibold))
+                    .foregroundColor(.white)
+                Text(model.message ?? "MU586 · MU9586\nMU578 · MU9578\nOnly today's LAX departures found in today’s SY logs appear here.")
+                    .font(.system(size: 14))
+                    .foregroundColor(.css(0xd5def2))
+                    .lineSpacing(4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    // Left of the bright part of the clouds.
+                    .frame(maxWidth: 236, alignment: .leading)
+            }
+            .shadow(color: .css(0x01062a, 0.9), radius: 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 24)
+            .padding(.top, 20)
+        }
+    }
+
+    @ViewBuilder private var pageDots: some View {
+        if model.flights.count > 1 {
+            HStack(spacing: 9) {
+                ForEach(model.flights) { flight in
+                    Circle().fill(flight.id == current?.id ? Color.css(0xf8faff) : .css(0x8ea6da, 0.75))
+                        .frame(width: 8, height: 8)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 26)
+            .padding(.bottom, 20)
+            .accessibilityHidden(true)
+        }
+    }
+
+    /// Picking a flight here is also the flight SCAN uses, so both always show the same one.
+    private func pick(_ id: String) {
+        guard id != current?.id, let flight = model.flights.first(where: { $0.id == id }) else { return }
+        picked = id
+        NativeSession.select(flight.raw)
+    }
+
+    private func flightTabs(_ current: NativeFlightsModel.Flight) -> some View {
+        HStack(spacing: 0) {
+            ForEach(model.flights) { flight in
+                let selected = flight.id == current.id
+                Button { withAnimation(.easeOut(duration: 0.2)) { pick(flight.id) } } label: {
+                    Text(flight.flightNo)
+                        .font(.system(size: 16, weight: selected ? .semibold : .regular))
+                        .foregroundColor(selected ? .white : .css(0xe3eafa, 0.9))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .frame(maxWidth: 108, minHeight: 44)
+                        .overlay(alignment: .bottom) {
+                            ZStack {
+                                Rectangle().fill(Color.css(0xbad0f0, 0.2)).frame(height: 1)
+                                Capsule().fill(Color.css(0xf3f8ff)).frame(height: 2).opacity(selected ? 1 : 0)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
-        .padding(EdgeInsets(top: 27, leading: 24, bottom: 30, trailing: 24))
-        .frame(maxWidth: .infinity, minHeight: 245, alignment: .topLeading)
-        .background(
-            ZStack {
-                shape.fill(LinearGradient(stops: [
-                    .init(color: Self.hex(0x0b182b, Self.a(0x85)), location: 0),
-                    .init(color: Self.hex(0x02070f, Self.a(0xb8)), location: 0.65),
-                    .init(color: Self.hex(0x0b203b, Self.a(0x70)), location: 1)
-                ], startPoint: UnitPoint(x: 0.21, y: 0), endPoint: UnitPoint(x: 0.79, y: 1)))
-                shape.fill(LinearGradient(stops: [
-                    .init(color: Self.hex(0xe4f0ff, Self.a(0x24)), location: 0),
-                    .init(color: Self.hex(0xc5dcf4, Self.a(0x09)), location: 0.28),
-                    .init(color: .clear, location: 0.48)
-                ], startPoint: UnitPoint(x: 0, y: 0.1), endPoint: UnitPoint(x: 1, y: 0.9)))
-                CardWave().opacity(0.23).clipShape(shape)
+        .shadow(color: .css(0x01062a, 0.7), radius: 4)
+        .padding(.horizontal, 24)
+    }
+
+    private func flightTitle(_ flight: NativeFlightsModel.Flight) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 14) {
+                Text(flight.flightNo)
+                    .font(.system(size: 50, weight: .semibold))
+                    .foregroundColor(.css(0xf6f8ff))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                syButton(flight)
             }
-        )
-        .overlay(shape.strokeBorder(glassBorder))
-        .overlay(shape.inset(by: 0.5).trim(from: 0, to: 1).stroke(LinearGradient(colors: [Self.hex(0xf0f7ff, Self.a(0x66)), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.08)), lineWidth: 1))
-        .overlay(alignment: .topTrailing) { syButton(flight).padding(.top, 10).padding(.trailing, 14) }
-        .shadow(color: .black.opacity(0.35), radius: 14, y: 10)
+            Text(flight.flightDate)
+                .font(.system(size: 15))
+                .tracking(6)
+                .foregroundColor(.css(0xe6edfb))
+        }
+        .shadow(color: .css(0x01062a, 0.7), radius: 6)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(.horizontal, 24)
     }
 
     /// Opens today's newest SY of this flight.
     private func syButton(_ flight: NativeFlightsModel.Flight) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         return Button { syFlight = flight } label: {
             Text("SY")
-                .font(.system(size: 14, weight: .bold))
-                .tracking(0.8)
+                .font(.system(size: 16, weight: .semibold))
                 .foregroundColor(.white)
-                .frame(width: 44, height: 32)
-                .background(shape.fill(LinearGradient(colors: [Self.hex(0x70c6ff, 0.42), Self.hex(0x0a2443, 0.85)], startPoint: .top, endPoint: .bottom)))
-                .overlay(shape.strokeBorder(Self.hex(0xa4e7ff, 0.85)))
-                .shadow(color: Self.hex(0x1699ff, 0.4), radius: 5)
-                .padding(6)
+                .frame(width: 44, height: 40)
+                .background(shape.fill(LinearGradient(stops: [
+                    .init(color: .css(0x3d5fb0), location: 0), .init(color: .css(0x23338a), location: 0.2),
+                    .init(color: .css(0x121e63), location: 0.62), .init(color: .css(0x111a4c), location: 1)
+                ], startPoint: .top, endPoint: .bottom)))
+                .overlay(shape.strokeBorder(LinearGradient(colors: [.css(0xd5edff), .css(0x7eb2f7), .css(0x4c81d0)],
+                                                           startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.2))
+                .padding(4)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1066,92 +1083,176 @@ struct NativeFlightsView: View {
         // Short names for the server's task labels.
         let label = arrival ? "Arrival Time" : task.id == "gate" ? "Gate Time" : task.label
         return Button { nav.load(path: "/briefing?quick=" + (task.id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? task.id)) } label: {
-            HStack(spacing: 6) {
-                Group {
-                    if arrival {
-                        Image(systemName: "airplane.arrival").font(.system(size: 18, weight: .semibold))
-                    } else {
-                        Image(systemName: "list.clipboard").font(.system(size: 19, weight: .medium))
-                            .overlay(alignment: .bottomTrailing) {
-                                Image(systemName: "checkmark.circle.fill").font(.system(size: 11, weight: .bold))
-                                    .symbolRenderingMode(.palette).foregroundStyle(Self.hex(0x0b5566), Color.white)
-                                    .offset(x: 4, y: 2)
-                            }
-                    }
-                }
-                .foregroundColor(.white)
-                .frame(width: 26)
-                Rectangle().fill(Self.hex(0x8fe9ff, 0.7)).frame(width: 1, height: 30)
+            HStack(spacing: 8) {
+                Image(systemName: arrival ? "airplane.arrival" : "list.clipboard")
+                    .font(.system(size: 16, weight: .semibold))
                 Text(label)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(.white)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(2)
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "arrow.right")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundColor(.white)
-                    .frame(width: 20, height: 20)
-                    .background(Circle().fill(Color.white.opacity(0.18)))
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
             }
-            .padding(.horizontal, 8)
-            .frame(maxWidth: .infinity, minHeight: 58)
-            .background(QuickTaskBackground(arrival: arrival))
+            .foregroundColor(.css(0xf5f8ff))
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(HomeGlass(radius: 14))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
     }
 
-    private var servicesGrid: some View {
-        VStack(spacing: 13) {
-            serviceRow(services.prefix(3))
-            serviceRow(services.dropFirst(3))
+    // MARK: The cards
+
+    private var cards: some View {
+        VStack(spacing: gap) {
+            GeometryReader { proxy in
+                let right = (proxy.size.width - gap) * 0.57
+                HStack(spacing: gap) {
+                    jetBridgeCard
+                    VStack(spacing: gap) {
+                        dashboardCard
+                        HStack(spacing: gap) {
+                            card("Baggage", picture: "HomeBaggage") { nav.load(path: "/baggage.html") }
+                            card("Broadcast", picture: "HomeBroadcast") { nav.load(path: "/app-broadcast.html") }
+                        }
+                        .frame(height: 84)
+                    }
+                    .frame(width: right)
+                }
+            }
+            .frame(height: 192)
+            HStack(spacing: gap) {
+                card("Notes", picture: "HomeNotes") { nav.load(path: "/app-notes.html") }
+                card("Report", picture: "HomeReport") { nav.load(path: "/report.html") }
+                // 240, CBS Form and Miss FLT are chosen there.
+                card("Form", picture: "HomeForm") { nav.load(path: "/forms.html") }
+            }
+            .frame(height: 84)
         }
+        .padding(.horizontal, 16)
     }
 
-    private func serviceRow(_ row: ArraySlice<Service>) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 21, style: .continuous)
-        return HStack(spacing: 13) {
-            ForEach(row) { service in
-                Button {
-                    if service.icon == .jetBridge { showJetBridge = true } else { nav.load(path: service.path) }
-                } label: {
-                    VStack(spacing: 12) {
-                        FlightServiceIcon(kind: service.icon)
-                            .stroke(Color.white, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                            .frame(width: 28, height: 28)
-                            .shadow(color: Self.hex(0xc1d0ed, Self.a(0x33)), radius: 5)
-                            .frame(width: 32, height: 32)
-                        Text(service.title)
-                            .font(.system(size: 10, weight: .medium))
-                            .tracking(0.1)
-                            .foregroundColor(.white)
-                            .multilineTextAlignment(.center)
-                    }
-                    .padding(EdgeInsets(top: 17, leading: 6, bottom: 14, trailing: 6))
-                    .frame(maxWidth: .infinity, minHeight: 105)
-                    .background(
-                        ZStack {
-                            shape.fill(LinearGradient(stops: [
-                                .init(color: Self.hex(0x13253a, Self.a(0x75)), location: 0),
-                                .init(color: Self.hex(0x030a16, Self.a(0xa6)), location: 0.7),
-                                .init(color: Self.hex(0x162d45, Self.a(0x59)), location: 1)
-                            ], startPoint: UnitPoint(x: 0.2, y: 0), endPoint: UnitPoint(x: 0.8, y: 1)))
-                            shape.fill(LinearGradient(stops: [
-                                .init(color: Self.hex(0xe2f0ff, Self.a(0x14)), location: 0),
-                                .init(color: .clear, location: 0.5)
-                            ], startPoint: .topLeading, endPoint: .bottomTrailing))
-                        }
-                    )
-                    .overlay(shape.strokeBorder(Self.hex(0xa8c6e4, Self.a(0x4d))))
-                    .overlay(shape.inset(by: 0.5).stroke(LinearGradient(colors: [Self.hex(0xedf6ff, Self.a(0x40)), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.1)), lineWidth: 1))
-                    .shadow(color: .black.opacity(0.3), radius: 12, y: 12)
+    private var jetBridgeCard: some View {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        return Button { showJetBridge = true } label: {
+            // The picture fills whatever room the card has, without widening it.
+            Color.clear
+                .overlay { Image("HomeJetBridge").resizable().scaledToFill() }
+                .overlay {
+                    LinearGradient(stops: [.init(color: .css(0x030729, 0), location: 0.55), .init(color: .css(0x030729, 0.87), location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(service.title)
+                .overlay(alignment: .bottomLeading) {
+                    Text("Jet Bridge")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(.css(0xf5f8ff))
+                        .padding(14)
+                }
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(LinearGradient(colors: [.css(0x83a7e1), .css(0x2a3a7a)],
+                                                           startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.2))
+                .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Jet Bridge")
+    }
+
+    /// The Flight Control page of the flight on top.
+    private var dashboardCard: some View {
+        Button { if let current = current { model.openDashboard(current) } } label: {
+            HStack(spacing: 8) {
+                Text("FC Dashboard")
+                    .font(.system(size: 19, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.system(size: 15, weight: .semibold))
+            }
+            .foregroundColor(.css(0xf5f8ff))
+            .padding(.horizontal, 18)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(HomeGlass(radius: 18, arc: true))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(current == nil)
+        .accessibilityLabel(current.map { "\($0.flightNo) Flight Control Dashboard" } ?? "Flight Control Dashboard")
+    }
+
+    private func card(_ title: String, picture: String, open: @escaping () -> Void) -> some View {
+        Button(action: open) {
+            VStack(spacing: 2) {
+                Image(picture)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 46, height: 46)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(.css(0xf5f8ff))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(HomeGlass(radius: 16))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+    }
+}
+
+/// The indigo glass of the home page's cards; `arc` adds the light arc of FC Dashboard.
+private struct HomeGlass: View {
+    let radius: CGFloat
+    var arc = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        ZStack {
+            LinearGradient(stops: [
+                .init(color: .css(0x263a70), location: 0), .init(color: .css(0x162451), location: 0.3),
+                .init(color: .css(0x0a1235), location: 0.72), .init(color: .css(0x131d46), location: 1)
+            ], startPoint: UnitPoint(x: 0.1, y: 0), endPoint: UnitPoint(x: 0.72, y: 1))
+            if arc {
+                GeometryReader { proxy in
+                    let line = Self.arc(proxy.size)
+                    Path { path in
+                        path.addPath(line)
+                        path.addLine(to: CGPoint(x: proxy.size.width, y: proxy.size.height))
+                        path.addLine(to: CGPoint(x: 0, y: proxy.size.height))
+                        path.closeSubpath()
+                    }
+                    .fill(LinearGradient(stops: [
+                        .init(color: .css(0xa6cfff, 0), location: 0), .init(color: .css(0x6b9cf7, 0.17), location: 0.56), .init(color: .css(0x436edc, 0.03), location: 1)
+                    ], startPoint: UnitPoint(x: 0.25, y: 0), endPoint: UnitPoint(x: 0.72, y: 1)))
+                    line.stroke(LinearGradient(stops: [
+                        .init(color: .css(0x4c7dea, 0), location: 0), .init(color: .css(0x85b4ff, 0.22), location: 0.55),
+                        .init(color: .css(0x97c6ff, 0.42), location: 0.86), .init(color: .css(0x5f88da, 0), location: 1)
+                    ], startPoint: .leading, endPoint: .trailing), lineWidth: 6)
+                    line.stroke(LinearGradient(stops: [
+                        .init(color: .css(0x3856ac, 0.14), location: 0), .init(color: .css(0x7da8e9, 0.58), location: 0.35),
+                        .init(color: .css(0xc8e7ff, 0.94), location: 0.76), .init(color: .css(0xb5cffb, 0.62), location: 1)
+                    ], startPoint: .leading, endPoint: .trailing), lineWidth: 1.5)
+                }
             }
         }
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(LinearGradient(stops: [
+            .init(color: .css(0xaac4f2, 0.85), location: 0), .init(color: .css(0x6686c3, 0.8), location: 0.3),
+            .init(color: .css(0x3a518d, 0.8), location: 0.66), .init(color: .css(0x7290d1, 0.8), location: 1)
+        ], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1))
+    }
+
+    /// The curve of FC-Light-Arc.svg (202 × 96).
+    private static func arc(_ size: CGSize) -> Path {
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x / 202 * size.width, y: y / 96 * size.height) }
+        var path = Path()
+        path.move(to: p(0, 76))
+        path.addCurve(to: p(202, 46), control1: p(58, 98), control2: p(126, 85))
+        return path
     }
 }
 
@@ -1205,12 +1306,10 @@ struct NativeFormsView: View {
     private var backdrop: some View {
         GeometryReader { proxy in
             ZStack {
-                Color.css(0x08172a)
-                if let image = NativeFlightsView.background {
-                    Image(uiImage: image).resizable().scaledToFill()
-                        .frame(width: proxy.size.width, height: proxy.size.height)
-                        .clipped()
-                }
+                Color.css(0x01062a)
+                Image("HomeBackground").resizable().scaledToFill()
+                    .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
+                    .clipped()
             }
         }
     }
@@ -1232,8 +1331,7 @@ struct NativeFormsView: View {
             }
             .padding(.horizontal, 20)
             .frame(maxWidth: .infinity, minHeight: 92)
-            .background(shape.fill(LinearGradient(colors: [.css(0x13253a, 0.6), .css(0x030a16, 0.72)], startPoint: .topLeading, endPoint: .bottomTrailing)))
-            .overlay(shape.strokeBorder(Color.css(0xa8c6e4, 0.36)))
+            .background(HomeGlass(radius: 21))
             .contentShape(shape)
         }
         .buttonStyle(.plain)
@@ -1421,110 +1519,9 @@ private struct ThinkingLabel: View {
     }
 }
 
-/// The user's button artwork (440 x 136 SVG) drawn in SwiftUI: blue for Arrival Time,
-/// teal with a gold corner for Gate Time.
-private struct QuickTaskBackground: View {
-    let arrival: Bool
-
-    var body: some View {
-        let base: Color = arrival ? .css(0x075184) : .css(0x086477)
-        let middle: Color = arrival ? .css(0x082b50) : .css(0x123747)
-        let line: Color = arrival ? .css(0x28dfff) : .css(0x53e4ee)
-        let corner: Color = arrival ? .css(0x4bcaff) : .css(0xffe16a)
-        let wave = LinearGradient(stops: [
-            .init(color: line.opacity(0), location: 0), .init(color: line.opacity(0.65), location: 0.7), .init(color: corner.opacity(0.1), location: 1)
-        ], startPoint: .leading, endPoint: .trailing)
-        GeometryReader { proxy in
-            let shape = RoundedRectangle(cornerRadius: proxy.size.height * 0.26, style: .continuous)
-            ZStack {
-                LinearGradient(stops: [.init(color: base, location: 0), .init(color: middle, location: 0.55), .init(color: base, location: 1)],
-                               startPoint: .topLeading, endPoint: UnitPoint(x: 0.8, y: 1))
-                LinearGradient(stops: [
-                    .init(color: line.opacity(0.65), location: 0), .init(color: line.opacity(0), location: 0.35),
-                    .init(color: line.opacity(0), location: 0.78), .init(color: line.opacity(0.45), location: 1)
-                ], startPoint: .top, endPoint: .bottom)
-                EllipticalGradient(colors: [corner.opacity(0.85), corner.opacity(0)], center: UnitPoint(x: 0.94, y: 1),
-                                   startRadiusFraction: 0, endRadiusFraction: 0.7)
-                QuickTaskWave(filled: true).fill(wave).opacity(0.65)
-                QuickTaskWave(filled: false).stroke(wave, lineWidth: 1)
-            }
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(LinearGradient(stops: [
-                .init(color: .css(0xd0ffff), location: 0), .init(color: line, location: 0.45), .init(color: line, location: 0.75), .init(color: corner, location: 1)
-            ], startPoint: .topLeading, endPoint: UnitPoint(x: 0.85, y: 1)), lineWidth: 1))
-            .shadow(color: line.opacity(0.35), radius: 5)
-        }
-    }
-}
-
-private struct QuickTaskWave: Shape {
-    let filled: Bool
-
-    func path(in rect: CGRect) -> Path {
-        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x / 440 * rect.width, y: rect.minY + y / 136 * rect.height) }
-        var path = Path()
-        if filled {
-            path.move(to: point(210, 145))
-            path.addQuadCurve(to: point(450, 95), control: point(320, 100))
-            path.addQuadCurve(to: point(310, 145), control: point(355, 111))
-            path.closeSubpath()
-        } else {
-            path.move(to: point(270, 140))
-            path.addQuadCurve(to: point(450, 95), control: point(345, 99))
-        }
-        return path
-    }
-}
-
-/// Flight Control Dashboard: dark glass capsule with a blue glowing rim (flights-glass.css).
-private struct FlightButtonBackground: View {
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        shape.fill(LinearGradient(stops: [
-            .init(color: Color(red: 0.439, green: 0.776, blue: 1, opacity: 0.55), location: 0),
-            .init(color: Color(red: 0.196, green: 0.482, blue: 0.718, opacity: 0.63), location: 0.15),
-            .init(color: Color(red: 0.039, green: 0.141, blue: 0.263, opacity: 0.93), location: 0.5),
-            .init(color: Color(red: 0.086, green: 0.302, blue: 0.482, opacity: 0.84), location: 0.85),
-            .init(color: Color(red: 0.349, green: 0.729, blue: 0.941, opacity: 0.47), location: 1)
-        ], startPoint: .top, endPoint: .bottom))
-        .overlay(shape.strokeBorder(Color(red: 0.643, green: 0.906, blue: 1)))
-        .shadow(color: Color(red: 0.424, green: 0.859, blue: 1, opacity: 0.65), radius: 2.5)
-        .shadow(color: Color(red: 0.086, green: 0.6, blue: 1, opacity: 0.4), radius: 9.5)
-    }
-}
-
-/// The light wave in the lower part of each flight card (flights-glass.css ::before).
-private struct CardWave: View {
-    var body: some View {
-        GeometryReader { proxy in
-            let w = proxy.size.width, h = proxy.size.height
-            let p = { (x: CGFloat, y: CGFloat) in CGPoint(x: x / 400 * w, y: y / 270 * h) }
-            ZStack {
-                Path { path in
-                    path.move(to: p(-10, 270))
-                    path.addQuadCurve(to: p(410, 207), control: p(240, 293))
-                    path.addLine(to: p(410, 280))
-                    path.closeSubpath()
-                }
-                .fill(LinearGradient(stops: [
-                    .init(color: Color(red: 0.008, green: 0.443, blue: 0.875, opacity: 0), location: 0),
-                    .init(color: Color(red: 0.098, green: 0.6, blue: 1, opacity: 0.45), location: 0.6),
-                    .init(color: Color(red: 0.294, green: 0.784, blue: 1, opacity: 0.7), location: 1)
-                ], startPoint: .leading, endPoint: .trailing))
-                Path { path in
-                    path.move(to: p(-10, 270))
-                    path.addQuadCurve(to: p(410, 207), control: p(240, 293))
-                }
-                .stroke(Color(red: 0.725, green: 0.937, blue: 1), lineWidth: 1.5)
-            }
-            .shadow(color: Color(red: 0.235, green: 0.769, blue: 1), radius: 5)
-        }
-    }
-}
-
-/// The white line icons of the app's Flights tiles (24 × 24 SVG paths from CapacitorView).
+/// The white line icons of the Form page (24 × 24 SVG paths from CapacitorView).
 struct FlightServiceIcon: Shape {
-    enum Kind { case baggage, report, jetBridge, transit240, cbsForm, missFlight, notes, broadcast }
+    enum Kind { case transit240, cbsForm, missFlight }
     let kind: Kind
 
     func path(in rect: CGRect) -> Path {
@@ -1545,23 +1542,6 @@ struct FlightServiceIcon: Shape {
             poly([(left, 3), (fold, 3), (fold + 4, 7), (fold + 4, 21), (left, 21)], close: true)
         }
         switch kind {
-        case .baggage:
-            path.addRoundedRect(in: CGRect(x: ox + 5 * s, y: oy + 7 * s, width: 14 * s, height: 13 * s), cornerSize: CGSize(width: 2 * s, height: 2 * s))
-            poly([(9, 7), (9, 3), (15, 3), (15, 7)])
-            poly([(9, 10), (9, 17)]); poly([(15, 10), (15, 17)])
-            poly([(8, 20), (8, 22)]); poly([(16, 20), (16, 22)])
-        case .report:
-            document(left: 6, fold: 15)
-            poly([(15, 3), (15, 8), (19, 8)])
-            poly([(9, 17), (9, 14)]); poly([(12, 17), (12, 11)]); poly([(15, 17), (15, 13)])
-        case .jetBridge:
-            // home-icon-bridge-v2.webp of the web Flights page, as a line drawing like the other tiles.
-            poly([(1, 5), (13, 5), (13, 12.5), (1, 12.5)], close: true)
-            poly([(16, 4), (16, 13.5)])
-            poly([(19, 3.5), (23, 3.5), (23, 14), (19, 14)], close: true)
-            poly([(5, 12.5), (5, 17.5)])
-            circle(5, 19.5, 2)
-            poly([(9.5, 12.5), (15, 21), (18, 21)])
         case .transit240:
             circle(12, 6, 3); circle(4, 8, 2); circle(20, 8, 2)
             path.move(to: p(7, 21)); path.addLine(to: p(7, 16))
@@ -1579,16 +1559,6 @@ struct FlightServiceIcon: Shape {
             poly([(3, 12), (10, 10), (10, 4), (12, 2), (14, 4), (14, 10), (21, 12), (21, 14), (14, 13), (14, 18), (16, 20),
                   (8, 20), (10, 18), (10, 13), (3, 14)], close: true)
             poly([(3, 3), (21, 21)])
-        case .notes:
-            // A ring-bound notebook.
-            path.addRoundedRect(in: CGRect(x: ox + 6 * s, y: oy + 3 * s, width: 14 * s, height: 18 * s), cornerSize: CGSize(width: 2 * s, height: 2 * s))
-            poly([(4, 7), (8, 7)]); poly([(4, 12), (8, 12)]); poly([(4, 17), (8, 17)])
-            poly([(11, 8), (16.5, 8)]); poly([(11, 12), (16.5, 12)])
-        case .broadcast:
-            // A megaphone.
-            poly([(3, 9.5), (7, 9.5), (17, 4.5), (17, 18.5), (7, 13.5), (3, 13.5)], close: true)
-            poly([(7, 13.5), (8.5, 20), (11.5, 20), (10.4, 15.2)])
-            path.move(to: p(20, 8.5)); path.addQuadCurve(to: p(20, 14.5), control: p(22.6, 11.5))
         }
         return path
     }

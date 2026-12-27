@@ -31,25 +31,29 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - 上传要提交审核的 build 后，把整理好的中英文说明一起发给用户：英文贴 App Store Connect 的「What's New in This Version」，中文发给同事。从 App Store 上现在那一版算起，不是从上一个 build 算起。
 - 上架后把「下一版」改成版本号，上面再开一个新的空「下一版」。版本号每次都要更高（1.0.2、1.0.3……），不然手机上不会出现更新提示。
 
-1.0.1 已在 2026-12-24 提交审核，说明从 1.0.2 开始写；1.0.2 在 2026-12-26 上传到 TestFlight；之后的 build 都用 1.0.3 上传（`version` 填 1.0.3）。
+1.0.1 已在 2026-12-24 提交审核，说明从 1.0.2 开始写；1.0.2 在 2026-12-26 上传到 TestFlight；1.0.3 只上传过 TestFlight（最后是 build 311）；2026-12-27 用户定下一版叫 1.1.0，之后的 build 都用 1.1.0 上传（`version` 填 1.1.0）。
 
-#### 下一版（1.0.3）
+#### 下一版（1.1.0）
 - English:
   - LBS: add photos to a case. Open the case and tap the photo button at the top right of Records, then take a photo or choose some from your library. Tap a photo to enlarge or delete it. Records is at the bottom of the case.
   - LBS: Case Progress is now a bar of coloured dots at the right of an open case. Tap it to see all steps and, under Email, the emails that were sent; tap × to close.
-  - LBS: Comments are now a chat. Open a case and tap the blue chat button at the bottom: your own comments are at the right, everyone else's at the left, and the newest is last. Send with the blue key of the keyboard. Tap the four squares to send pictures. Hold a comment to copy or delete it.
+  - LBS: Comments are now a chat. Open a case and tap the blue chat button at the bottom: your own comments are at the right in blue, everyone else's at the left, and the newest is last. Send with the blue key of the keyboard. Tap the four squares to send pictures. Hold a comment to copy or delete it.
   - LBS: tap the four squares at the bottom of a case or in the chat to choose what to update: WorldTracer, Rush, Shipping, Email and the others.
   - LBS: tap Edit on Delivery Information to change how the passenger gets the bag (delivery or airport pickup) and the address.
   - LBS: Rush Bag opens on the list of cases. Tap New for a new case; the form has its own page, also for Update.
   - LBS: tap LAKE at the top left to go back to Open Case with all cases closed.
+  - New home page: tap a flight number at the top (or swipe) to change the flight, SY is next to it, and FC Dashboard opens Flight Control of that flight. Jet Bridge, Baggage, Broadcast, Notes, Report and Form are the cards below.
+  - The Face ID page has a new look.
   - Flights: today's flights stay on the page when the connection is slow or the server has a short gap.
   - Flight Control: a tile that is not done yet is now red instead of grey. Done stays green, a problem stays yellow.
   - Schedule: new Switch Shift button at the top: choose a day to see your shift, then who works it for you. After your colleague confirms, the schedule shows them instead of you. Live, History, Req, Rules, View and Edit are now in a row at the top, with their names; the schedule has the whole width.
 - 中文：
+  - 首页换了新样子：点最上面的航班号（或左右滑）切换航班，旁边是 SY，FC Dashboard 打开这班的 Flight Control。下面的卡片是 Jet Bridge、Baggage、Broadcast、Notes、Report 和 Form。
+  - Face ID 解锁页换了新样子。
   - Flights：网络慢或服务器短暂没有数据时，今天的航班会一直留在页面上。
   - LBS：可以给案件添加照片。打开案件，点 Records 右上角的照片按钮，拍照或从相册选。点照片可以放大或删除。Records 在案件的最下面。
   - LBS：Case Progress 改成案件右侧的一排彩色圆点。点一下展开全部步骤，Email 标签里是发过的邮件，点 × 收起。
-  - LBS：Comments 改成聊天的样子。打开案件，点底部的蓝色聊天按钮：自己的在右边，别人的在左边，最新的在最下面。写好后按键盘右下角的蓝色键发送。点四宫格可以发图片。长按一条可以复制或删除。
+  - LBS：Comments 改成聊天的样子。打开案件，点底部的蓝色聊天按钮：自己的在右边（蓝色），别人的在左边，最新的在最下面。写好后按键盘右下角的蓝色键发送。点四宫格可以发图片。长按一条可以复制或删除。
   - LBS：点案件底部或聊天页的四宫格按钮，选择要更新的内容：WorldTracer、Rush、Shipping、Email 等。
   - LBS：点 Delivery Information 上的 Edit，可以改取件方式（寄送或机场自取）和地址。
   - LBS：Rush Bag 打开就是案件列表。点 New 新建案件，表格在单独的页面，Update 也一样。
@@ -84,7 +88,11 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - 每个页面点头像弹出的都是同一个菜单（Baggage 和 Report 也一样了）。
 
 ### 下一步
-- **LBS 案件的照片和进度条（1.0.3，用户要求）**：
+- **首页（1.1.0，用户给的「A 版 Indigo Sapphire Glass」图和素材包）**：`NativeFlightsView`（App.swift），图片是 `Assets.xcassets/Home*`。
+  - 两班以上时最上面显示航班号，点或左右滑切换；选中的航班也是 SCAN 用的航班。只有一班时不显示切换和圆点。FC Dashboard 打开选中航班的 Flight Control，没有航班时变灰。
+  - Arrival Time / Gate Time 不在用户的图里，有任务时才显示在日期下面。
+  - 底部栏（`MUFCTabBar`）改成同样的深靛蓝玻璃，所有页面都一样；图标还是 app 原来的，不要换成素材包里的线条图标（用户以前说很奇怪）。Form 页用同一张背景和卡片。
+- **LBS 案件的照片和进度条（1.1.0，用户要求）**：
   - 照片（`LBSRecordsCard`、`LBSPhotoCase`，服务器 `cbsCasePhotos.js`）：`/cbs-case-photos` 读、加、删，图片在服务器的 `data/cbs-photos`，清单在 `cbs.db` 的 `cbs_case_photos` 表，不写进案件本身，所以网页和客户端现在看不到。每个案件最多 20 张；app 先压到 680 KB 以下，因为 nginx 对这个地址只收 1 MB。审核账号看不到照片。**先部署服务器，再发 app。**
   - 案件页（用户选定的样子）：一次只打开一个案件。右侧是进度条（`LBSProgressBar`，圆点用线连起来，不要九宫格），点开 `LBSProgressPanel`，里面有 Progress 和 Email 两个标签。底部不显示导航栏（`pageHidesTabs`），换成 `LBSCaseBar`：Comments 大按钮（只有用户给的聊天气泡矢量图 `CaseChat`，不要文字、小字和未读数字）和四宫格图标的 Update 按钮（也没有文字）。只要有案件打开就是这样，左边图标栏出来时也一样；案件都收起时才显示导航栏。
   - 案件里卡片的顺序（用户选定）：Delivery Information、Passenger information、Baggage information，Records 在最下面。
@@ -152,7 +160,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - TestFlight build 132（2026-12-21，main `31a6fc0a`，PR #2046 和 #2049）：Schedule 的修复（下面「build 122 之后」那些）、Come Late / Call Off 新表单、LBS 全部分区原生（只剩 Logout 打开网页版）。这些只通过了云端编译，没有在真机上运行过；先在真机上试 Schedule（只有 lake@mu.com）、Briefing、LBS 和 Flights 的两个新按钮，有问题先修这些。
 - TestFlight build 122（2026-12-20，main `04f4f4da`）：Schedule、Briefing、LBS 第一版原生。
 - 没做：下面「其他还不是原生的页面」。
-- 发版：`gh workflow run ios-app.yml --ref main -f version=1.0.3 -f upload=true`（构建号自动加 1）。
+- 发版：`gh workflow run ios-app.yml --ref main -f version=1.1.0 -f upload=true`（构建号自动加 1）。
 - 网站（`has/public`）的 Schedule 改动已经部署。
 
 ### build 159（2026-12-21，main `cf44b8e2`，PR #2065、#2066）
@@ -162,7 +170,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - Flights 和 LBS 右上角加了圆形头像（`AccountAvatarButton`，NativeProfile.swift，位置同 Schedule：60 pt 高的行、离右边 14 pt），点了打开原生 Profile；头像来自 `/profile-api`（`AccountAvatarStore`，5 分钟内不重取，Profile 保存后刷新）。LBS 顶部去掉了 Form 和 Logout 两个图标。
 
 ### build 152（2026-12-21，main `c35c2f4b`，PR #2063）
-- Face ID 锁屏（`AppLockView`，App.swift）照用户给的 Lake Horizon 设计：夜空、玻璃盾牌和湖面是从设计 SVG 用 Chrome 渲染成的图片（`Assets.xcassets/LockHorizon`，1290×2700）；MUFC、Internal Access Only 和「Unlock with Face ID」胶囊按钮是原生画的，按设计 430×900 的坐标放（铺满屏幕时按比例缩放）。
+- Face ID 锁屏（`AppLockView`，App.swift）照用户 2026-12-27 给的「Sapphire Security」图：云层背景 `LockBackground` 和护盾 `LockShield` 是素材包里的 PNG，MUFC、Internal Access Only 和按钮由 app 画，位置按 899×1750 设计稿比例。锁着时状态栏文字总是白色。
 
 ### build 149（2026-12-21，main `54e2b095`，PR #2061）
 - 登录页（`login.html` MUFC 和 `has-login.html` HAS）是原生的（`NativeLogin.swift`）：MUFC 登录页是新设计（背景图 `LoginBackground`（你给的深蓝发光弧线图）、斜体 MUFC 加蓝色弧线 logo、圆角输入框、浅蓝 Login 按钮、描边 Face ID 按钮，文字居中，2026-12-21 按截图改的，网页 login.html 还是旧的卡片样式）；HAS 外观照网页；登录仍在后面的网页里完成（填网页的输入框再提交），所以网页的登录状态和 Face ID 提示照旧。网页上的 Face ID 按钮去掉了，改成原生按钮。
@@ -209,7 +217,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 ### 发版（TestFlight，不需要 Mac）
 - 发版前在 `WhatsNew.swift` 的 `releases` 加上新版本号的几页（中英文和图片）；没有这个版本号的内容，app 里就不会显示。图片放 `Assets.xcassets/WhatsNew*`，只能用示例内容的截图（仓库是公开的，所有员工也会看到）。
 - 发版前先看上面的「What's New」，上传后把中英文说明发给用户。
-- GitHub → Actions →「iOS app (MUFC)」→ Run workflow，选 main（或分支），填版本号 1.0.3，勾 upload。命令行：`gh workflow run ios-app.yml --ref main -f version=1.0.3 -f upload=true`。build 号自动加一。不要改 bundle id、证书、Firebase 项目名。
+- GitHub → Actions →「iOS app (MUFC)」→ Run workflow，选 main（或分支），填版本号 1.1.0，勾 upload。命令行：`gh workflow run ios-app.yml --ref main -f version=1.1.0 -f upload=true`。build 号自动加一。不要改 bundle id、证书、Firebase 项目名。
 
 ### 部署
 - 网站：`has/public` 是源文件，`public/public/has` 是不进 git 的副本。先复制过去，再用 `diff -rq --strip-trailing-cr has/public public/public/has` 检查（只允许 `.has-generated.json` 不同）。然后 `cd public && npx -y firebase-tools@latest deploy --only hosting --project china-eastern`。改了 css/js 记得改 html 里的 `?v=` 版本号。
@@ -294,7 +302,7 @@ GitHub 仓库 → Settings → Secrets and variables → Actions → New reposit
 | `APP_STORE_CONNECT_KEY_P8` | 用记事本打开 .p8，整段复制（含 BEGIN/END 行） |
 
 ### 5. 打包上传
-GitHub → Actions → **iOS app (MUFC)** → Run workflow → 版本号填 `1.0.3` → Run。
+GitHub → Actions → **iOS app (MUFC)** → Run workflow → 版本号填 `1.1.0` → Run。
 约 10–20 分钟后，构建出现在 App Store Connect → TestFlight（Apple 处理还要 5–30 分钟）。
 之后每次更新：改版本号再跑一次，Build 号自动递增。
 

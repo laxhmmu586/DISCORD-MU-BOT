@@ -4578,10 +4578,10 @@ private struct LBSChatPage: View {
 
     private func bubble(_ item: LBSActivity, _ mine: Bool) -> some View {
         Text(item.text.isEmpty ? "-" : model.nickText(item.text))
-            .font(LBSStyle.font(16)).foregroundColor(.css(0x101828))
+            .font(LBSStyle.font(16)).foregroundColor(mine ? .white : .css(0x101828))
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 13).padding(.vertical, 10)
-            .background(LBSBubble(mine: mine).fill(mine ? Color.css(0x95ec69) : Color.white))
+            .background(LBSBubble(mine: mine).fill(mine ? Color.css(0x1d5fb4) : Color.white))
             .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 8))
             .contextMenu {
                 Button { UIPasteboard.general.string = item.text } label: { Label("Copy", systemImage: "doc.on.doc") }
