@@ -10,7 +10,7 @@
 .case-chat:not([data-activity-filter-value="email"]) .case-activity-list,.case-chat[data-activity-filter-value="email"] :is(.chat-scroll,.chat-bar,.chat-panel) { display:none; }
 .case-chat .case-activity-list { padding:12px 18px; background:#fff; }
 /* column-reverse keeps the newest message in view; a short chat still starts at the top. */
-.chat-scroll { display:flex; flex-direction:column-reverse; height:clamp(260px,46vh,480px); overflow-y:auto; overscroll-behavior:contain; background:#e9edf4; scrollbar-width:thin; scrollbar-color:#c3cede transparent; }
+.chat-scroll { display:flex; flex-direction:column-reverse; height:clamp(300px,61vh,680px); overflow-y:auto; overscroll-behavior:contain; background:#e9edf4; scrollbar-width:thin; scrollbar-color:#c3cede transparent; }
 .chat-scroll:focus-visible { outline:2px solid #75a7e3; outline-offset:-2px; }
 .chat-list { display:grid; gap:14px; margin-bottom:auto; padding:16px 18px; }
 .chat-list p { margin:0; text-align:center; color:#65728a; font-size:12px; font-weight:600; }
@@ -51,6 +51,8 @@
 .case-chat .chat-reopen,.chat-closed { flex:1; height:42px; border-radius:10px; background:#fff; color:#1d5fb4; font-size:15px; font-weight:700; }
 .chat-closed { display:grid; place-items:center; color:#526e93; }
 .chat-panel { padding:16px 18px 18px; border-top:1px solid #d3deee; background:#f3f7fd; }
+/* The messages make room for an open panel, so that it stays in the window. */
+.case-chat:has(.chat-panel:not([hidden])) .chat-scroll { height:clamp(240px,38vh,480px); }
 .chat-panel[hidden] { display:none; }
 .chat-tiles { display:grid; grid-template-columns:repeat(auto-fill,minmax(92px,1fr)); gap:14px 6px; }
 .case-chat .chat-tile { display:grid; justify-items:center; align-content:start; gap:7px; padding:0; border-radius:14px; background:transparent; color:#4a5b77; font-size:12px; font-weight:600; line-height:1.25; }
