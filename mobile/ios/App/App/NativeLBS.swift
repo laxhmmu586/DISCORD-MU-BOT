@@ -2034,7 +2034,7 @@ private final class LBSModel: ObservableObject {
         do {
             let rows = place.rows.map { lbsEncode($0) }.joined(separator: ",")
             let response = try await NativeAPI.request("/cbs-case-photos?kind=\(place.kind)&rows=\(rows)").check("Photos could not load.")
-            let list = lbsDicts(response.object["photos"]).map { LBSPhoto(id: lbsText($0["id"]), at: lbsText($0["at"]), by: lbsText($0["by"])) }
+            let list = lbsDicts(response.object["photos"]).filter { (lbsText($0["place"]) == "record") != place.chat }.map { LBSPhoto(id: lbsText($0["id"]), at: lbsText($0["at"]), by: lbsText($0["by"])) }
             photos[place.key] = list
             photoFailed.remove(place.key)
             for photo in list where photoThumbs[photo.id] == nil {
@@ -2101,7 +2101,8 @@ private final class LBSModel: ObservableObject {
                 guard !updatedBy.isEmpty else {
                     throw NativeAPI.Failure.message("Your signed-in account could not be identified. Refresh the page and try again.")
                 }
-                let body: [String: Any] = ["kind": place.kind, "rowNumber": place.row, "photo": jpeg.base64EncodedString(), "updatedBy": updatedBy]
+                let body: [String: Any] = ["kind": place.kind, "rowNumber": place.row, "place": place.chat ? "chat" : "record",
+                                           "photo": jpeg.base64EncodedString(), "updatedBy": updatedBy]
                 let response = try await NativeAPI.request("/cbs-case-photos", method: "POST", json: body).check("The photo could not be saved.")
                 guard let saved = response.object["photo"] as? LBSRow else { throw NativeAPI.Failure.message("The photo could not be saved.") }
                 let photo = LBSPhoto(id: lbsText(saved["id"]), at: lbsText(saved["at"]), by: lbsText(saved["by"]))
@@ -2118,7 +2119,7 @@ private final class LBSModel: ObservableObject {
     }
 
     func askDeletePhoto(_ photo: LBSPhoto, _ place: LBSPhotoCase) {
-        confirm = LBSConfirm(message: "Delete this photo? It is removed from Comments and from Records.") { [weak self] in
+        confirm = LBSConfirm(message: "Delete this photo?") { [weak self] in
             guard let self = self else { return }
             Task { do { try await self.deletePhoto(photo, place) } catch { self.fail(error) } }
         }
@@ -4074,6 +4075,8 @@ private enum LBSOpenCase {
         }
     }
 
+    var chatPhotos: LBSPhotoCase? { photos?.ofChat }
+
     private var wrongBaggage: Bool {
         if case .passenger(let row) = self { return lbsText(row["source"]) == "wrongBaggage" }
         return false
@@ -4169,7 +4172,7 @@ private struct LBSCaseBar: View {
             }
         }
         .background(Color.css(0xf3f7fd).ignoresSafeArea(edges: .bottom))
-        .modifier(LBSPhotoAdder(model: model, place: open.photos, showCamera: $showCamera, showLibrary: $showLibrary))
+        .modifier(LBSPhotoAdder(model: model, place: open.chatPhotos, showCamera: $showCamera, showLibrary: $showLibrary))
         .onChange(of: writing) { on in
             guard on else { return }
             show(.none)
@@ -4307,7 +4310,7 @@ private struct LBSCaseBar: View {
 
     private var photoTiles: [Tile] {
         var list: [Tile] = []
-        if open.photos != nil {
+        if open.chatPhotos != nil {
             list.append(Tile(id: "album", title: "Album", icon: "photo.fill") { show(.none); showLibrary = true })
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
                 list.append(Tile(id: "camera", title: "Camera", icon: "camera.fill") { show(.none); showCamera = true })
@@ -4451,14 +4454,15 @@ private struct LBSChatPage: View {
     @State private var viewing: LBSPhoto?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Comments, and the photos of the case where they were added.
+    /// Comments, and the photos sent in the chat. Those of Records are not here.
     private var items: [LBSActivity] {
-        let photos = (model.photos[open.key] ?? []).map { LBSActivity(kind: "photo", who: $0.by, at: $0.at, photo: $0) }
+        let place = open.chatPhotos?.key ?? ""
+        let photos = (model.photos[place] ?? []).map { LBSActivity(kind: "photo", who: $0.by, at: $0.at, photo: $0) }
         let saved = photos.isEmpty ? open.comments : (open.comments + photos).enumerated().sorted { a, b in
             let ta = LBSDate.millis(a.element.at), tb = LBSDate.millis(b.element.at)
             return ta == tb ? a.offset < b.offset : ta < tb
         }.map { $0.element }
-        return saved + (model.photoDrafts[open.key] ?? []).map { LBSActivity(kind: "photo", who: model.me, at: $0.at, sending: $0) }
+        return saved + (model.photoDrafts[place] ?? []).map { LBSActivity(kind: "photo", who: model.me, at: $0.at, sending: $0) }
     }
 
     var body: some View {
@@ -4498,9 +4502,9 @@ private struct LBSChatPage: View {
             LBSCaseBar(model: model, open: open, chat: true, room: room)
         }
         .background(Color.css(0xe9edf4).ignoresSafeArea())
-        .task { if let place = open.photos { await model.loadPhotos(place) } }
+        .task { if let place = open.chatPhotos { await model.loadPhotos(place) } }
         .fullScreenCover(item: $viewing) { photo in
-            if let place = open.photos { LBSPhotoView(model: model, photo: photo, place: place) }
+            if let place = open.chatPhotos { LBSPhotoView(model: model, photo: photo, place: place) }
         }
     }
 
@@ -4565,7 +4569,7 @@ private struct LBSChatPage: View {
             .buttonStyle(.plain)
             .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 8))
             .contextMenu {
-                if let place = open.photos {
+                if let place = open.chatPhotos {
                     Button(role: .destructive) { model.askDeletePhoto(photo, place) } label: { Label("Delete", systemImage: "trash") }
                 }
             }
@@ -4573,7 +4577,7 @@ private struct LBSChatPage: View {
     }
 
     @ViewBuilder private func picture(_ draft: LBSPhotoDraft) -> some View {
-        if draft.failed, let place = open.photos {
+        if draft.failed, let place = open.chatPhotos {
             LBSPhotoRetry(model: model, draft: draft, place: place) {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.circle.fill").font(.system(size: 22)).foregroundColor(.css(0xe5382c))
@@ -4801,6 +4805,10 @@ private struct LBSPhotoCase: Equatable {
     let kind: String
     let row: String
     let rows: [String]
+    /// The photos of the chat and those of Records are kept apart, each with its own `key`.
+    var chat = false
+
+    var ofChat: LBSPhotoCase { LBSPhotoCase(key: key + "#chat", kind: kind, row: row, rows: rows, chat: true) }
 }
 
 private enum LBSPhotoFile {

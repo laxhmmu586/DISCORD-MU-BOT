@@ -37,14 +37,14 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - English:
   - LBS: add photos to a case. Open the case and tap the photo button at the top right of Records, then take a photo or choose some from your library. Tap a photo to enlarge or delete it. Records is at the bottom of the case.
   - LBS: Case Progress is now a bar of coloured dots at the right of an open case. Tap it to see all steps and, under Email, the emails that were sent; tap × to close.
-  - LBS: Comments are now a chat. Open a case and tap the blue chat button at the bottom: your own comments are at the right, everyone else's at the left, and the newest is last. Tap + to send pictures; they also appear in Records. Hold a comment to copy or delete it.
+  - LBS: Comments are now a chat. Open a case and tap the blue chat button at the bottom: your own comments are at the right, everyone else's at the left, and the newest is last. Tap + to send pictures. Hold a comment to copy or delete it.
   - LBS: tap the four squares at the bottom of a case, or + in the chat, to choose what to update: WorldTracer, Rush, Shipping, Email and the others.
   - LBS: tap Edit on Delivery Information to change how the passenger gets the bag (delivery or airport pickup) and the address.
   - LBS: Rush Bag opens on the list of cases. Tap New for a new case; the form has its own page, also for Update.
 - 中文：
   - LBS：可以给案件添加照片。打开案件，点 Records 右上角的照片按钮，拍照或从相册选。点照片可以放大或删除。Records 在案件的最下面。
   - LBS：Case Progress 改成案件右侧的一排彩色圆点。点一下展开全部步骤，Email 标签里是发过的邮件，点 × 收起。
-  - LBS：Comments 改成聊天的样子。打开案件，点底部的蓝色聊天按钮：自己的在右边，别人的在左边，最新的在最下面。点 + 可以发图片，图片也会出现在 Records。长按一条可以复制或删除。
+  - LBS：Comments 改成聊天的样子。打开案件，点底部的蓝色聊天按钮：自己的在右边，别人的在左边，最新的在最下面。点 + 可以发图片。长按一条可以复制或删除。
   - LBS：点案件底部的四宫格按钮，或聊天页的 +，选择要更新的内容：WorldTracer、Rush、Shipping、Email 等。
   - LBS：点 Delivery Information 上的 Edit，可以改取件方式（寄送或机场自取）和地址。
   - LBS：Rush Bag 打开就是案件列表。点 New 新建案件，表格在单独的页面，Update 也一样。
@@ -81,7 +81,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - 案件页（用户选定的样子）：一次只打开一个案件。右侧是进度条（`LBSProgressBar`，圆点用线连起来，不要九宫格），点开 `LBSProgressPanel`，里面有 Progress 和 Email 两个标签。底部不显示导航栏（`pageHidesTabs`），换成 `LBSCaseBar`：Comments 大按钮（只有用户给的聊天气泡矢量图 `CaseChat`，不要文字、小字和未读数字）和四宫格图标的 Update 按钮（也没有文字）。只要有案件打开就是这样，左边图标栏出来时也一样；案件都收起时才显示导航栏。
   - 案件里卡片的顺序（用户选定）：Delivery Information、Passenger information、Baggage information，Records 在最下面。
   - 修改 Delivery Information（用户要求，客户端也有）：`LBSDeliverySheet`，选项和 PIR 表格一样，发 `POST /cbs-cases/:row/update`，`type: "delivery"`。DPR 案件没有这一项。**先部署服务器，再发 app。**
-  - 聊天页 `LBSChatPage`：盖在 LBS 页面上，不用 fullScreenCover（App Lock 盖不住 cover，alert 也弹不出来）。案件照片也按时间显示在里面，聊天里发的图片和 Records 里的是同一份（`cbs_case_photos`）：先显示再上传（`LBSPhotoDraft`），失败的留着，点一下可以重发或去掉。+ 里只有一组图标：Album、Camera 在最前面，后面是全部更新选项（用户不要 Location、Others、Pick up at LAX，也不要 Update 标题）。
+  - 聊天页 `LBSChatPage`：盖在 LBS 页面上，不用 fullScreenCover（App Lock 盖不住 cover，alert 也弹不出来）。聊天里发的图片只在聊天里，Records 的图片只从 Records 上传（用户要求），用 `cbs_case_photos` 的 `place`（`chat` 或 `record`）区分。图片先显示再上传（`LBSPhotoDraft`），失败的留着，点一下可以重发或去掉。+ 里只有一组图标：Album、Camera 在最前面，后面是全部更新选项（用户不要 Location、Others、Pick up at LAX，也不要 Update 标题）。
   - Rush Bag 的新建和 Update 都在 `LBSRushSheet`，列表页不放表格。
 - **App 里的图文 What's New（1.0.2，用户要求）**：`WhatsNew.swift`。每个版本更新后第一次打开时显示一次（在更新提示和通知询问之前），头像菜单的 What's New 可以再看；手机是中文就显示中文，其他语言显示英文。
 - **Read & Sign 改名为 Memo（1.0.2，用户要求）**：app、网页、邮件和推送上的文字都改了；网址 `/read-sign`、接口和代码里的名字不变。本文下面写的 Read & Sign 就是 Memo。
