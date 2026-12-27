@@ -64,8 +64,6 @@ struct NativeScheduleView: View {
                         shotScroll(2000)
                     }
                 }
-                if shot == "hidden" { menu = .hidden }
-                if shot == "names" { menu = .browser }
                 if shot == "half" || shot == "scrolled" { shotScroll(shot == "half" ? 70 : 260) }
             }
         }
