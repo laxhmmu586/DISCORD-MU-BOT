@@ -4176,10 +4176,10 @@ private struct LBSCaseBar: View {
             model.addComment(kind: place.kind, id: place.id)
         } label: {
             Group {
-                if composer.busy { ProgressView().tint(.white) } else { Text("Send").font(LBSStyle.font(15, .bold)) }
+                if composer.busy { ProgressView().tint(.white) } else { Image(systemName: "paperplane.fill").font(.system(size: 19, weight: .semibold)) }
             }
             .foregroundColor(.white)
-            .frame(width: 62, height: 44)
+            .frame(width: 48, height: 44)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(LBSStyle.blue))
         }
         .buttonStyle(.plain)
