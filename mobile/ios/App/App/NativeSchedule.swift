@@ -3836,6 +3836,9 @@ private struct SchedTradeForm: View {
     @ViewBuilder private var people: some View {
         if model.tradeLoading {
             ProgressView().frame(maxWidth: .infinity).padding(.vertical, 18)
+        } else if let pick = model.tradePick {
+            // The list closes on the chosen colleague, so the result below stays in view; tap to choose again.
+            person(pick)
         } else {
             let off = model.tradeOptions.filter(\.off), working = model.tradeOptions.filter { !$0.off }
             VStack(alignment: .leading, spacing: 6) {
@@ -3859,7 +3862,7 @@ private struct SchedTradeForm: View {
         let chosen = pick.id == model.tradePartner
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         return Button {
-            model.tradePartner = pick.id
+            model.tradePartner = chosen ? "" : pick.id
             model.composeError = ""
             model.updateTradeHint()
         } label: {
@@ -3873,8 +3876,11 @@ private struct SchedTradeForm: View {
                 }
                 Spacer(minLength: 4)
                 SchedChip(assignment: pick.assignment)
-                Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 20)).foregroundColor(chosen ? SchedStyle.blue : .css(0xb4c1d8))
+                if chosen {
+                    Text("Change").font(SchedStyle.font(13, .semibold)).foregroundColor(SchedStyle.blue)
+                } else {
+                    Image(systemName: "circle").font(.system(size: 20)).foregroundColor(.css(0xb4c1d8))
+                }
             }
             .padding(.horizontal, 10)
             .frame(minHeight: 46)
