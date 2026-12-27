@@ -3260,15 +3260,13 @@ private struct LBSPassengerCard: View {
         let original = lbsIsOriginalForm(row)
         let file = original ? lbsPassengerFile(row) : LBSPassengerFile()
         let rows = original ? [] : lbsDetailRows(row)
-        LBSRecordsCard(model: model, key: key, events: lbsDicts(row["updateEvents"]),
-                       photos: LBSOpenCase.passenger(row).photos)
+        if let delivery = lbsPassengerDelivery(row) { LBSActivityEntry(model: model, item: delivery) }
         if original {
             LBSPanel(padding: 20, radius: 16, border: .css(0xdce8f8)) {
                 sectionTitle("Passenger information") { model.editPassenger(row) }
                 LBSFieldGrid(fields: file.passengerFields, columns: 1)
             }
         }
-        if let delivery = lbsPassengerDelivery(row) { LBSActivityEntry(model: model, item: delivery) }
         LBSPanel(radius: 12, border: .css(0xdce8f8)) {
             if original {
                 sectionTitle("Baggage information", edit: editBaggage)
@@ -3278,6 +3276,8 @@ private struct LBSPassengerCard: View {
                 LBSFieldGrid(fields: rows, columns: 2)
             }
         }
+        LBSRecordsCard(model: model, key: key, events: lbsDicts(row["updateEvents"]),
+                       photos: LBSOpenCase.passenger(row).photos)
     }
 
     private func sectionTitle(_ title: String, edit: @escaping () -> Void) -> some View {
@@ -3414,9 +3414,9 @@ private struct LBSOnHandCard: View {
 
     @ViewBuilder private var details: some View {
         let bags = lbsDicts(item.row["bagIdentifications"]).map { lbsBag($0) }
-        LBSRecordsCard(model: model, key: item.key, events: item.events, photos: LBSOpenCase.onHand(item).photos)
         if !bags.isEmpty { LBSPanel(radius: 12, border: .css(0xdce8f8)) { LBSBagCards(bags: bags) } }
         history
+        LBSRecordsCard(model: model, key: item.key, events: item.events, photos: LBSOpenCase.onHand(item).photos)
     }
 
     @ViewBuilder private var history: some View {
