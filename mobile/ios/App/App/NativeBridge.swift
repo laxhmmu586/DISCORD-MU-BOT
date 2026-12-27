@@ -293,7 +293,8 @@ enum NativeAPI {
                         json: Any? = nil,
                         form: [FormPart]? = nil,
                         headers: [String: String] = [:],
-                        auth: Bool = true) async throws -> Response {
+                        auth: Bool = true,
+                        timeout: TimeInterval = 120) async throws -> Response {
         guard let url = URL(string: path.hasPrefix("https://") ? path : host + path) else {
             throw Failure.message("Invalid address \(path)")
         }
@@ -317,7 +318,7 @@ enum NativeAPI {
                 if let scope = NativeAuth.shared.scope { sent["X-Workspace-Account"] = scope }
             }
             do {
-                let (response, data) = try await MUFCDevice.shared.send(url: url, method: method.uppercased(), headers: sent, body: body)
+                let (response, data) = try await MUFCDevice.shared.send(url: url, method: method.uppercased(), headers: sent, body: body, timeout: timeout)
                 if response.statusCode == 401, auth, !refreshed {
                     refreshed = true
                     continue

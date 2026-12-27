@@ -789,17 +789,19 @@ final class NativeFlightsModel: ObservableObject {
         if force { refreshing = true }
         defer { running = false; refreshing = false }
         do {
-            let response = try await NativeAPI.request("/flights" + (force ? "?refresh=1" : ""))
+            let response = try await NativeAPI.request("/flights" + (force ? "?refresh=1" : ""), timeout: 20)
             if !response.ok || response.object["error"] != nil {
                 throw NativeAPI.Failure.message(response.errorMessage ?? "Unable to read flight logs.")
             }
             guard let list = response.object["flights"] as? [[String: Any]] else {
                 throw NativeAPI.Failure.message("Unable to read flight list.")
             }
-            flights = list.map { Flight(raw: $0) }
+            // Today's flights never go back to none; an empty answer after a full one is a server gap.
+            let gap = list.isEmpty && flights.contains { $0.flightDate == NativeSession.today }
+            if !gap { flights = list.map { Flight(raw: $0) } }
             message = nil
             failures = 0
-            if let data = try? JSONSerialization.data(withJSONObject: list) {
+            if !gap, let data = try? JSONSerialization.data(withJSONObject: list) {
                 UserDefaults.standard.set(data, forKey: Self.cacheKey)
             }
             // Briefing tasks every 20 s, like flight-briefing.js.

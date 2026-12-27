@@ -311,8 +311,8 @@ final class MUFCDevice {
         headers.first { $0.key.lowercased() == "authorization" }?.value
     }
 
-    private func signedRequest(url: URL, method: String, headers: [String: String], body: Data) throws -> URLRequest {
-        var request = URLRequest(url: url, timeoutInterval: 120)
+    private func signedRequest(url: URL, method: String, headers: [String: String], body: Data, timeout: TimeInterval = 120) throws -> URLRequest {
+        var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = method
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         if !body.isEmpty { request.httpBody = body }
@@ -349,9 +349,9 @@ final class MUFCDevice {
         return (http, data)
     }
 
-    func send(url: URL, method: String, headers: [String: String], body: Data) async throws -> (HTTPURLResponse, Data) {
+    func send(url: URL, method: String, headers: [String: String], body: Data, timeout: TimeInterval = 120) async throws -> (HTTPURLResponse, Data) {
         guard url.scheme == "https", url.host == api else { throw URLError(.unsupportedURL) }
-        let first = try await perform(signedRequest(url: url, method: method, headers: headers, body: body))
+        let first = try await perform(signedRequest(url: url, method: method, headers: headers, body: body, timeout: timeout))
         // Not approved yet: if an administrator is signed in, this approves the iPhone, then retries.
         guard first.0.statusCode == 403,
               let authorization = Self.authorization(in: headers), !authorization.isEmpty,
@@ -359,7 +359,7 @@ final class MUFCDevice {
               details["code"] as? String == "DESKTOP_REQUIRED" else { return first }
         let enrollment = try await enroll(authorization: authorization)
         if enrollment.0.statusCode != 200 { return enrollment }
-        return try await perform(signedRequest(url: url, method: method, headers: headers, body: body))
+        return try await perform(signedRequest(url: url, method: method, headers: headers, body: body, timeout: timeout))
     }
 
     private func enroll(authorization: String) async throws -> (HTTPURLResponse, Data) {
