@@ -1358,6 +1358,38 @@ private struct LBSPassengerEdit: Identifiable {
     var busy = false
 }
 
+/// Delivery Information of a passenger case: the choices of the PIR form.
+private struct LBSDeliveryEdit: Identifiable {
+    static let methods = [("permanent", "Delivery to a permanent address"), ("temporary", "Delivery to a temporary address"), ("pickup", "Airport Self-Pickup")]
+
+    let id = UUID()
+    let rowNumber: String
+    var method: String
+    var permanentAddress: String
+    var temporaryAddress: String
+    var validUntil: String
+    var error = ""
+    var busy = false
+
+    /// What is missing, or nil when it can be saved.
+    var problem: String? {
+        switch method {
+        case "permanent": return lbsTrim(permanentAddress).isEmpty ? "Please enter the permanent address." : nil
+        case "temporary": return lbsTrim(temporaryAddress).isEmpty ? "Please enter the temporary address." : nil
+        case "pickup": return nil
+        default: return "Please select a collection / delivery method."
+        }
+    }
+
+    /// Only what belongs to the chosen method is sent.
+    var body: [String: Any] {
+        ["type": "delivery", "deliveryPreference": method,
+         "permanentAddress": method == "permanent" ? lbsTrim(permanentAddress) : "",
+         "temporaryAddress": method == "temporary" ? lbsTrim(temporaryAddress) : "",
+         "temporaryAddressValidUntil": method == "temporary" ? validUntil : ""]
+    }
+}
+
 private struct LBSConfirm: Identifiable {
     let id = UUID()
     let message: String
@@ -1431,6 +1463,7 @@ private final class LBSModel: ObservableObject {
     @Published var writing = 0
     @Published var preview: LBSPreview?
     @Published var passengerEdit: LBSPassengerEdit?
+    @Published var deliveryEdit: LBSDeliveryEdit?
     @Published var refreshing = false
 
     // Rush Bag, Missing Bag Report, Add Baggage, Baggage Chart (nil: the case lists)
@@ -2405,6 +2438,35 @@ private final class LBSModel: ObservableObject {
         }
     }
 
+    func editDelivery(_ row: LBSRow) {
+        let record = lbsMerged(row)
+        deliveryEdit = LBSDeliveryEdit(rowNumber: lbsText(row["rowNumber"]), method: lbsText(record["deliveryPreference"]),
+                                       permanentAddress: lbsText(record["permanentAddress"]), temporaryAddress: lbsText(record["temporaryAddress"]),
+                                       validUntil: lbsText(record["temporaryAddressValidUntil"]))
+    }
+
+    func saveDeliveryEdit() {
+        guard var edit = deliveryEdit, !edit.busy else { return }
+        edit.error = edit.problem ?? ""
+        edit.busy = edit.error.isEmpty
+        deliveryEdit = edit
+        guard edit.busy else { return }
+        Task {
+            var body = edit.body
+            body["updatedBy"] = await lbsCurrentUpdater()
+            do {
+                _ = try await post("/cbs-cases/\(lbsEncode(edit.rowNumber))/update", body, fallback: "Save failed")
+                deliveryEdit = nil
+                await loadCases()
+            } catch NativeAPI.Failure.signedOut {
+                onSignedOut?()
+            } catch {
+                deliveryEdit?.busy = false
+                deliveryEdit?.error = error.localizedDescription
+            }
+        }
+    }
+
     /// Email preview: GET /cbs-email-preview.
     func openPreview(kind: String, row: String, title: String, text: String) {
         preview = LBSPreview(title: lbsEmailDisplayTitle(title))
@@ -2693,6 +2755,7 @@ struct NativeLBSView: View {
         })
         .sheet(item: $model.preview) { _ in LBSPreviewSheet(model: model) }
         .background(EmptyView().sheet(item: $model.passengerEdit) { _ in LBSPassengerSheet(model: model) })
+        .background(EmptyView().sheet(item: $model.deliveryEdit) { _ in LBSDeliverySheet(model: model) })
         .background(EmptyView().sheet(item: $model.bagEdit) { _ in LBSBaggageSheet(model: model) })
         .background(EmptyView().sheet(item: $model.rushSheet) { item in LBSRushSheet(model: model, row: item.row) })
     }
@@ -3349,7 +3412,7 @@ private struct LBSPassengerCard: View {
         let original = lbsIsOriginalForm(row)
         let file = original ? lbsPassengerFile(row) : LBSPassengerFile()
         let rows = original ? [] : lbsDetailRows(row)
-        if let delivery = lbsPassengerDelivery(row) { LBSActivityEntry(model: model, item: delivery) }
+        if let delivery = lbsPassengerDelivery(row) { LBSActivityEntry(model: model, item: delivery, edit: id.isEmpty ? nil : { model.editDelivery(row) }) }
         if original {
             LBSPanel(padding: 20, radius: 16, border: .css(0xdce8f8)) {
                 sectionTitle("Passenger information") { model.editPassenger(row) }
@@ -4679,6 +4742,7 @@ private struct LBSActivityEntry: View {
     @ObservedObject var model: LBSModel
     let item: LBSActivity
     var source: (kind: String, id: String)?
+    var edit: (() -> Void)?
 
     private struct Look {
         let fill: Color
@@ -4720,6 +4784,17 @@ private struct LBSActivityEntry: View {
                     Spacer(minLength: 4)
                     if let source = source, item.kind == "email", !item.title.isEmpty {
                         small("Preview", .css(0x5b21b6), .css(0xc4b5fd)) { model.openPreview(kind: source.kind, row: source.id, title: item.title, text: item.text) }
+                    }
+                    if let edit = edit {
+                        // The same button as the other cards of the case.
+                        Button(action: edit) {
+                            Text("Edit").font(LBSStyle.arial(12)).foregroundColor(.css(0x1369c8))
+                                .padding(.horizontal, 13).frame(height: 30)
+                                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white))
+                                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.css(0xbfd7f6)))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Edit \(heading(item))")
                     }
                 }
                 if let lines = item.lines {
@@ -5208,6 +5283,86 @@ private struct LBSPassengerSheet: View {
             TextField("", text: Binding(get: { model.passengerEdit?[keyPath: path] ?? "" }, set: { model.passengerEdit?[keyPath: path] = $0 }))
                 .font(LBSStyle.font(16)).keyboardType(keyboard).autocorrectionDisabled()
                 .textInputAutocapitalization(keyboard == .emailAddress ? .never : .characters)
+                .modifier(LBSInputBox())
+        }
+    }
+}
+
+private struct LBSDeliverySheet: View {
+    @ObservedObject var model: LBSModel
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if let edit = model.deliveryEdit {
+                    VStack(alignment: .leading, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            title("Collection / delivery method")
+                            ForEach(LBSDeliveryEdit.methods, id: \.0) { method in choice(method.0, method.1, chosen: edit.method == method.0) }
+                        }
+                        if edit.method == "permanent" { address("Permanent address", \.permanentAddress) }
+                        if edit.method == "temporary" {
+                            address("Temporary address", \.temporaryAddress)
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    title("Valid until (optional)")
+                                    Spacer()
+                                    if !edit.validUntil.isEmpty {
+                                        Button("Clear") { model.deliveryEdit?.validUntil = "" }.font(LBSStyle.font(13, .bold))
+                                    }
+                                }
+                                LBSDateField(text: binding(\.validUntil))
+                            }
+                        }
+                        if !edit.error.isEmpty {
+                            Text(edit.error).font(LBSStyle.font(14, .semibold)).foregroundColor(.css(0xb42318))
+                        }
+                        LBSPurpleButton(title: "Save", fill: true, busy: edit.busy) { model.saveDeliveryEdit() }
+                    }
+                    .padding(20)
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle("Edit delivery information")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { model.deliveryEdit = nil } } }
+        }
+        .environment(\.colorScheme, .light)
+    }
+
+    private func title(_ text: String) -> some View {
+        Text(text).font(LBSStyle.font(13, .bold)).foregroundColor(.css(0x475467))
+    }
+
+    private func binding(_ path: WritableKeyPath<LBSDeliveryEdit, String>) -> Binding<String> {
+        Binding(get: { model.deliveryEdit?[keyPath: path] ?? "" }, set: { model.deliveryEdit?[keyPath: path] = $0 })
+    }
+
+    private func choice(_ value: String, _ text: String, chosen: Bool) -> some View {
+        Button {
+            model.deliveryEdit?.method = value
+            model.deliveryEdit?.error = ""
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: chosen ? "largecircle.fill.circle" : "circle").font(.system(size: 20)).foregroundColor(chosen ? LBSStyle.blue : .css(0x98a2b3))
+                Text(text).font(LBSStyle.font(15, .semibold)).foregroundColor(LBSStyle.purpleInk)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 48)
+            .background(RoundedRectangle(cornerRadius: 11).fill(chosen ? Color.css(0xeef5ff) : Color.white))
+            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(chosen ? LBSStyle.blue : Color.css(0xd9d3fb)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+
+    private func address(_ text: String, _ path: WritableKeyPath<LBSDeliveryEdit, String>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            title(text)
+            TextField("Street, city, state, ZIP", text: Binding(get: { model.deliveryEdit?[keyPath: path] ?? "" },
+                                                                set: { model.deliveryEdit?[keyPath: path] = String($0.prefix(500)) }), axis: .vertical)
+                .lineLimit(3...6).font(LBSStyle.font(16)).autocorrectionDisabled().textInputAutocapitalization(.words)
                 .modifier(LBSInputBox())
         }
     }
