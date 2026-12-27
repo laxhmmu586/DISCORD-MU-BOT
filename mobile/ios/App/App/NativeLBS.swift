@@ -1434,9 +1434,14 @@ private final class LBSModel: ObservableObject {
     @Published var notice = ""
     @Published var rushLoad: LBSLoad = .loading("Loading cases...")
     @Published var rushForm = LBSRushForm()
-    @Published var rushEdits: [String: LBSRushForm] = [:]
+    /// The form for a new case (its draft stays when the sheet is closed), or for the case being updated.
+    @Published var rushSheet: LBSRushSheetItem?
+    @Published var rushEdit = LBSRushForm()
     @Published var rushStatus = ""
     @Published var rushFailed = false
+    /// What was saved, over the list; rushStatus is in the form.
+    @Published var rushNotice = ""
+    @Published var rushNoticeFailed = false
     @Published var missingRows: [LBSRow] = []
     @Published var missingLoad: LBSLoad = .loading("Loading missing bags...")
     var missingSynced = false
@@ -1945,25 +1950,29 @@ private final class LBSModel: ObservableObject {
     /// A write the page sends: the "Submitting" dialog stays up until the answer arrives.
     // MARK: Progress of the open case
 
-    /// Of the case opened last that is in the list on screen.
-    var openProgress: LBSOpenProgress? {
+    /// The case opened last that is in the list on screen.
+    var openCase: LBSOpenCase? {
         guard tool == nil || tool == .shipment else { return nil }
         for key in openOrder.reversed() where expanded.contains(key) {
-            if let found = progress(key) { return found }
+            if tool == .shipment || group == .passenger {
+                let rows = tool == .shipment ? shipments.filter { !$0.onHand }.map { $0.row } : passengerRows
+                if let row = rows.first(where: { "row-" + lbsText($0["rowNumber"]) == key }) { return .passenger(row) }
+            } else if let item = onHandCases(group).first(where: { $0.key == key }) {
+                return .onHand(item)
+            }
         }
         return nil
     }
 
-    private func progress(_ key: String) -> LBSOpenProgress? {
-        if tool == .shipment || group == .passenger {
-            let rows = tool == .shipment ? shipments.filter { !$0.onHand }.map { $0.row } : passengerRows
-            guard let row = rows.first(where: { "row-" + lbsText($0["rowNumber"]) == key }) else { return nil }
+    func progress(_ open: LBSOpenCase) -> LBSOpenProgress {
+        switch open {
+        case .passenger(let row):
             let progress = lbsPassengerProgress(row, name: { name($0) })
             return LBSOpenProgress(tag: lbsDisplayBagTag(row), lastUpdate: lbsText(row["source"]) == "wrongBaggage" ? nil : progress.lastUpdate,
                                    chips: progress.chips)
+        case .onHand(let item):
+            return LBSOpenProgress(tag: lbsText(item.row["bagTag"]), lastUpdate: nil, chips: lbsOnHandProgress(item.active ?? item.row, name: { name($0) }))
         }
-        guard let item = onHandCases(group).first(where: { $0.key == key }) else { return nil }
-        return LBSOpenProgress(tag: lbsText(item.row["bagTag"]), lastUpdate: nil, chips: lbsOnHandProgress(item.active ?? item.row, name: { name($0) }))
     }
 
     // MARK: Photos of a case (cbsCasePhotos.js)
@@ -2496,7 +2505,8 @@ struct NativeLBSView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     header
                     if menu == .hidden { path }
-                    let progress = menu == .hidden ? model.openProgress : nil
+                    let open = menu == .hidden ? model.openCase : nil
+                    let progress = open.map { model.progress($0) }
                     ZStack(alignment: .topLeading) {
                         HStack(alignment: .top, spacing: 0) {
                             if let progress = progress {
@@ -2506,7 +2516,7 @@ struct NativeLBSView: View {
                             }
                             ZStack(alignment: .top) {
                                 // Stays in place under the list of names, so nothing typed is lost.
-                                page(narrow: menu != .hidden || progress != nil).opacity(menu == .browser ? 0 : 1)
+                                page(narrow: menu != .hidden || progress != nil, bar: open?.updates == true).opacity(menu == .browser ? 0 : 1)
                                     .allowsHitTesting(menu != .browser)
                                     .accessibilityHidden(menu == .browser)
                                 if menu == .browser { browser.transition(.move(edge: .leading).combined(with: .opacity)) }
@@ -2519,12 +2529,17 @@ struct NativeLBSView: View {
                                 .accessibilityHidden(true)
                                 .transition(.opacity)
                             LBSProgressPanel(progress: progress) { showProgress(false) }
-                                .padding(EdgeInsets(top: 12, leading: 12, bottom: 104, trailing: 12))
+                                .padding(EdgeInsets(top: 12, leading: 12, bottom: open?.updates == true ? 12 : 104, trailing: 12))
                                 .transition(.move(edge: .leading).combined(with: .opacity))
                         }
                     }
                     .padding(.leading, menu == .hidden ? 0 : Self.railWidth + 8)
                     .padding(.top, menu == .hidden ? 12 : 0) // the page scrolls away below the path, not against it
+                    if let open = open, open.updates {
+                        LBSCaseBar(model: model, open: open, room: proxy.size.height * 0.6)
+                            .id(open.key)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
                 }
                 if menu != .hidden { rail.transition(.move(edge: .leading).combined(with: .opacity)) }
                 if model.writing > 0 { submitting }
@@ -2543,7 +2558,12 @@ struct NativeLBSView: View {
                 Task { await model.openBag(bag) }
             }
         }
-        .onDisappear { model.stop() }
+        .onDisappear {
+            model.stop()
+            if hidesTabs { nav.pageHidesTabs = false }
+        }
+        // In a case its own bar stands at the bottom; the menu button or closing the case brings the tabs back.
+        .onChange(of: hidesTabs) { nav.pageHidesTabs = $0 }
         .onChange(of: scenePhase) { phase in
             if phase == .active { Task { await model.checkRevision(announce: true) } }
         }
@@ -2555,7 +2575,10 @@ struct NativeLBSView: View {
         .sheet(item: $model.preview) { _ in LBSPreviewSheet(model: model) }
         .background(EmptyView().sheet(item: $model.passengerEdit) { _ in LBSPassengerSheet(model: model) })
         .background(EmptyView().sheet(item: $model.bagEdit) { _ in LBSBaggageSheet(model: model) })
+        .background(EmptyView().sheet(item: $model.rushSheet) { item in LBSRushSheet(model: model, row: item.row) })
     }
+
+    private var hidesTabs: Bool { menu == .hidden && model.openCase?.updates == true }
 
     /// Right: rail, then the list of names. Left: back to the rail, then no rail. It starts on the
     /// left half (from the list of names anywhere) and never goes back a page.
@@ -2563,7 +2586,7 @@ struct NativeLBSView: View {
         DragGesture(minimumDistance: 30).onEnded { value in
             let dx = value.translation.width, dy = value.translation.height
             guard abs(dx) >= 60, abs(dy) <= abs(dx) * 0.6 else { return }
-            if menu == .hidden, model.progressOpen, model.openProgress != nil {
+            if menu == .hidden, model.progressOpen, model.openCase != nil {
                 if dx < 0 { showProgress(false) }
                 return
             }
@@ -2603,8 +2626,8 @@ struct NativeLBSView: View {
         }
     }
 
-    /// `narrow`: beside the icon rail or the progress bar.
-    private func page(narrow: Bool) -> some View {
+    /// `narrow`: beside the icon rail or the progress bar. `bar`: above the bar of a case, with no tab bar over the page.
+    private func page(narrow: Bool, bar: Bool) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if !model.notice.isEmpty { noticeBar }
@@ -2612,7 +2635,7 @@ struct NativeLBSView: View {
             }
             .padding(.leading, narrow ? 6 : 12)
             .padding(.trailing, narrow ? 10 : 12)
-            .padding(.bottom, 110)
+            .padding(.bottom, bar ? 24 : 110)
         }
         .scrollDismissesKeyboard(.interactively)
         .pullToRefresh { await model.refresh() }
@@ -3111,7 +3134,6 @@ private struct LBSPassengerCard: View {
 
     private var id: String { lbsText(row["rowNumber"]) }
     private var key: String { "row-" + id }
-    private var wrongBaggage: Bool { lbsText(row["source"]) == "wrongBaggage" }
 
     private var tags: [String] {
         lbsDisplayBagTag(row).components(separatedBy: "/").map { lbsTrim($0) }.filter { !$0.isEmpty }
@@ -3173,19 +3195,16 @@ private struct LBSPassengerCard: View {
     @ViewBuilder private var details: some View {
         let original = lbsIsOriginalForm(row)
         let file = original ? lbsPassengerFile(row) : LBSPassengerFile()
-        let closed = lbsIsClosedCase(row)
         let rows = original ? [] : lbsDetailRows(row)
         LBSRecordsCard(model: model, key: key, events: lbsDicts(row["updateEvents"]),
-                       photos: id.isEmpty ? nil : LBSPhotoCase(key: key, kind: wrongBaggage ? "wrong" : "passenger", row: id, rows: [id]))
+                       photos: LBSOpenCase.passenger(row).photos)
         if original {
             LBSPanel(padding: 20, radius: 16, border: .css(0xdce8f8)) {
                 sectionTitle("Passenger information") { model.editPassenger(row) }
                 LBSFieldGrid(fields: file.passengerFields, columns: 1)
             }
         }
-        if !id.isEmpty { stage(closed) }
-        LBSActivityCard(model: model, items: lbsPassengerActivity(row), pinned: lbsPassengerDelivery(row), kind: "passenger",
-                        id: wrongBaggage ? "" : id, canComment: !id.isEmpty && !wrongBaggage && !closed)
+        LBSActivityCard(model: model, items: lbsPassengerActivity(row), pinned: lbsPassengerDelivery(row))
         LBSPanel(radius: 12, border: .css(0xdce8f8)) {
             if original {
                 sectionTitle("Baggage information", edit: editBaggage)
@@ -3212,72 +3231,6 @@ private struct LBSPassengerCard: View {
             }
         }
         .padding(.bottom, 14)
-    }
-
-    // Current Stage, Reopen, or the wrong-bag update form.
-    private func stage(_ closed: Bool) -> some View {
-        LBSPanel(border: .css(0xe4e0fb)) {
-            if closed { reopenForm } else if wrongBaggage { wrongBagForm } else { stageForm }
-        }
-    }
-
-    private var busy: Bool { model.busyForms.contains(key) }
-
-    @ViewBuilder private var reopenForm: some View {
-        let fields = [LBSField(name: "comment", kind: .textarea(mono: false), placeholder: "Reopen note (optional)")]
-        LBSFormFields(model: model, key: key, mode: "reopen", fields: fields)
-        LBSPurpleButton(title: "Reopen", icon: "arrow.clockwise", busy: busy) { submit("reopen", fields, type: "reopen") }
-    }
-
-    @ViewBuilder private var wrongBagForm: some View {
-        let fields = [LBSField(name: "comment", kind: .textarea(mono: false), placeholder: "Enter any update", required: true)]
-        LBSFormFields(model: model, key: key, mode: "update", fields: fields)
-        HStack(spacing: 10) {
-            LBSPurpleButton(title: "Save Update", busy: busy) { submit("update", fields, type: "update") }
-            LBSPurpleButton(title: "Case Close", busy: busy) { submit("update", fields, type: "closed", validate: false) }
-        }
-    }
-
-    @ViewBuilder private var stageForm: some View {
-        let mode = model.forms[key]?.mode ?? Self.firstStage(row)
-        let form = model.forms[key] ?? LBSForm(mode: mode)
-        let fields = lbsStageFields(form, upcoming: lbsUpcomingRush(row), savedRecord: { lbsSavedRecord(lbsDicts(row["updateEvents"]), $0) })
-        let sends = ["email", "ready_for_pickup", "baggage_transfer_status_eta"].contains(mode)
-        LBSStageLabel(title: "Current Stage", icon: "point.topleft.down.curvedto.point.bottomright.up")
-        LBSMenuField(options: Self.stages(row), value: mode) { model.forms[key] = LBSForm(mode: $0) }
-            .padding(.bottom, 12)
-        LBSFormFields(model: model, key: key, mode: mode, fields: fields, deleteRush: {
-            submit(mode, [], type: "upcoming_rush_delete", validate: false)
-        })
-        LBSPurpleButton(title: sends ? "Send" : "Update Tracking", icon: "arrow.clockwise", busy: busy) { submit(mode, fields, type: nil) }
-        if !form.status.isEmpty {
-            Text(form.status).font(LBSStyle.font(13, .semibold))
-                .foregroundColor(form.status.contains("failed") ? .css(0xb42318) : .css(0x067647)).padding(.top, 10)
-        }
-    }
-
-    private func submit(_ mode: String, _ fields: [LBSField], type: String?, validate: Bool = true) {
-        model.submitStage(row: row, key: key, form: model.forms[key] ?? LBSForm(mode: mode), fields: fields, type: type, validate: validate)
-    }
-
-    private static func stages(_ row: LBSRow) -> [LBSOption] {
-        let hidden = ["create", "reopen", "on_hand_match", "comment", "location", "record-tkt"]
-        var options = lbsStages.filter { !hidden.contains($0.key) }
-            .map { LBSOption(value: $0.key, label: $0.key == "record-pnr" ? "Record" : $0.text) }
-        if lbsCaseType(row) == "DPR", let index = options.firstIndex(where: { $0.value == "worldtracer" }) {
-            options.insert(LBSOption(value: "worldtracer_internal", label: "WorldTracer - Internal"), at: index + 1)
-        }
-        return options
-    }
-
-    /// nextTrackingKey, limited to the stages in the list.
-    private static func firstStage(_ row: LBSRow) -> String {
-        switch lbsEvents(row).last?.key ?? "create" {
-        case "worldtracer": return "rush"
-        case "rush", "location": return "shipping"
-        case "shipping": return "closed"
-        default: return "worldtracer"
-        }
     }
 }
 
@@ -3396,44 +3349,10 @@ private struct LBSOnHandCard: View {
 
     @ViewBuilder private var details: some View {
         let bags = lbsDicts(item.row["bagIdentifications"]).map { lbsBag($0) }
-        let number = lbsText((item.active ?? item.row)["rowNumber"])
-        LBSRecordsCard(model: model, key: item.key, events: item.events,
-                       photos: number.isEmpty ? nil : LBSPhotoCase(key: item.key, kind: "onhand", row: number,
-                                                                   rows: Array(item.history.map { lbsText($0["rowNumber"]) }.prefix(50))))
+        LBSRecordsCard(model: model, key: item.key, events: item.events, photos: LBSOpenCase.onHand(item).photos)
         if !bags.isEmpty { LBSPanel(radius: 12, border: .css(0xdce8f8)) { LBSBagCards(bags: bags) } }
-        if let active = item.active {
-            resolution(active, options: Self.options(lbsIsNotLoadBag(active)), title: "Resolution")
-        } else if let closed = item.closed {
-            resolution(closed, options: [LBSOption(value: "worldtracer", label: "Update WorldTracer"), LBSOption(value: "reopen", label: "Reopen")], title: "Update")
-        }
-        LBSActivityCard(model: model, items: lbsOnHandActivity(item.row, history: item.history, events: item.events, active: item.active),
-                        pinned: nil, kind: "onhand", id: lbsText(item.active?["rowNumber"]), canComment: item.active != nil)
+        LBSActivityCard(model: model, items: lbsOnHandActivity(item.row, history: item.history, events: item.events, active: item.active), pinned: nil)
         history
-    }
-
-    private static func options(_ bagRoom: Bool) -> [LBSOption] {
-        var list: [(String, String)] = [("worldtracer", "WorldTracer"), ("pvg", "PVG Filed"), ("record", "Record")]
-        if bagRoom { list.append(("change-type", "Change Type")) }
-        list += [("exchange", "Exchange"), ("email", "Email"), ("on-hand-rush", "Create Rush"), ("airport-pickup", "Passenger collected / Pick up at airport")]
-        list.append(bagRoom ? ("shipped", "Shipping") : ("close-for-shipping", "Close for Shipping"))
-        list.append(("case-close", "Case Close"))
-        return list.map { LBSOption(value: $0.0, label: $0.1) }
-    }
-
-    private func resolution(_ row: LBSRow, options: [LBSOption], title: String) -> some View {
-        let key = item.key
-        let mode = model.forms[key]?.mode ?? "worldtracer"
-        let form = model.forms[key] ?? LBSForm(mode: mode)
-        let fields = lbsOnHandFields(form, bagTag: lbsText(row["bagTag"]), worldTracer: lbsText(row["worldTracerFileNumber"]),
-                                     savedRecord: { lbsSavedRecord(lbsDicts(row["updateEvents"]), $0) })
-        return LBSPanel {
-            LBSStageLabel(title: title, icon: "point.topleft.down.curvedto.point.bottomright.up")
-            LBSMenuField(options: options, value: mode) { model.forms[key] = LBSForm(mode: $0) }.padding(.bottom, 12)
-            LBSFormFields(model: model, key: key, mode: mode, fields: fields)
-            LBSPurpleButton(title: "Update", icon: "arrow.clockwise", size: 17, height: 48, fill: true, busy: model.busyForms.contains(key)) {
-                model.submitOnHand(rowNumber: lbsText(row["rowNumber"]), key: key, form: model.forms[key] ?? LBSForm(mode: mode), fields: fields)
-            }
-        }
     }
 
     @ViewBuilder private var history: some View {
@@ -3860,15 +3779,455 @@ private struct LBSDateField: View {
     }
 }
 
+// MARK: - The bar at the bottom of an open case
+
+/// The case the progress bar and the bottom bar belong to.
+private enum LBSOpenCase {
+    case passenger(LBSRow)
+    case onHand(LBSOnHandCase)
+
+    var key: String {
+        switch self {
+        case .passenger(let row): return "row-" + lbsText(row["rowNumber"])
+        case .onHand(let item): return item.key
+        }
+    }
+
+    var tag: String {
+        switch self {
+        case .passenger(let row): return lbsDisplayBagTag(row)
+        case .onHand(let item): return lbsText(item.row["bagTag"])
+        }
+    }
+
+    /// The row that updates are saved to.
+    var row: LBSRow? {
+        switch self {
+        case .passenger(let row): return lbsText(row["rowNumber"]).isEmpty ? nil : row
+        case .onHand(let item): return item.active ?? item.closed
+        }
+    }
+
+    var updates: Bool { row != nil }
+
+    /// Where a comment goes; nil: this case takes none (closed, or a wrong bag).
+    var comments: (kind: String, id: String)? {
+        switch self {
+        case .passenger(let row):
+            let id = lbsText(row["rowNumber"])
+            return id.isEmpty || wrongBaggage || lbsIsClosedCase(row) ? nil : ("passenger", id)
+        case .onHand(let item):
+            let id = lbsText(item.active?["rowNumber"])
+            return id.isEmpty ? nil : ("onhand", id)
+        }
+    }
+
+    var photos: LBSPhotoCase? {
+        switch self {
+        case .passenger(let row):
+            let id = lbsText(row["rowNumber"])
+            return id.isEmpty ? nil : LBSPhotoCase(key: key, kind: wrongBaggage ? "wrong" : "passenger", row: id, rows: [id])
+        case .onHand(let item):
+            let id = lbsText((item.active ?? item.row)["rowNumber"])
+            return id.isEmpty ? nil : LBSPhotoCase(key: key, kind: "onhand", row: id, rows: Array(item.history.map { lbsText($0["rowNumber"]) }.prefix(50)))
+        }
+    }
+
+    private var wrongBaggage: Bool {
+        if case .passenger(let row) = self { return lbsText(row["source"]) == "wrongBaggage" }
+        return false
+    }
+
+    /// Current Stage of a passenger case, Resolution of an On-hand / Bag Room case.
+    var stages: [LBSOption] {
+        switch self {
+        case .passenger(let row):
+            if lbsIsClosedCase(row) { return [LBSOption(value: "reopen", label: "Reopen")] }
+            if wrongBaggage { return [LBSOption(value: "update", label: "Update")] }
+            let hidden = ["create", "reopen", "on_hand_match", "comment", "location", "record-tkt"]
+            var options = lbsStages.filter { !hidden.contains($0.key) }
+                .map { LBSOption(value: $0.key, label: $0.key == "record-pnr" ? "Record" : $0.text) }
+            if lbsCaseType(row) == "DPR", let index = options.firstIndex(where: { $0.value == "worldtracer" }) {
+                options.insert(LBSOption(value: "worldtracer_internal", label: "WorldTracer - Internal"), at: index + 1)
+            }
+            return options
+        case .onHand(let item):
+            guard let active = item.active else {
+                return [LBSOption(value: "worldtracer", label: "Update WorldTracer"), LBSOption(value: "reopen", label: "Reopen")]
+            }
+            let bagRoom = lbsIsNotLoadBag(active)
+            var list: [(String, String)] = [("worldtracer", "WorldTracer"), ("pvg", "PVG Filed"), ("record", "Record")]
+            if bagRoom { list.append(("change-type", "Change Type")) }
+            list += [("exchange", "Exchange"), ("email", "Email"), ("on-hand-rush", "Create Rush"), ("airport-pickup", "Passenger collected / Pick up at airport")]
+            list.append(bagRoom ? ("shipped", "Shipping") : ("close-for-shipping", "Close for Shipping"))
+            list.append(("case-close", "Case Close"))
+            return list.map { LBSOption(value: $0.0, label: $0.1) }
+        }
+    }
+
+    /// nextTrackingKey: the step that usually comes next, marked among the tiles.
+    var next: String? {
+        guard case .passenger(let row) = self, comments != nil else { return nil }
+        switch lbsEvents(row).last?.key ?? "create" {
+        case "worldtracer": return "rush"
+        case "rush", "location": return "shipping"
+        case "shipping": return "closed"
+        default: return "worldtracer"
+        }
+    }
+}
+
+/// Like the bar of a chat: write a comment, or + for photos and every way to update the case.
+private struct LBSCaseBar: View {
+    @ObservedObject var model: LBSModel
+    let open: LBSOpenCase
+    /// The most the panel may take, less while the keyboard is up.
+    let room: CGFloat
+
+    private enum Panel: Equatable {
+        case none, tiles
+        case form(String)
+    }
+
+    private struct Tile: Identifiable {
+        let id: String
+        let title: String
+        let icon: String
+        var next = false
+        let action: () -> Void
+    }
+
+    @State private var panel = Panel.none
+    @State private var panelHeight: CGFloat = 0
+    @State private var showCamera = false
+    @State private var showLibrary = false
+    @FocusState private var writing: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var key: String { open.key }
+    private var busy: Bool { model.busyForms.contains(key) }
+    private var composerKey: String { open.comments.map { $0.kind + ":" + $0.id } ?? "" }
+    private var composer: LBSComposer { model.composers[composerKey] ?? LBSComposer() }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Color.css(0xd3deee).frame(height: 1)
+            if case .form(let mode) = panel {
+                formHead(mode)
+                scroller { form(mode).padding(EdgeInsets(top: 6, leading: 16, bottom: 14, trailing: 16)) }
+            } else {
+                inputRow
+                if panel == .tiles {
+                    Color.css(0xdfe7f3).frame(height: 1)
+                    scroller { tiles }
+                }
+            }
+        }
+        .background(Color.css(0xf3f7fd).ignoresSafeArea(edges: .bottom))
+        .modifier(LBSPhotoAdder(model: model, place: open.photos, showCamera: $showCamera, showLibrary: $showLibrary))
+        .onChange(of: writing) { if $0 { show(.none) } }
+        // A saved form is cleared by the model; one that failed keeps what was typed.
+        .onChange(of: busy) { busy in
+            if !busy, case .form = panel, model.forms[key] == nil { show(.none) }
+        }
+    }
+
+    private func show(_ next: Panel) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { panel = next }
+    }
+
+    private func leaveKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
+    /// As high as its content, up to `room`; then it scrolls.
+    private func scroller<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        ScrollView {
+            content().background(GeometryReader { proxy in
+                Color.clear.onAppear { panelHeight = proxy.size.height }.onChange(of: proxy.size.height) { panelHeight = $0 }
+            })
+        }
+        .frame(height: min(max(panelHeight, 60), room))
+    }
+
+    // MARK: Comment
+
+    private var inputRow: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            if open.comments != nil {
+                VStack(alignment: .leading, spacing: 4) {
+                    if composer.category != "comment" { categoryChip }
+                    TextField("Comment on " + open.tag, text: Binding(get: { composer.text }, set: { text in edit { $0.text = String(text.prefix(480)) } }), axis: .vertical)
+                        .lineLimit(1...5).font(LBSStyle.font(16)).foregroundColor(LBSStyle.ink)
+                        .focused($writing)
+                }
+                .padding(.horizontal, 12).padding(.vertical, 11)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white))
+                .contentShape(Rectangle())
+                .onTapGesture { writing = true }
+                if !lbsTrim(composer.text).isEmpty { sendButton }
+            } else if let first = open.stages.first {
+                Button { openForm(first.value) } label: {
+                    Text(first.label + " " + open.tag).font(LBSStyle.font(16, .semibold)).foregroundColor(LBSStyle.blue).lineLimit(1)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white))
+                }
+                .buttonStyle(.plain)
+            }
+            Button {
+                leaveKeyboard()
+                show(panel == .tiles ? .none : .tiles)
+            } label: {
+                Image(systemName: "plus.circle").font(.system(size: 29, weight: .regular)).foregroundColor(LBSStyle.ink)
+                    .rotationEffect(.degrees(panel == .tiles ? 45 : 0))
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(panel == .tiles ? "Close the panel" : "Photos and Update Tracking")
+        }
+        .padding(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 8))
+    }
+
+    private var categoryChip: some View {
+        Button { edit { $0.category = "comment" } } label: {
+            HStack(spacing: 5) {
+                Text(composer.category == "location" ? "Location" : "Others")
+                Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+            }
+            .font(LBSStyle.font(12, .bold)).foregroundColor(LBSStyle.blue)
+            .padding(.horizontal, 9).frame(height: 26)
+            .background(Capsule().fill(Color.css(0xdbe8fc)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Remove " + (composer.category == "location" ? "Location" : "Others"))
+    }
+
+    private var sendButton: some View {
+        Button {
+            guard let place = open.comments else { return }
+            leaveKeyboard()
+            model.activityFilter = "comment"
+            model.addComment(kind: place.kind, id: place.id)
+        } label: {
+            Group {
+                if composer.busy { ProgressView().tint(.white) } else { Text("Send").font(LBSStyle.font(15, .bold)) }
+            }
+            .foregroundColor(.white)
+            .frame(width: 62, height: 44)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(LBSStyle.blue))
+        }
+        .buttonStyle(.plain)
+        .disabled(composer.busy)
+        .accessibilityLabel("Send comment")
+    }
+
+    private func edit(_ change: (inout LBSComposer) -> Void) {
+        guard !composerKey.isEmpty else { return }
+        var next = composer
+        change(&next)
+        model.composers[composerKey] = next
+    }
+
+    // MARK: Tiles
+
+    private var tiles: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            let first = commentTiles
+            if !first.isEmpty { grid(first) }
+            Text("Update Tracking").font(LBSStyle.font(13, .bold)).foregroundColor(LBSStyle.muted).padding(.top, 4)
+            grid(open.stages.map { stage in
+                Tile(id: stage.value, title: Self.short[stage.value] ?? stage.label, icon: Self.icons[stage.value] ?? "square.and.pencil",
+                     next: stage.value == open.next) { openForm(stage.value) }
+            })
+        }
+        .padding(EdgeInsets(top: 14, leading: 12, bottom: 12, trailing: 12))
+    }
+
+    private var commentTiles: [Tile] {
+        var list: [Tile] = []
+        if open.photos != nil && model.photoUploads[key] == nil {
+            list.append(Tile(id: "album", title: "Album", icon: "photo.fill") { showLibrary = true })
+            if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                list.append(Tile(id: "camera", title: "Camera", icon: "camera.fill") { showCamera = true })
+            }
+        }
+        if open.comments != nil {
+            list.append(Tile(id: "location", title: "Location", icon: "mappin.circle.fill") { write("location") })
+            list.append(Tile(id: "others", title: "Others", icon: "text.bubble.fill") { write("others") })
+            list.append(Tile(id: "pickup", title: "Request: pick up at LAX", icon: "hand.raised.fill") {
+                edit { $0.text = "Passenger request Pick up at LAX" }
+                show(.none)
+            })
+        }
+        return list
+    }
+
+    private func write(_ category: String) {
+        edit { $0.category = category }
+        writing = true
+    }
+
+    private func grid(_ list: [Tile]) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6, alignment: .top), count: 5), spacing: 10) {
+            ForEach(list) { tile in
+                Button(action: tile.action) {
+                    VStack(spacing: 5) {
+                        Image(systemName: tile.icon).font(.system(size: 21, weight: .medium))
+                            .foregroundColor(tile.next ? .white : .css(0x3b4a63))
+                            .frame(width: 54, height: 54)
+                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(tile.next ? LBSStyle.blue : Color.white))
+                        Text(tile.title).font(LBSStyle.font(11, .medium)).foregroundColor(.css(0x4a5b77))
+                            .multilineTextAlignment(.center).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(tile.next ? "Next step" : "")
+            }
+        }
+    }
+
+    private static let short = [
+        "baggage_transfer_status_eta": "Transfer ETA", "final_destination": "Final Dest. Report", "airport-pickup": "Pick up at airport",
+        "worldtracer_internal": "WT Internal",
+    ]
+
+    private static let icons = [
+        "worldtracer": "globe", "worldtracer_internal": "globe", "requested_bags": "suitcase.fill", "upcoming_rush": "calendar",
+        "baggage_transfer_status_eta": "airplane.arrival", "ready_for_pickup": "checkmark.circle.fill", "email": "envelope.fill",
+        "record-pnr": "doc.text.fill", "record": "doc.text.fill", "rush": "bolt.fill", "on-hand-rush": "bolt.fill",
+        "shipping": "shippingbox.fill", "shipped": "shippingbox.fill", "close-for-shipping": "shippingbox.fill",
+        "airport_pickup": "figure.walk", "airport-pickup": "figure.walk", "lost": "questionmark.circle.fill", "final_destination": "flag.fill",
+        "closed": "lock.fill", "case-close": "lock.fill", "reopen": "lock.open.fill", "pvg": "building.2.fill",
+        "change-type": "arrow.left.arrow.right", "exchange": "arrow.triangle.2.circlepath",
+    ]
+
+    // MARK: Update Tracking
+
+    private func openForm(_ mode: String) {
+        leaveKeyboard()
+        if model.forms[key]?.mode != mode { model.forms[key] = LBSForm(mode: mode) }
+        show(.form(mode))
+    }
+
+    private func formHead(_ mode: String) -> some View {
+        HStack(spacing: 0) {
+            headButton("chevron.left", "Back") { show(.tiles) }
+            VStack(spacing: 1) {
+                Text(open.stages.first { $0.value == mode }?.label ?? "Update").font(LBSStyle.font(16, .heavy)).foregroundColor(LBSStyle.ink)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                Text(open.tag).font(LBSStyle.font(12, .semibold)).foregroundColor(LBSStyle.muted).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            headButton("xmark", "Close") { show(.none) }
+        }
+        .padding(.horizontal, 6).padding(.vertical, 5)
+    }
+
+    private func headButton(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button { leaveKeyboard(); action() } label: {
+            Image(systemName: icon).font(.system(size: 16, weight: .bold)).foregroundColor(LBSStyle.blue)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private func form(_ mode: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            switch open {
+            case .passenger(let row): passengerForm(row, mode)
+            case .onHand: onHandForm(mode)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private func passengerForm(_ row: LBSRow, _ mode: String) -> some View {
+        switch mode {
+        case "reopen":
+            let fields = [LBSField(name: "comment", kind: .textarea(mono: false), placeholder: "Reopen note (optional)")]
+            LBSFormFields(model: model, key: key, mode: mode, fields: fields)
+            button("Reopen") { submit(row, mode, fields, type: "reopen") }
+        case "update":
+            let fields = [LBSField(name: "comment", kind: .textarea(mono: false), placeholder: "Enter any update", required: true)]
+            LBSFormFields(model: model, key: key, mode: mode, fields: fields)
+            HStack(spacing: 10) {
+                button("Save Update") { submit(row, mode, fields, type: "update") }
+                button("Case Close") { submit(row, mode, fields, type: "closed", validate: false) }
+            }
+        default:
+            let form = model.forms[key] ?? LBSForm(mode: mode)
+            let fields = lbsStageFields(form, upcoming: lbsUpcomingRush(row), savedRecord: { lbsSavedRecord(lbsDicts(row["updateEvents"]), $0) })
+            LBSFormFields(model: model, key: key, mode: mode, fields: fields, deleteRush: {
+                submit(row, mode, [], type: "upcoming_rush_delete", validate: false)
+            })
+            button(["email", "ready_for_pickup", "baggage_transfer_status_eta"].contains(mode) ? "Send" : "Update Tracking") { submit(row, mode, fields, type: nil) }
+            if !form.status.isEmpty {
+                Text(form.status).font(LBSStyle.font(13, .semibold))
+                    .foregroundColor(form.status.contains("failed") ? .css(0xb42318) : .css(0x067647)).padding(.top, 10)
+            }
+        }
+    }
+
+    @ViewBuilder private func onHandForm(_ mode: String) -> some View {
+        let row = open.row ?? [:]
+        let form = model.forms[key] ?? LBSForm(mode: mode)
+        let fields = lbsOnHandFields(form, bagTag: lbsText(row["bagTag"]), worldTracer: lbsText(row["worldTracerFileNumber"]),
+                                     savedRecord: { lbsSavedRecord(lbsDicts(row["updateEvents"]), $0) })
+        LBSFormFields(model: model, key: key, mode: mode, fields: fields)
+        button("Update") {
+            model.submitOnHand(rowNumber: lbsText(row["rowNumber"]), key: key, form: model.forms[key] ?? LBSForm(mode: mode), fields: fields)
+        }
+    }
+
+    private func button(_ title: String, action: @escaping () -> Void) -> some View {
+        LBSPurpleButton(title: title, icon: title == "Send" ? "paperplane.fill" : "arrow.clockwise", size: 16, height: 48, fill: true, busy: busy) {
+            leaveKeyboard()
+            action()
+        }
+    }
+
+    private func submit(_ row: LBSRow, _ mode: String, _ fields: [LBSField], type: String?, validate: Bool = true) {
+        model.submitStage(row: row, key: key, form: model.forms[key] ?? LBSForm(mode: mode), fields: fields, type: type, validate: validate)
+    }
+}
+
+/// The camera and the photo library for a case, opened from Records or from the bar.
+private struct LBSPhotoAdder: ViewModifier {
+    @ObservedObject var model: LBSModel
+    let place: LBSPhotoCase?
+    @Binding var showCamera: Bool
+    @Binding var showLibrary: Bool
+    @State private var picked: [PhotosPickerItem] = []
+
+    func body(content: Content) -> some View {
+        content
+            .photosPicker(isPresented: $showLibrary, selection: $picked, maxSelectionCount: 10, matching: .images, preferredItemEncoding: .compatible)
+            .onChange(of: picked) { items in
+                guard !items.isEmpty, let place = place else { return }
+                picked = []
+                model.addPhotos(place, count: items.count) { index in
+                    guard let data = try? await items[index].loadTransferable(type: Data.self) else { return nil }
+                    return UIImage(data: data)
+                }
+            }
+            .fullScreenCover(isPresented: $showCamera) {
+                MissFlightCameraPicker(onImage: { image in
+                    if let place = place { model.addPhotos(place, count: 1) { _ in image } }
+                }, onDone: { showCamera = false })
+                .ignoresSafeArea()
+            }
+    }
+}
+
 // MARK: - Case Activity
 
 private struct LBSActivityCard: View {
     @ObservedObject var model: LBSModel
     let items: [LBSActivity]
     let pinned: LBSActivity?
-    let kind: String
-    let id: String
-    let canComment: Bool
 
     private var tabs: [LBSOption] {
         [LBSOption(value: "comment", label: "Comments"), LBSOption(value: "email", label: "Emails")]
@@ -3886,7 +4245,6 @@ private struct LBSActivityCard: View {
                 Text("Case Activity").font(LBSStyle.font(20, .heavy)).foregroundColor(LBSStyle.purpleInk)
             }
             tabRow.padding(.top, 14)
-            if canComment && !id.isEmpty { composer.padding(.top, 14) }
             if filter == "delivery", let pinned = pinned { itemView(pinned).padding(.top, 14) }
             ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
                 HStack(spacing: 10) {
@@ -3920,60 +4278,6 @@ private struct LBSActivityCard: View {
         }
         .padding(4)
         .background(RoundedRectangle(cornerRadius: 12).fill(Color.css(0xf1effb)))
-    }
-
-    private var composerKey: String { kind + ":" + id }
-
-    private static let categories = [LBSOption(value: "comment", label: "Comment"), LBSOption(value: "location", label: "Location"),
-                                     LBSOption(value: "others", label: "Others")]
-
-    private var composer: some View {
-        let state = model.composers[composerKey] ?? LBSComposer()
-        return VStack(alignment: .leading, spacing: 8) {
-            TextField("Write a comment...", text: Binding(get: { model.composers[composerKey]?.text ?? "" }, set: { edit($0, nil) }), axis: .vertical)
-                .lineLimit(2...8).font(LBSStyle.font(16)).foregroundColor(LBSStyle.purpleInk)
-            HStack {
-                categoryMenu(state.category)
-                Spacer()
-                Button { edit("Passenger request Pick up at LAX", nil) } label: {
-                    Text("Pick up at LAX").font(LBSStyle.arial(12)).foregroundColor(.css(0x5b21b6))
-                        .padding(.horizontal, 10).frame(height: 34)
-                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.css(0xc4b5fd), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-            HStack {
-                Spacer()
-                LBSPurpleButton(title: "Add comment", icon: "paperplane", size: 13, height: 36, busy: state.busy) { model.addComment(kind: kind, id: id) }
-                    .disabled(lbsTrim(state.text).isEmpty)
-            }
-        }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Color.white))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.css(0xd9d3fb)))
-    }
-
-    private func categoryMenu(_ value: String) -> some View {
-        Menu {
-            ForEach(Self.categories, id: \.self) { category in Button(category.label) { edit(nil, category.value) } }
-        } label: {
-            HStack(spacing: 6) {
-                Text(Self.categories.first { $0.value == value }?.label ?? "Comment")
-                Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
-            }
-            .font(LBSStyle.arial(15)).foregroundColor(.css(0x3f3d64))
-            .padding(.horizontal, 10).frame(height: 34)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Color.css(0xfaf9ff)))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.css(0xe4e0fb)))
-        }
-    }
-
-    private func edit(_ text: String?, _ category: String?) {
-        var state = model.composers[composerKey] ?? LBSComposer()
-        if let text = text { state.text = String(text.prefix(480)) }
-        if let category = category { state.category = category }
-        model.composers[composerKey] = state
     }
 
     // MARK: Entries
@@ -4140,7 +4444,6 @@ private struct LBSRecordsCard: View {
 
     @State private var showCamera = false
     @State private var showLibrary = false
-    @State private var picked: [PhotosPickerItem] = []
     @State private var viewing: LBSPhoto?
 
     private struct Load: Equatable {
@@ -4167,21 +4470,7 @@ private struct LBSRecordsCard: View {
         .task(id: Load(place: photos, round: model.photoRound)) {
             if let place = photos { await model.loadPhotos(place) }
         }
-        .photosPicker(isPresented: $showLibrary, selection: $picked, maxSelectionCount: 10, matching: .images, preferredItemEncoding: .compatible)
-        .onChange(of: picked) { items in
-            guard !items.isEmpty, let place = photos else { return }
-            picked = []
-            model.addPhotos(place, count: items.count) { index in
-                guard let data = try? await items[index].loadTransferable(type: Data.self) else { return nil }
-                return UIImage(data: data)
-            }
-        }
-        .fullScreenCover(isPresented: $showCamera) {
-            MissFlightCameraPicker(onImage: { image in
-                if let place = photos { model.addPhotos(place, count: 1) { _ in image } }
-            }, onDone: { showCamera = false })
-            .ignoresSafeArea()
-        }
+        .modifier(LBSPhotoAdder(model: model, place: photos, showCamera: $showCamera, showLibrary: $showLibrary))
         .background(EmptyView().fullScreenCover(item: $viewing) { photo in
             if let place = photos { LBSPhotoView(model: model, photo: photo, place: place) }
         })
@@ -4622,6 +4911,12 @@ private struct LBSRushForm {
     }
 }
 
+private struct LBSRushSheetItem: Identifiable {
+    let id = UUID()
+    /// Nil: a new case.
+    var row: LBSRow?
+}
+
 private struct LBSAddTag: Identifiable {
     let id = UUID()
     var text = ""
@@ -4649,14 +4944,13 @@ private struct LBSAddForm {
 
 private func lbsIsBagTag(_ value: String) -> Bool { lbsMatch(lbsNormalizeTag(value), "^[A-Z0-9]{2}[0-9]{6}$", []) }
 
-private func lbsRushKey(_ row: LBSRow) -> String { lbsText(row["createdAt"]) + "|" + lbsRowNumbers(row).map(String.init).joined(separator: ",") }
-
 private func lbsRowNumbers(_ row: LBSRow) -> [Int] { (row["rowNumbers"] as? [Any] ?? []).compactMap { Int(lbsText($0)) } }
 
 extension LBSModel {
     func openTool(_ next: LBSTool) {
         tool = next
         rushTag = ""
+        rushNotice = ""
         notice = ""
         Task { await loadTool() }
         if next == .missing && !missingSynced {
@@ -4724,15 +5018,20 @@ extension LBSModel {
             }
             // The case is saved from here on: a failed link must not send it a second time.
             rushForm = LBSRushForm()
-            rushStatus = "Rush Bag case created and saved."
+            rushStatus = ""
+            rushNoticeFailed = false
+            rushNotice = "Rush Bag case created and saved."
+            rushSheet = nil
+            rushTag = ""
+            pages["rush-bags"] = 1
             if !form.missingRow.isEmpty {
                 do {
                     _ = try await post("/cbs-missing-bags", ["action": "link-rush", "identifier": form.missingRow, "worldTracerFileNumber": form.worldTracer],
                                        fallback: "Missing bag link failed")
                 } catch {
                     if case NativeAPI.Failure.signedOut = error { onSignedOut?(); return }
-                    rushFailed = true
-                    rushStatus = "Rush Bag case saved, but the Missing Bag Report was not linked: " + error.localizedDescription
+                    rushNoticeFailed = true
+                    rushNotice = "Rush Bag case saved, but the Missing Bag Report was not linked: " + error.localizedDescription
                 }
             }
             await loadRush(silent: true)
@@ -4745,27 +5044,41 @@ extension LBSModel {
         rushStatus = error.localizedDescription
     }
 
-    func toggleRushEdit(_ row: LBSRow) {
-        let key = lbsRushKey(row)
-        rushEdits[key] = rushEdits[key] == nil ? LBSRushForm(row: row) : nil
+    func newRush() {
+        rushFailed = false
+        rushStatus = ""
+        rushNotice = ""
+        rushSheet = LBSRushSheetItem()
+    }
+
+    func editRush(_ row: LBSRow) {
+        rushFailed = false
+        rushStatus = ""
+        rushNotice = ""
+        rushEdit = LBSRushForm(row: row)
+        rushSheet = LBSRushSheetItem(row: row)
     }
 
     func updateRush(_ row: LBSRow) {
-        let key = lbsRushKey(row)
-        guard !toolBusy, let form = rushEdits[key] else { return }
-        if let problem = form.problem { alert = LBSAlert(message: problem); return }
-        var payload = form.payload
+        guard !toolBusy else { return }
+        if let problem = rushEdit.problem { rushFailed = true; rushStatus = problem; return }
+        var payload = rushEdit.payload
         payload["createdAt"] = lbsText(row["createdAt"])
         payload["rowNumbers"] = lbsRowNumbers(row)
         toolBusy = true
+        rushFailed = false
+        rushStatus = "Saving case..."
         Task {
             defer { toolBusy = false }
             do {
                 _ = try await post("/cbs-worldtracer-cases/update", payload, fallback: "Rush Bag update failed")
-                rushEdits[key] = nil
+                rushStatus = ""
+                rushNoticeFailed = false
+                rushNotice = "Rush Bag case updated."
+                rushSheet = nil
                 await loadRush(silent: true)
             } catch {
-                fail(error)
+                rushError(error)
             }
         }
     }
@@ -4780,6 +5093,7 @@ extension LBSModel {
         rushFailed = true
         rushStatus = "Original tag number retained from the Missing Bag Report. Please update it to an airline code followed by 6 digits (for example MU123456)."
         openTool(.rush)
+        rushSheet = LBSRushSheetItem()
     }
 
     func acknowledgeMissing(_ row: LBSRow) {
@@ -4940,7 +5254,12 @@ private struct LBSToolCard: View {
             HStack(spacing: 10) {
                 LBSArt(name: tool.art, size: 30)
                 Text(tool.title).font(LBSStyle.font(tool == .missing || tool == .chart ? 20 : 26, .heavy)).foregroundColor(LBSStyle.ink)
-                    .lineLimit(2).minimumScaleFactor(0.8)
+                    .lineLimit(tool == .rush ? 1 : 2).minimumScaleFactor(0.8)
+                if tool == .rush {
+                    Spacer(minLength: 0)
+                    LBSPurpleButton(title: "New", icon: "plus", size: 15) { model.newRush() }
+                        .accessibilityLabel("New Rush Bag case")
+                }
             }
             .padding(.bottom, 16)
             switch tool {
@@ -5094,12 +5413,7 @@ private struct LBSRushSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if model.rushTag.isEmpty {
-                LBSRushFields(form: $model.rushForm)
-                LBSToolMessage(text: model.rushStatus, failed: model.rushFailed)
-                LBSPurpleButton(title: "Create Case", fill: true, busy: model.toolBusy) { model.createRush() }
-                Text("All Rush Bag Cases").font(LBSStyle.font(20, .heavy)).foregroundColor(LBSStyle.ink).padding(.top, 10)
-            }
+            LBSToolMessage(text: model.rushNotice, failed: model.rushNoticeFailed)
             switch model.rushLoad {
             case .loading(let text): LBSToolMessage(text: text)
             case .failed(let text): LBSToolMessage(text: text, failed: true)
@@ -5118,9 +5432,7 @@ private struct LBSRushSection: View {
     }
 
     private func card(_ row: LBSRow) -> some View {
-        let key = lbsRushKey(row)
-        let editing = model.rushEdits[key] != nil
-        return LBSPanel {
+        LBSPanel {
             VStack(alignment: .leading, spacing: 10) {
                 line("WorldTracer #", lbsText(row["worldTracerFileNumber"]))
                 line("Original Tag", lbsText(row["originalTagNumber"]))
@@ -5131,12 +5443,7 @@ private struct LBSRushSection: View {
                         .padding(.horizontal, 10).padding(.vertical, 6)
                         .background(RoundedRectangle(cornerRadius: 10).fill(Color.css(0xeef4ff)))
                 }
-                LBSPlainButton(title: editing ? "Close" : "Update") { model.toggleRushEdit(row) }
-                if editing {
-                    LBSRushFields(form: Binding(get: { model.rushEdits[key] ?? LBSRushForm(row: row) }, set: { model.rushEdits[key] = $0 }))
-                        .padding(.top, 6)
-                    LBSPurpleButton(title: "Save Update", fill: true, busy: model.toolBusy) { model.updateRush(row) }
-                }
+                LBSPlainButton(title: "Update") { model.editRush(row) }
             }
         }
     }
@@ -5150,6 +5457,42 @@ private struct LBSRushSection: View {
             Text(value.isEmpty ? "-" : value).font(LBSStyle.font(16, .heavy)).foregroundColor(LBSStyle.ink)
             LBSCopyButton(text: value)
         }
+    }
+}
+
+/// A new Rush Bag case, or the update of one, on its own page over the list.
+private struct LBSRushSheet: View {
+    @ObservedObject var model: LBSModel
+    let row: LBSRow?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    LBSRushFields(form: row == nil ? $model.rushForm : $model.rushEdit)
+                }
+                .padding(20)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            // Always in sight, however many flights there are.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(alignment: .leading, spacing: 10) {
+                    LBSToolMessage(text: model.rushStatus, failed: model.rushFailed)
+                    LBSPurpleButton(title: row == nil ? "Create Case" : "Save Update", size: 16, height: 50, fill: true, busy: model.toolBusy) {
+                        if let row = row { model.updateRush(row) } else { model.createRush() }
+                    }
+                }
+                .padding(EdgeInsets(top: 12, leading: 20, bottom: 12, trailing: 20))
+                .background(Color.white.ignoresSafeArea(edges: .bottom))
+                .overlay(alignment: .top) { Color.css(0xdfe7f3).frame(height: 1) }
+            }
+            .background(Color.css(0xf3f7fd).ignoresSafeArea())
+            .navigationTitle(row == nil ? "New Rush Bag" : "Update Rush Bag")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { model.rushSheet = nil }.disabled(model.toolBusy) } }
+        }
+        .interactiveDismissDisabled(model.toolBusy)
+        .environment(\.colorScheme, .light)
     }
 }
 
