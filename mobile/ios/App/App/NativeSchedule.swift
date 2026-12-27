@@ -1803,9 +1803,6 @@ final class ScheduleModel: ObservableObject {
 
     var tradePick: SchedTradePick? { tradeOptions.first { $0.id == tradePartner } }
 
-    /// The days to choose from, with your own shift on each: from today to the end of what is loaded.
-    var tradeDays: [SchedDay] { (data?.days ?? []).filter { $0.date >= SchedDates.today } }
-
     var composeSubmitDisabled: Bool {
         composeBusy || !composeAllowed || (composeType == "trade" && (tradeLoading || tradePick == nil))
     }
@@ -3747,9 +3744,85 @@ struct SchedComposeDialog: View {
     }
 }
 
+/// A month with your own shift on every day; only days you can trade can be chosen.
+private struct SchedShiftCalendar: View {
+    @ObservedObject var model: ScheduleModel
+    let done: () -> Void
+    @State private var month: String // its first day
+
+    init(model: ScheduleModel, done: @escaping () -> Void) {
+        self.model = model
+        self.done = done
+        _month = State(initialValue: String(model.composeDate.prefix(7)) + "-01")
+    }
+
+    var body: some View {
+        let lead = SchedDates.weekday(month)
+        let count = SchedDates.noon(month).flatMap { SchedDates.gregorian.range(of: .day, in: .month, for: $0)?.count } ?? 30
+        let last = model.data?.days.map(\.date).max() ?? month
+        VStack(spacing: 8) {
+            HStack {
+                step("chevron.left", -1, "Previous month").disabled(month <= SchedDates.today)
+                Spacer()
+                Text(SchedDates.monthYear(month)).font(SchedStyle.font(16, .bold)).foregroundColor(SchedStyle.heading)
+                Spacer()
+                step("chevron.right", 1, "Next month").disabled(SchedDates.addDays(month, count) > last)
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 4) {
+                ForEach(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], id: \.self) { name in
+                    Text(name).font(SchedStyle.font(11, .semibold)).foregroundColor(SchedStyle.muted)
+                }
+                ForEach(0..<(lead + count), id: \.self) { index in
+                    if index < lead { Color.clear.frame(height: 52) } else { cell(SchedDates.addDays(month, index - lead)) }
+                }
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.css(0xdbe3ef)))
+    }
+
+    private func step(_ icon: String, _ by: Int, _ name: String) -> some View {
+        Button {
+            guard let date = SchedDates.noon(month), let next = SchedDates.gregorian.date(byAdding: .month, value: by, to: date) else { return }
+            month = String(SchedDates.ymd(next).prefix(7)) + "-01"
+        } label: {
+            Image(systemName: icon).font(.system(size: 15, weight: .bold)).foregroundColor(SchedStyle.blue)
+                .frame(width: 40, height: 36).contentShape(Rectangle())
+        }
+        .accessibilityLabel(name)
+    }
+
+    private func cell(_ date: String) -> some View {
+        let past = date < SchedDates.today, open = !past && model.canTrade(date), chosen = date == model.composeDate
+        let shift = past ? nil : model.data.flatMap { $0.day(date)?.assignments[$0.employeeId] }
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return Button {
+            model.setComposeDate(date)
+            done()
+        } label: {
+            VStack(spacing: 1) {
+                Text(String(SchedDates.day(date))).font(SchedStyle.font(12, chosen || date == SchedDates.today ? .bold : .medium))
+                    .foregroundColor(chosen || date == SchedDates.today ? SchedStyle.blue : SchedStyle.text)
+                if shift != nil { SchedChip(assignment: shift) } else { Color.clear.frame(height: 30) }
+            }
+            .frame(maxWidth: .infinity, minHeight: 52, maxHeight: 52)
+            .background(shape.fill(chosen ? Color.css(0xdfecff) : .clear))
+            .overlay(shape.strokeBorder(chosen ? SchedStyle.blue : .clear, lineWidth: 1.5))
+            .opacity(open ? 1 : 0.35)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!open)
+        .accessibilityLabel(SchedDates.long(date) + ", " + (shift?.code ?? "no shift"))
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+}
+
 /// Trade Shift: your day with the shift on it, who works it, and what the schedule will show.
 private struct SchedTradeForm: View {
     @ObservedObject var model: ScheduleModel
+    @State private var calendarOpen = false
 
     private var mine: SchedAssignment? {
         model.data.flatMap { $0.day(model.composeDate)?.assignments[$0.employeeId] }
@@ -3758,9 +3831,9 @@ private struct SchedTradeForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SchedFieldLabel(text: "1. Your shift")
-            days
-            SchedFieldLabel(text: "2. Who works it on " + SchedDates.card(model.composeDate))
-            people
+            day
+            SchedFieldLabel(text: "2. Who works it")
+            colleague
             if let pick = model.tradePick, let mine = mine {
                 SchedFieldLabel(text: "3. After it is confirmed")
                 result(pick, mine)
@@ -3772,104 +3845,70 @@ private struct SchedTradeForm: View {
         }
     }
 
-    // MARK: Days
+    // MARK: Day
 
-    private var days: some View {
-        ScrollViewReader { reader in
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 6) {
-                    ForEach(model.tradeDays, id: \.date) { day($0) }
+    /// The day and your shift on it; tapping it opens the calendar.
+    private var day: some View {
+        VStack(spacing: 8) {
+            Button { withAnimation(.easeOut(duration: 0.2)) { calendarOpen.toggle() } } label: {
+                HStack(spacing: 10) {
+                    Text(SchedDates.long(model.composeDate)).font(SchedStyle.font(16, .semibold)).foregroundColor(SchedStyle.text)
+                    Spacer(minLength: 4)
+                    SchedChip(assignment: mine)
+                    Image(systemName: "calendar").font(.system(size: 17, weight: .medium)).foregroundColor(SchedStyle.muted)
                 }
-                .padding(.horizontal, 2)
+                .schedInput()
+                .contentShape(Rectangle())
             }
-            .frame(height: 92)
-            .onAppear { reader.scrollTo(model.composeDate, anchor: .center) }
+            .buttonStyle(.plain)
+            .accessibilityLabel(SchedDates.long(model.composeDate) + ", your shift " + (mine?.code ?? "none"))
+            .accessibilityHint("Opens the calendar")
+            if calendarOpen {
+                SchedShiftCalendar(model: model) { withAnimation(.easeOut(duration: 0.2)) { calendarOpen = false } }
+            }
         }
+        .disabled(model.composeBusy)
     }
 
-    private func day(_ day: SchedDay) -> some View {
-        let chosen = day.date == model.composeDate, open = model.canTrade(day.date)
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        return Button { model.setComposeDate(day.date) } label: {
-            VStack(spacing: 3) {
-                Text(String(SchedDates.card(day.date).prefix(3))).font(SchedStyle.font(11, .semibold))
-                    .foregroundColor(chosen ? SchedStyle.blue : SchedStyle.muted)
-                Text(SchedDates.friendly(day.date)).font(SchedStyle.font(12, .bold))
-                    .foregroundColor(chosen ? SchedStyle.blue : SchedStyle.text).lineLimit(1).minimumScaleFactor(0.8)
-                SchedChip(assignment: day.assignments[model.data?.employeeId ?? ""]).frame(height: 32)
+    // MARK: Colleague
+
+    private var colleague: some View {
+        let off = model.tradeOptions.filter(\.off), working = model.tradeOptions.filter { !$0.off }
+        return Menu {
+            if !off.isEmpty {
+                Section("Off that day") { ForEach(off) { choice($0) } }
             }
-            .frame(width: 52, height: 84)
-            .background(shape.fill(chosen ? Color.css(0xdfecff) : Color.white.opacity(0.7)))
-            .overlay(shape.strokeBorder(chosen ? SchedStyle.blue : Color.css(0xd5e0f2), lineWidth: chosen ? 2 : 1))
-            .opacity(open ? 1 : 0.45)
+            if !working.isEmpty {
+                Section("Working that day: you swap duties") { ForEach(working) { choice($0) } }
+            }
+        } label: {
+            HStack(spacing: 10) {
+                if let pick = model.tradePick {
+                    face(pick.id, pick.name)
+                    Text(pick.name).font(SchedStyle.font(16, .semibold)).foregroundColor(SchedStyle.text).lineLimit(1)
+                    Spacer(minLength: 4)
+                    SchedChip(assignment: pick.assignment)
+                } else {
+                    Text(model.tradeLoading ? "Loading…" : "Choose a colleague").font(SchedStyle.font(16)).foregroundColor(SchedStyle.muted)
+                    Spacer(minLength: 4)
+                }
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 14, weight: .medium)).foregroundColor(SchedStyle.muted)
+            }
+            .schedInput()
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .disabled(!open || model.composeBusy)
-        .accessibilityAddTraits(chosen ? .isSelected : [])
-        .id(day.date)
+        .disabled(model.tradeOptions.isEmpty || model.composeBusy)
     }
 
-    // MARK: Colleagues
-
-    @ViewBuilder private var people: some View {
-        if model.tradeLoading {
-            ProgressView().frame(maxWidth: .infinity).padding(.vertical, 18)
-        } else if let pick = model.tradePick {
-            // The list closes on the chosen colleague, so the result below stays in view; tap to choose again.
-            person(pick)
-        } else {
-            let off = model.tradeOptions.filter(\.off), working = model.tradeOptions.filter { !$0.off }
-            VStack(alignment: .leading, spacing: 6) {
-                if !off.isEmpty {
-                    group("Off that day")
-                    ForEach(off) { person($0) }
-                }
-                if !working.isEmpty {
-                    group("Working that day: you swap duties")
-                    ForEach(working) { person($0) }
-                }
-            }
-        }
-    }
-
-    private func group(_ title: String) -> some View {
-        Text(title).font(SchedStyle.font(12, .semibold)).foregroundColor(SchedStyle.muted).padding(.top, 4)
-    }
-
-    private func person(_ pick: SchedTradePick) -> some View {
-        let chosen = pick.id == model.tradePartner
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+    private func choice(_ pick: SchedTradePick) -> some View {
+        let title = pick.name + (pick.off ? "" : " · " + (pick.assignment?.code ?? "")) + (pick.requiresSupervisor ? " · Supervisor approval" : "")
         return Button {
-            model.tradePartner = chosen ? "" : pick.id
+            model.tradePartner = pick.id
             model.composeError = ""
             model.updateTradeHint()
         } label: {
-            HStack(spacing: 10) {
-                face(pick.id, pick.name)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(pick.name).font(SchedStyle.font(15, .semibold)).foregroundColor(SchedStyle.text).lineLimit(1)
-                    if pick.requiresSupervisor {
-                        Text("Supervisor approval").font(SchedStyle.font(11)).foregroundColor(.css(0xc76a00))
-                    }
-                }
-                Spacer(minLength: 4)
-                SchedChip(assignment: pick.assignment)
-                if chosen {
-                    Text("Change").font(SchedStyle.font(13, .semibold)).foregroundColor(SchedStyle.blue)
-                } else {
-                    Image(systemName: "circle").font(.system(size: 20)).foregroundColor(.css(0xb4c1d8))
-                }
-            }
-            .padding(.horizontal, 10)
-            .frame(minHeight: 46)
-            .background(shape.fill(chosen ? Color.css(0xdfecff) : Color.white.opacity(0.7)))
-            .overlay(shape.strokeBorder(chosen ? SchedStyle.blue : Color.css(0xd5e0f2), lineWidth: chosen ? 1.5 : 1))
-            .contentShape(Rectangle())
+            if pick.id == model.tradePartner { Label(title, systemImage: "checkmark") } else { Text(title) }
         }
-        .buttonStyle(.plain)
-        .disabled(model.composeBusy)
-        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
     private func face(_ id: String, _ name: String) -> some View {
