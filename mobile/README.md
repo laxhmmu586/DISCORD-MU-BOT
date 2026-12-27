@@ -46,7 +46,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - The Face ID page has a new look.
   - Flights: today's flights stay on the page when the connection is slow or the server has a short gap.
   - Flight Control: a tile that is not done yet is now red instead of grey. Done stays green, a problem stays yellow.
-  - Schedule: new Switch Shift button at the top: choose a day to see your shift, then who works it for you. After your colleague confirms, the schedule shows them instead of you. Live, History, Req, Rules, View and Edit are now in a row at the top, with their names; the schedule has the whole width.
+  - Schedule: new Switch Shift button at the top: Cover Shift (a colleague who is off works your day) or Swap Shifts (you work one of their days in return). Your shifts fill in from the schedule. Your colleague gets a notification, also under the bell; the schedule changes only after they tap Agree. Live, History, Req, Rules, View and Edit are now in a row at the top, with their names; the schedule has the whole width.
 - 中文：
   - 首页换了新样子：点最上面的航班号（或左右滑）切换航班，旁边是 SY，FC Dashboard 打开这班的 Flight Control。下面的卡片是 Jet Bridge、Baggage、Broadcast、Notes、Report 和 Form。
   - Face ID 解锁页换了新样子。
@@ -59,7 +59,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - LBS：Rush Bag 打开就是案件列表。点 New 新建案件，表格在单独的页面，Update 也一样。
   - LBS：点左上角的 LAKE，回到 Open Case，所有案件收起。
   - Flight Control：还没完成的按钮改成红色，不再是灰色。完成是绿色，有问题是黄色。
-  - Schedule：最上面新增 Switch Shift 按钮，选日子就看到自己那天的班，再选由谁来上。对方确认后，班表上那天去掉你，换成对方。Live、History、Req、Rules、View、Edit 移到最上面横着一排，下面写了名字，班表占满整个宽度。
+  - Schedule：最上面新增 Switch Shift 按钮，Cover Shift 是请那天休息的同事替你上，Swap Shifts 是两个人互换两天的班，自己的班会自动显示。对方会收到通知（铃铛里也有），点 Agree 以后班表才会换。Live、History、Req、Rules、View、Edit 移到最上面横着一排，下面写了名字，班表占满整个宽度。
 
 #### 1.0.2
 - English:
@@ -208,7 +208,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - 原生页面照网页版手机尺寸的 CSS 做（加上 `CapacitorView.swift` 里 `AppStyle` 对这个页面的覆盖）：颜色、字号、圆角、间距直接取网页样式，不加网页没有的东西。
 - 原生页面自己取数据（`NativeBridge.swift` 的 `NativeAPI.request`：Bearer token + X-Workspace-Account + 设备签名），接口和请求内容和网页版一样，不在后台加载网页。
 - **例外：Schedule 用玻璃设计**（用户给的设计图，代替「和网页一样」的规则；Briefing 和 LBS 仍照网页版）。app 在 `NativeSchedule.swift` 的 `SchedStyle` / `schedGlass`，手机网页（600 宽以下）在 `has/public/schedule-glass.css`（没有顶部菜单行，左半边右滑打开侧栏：`schedule-glass.js`），两边要同步；电脑网页（601 宽以上）保留原布局，2026-12-21 起也用同样的配色、玻璃卡片、浅色班次块，彩带改成表头里的小标签（同一个文件的 `min-width:601px` 部分）。每个人的工号在头像和名字上方；月份标题和申请图标 / Rules / History 在同一行（经理按钮多，分两行）；排班表左右滑动，姓名列固定。改班、改日期、通知和账号菜单会切到网页版。
-- Schedule 最上面一排快捷按钮占满整个宽度，共五个，第五个 Switch Shift 打开 Trade Shift 申请（日期先填自己下一个上班日）：点日期打开日历（`SchedShiftCalendar`，每天标着自己的班，2026-12-27 用户要求用日历），名字用下拉菜单选谁来上，下面显示确认后的结果（自己的班划掉）。对方那天休息就由对方上这个班、自己那天从班表去掉；对方那天也上班就互换岗位。查同事用 `trade-options?cover=1`，不带 `cover` 时只返回那天上班的人（给旧版 app）。**先更新服务器，再发 app。**Live / History / Req / Rules / View / Edit 横着一排，在快捷按钮上面、顶部栏下面（`ChannelRow`，2026-12-27 用户要求，和 Report 一样），没有左侧菜单，也没有左右滑动切换。
+- Schedule 最上面一排快捷按钮占满整个宽度，共五个，第五个 Switch Shift 打开 Trade Shift 申请（日期先填自己下一个上班日）。`SchedTradePage`（用户给的设计，2026-12-27）：日期点开是日历，每天标着班，名字用下拉菜单。Cover Shift 只列那天休息的人（`trade-options?mode=cover`）；Swap Shifts 先选人（`mode=swap`），再选对方的日子（`trade-options?date=&partnerId=`），提交时带 `returnDate`，两个人在对方那天都要没班；选同一天就是互换岗位。按钮是 Submit：对方收到推送（不受通知设置里的职位限制）、铃铛里也有，点 Agree 才改班表。对方同意互换时要带 `returnDate`，旧版 app 不带，会提示更新。**先更新服务器，再发 app。**Live / History / Req / Rules / View / Edit 横着一排，在快捷按钮上面、顶部栏下面（`ChannelRow`，2026-12-27 用户要求，和 Report 一样），没有左侧菜单，也没有左右滑动切换。
 - Schedule：快捷按钮上面不再写 Quick Access。Req History、Employee View、Rules、History、Add/Edit 都在最上面一排（`ChannelRow`）；标题行只留请求状态图标和 Undo。
 - 原生页面不再能切到网页版（用户 2026-12-20 要求，长按标题和出错时的 Web version 按钮都去掉了）。只有原生还没做的功能会打开网页版（`nav.showWebVersion()`：LBS 的 Logout、经理编辑排班、Briefing 的 Checklist / Express、新建 Read & Sign、头像菜单等）；这些做成原生后再删对应的入口。
 - Schedule 的 Requests → Completed 按年归档（按处理日期、洛杉矶时间）：默认显示今年，上面的年份按钮看旧年份；网页和 app 都有。服务器只返回最近 2 年处理的申请（`scheduleRequests.js` 的 `historyCutoff`）。
