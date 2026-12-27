@@ -2728,6 +2728,10 @@ struct NativeLBSView: View {
             model.onSignedOut = { nav.nativeSignedOutLocally() }
             if let shot = ProcessInfo.processInfo.environment["MUFC_SHOT"] { model.sample(shot)
                 if shot.hasPrefix("rail") { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { setMenu(.rail) } }
+                if shot.hasPrefix("delivery") { DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                    model.editDelivery(model.passengerRows[0])
+                    if shot == "deliverytemp" { model.deliveryEdit?.method = "temporary"; model.deliveryEdit?.temporaryAddress = "1 Example Street, Los Angeles, CA 90001"; model.deliveryEdit?.validUntil = "2027-01-05" }
+                } }
                 if shot == "records" { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { scrollTo = "shot" } }
                 return }
             model.start()
