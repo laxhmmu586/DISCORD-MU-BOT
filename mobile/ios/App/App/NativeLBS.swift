@@ -4119,6 +4119,45 @@ private enum LBSOpenCase {
     }
 }
 
+/// Two speech bubbles in white: an outline behind, and a full one with two lines of text in front.
+private struct LBSChatIcon: View {
+    var body: some View {
+        Canvas { context, size in
+            // Drawn on a field of 120 x 114.
+            let scale = min(size.width / 120, size.height / 114)
+            context.scaleBy(x: scale, y: scale)
+            var back = Path()
+            back.move(to: CGPoint(x: 93, y: 44))
+            back.addArc(tangent1End: CGPoint(x: 93, y: 5), tangent2End: CGPoint(x: 49, y: 5), radius: 18)
+            back.addArc(tangent1End: CGPoint(x: 5, y: 5), tangent2End: CGPoint(x: 5, y: 37), radius: 18)
+            back.addLine(to: CGPoint(x: 5, y: 51))
+            back.addQuadCurve(to: CGPoint(x: 15, y: 67), control: CGPoint(x: 5, y: 62))
+            back.addLine(to: CGPoint(x: 15, y: 86))
+            back.addLine(to: CGPoint(x: 36, y: 69))
+            back.addLine(to: CGPoint(x: 45, y: 69))
+            var front = Path(roundedRect: CGRect(x: 34, y: 36, width: 82, height: 58), cornerRadius: 17, style: .continuous)
+            front.move(to: CGPoint(x: 70, y: 92))
+            front.addLine(to: CGPoint(x: 94, y: 111))
+            front.addLine(to: CGPoint(x: 96, y: 92))
+            front.closeSubpath()
+            var lines = Path()
+            lines.move(to: CGPoint(x: 55, y: 57))
+            lines.addLine(to: CGPoint(x: 95, y: 57))
+            lines.move(to: CGPoint(x: 55, y: 74))
+            lines.addLine(to: CGPoint(x: 83, y: 74))
+            context.stroke(back, with: .color(.white), style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
+            // The gap around the front bubble and its lines show the button behind.
+            context.blendMode = .destinationOut
+            context.fill(front, with: .color(.black))
+            context.stroke(front, with: .color(.black), style: StrokeStyle(lineWidth: 12, lineJoin: .round))
+            context.blendMode = .normal
+            context.fill(front, with: .color(.white))
+            context.blendMode = .destinationOut
+            context.stroke(lines, with: .color(.black), style: StrokeStyle(lineWidth: 8, lineCap: .round))
+        }
+    }
+}
+
 /// At the bottom of a case: Comments, and Update with every way to update it. In the chat: write a
 /// comment, or + for photos and the same updates.
 private struct LBSCaseBar: View {
@@ -4204,27 +4243,17 @@ private struct LBSCaseBar: View {
     private var caseRow: some View {
         HStack(spacing: 10) {
             Button(action: openChat) {
-                HStack(spacing: 14) {
-                    Image(systemName: "bubble.left.fill").font(.system(size: 25, weight: .medium))
-                    Text("Comments").font(LBSStyle.font(20, .heavy))
-                    Spacer(minLength: 0)
-                }
-                .foregroundColor(.white)
-                .padding(.horizontal, 16)
+                LBSChatIcon().frame(width: 44, height: 42)
                 .frame(maxWidth: .infinity, minHeight: 62)
                 .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(LinearGradient(colors: [Color.css(0x2f74dc), Color.css(0x1a56a6)], startPoint: .topLeading, endPoint: .bottomTrailing)))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel("Comments")
             if !open.stages.isEmpty {
                 Button { show(panel == .tiles ? .none : .tiles) } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: panel == .tiles ? "xmark" : "square.and.pencil").font(.system(size: 19, weight: .semibold)).frame(height: 22)
-                        Text(panel == .tiles ? "Close" : "Update").font(LBSStyle.font(13, .bold))
-                    }
+                    Image(systemName: panel == .tiles ? "xmark" : "square.grid.2x2.fill").font(.system(size: 28, weight: .semibold))
                     .foregroundColor(LBSStyle.blue)
                     .frame(width: 84, height: 62)
                     .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white))
