@@ -13,6 +13,13 @@ struct CapacitorApp: App {
 
     var body: some Scene {
         WindowGroup {
+            if ProcessInfo.processInfo.environment["MUFC_SHOT"] != nil {
+                ZStack(alignment: .bottom) {
+                    NativeScheduleView(nav: nav)
+                    if !nav.pageHidesTabs { MUFCTabBar(nav: nav).padding(.horizontal, 12).padding(.bottom, 6) }
+                }
+                .preferredColorScheme(.light)
+            } else {
             ZStack {
                 ZStack(alignment: .bottom) {
                     CapacitorView()
@@ -64,6 +71,7 @@ struct CapacitorApp: App {
                     AppUpdate.shared.check()
                     NativePushCenter.shared.sync()
                 }
+            }
             }
         }
     }

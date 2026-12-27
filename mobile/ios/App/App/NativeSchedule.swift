@@ -57,7 +57,16 @@ struct NativeScheduleView: View {
             .coordinateSpace(name: "sched-root")
         }
         .environment(\.colorScheme, .light)
-        .onAppear { model.start(query: nav.nativeQuery) }
+        .onAppear {
+            let shot = ProcessInfo.processInfo.environment["MUFC_SHOT"] ?? ""
+            model.sample()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                if shot == "switch" { model.showSwitchShift() }
+                if shot == "hidden" { menu = .hidden }
+                if shot == "names" { menu = .browser }
+                if shot == "half" || shot == "scrolled" { shotScroll(shot == "half" ? 70 : 260) }
+            }
+        }
         .onDisappear {
             model.stop()
             nav.setPageHidesTabs(false)
@@ -91,6 +100,15 @@ struct NativeScheduleView: View {
         let groups = [ChannelGroup(title: "SCHEDULE", channels: schedule)]
         return management.isEmpty ? groups : groups + [ChannelGroup(title: "MANAGEMENT", channels: management)]
     }
+}
+
+func shotScroll(_ y: CGFloat) {
+    func find(_ v: UIView) -> UIScrollView? {
+        if let s = v as? UIScrollView, s.contentSize.height > s.bounds.height + 50 { return s }
+        for c in v.subviews { if let s = find(c) { return s } }
+        return nil
+    }
+    for case let scene as UIWindowScene in UIApplication.shared.connectedScenes { for w in scene.windows { if let s = find(w) { s.setContentOffset(CGPoint(x: 0, y: y), animated: true); return } } }
 }
 
 // MARK: - Look (the glass design)
@@ -1184,6 +1202,30 @@ final class ScheduleModel: ObservableObject {
     private static let fallback = "Unable to reach the service. Please retry."
 
     var coversTabs: Bool { dialog != nil || calendar != nil }
+
+    func sample() {
+        let codes = ["K", "D", "F", "C", "X", "B", "BL", "CL", "FL", "A"]
+        let colors = ["#ffe699", "#ffe699", "#a4c2f4", "#66ff66", "#eeeeff", "#8fd6d6", "#8fd6d6", "#77b38c", "#6d9eeb", "#e69999"]
+        let groups = ["Business Manager", "Supervisor", "Flight Control", "Flight Control", "Flight Control", "Bagroom", "Bagroom", "Check-in", "Check-in", "Check-in"]
+        let names = ["Alex", "Blair", "Casey", "Drew", "Emery", "Finley", "Gray", "Harper", "Indigo", "Jules"]
+        let staff = (0..<10).map { "{\"id\":\"e\($0)\",\"name\":\"\(names[$0])\",\"code\":\"1000\($0)\",\"scheduleGroup\":\"\(groups[$0])\"}" }.joined(separator: ",")
+        let start = SchedDates.addDays(SchedDates.today, -2)
+        let days = (0..<21).map { d -> String in
+            let cells = (0..<10).map { e -> String in
+                let c = e == 0 ? (d % 7 > 4 ? 4 : 0) : (e * 3 + d * 2) % 10
+                return "\"e\(e)\":{\"code\":\"\(codes[c])\",\"color\":\"\(colors[c])\"}"
+            }.joined(separator: ",")
+            return "{\"date\":\"\(SchedDates.addDays(start, d))\",\"assignments\":{\(cells)}}"
+        }.joined(separator: ",")
+        let text = "{\"schemaVersion\":2,\"canEdit\":true,\"canViewAll\":true,\"employeeId\":\"e0\",\"start\":\"\(start)\",\"employees\":[\(staff)],\"days\":[\(days)]}"
+        guard let json = ReportJSONParser.parse(Data(text.utf8)) else { return }
+        data = SchedData(json)
+        inbox = SchedInbox(ReportJSONParser.parse(Data("{\"requests\":[],\"notifications\":[],\"pending\":0,\"unread\":0}".utf8))!)
+        dataVersion += 1
+        loaded = true
+        status = ""
+        accountName = "Alex"
+    }
 
     // MARK: Lifecycle
 
