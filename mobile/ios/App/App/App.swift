@@ -962,7 +962,7 @@ struct NativeFlightsView: View {
                 Text(model.message == nil ? "No flights detected" : "Flights unavailable")
                     .font(.system(size: 26, weight: .semibold))
                     .foregroundColor(.white)
-                Text(model.message ?? "MU586 · MU9586 · MU578 · MU9578\nOnly today's LAX departures found in today’s SY logs appear here.")
+                Text(model.message ?? "MU586 · MU9586\nMU578 · MU9578\nOnly today's LAX departures found in today’s SY logs appear here.")
                     .font(.system(size: 14))
                     .foregroundColor(.css(0xd5def2))
                     .lineSpacing(4)

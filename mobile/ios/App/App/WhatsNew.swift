@@ -70,6 +70,9 @@ final class WhatsNew {
 
     private static let releases: [String: [(picture: Item.Picture, en: Words, zh: Words)]] = [
         "1.0.3": [
+            (.screen("WhatsNewHome"),
+             ("New home page", "Tap a flight number at the top, or swipe, to change the flight. SY is next to it, and FC Dashboard opens Flight Control of that flight."),
+             ("首页新样子", "点最上面的航班号，或左右滑，切换航班。旁边是 SY，点 FC Dashboard 打开这班的 Flight Control。")),
             (.screen("WhatsNewCasePhotos"),
              ("LBS: photos in a case", "Open a case and tap the photo button of Records, at the bottom of the case. Take a photo, or choose some from your library. Tap a photo to enlarge or delete it."),
              ("LBS 案件可以加照片", "打开案件，在最下面的 Records 右上角点照片按钮，拍照或从相册选。点照片可以放大或删除。")),
