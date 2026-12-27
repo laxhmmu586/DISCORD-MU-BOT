@@ -1414,6 +1414,10 @@ private final class LBSModel: ObservableObject {
     @Published var names: [String: String] = [:]
     @Published var avatars: [String: UIImage] = [:]
     private var askedNames = Set<String>()
+    /// The signed-in user, as comments name their writer.
+    @Published var me = ""
+    /// Goes up when the newest comment should come into sight.
+    @Published var chatJump = 0
     @Published var baggageSearch: LBSBaggageSearch?
     @Published var busyForms = Set<String>()
 
@@ -1472,6 +1476,7 @@ private final class LBSModel: ObservableObject {
     func start() {
         guard !started else { return }
         started = true
+        Task { me = await lbsCurrentUpdater() }
         Task { await checkRevision(announce: false) }
         loadActive()
         poll = Task { [weak self] in
@@ -1905,10 +1910,14 @@ private final class LBSModel: ObservableObject {
 
     func sample(_ shot: String) {
         func event(_ key: String, _ title: String, _ at: String, _ fields: [[String]] = []) -> LBSRow { ["key": key, "title": title, "at": at, "by": "Lake", "fields": fields] }
+        func said(_ who: String, _ at: String, _ text: String) -> LBSRow { ["key": "comment", "title": "Comment", "at": at, "by": who, "fields": [["Comment", text]]] }
         let pnr = " PR: MU583/24JAN27VQ8,8PD\n  1. PAX001/TESTPNR    BN125  32A\n\n ASVC- C/0AA/PDBG/1PC  23KG\n CTC-/CTCE  DEMOAIR/0515//GMAIL\n PAXLST   :PAX001/TESTPNR/\n DEST ADDR:LOSANGELES/LAX\n BAGTAG/3124501098/LAX"
         let events: [LBSRow] = [event("record-pnr", "Record - PNR", "2026-12-23T21:38:22.000Z", [["Record - PNR", pnr]]), event("worldtracer", "WorldTracer", "2026-12-24T18:00:00.000Z", [["WorldTracer", "LAXMU12345"]]),
             event("email", "Sent authorization form to passenger", "2026-12-25T23:26:00.000Z", [["Email To", "Passenger email on file"]]),
-            event("email", "Pick-up Bags - available", "2026-12-26T19:58:00.000Z", [["Email To", "Passenger email on file"]])]
+            event("email", "Pick-up Bags - available", "2026-12-26T19:58:00.000Z", [["Email To", "Passenger email on file"]]),
+            said("Alex", "2026-12-25T18:40:00.000Z", "Passenger called, asked when the bag arrives."), said("Lake", "2026-12-25T18:42:00.000Z", "Told them the bag comes on MU583 tomorrow."),
+            said("Alex", "2026-12-26T20:10:00.000Z", "Bag is in the office now"), said("Lake", "2026-12-26T21:05:00.000Z", "OK"), said("Lake", "2026-12-26T21:06:00.000Z", "Passenger request Pick up at LAX")]
+        me = "Lake"
         if shot == "lbsonhand" {
             group = .onHand
             unresolvedRows = [["rowNumber": "9", "bagTag": "DL123456", "flightNumber": "MU583", "flightDate": "2026-12-25", "bagType": "Passenger bag", "location": "Office", "createdAt": "2026-12-25T19:56:02.140Z", "createdBy": "Lake", "updateEvents": Array(events.prefix(1))]]
@@ -2217,7 +2226,7 @@ private final class LBSModel: ObservableObject {
             if kind == "passenger" {
                 let payload: [String: Any] = category == "location" ? ["type": "location", "location": text, "comment": "", "updatedBy": updatedBy]
                     : ["type": "comment", "comment": prefixed, "updatedBy": updatedBy]
-                if await updateCase(id, payload) { composers[key] = LBSComposer() }
+                if await updateCase(id, payload) { composers[key] = LBSComposer(); chatJump += 1 }
                 return
             }
             do {
@@ -2225,11 +2234,14 @@ private final class LBSModel: ObservableObject {
                                    fallback: "Comment save failed")
                 composers[key] = LBSComposer()
                 await loadUnresolved()
+                chatJump += 1
             } catch {
                 fail(error)
             }
         }
     }
+
+    func isMine(_ who: String) -> Bool { !me.isEmpty && lbsUpdaterName(who).lowercased() == me.lowercased() }
 
     func deleteComment(_ target: LBSCommentDelete) {
         confirm = LBSConfirm(message: "Delete this comment?\n\n\(target.comment)") { [weak self] in
@@ -2659,6 +2671,18 @@ struct NativeLBSView: View {
 
     /// `narrow`: beside the icon rail or the progress bar. `bar`: above the bar of a case, with no tab bar over the page.
     private func page(narrow: Bool, bar: Bool) -> some View {
+        ScrollViewReader { reader in
+            scroll(narrow: narrow, bar: bar).onChange(of: model.chatJump) { _ in
+                guard let key = model.openCase?.key else { return }
+                // After the bar and the keyboard have moved.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { reader.scrollTo("chat-" + key, anchor: .bottom) }
+                }
+            }
+        }
+    }
+
+    private func scroll(narrow: Bool, bar: Bool) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if !model.notice.isEmpty { noticeBar }
@@ -3236,7 +3260,6 @@ private struct LBSPassengerCard: View {
                 LBSFieldGrid(fields: file.passengerFields, columns: 1)
             }
         }
-        LBSActivityCard(model: model, items: lbsPassengerActivity(row), pinned: lbsPassengerDelivery(row))
         LBSPanel(radius: 12, border: .css(0xdce8f8)) {
             if original {
                 sectionTitle("Baggage information", edit: editBaggage)
@@ -3246,6 +3269,9 @@ private struct LBSPassengerCard: View {
                 LBSFieldGrid(fields: rows, columns: 2)
             }
         }
+        // Last, so that the newest comment is just above the bar, as in a chat.
+        LBSActivityCard(model: model, caseKey: key, items: lbsPassengerActivity(row), pinned: lbsPassengerDelivery(row), kind: "passenger",
+                        id: lbsText(row["source"]) == "wrongBaggage" ? "" : id)
     }
 
     private func sectionTitle(_ title: String, edit: @escaping () -> Void) -> some View {
@@ -3383,8 +3409,9 @@ private struct LBSOnHandCard: View {
         let bags = lbsDicts(item.row["bagIdentifications"]).map { lbsBag($0) }
         LBSRecordsCard(model: model, key: item.key, events: item.events, photos: LBSOpenCase.onHand(item).photos)
         if !bags.isEmpty { LBSPanel(radius: 12, border: .css(0xdce8f8)) { LBSBagCards(bags: bags) } }
-        LBSActivityCard(model: model, items: lbsOnHandActivity(item.row, history: item.history, events: item.events, active: item.active), pinned: nil)
         history
+        LBSActivityCard(model: model, caseKey: item.key, items: lbsOnHandActivity(item.row, history: item.history, events: item.events, active: item.active),
+                        pinned: nil, kind: "onhand", id: lbsText(item.active?["rowNumber"]))
     }
 
     @ViewBuilder private var history: some View {
@@ -3957,6 +3984,7 @@ private struct LBSCaseBar: View {
         }
         .background(Color.css(0xf3f7fd).ignoresSafeArea(edges: .bottom))
         .modifier(LBSPhotoAdder(model: model, place: open.photos, showCamera: $showCamera, showLibrary: $showLibrary))
+<<<<<<< HEAD
         .onAppear {
             let shot = ProcessInfo.processInfo.environment["MUFC_SHOT"] ?? ""
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
@@ -3964,9 +3992,18 @@ private struct LBSCaseBar: View {
                 if shot == "form" { openForm("worldtracer") }
                 if shot == "bar" { edit { $0.text = "Passenger will call back tomorrow" } }
                 if shot == "keys" { writing = true }
+                if shot == "chat" { model.chatJump += 1 }
             }
         }
         .onChange(of: writing) { if $0 { show(.none) } }
+=======
+        .onChange(of: writing) { on in
+            guard on else { return }
+            show(.none)
+            model.activityFilter = "comment"
+            model.chatJump += 1
+        }
+>>>>>>> claude/lbs-case-bar
         // A saved form is cleared by the model; one that failed keeps what was typed.
         .onChange(of: busy) { busy in
             if !busy, case .form = panel, model.forms[key] == nil { show(.none) }
@@ -4267,8 +4304,11 @@ private struct LBSPhotoAdder: ViewModifier {
 
 private struct LBSActivityCard: View {
     @ObservedObject var model: LBSModel
+    let caseKey: String
     let items: [LBSActivity]
     let pinned: LBSActivity?
+    let kind: String
+    let id: String
 
     private var tabs: [LBSOption] {
         [LBSOption(value: "comment", label: "Comments"), LBSOption(value: "email", label: "Emails")]
@@ -4279,7 +4319,7 @@ private struct LBSActivityCard: View {
 
     var body: some View {
         let groups = lbsActivityGroups(items.filter { $0.kind == filter })
-        LBSPanel(padding: 18, border: .css(0xe4e0fb)) {
+        LBSPanel(padding: 14, border: .css(0xe4e0fb)) {
             HStack(spacing: 12) {
                 Image(systemName: "bubble.left").font(.system(size: 17, weight: .medium)).foregroundColor(.css(0x6d28d9))
                     .frame(width: 40, height: 40).background(RoundedRectangle(cornerRadius: 12).fill(Color.css(0xefeafe)))
@@ -4287,7 +4327,8 @@ private struct LBSActivityCard: View {
             }
             tabRow.padding(.top, 14)
             if filter == "delivery", let pinned = pinned { itemView(pinned).padding(.top, 14) }
-            ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
+            if filter == "comment" && !groups.isEmpty { chat(groups.flatMap { $0.items }.reversed()).padding(.top, 14) }
+            ForEach(Array((filter == "comment" ? [] : groups).enumerated()), id: \.offset) { _, group in
                 HStack(spacing: 10) {
                     Text(group.day).font(LBSStyle.font(12, .heavy)).foregroundColor(.css(0x4b4a6b))
                         .padding(.horizontal, 12).frame(height: 22).background(Capsule().fill(Color.css(0xede9fe)))
@@ -4300,6 +4341,70 @@ private struct LBSActivityCard: View {
                 Text("Nothing here yet.").font(LBSStyle.font(13)).foregroundColor(.css(0x7a789c)).padding(.top, 16)
             }
         }
+        .id("chat-" + caseKey)
+    }
+
+    // MARK: Comments, as a chat: oldest first, one's own at the right
+
+    private func chat(_ list: [LBSActivity]) -> some View {
+        VStack(spacing: 12) {
+            ForEach(Array(list.enumerated()), id: \.offset) { index, item in
+                if let time = Self.time(item, after: index > 0 ? list[index - 1] : nil) {
+                    Text(time).font(LBSStyle.font(12, .medium)).foregroundColor(.css(0x74819a)).padding(.top, index > 0 ? 4 : 0)
+                }
+                message(item)
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 14)
+        .frame(maxWidth: .infinity)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.css(0xeaeef5)))
+    }
+
+    /// The time stands above a comment that comes more than five minutes after the one before.
+    private static func time(_ item: LBSActivity, after last: LBSActivity?) -> String? {
+        guard let date = LBSDate.parse(item.at) else { return nil }
+        if let last = last, let before = LBSDate.parse(last.at), date.timeIntervalSince(before) < 300 { return nil }
+        let day = LBSDate.day(item.at), time = LBSDate.event(item.at).time
+        return day == "Today" ? time : day + " " + time
+    }
+
+    private func message(_ item: LBSActivity) -> some View {
+        let mine = model.isMine(who(item))
+        return HStack(alignment: .top, spacing: 10) {
+            if mine { Spacer(minLength: 24) } else { face(item) }
+            VStack(alignment: .leading, spacing: 3) {
+                if !mine { Text(heading(item)).font(LBSStyle.font(12, .semibold)).foregroundColor(.css(0x5d6b85)) }
+                Text(item.text.isEmpty ? "-" : model.nickText(item.text))
+                    .font(LBSStyle.font(16)).foregroundColor(.css(0x101828))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12).padding(.vertical, 9)
+                    .background(LBSBubble(mine: mine).fill(mine ? Color.css(0x95ec69) : Color.white))
+                    .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 8))
+                    .contextMenu {
+                        Button { UIPasteboard.general.string = item.text } label: { Label("Copy", systemImage: "doc.on.doc") }
+                        if let target = item.delete {
+                            Button(role: .destructive) { model.deleteComment(target) } label: { Label("Delete", systemImage: "trash") }
+                        }
+                    }
+            }
+            if mine { face(item) } else { Spacer(minLength: 24) }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(model.name(who(item)) + ": " + item.text)
+    }
+
+    @ViewBuilder private func face(_ item: LBSActivity) -> some View {
+        let person = who(item)
+        Group {
+            if let photo = model.avatars[person] ?? model.avatars[lbsUpdaterName(person)] {
+                Image(uiImage: photo).resizable().scaledToFill()
+            } else {
+                Color.css(0xd9def0).overlay(Text(String(model.name(person).prefix(1)).uppercased()).font(LBSStyle.font(16, .heavy)).foregroundColor(.css(0x3f4f7a)))
+            }
+        }
+        .frame(width: 38, height: 38)
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .accessibilityHidden(true)
     }
 
     private var tabRow: some View {
@@ -4334,7 +4439,6 @@ private struct LBSActivityCard: View {
     private func look(_ item: LBSActivity) -> Look {
         if item.failed { return Look(fill: .css(0xfff5f4), line: .css(0xfecdca), ink: .css(0xb42318), disc: .css(0xfee4e2), discInk: .css(0xb42318)) }
         switch item.kind {
-        case "comment": return Look(fill: .css(0xfffaeb), line: .css(0xfedf89), ink: .css(0xb54708), disc: .css(0xede9fe), discInk: .css(0x5b21b6))
         case "delivery": return Look(fill: .css(0xf5f8ff), line: .css(0xc7d7fe), ink: .css(0x3538cd), disc: .css(0xe0eaff), discInk: .css(0x3538cd))
         default: return Look(fill: .css(0xf3fbf6), line: .css(0xc6ecd6), ink: .css(0x067647), disc: .css(0xdcfae6), discInk: .css(0x067647))
         }
@@ -4344,7 +4448,7 @@ private struct LBSActivityCard: View {
 
     private func meta(_ item: LBSActivity) -> String {
         let time = LBSDate.event(item.at).time
-        let person = item.kind == "comment" || item.who.isEmpty ? "" : model.name(item.who)
+        let person = item.who.isEmpty ? "" : model.name(item.who)
         return [item.meta, time == "--:--" ? "" : time, person].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
@@ -4357,7 +4461,6 @@ private struct LBSActivityCard: View {
     }
 
     private func itemView(_ item: LBSActivity) -> some View {
-        let comment = item.kind == "comment"
         let style = look(item)
         let info = meta(item)
         return HStack(alignment: .top, spacing: 12) {
@@ -4366,18 +4469,16 @@ private struct LBSActivityCard: View {
                 HStack(alignment: .top) {
                     Text(heading(item)).font(LBSStyle.font(14, .heavy)).foregroundColor(LBSStyle.purpleInk)
                     Spacer(minLength: 4)
-                    if let target = item.delete { small("Delete", .css(0xb42318), .css(0xfda29b)) { model.deleteComment(target) } }
                     if item.kind == "email" && !item.title.isEmpty && !id.isEmpty {
                         small("Preview", .css(0x5b21b6), .css(0xc4b5fd)) { model.openPreview(kind: kind, row: id, title: item.title, text: item.text) }
                     }
                 }
-                if comment && !info.isEmpty { metaLine(info, "bubble.left", style.ink) }
                 if let lines = item.lines {
                     ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                         HStack(alignment: .top, spacing: 4) { paragraph(line.0); LBSCopyButton(text: line.1) }
                     }
                 } else if !item.text.isEmpty { paragraph(model.nickText(item.text)) }
-                if !comment && !info.isEmpty { metaLine(info, item.kind == "email" ? "envelope" : "square.stack", style.ink) }
+                if !info.isEmpty { metaLine(info, item.kind == "email" ? "envelope" : "square.stack", style.ink) }
             }
             .fixedSize(horizontal: false, vertical: true)
         }
@@ -4404,22 +4505,25 @@ private struct LBSActivityCard: View {
         .buttonStyle(.plain)
     }
 
-    @ViewBuilder private func avatar(_ item: LBSActivity, _ style: Look) -> some View {
-        let person = who(item)
-        if item.kind == "comment", let photo = model.avatars[person] ?? model.avatars[lbsUpdaterName(person)] {
-            Image(uiImage: photo).resizable().scaledToFill().frame(width: 34, height: 34).clipShape(Circle())
-        } else {
-            ZStack {
-                Circle().fill(style.disc)
-                if item.kind == "comment" {
-                    Text(String(model.name(person).prefix(1)).uppercased()).font(LBSStyle.font(14, .heavy))
-                } else {
-                    Image(systemName: item.kind == "email" ? "envelope" : item.kind == "delivery" ? "shippingbox" : "checkmark")
-                        .font(.system(size: 14, weight: .semibold))
-                }
-            }
-            .foregroundColor(style.discInk).frame(width: 34, height: 34)
-        }
+    private func avatar(_ item: LBSActivity, _ style: Look) -> some View {
+        Image(systemName: item.kind == "email" ? "envelope" : item.kind == "delivery" ? "shippingbox" : "checkmark")
+            .font(.system(size: 14, weight: .semibold)).foregroundColor(style.discInk)
+            .frame(width: 34, height: 34).background(Circle().fill(style.disc))
+    }
+}
+
+/// A chat bubble with its point at the side of the writer.
+private struct LBSBubble: Shape {
+    let mine: Bool
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path(roundedRect: rect, cornerRadius: 8, style: .continuous)
+        let edge = mine ? rect.maxX : rect.minX, tip = mine ? rect.maxX + 6 : rect.minX - 6
+        path.move(to: CGPoint(x: edge, y: rect.minY + 12))
+        path.addLine(to: CGPoint(x: tip, y: rect.minY + 18))
+        path.addLine(to: CGPoint(x: edge, y: rect.minY + 24))
+        path.closeSubpath()
+        return path
     }
 }
 
