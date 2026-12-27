@@ -77,7 +77,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - **LBS 案件的照片和进度条（1.0.3，用户要求）**：
   - 照片（`LBSRecordsCard`、`LBSPhotoCase`，服务器 `cbsCasePhotos.js`）：`/cbs-case-photos` 读、加、删，图片在服务器的 `data/cbs-photos`，清单在 `cbs.db` 的 `cbs_case_photos` 表，不写进案件本身，所以网页和客户端现在看不到。每个案件最多 20 张；app 先压到 680 KB 以下，因为 nginx 对这个地址只收 1 MB。审核账号看不到照片。**先部署服务器，再发 app。**
   - 案件页（用户选定的样子）：一次只打开一个案件。右侧是进度条（`LBSProgressBar`，圆点用线连起来，不要九宫格），点开 `LBSProgressPanel`，里面有 Progress 和 Email 两个标签。底部不显示导航栏（`pageHidesTabs`），换成 `LBSCaseBar`：Comments 大按钮（下面不要小字，也不要未读数字）和 Update。点菜单按钮或收起案件，导航栏就回来。
-  - 聊天页 `LBSChatPage`：盖在 LBS 页面上，不用 fullScreenCover（App Lock 盖不住 cover，alert 也弹不出来）。案件照片也按时间显示在里面。+ 里是照片、Location、Others、Pick up at LAX 和全部更新选项。
+  - 聊天页 `LBSChatPage`：盖在 LBS 页面上，不用 fullScreenCover（App Lock 盖不住 cover，alert 也弹不出来）。案件照片也按时间显示在里面。+ 里只有一组图标：Album、Camera 在最前面，后面是全部更新选项（用户不要 Location、Others、Pick up at LAX，也不要 Update 标题）。
   - Rush Bag 的新建和 Update 都在 `LBSRushSheet`，列表页不放表格。
 - **App 里的图文 What's New（1.0.2，用户要求）**：`WhatsNew.swift`。每个版本更新后第一次打开时显示一次（在更新提示和通知询问之前），头像菜单的 What's New 可以再看；手机是中文就显示中文，其他语言显示英文。
 - **Read & Sign 改名为 Memo（1.0.2，用户要求）**：app、网页、邮件和推送上的文字都改了；网址 `/read-sign`、接口和代码里的名字不变。本文下面写的 Read & Sign 就是 Memo。

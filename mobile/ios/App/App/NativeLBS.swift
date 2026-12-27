@@ -1062,7 +1062,6 @@ private struct LBSForm {
 
 private struct LBSComposer {
     var text = ""
-    var category = "comment"
     var busy = false
 }
 
@@ -2189,7 +2188,6 @@ private final class LBSModel: ObservableObject {
         guard !text.isEmpty, !composer.busy else { return }
         composer.busy = true
         composers[key] = composer
-        let category = composer.category
         Task {
             defer { composers[key]?.busy = false }
             let updatedBy = await lbsCurrentUpdater()
@@ -2197,15 +2195,12 @@ private final class LBSModel: ObservableObject {
                 alert = LBSAlert(message: "Your signed-in account could not be identified. Refresh the page and try again.")
                 return
             }
-            let prefixed = category == "others" ? "Others: \(text)" : category == "location" ? "Location: \(text)" : text
             if kind == "passenger" {
-                let payload: [String: Any] = category == "location" ? ["type": "location", "location": text, "comment": "", "updatedBy": updatedBy]
-                    : ["type": "comment", "comment": prefixed, "updatedBy": updatedBy]
-                if await updateCase(id, payload) { composers[key] = LBSComposer(); chatJump += 1 }
+                if await updateCase(id, ["type": "comment", "comment": text, "updatedBy": updatedBy]) { composers[key] = LBSComposer(); chatJump += 1 }
                 return
             }
             do {
-                _ = try await post("/cbs-unresolved-baggage/\(lbsEncode(id))/update", ["action": "comment", "comment": prefixed, "updatedBy": updatedBy],
+                _ = try await post("/cbs-unresolved-baggage/\(lbsEncode(id))/update", ["action": "comment", "comment": text, "updatedBy": updatedBy],
                                    fallback: "Comment save failed")
                 composers[key] = LBSComposer()
                 await loadUnresolved()
@@ -4142,16 +4137,13 @@ private struct LBSCaseBar: View {
     private var inputRow: some View {
         HStack(alignment: .bottom, spacing: 8) {
             if open.target != nil {
-                VStack(alignment: .leading, spacing: 4) {
-                    if composer.category != "comment" { categoryChip }
-                    TextField("Write a comment...", text: Binding(get: { composer.text }, set: { text in edit { $0.text = String(text.prefix(480)) } }), axis: .vertical)
-                        .lineLimit(1...5).font(LBSStyle.font(16)).foregroundColor(LBSStyle.ink)
-                        .focused($writing)
-                }
-                .padding(.horizontal, 12).padding(.vertical, 11)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white))
-                .contentShape(Rectangle())
-                .onTapGesture { writing = true }
+                TextField("Write a comment...", text: Binding(get: { composer.text }, set: { text in edit { $0.text = String(text.prefix(480)) } }), axis: .vertical)
+                    .lineLimit(1...5).font(LBSStyle.font(16)).foregroundColor(LBSStyle.ink)
+                    .focused($writing)
+                    .padding(.horizontal, 12).padding(.vertical, 11)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white))
+                    .contentShape(Rectangle())
+                    .onTapGesture { writing = true }
                 if !lbsTrim(composer.text).isEmpty { sendButton }
             } else if let first = open.stages.first(where: { $0.value == "reopen" }) ?? open.stages.first {
                 Button { openForm(first.value) } label: {
@@ -4175,21 +4167,6 @@ private struct LBSCaseBar: View {
             .accessibilityLabel(panel == .tiles ? "Close the panel" : "Photos and Update")
         }
         .padding(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 8))
-    }
-
-    private var categoryChip: some View {
-        Button { edit { $0.category = "comment" } } label: {
-            HStack(spacing: 5) {
-                Text(composer.category == "location" ? "Location" : "Others")
-                Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
-            }
-            .font(LBSStyle.font(12, .bold)).foregroundColor(LBSStyle.blue)
-            .padding(.horizontal, 9).frame(height: 26)
-            .background(Capsule().fill(Color.css(0xdbe8fc)))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Remove " + (composer.category == "location" ? "Location" : "Others"))
     }
 
     private var sendButton: some View {
@@ -4221,11 +4198,10 @@ private struct LBSCaseBar: View {
 
     private var tiles: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if chat && !commentTiles.isEmpty { grid(commentTiles) }
-            if !open.stages.isEmpty {
-                Text("Update").font(LBSStyle.font(13, .bold)).foregroundColor(LBSStyle.muted).padding(.top, chat ? 4 : 0)
+            if !chat && !open.stages.isEmpty {
+                Text("Update").font(LBSStyle.font(13, .bold)).foregroundColor(LBSStyle.muted)
             }
-            grid(open.stages.map { stage in
+            grid((chat ? photoTiles : []) + open.stages.map { stage in
                 Tile(id: stage.value, title: Self.short[stage.value] ?? stage.label, icon: Self.icons[stage.value] ?? "square.and.pencil",
                      next: stage.value == open.next) { openForm(stage.value) }
             })
@@ -4233,7 +4209,7 @@ private struct LBSCaseBar: View {
         .padding(EdgeInsets(top: 14, leading: 12, bottom: 12, trailing: 12))
     }
 
-    private var commentTiles: [Tile] {
+    private var photoTiles: [Tile] {
         var list: [Tile] = []
         if open.photos != nil && model.photoUploads[key] == nil {
             list.append(Tile(id: "album", title: "Album", icon: "photo.fill") { showLibrary = true })
@@ -4241,20 +4217,7 @@ private struct LBSCaseBar: View {
                 list.append(Tile(id: "camera", title: "Camera", icon: "camera.fill") { showCamera = true })
             }
         }
-        if open.target != nil {
-            list.append(Tile(id: "location", title: "Location", icon: "mappin.circle.fill") { write("location") })
-            list.append(Tile(id: "others", title: "Others", icon: "text.bubble.fill") { write("others") })
-            list.append(Tile(id: "pickup", title: "Pick up at LAX", icon: "hand.raised.fill") {
-                edit { $0.text = "Passenger request Pick up at LAX" }
-                show(.none)
-            })
-        }
         return list
-    }
-
-    private func write(_ category: String) {
-        edit { $0.category = category }
-        writing = true
     }
 
     private func grid(_ list: [Tile]) -> some View {
