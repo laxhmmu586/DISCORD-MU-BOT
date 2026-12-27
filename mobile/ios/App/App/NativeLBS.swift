@@ -2691,7 +2691,7 @@ struct NativeLBSView: View {
 
     private func scroll(beside: HorizontalEdge?, bar: Bool) -> some View {
         let narrow = beside != nil
-        return ScrollView {        ScrollView {
+        return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if !model.notice.isEmpty { noticeBar }
                 if let tool = model.tool { LBSToolCard(model: model, tool: tool) } else { card(narrow: narrow) }
