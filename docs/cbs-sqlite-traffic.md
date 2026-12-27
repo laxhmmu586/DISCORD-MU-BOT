@@ -1,6 +1,6 @@
 # CBS SQLite migration and traffic review
 
-Scope: CBS cases, Wrong Baggage, On-hand/Not Load, Rush, Missing Bag, damage images, and shared Baggage/Misconnection records. CBS retention remains **two calendar years**, following the final user correction. Report Center's other datasets remain on their existing storage. 240 is Discord-only; its obsolete Sheet writer and unused FULL-sheet lookup are removed.
+Scope: CBS cases, Wrong Baggage, On-hand/Not Load, Rush, Missing Bag, damage images, and shared Baggage/Misconnection records. CBS retention remains **three calendar years**, following the final user correction. Report Center's other datasets remain on their existing storage. 240 is Discord-only; its obsolete Sheet writer and unused FULL-sheet lookup are removed.
 
 ## Production recovery and count cards — 2026-11-01 (Los Angeles)
 
@@ -51,7 +51,7 @@ The four CBS lists total roughly **820 KB before compression**, excluding respon
 | Sheet cache | Mostly 30 s caches, including empty main case list; other readers vary | Existing parser caches remain; underlying CBS storage is local SQLite |
 | User save | Header reads and one/multiple Sheets API writes | Same HTTP action; synchronous SQLite commit before success; unchanged row writes do not bump revision |
 | Batch writes | Multiple remote operations for related rows | Existing multi-row append/batch calls run as local transactions; concurrent exported case mutations are serialized |
-| Retention | Two-year checks during several list reads, deleting/renumbering sheet rows | Daily local sweep on first access, plus existing date checks; deleted rows leave stable ID gaps |
+| Retention | Two-year checks (at that time) during several list reads, deleting/renumbering sheet rows | Daily local sweep on first access, plus existing date checks; deleted rows leave stable ID gaps |
 | 240 submission | Sheets metadata/header read + append, then Discord | Direct Discord send only; send failure returns failure |
 
 The cache is tab-scoped `sessionStorage`, survives same-tab navigation/reload, and expires after two hours. It is best effort if browser storage is full. The two-hour expiration is measured since the most recent successful cache/version update. It is not a shared cache across browsers, tabs, domains or devices. Offline cached data is labelled offline. Hidden pages skip polling and catch up when visible. SSE keep-alives remain every 15 seconds, with very small payloads. Version checking is a small local SQLite revision lookup, not a Google request. Content-version hashes and attention flags are recomputed once when the database revision changes and reused for subsequent checks; they are not full table scans on every minute tick.
@@ -85,7 +85,7 @@ The first two examples are modest in bandwidth terms; actual Oracle egress allow
 5. Verify lists, existing links/images, a reversible case edit, cross-group roster reorder/Undo and employee profiles. Validate 240 in a test Discord channel only if an actual test send is authorized; automated tests mock Discord.
 6. After SQLite receives new writes, do **not** roll back by simply selecting Sheets: that would hide post-cutover changes. Roll back the application while retaining the SQLite adapter/database, or reconcile/export new changes first. Keep private backups outside Hosting and Git.
 
-Reproduce the read benchmark only on a disposable copy: `node scripts/benchmark-cbs-sqlite.cjs /absolute/path/staging-cbs.db`. The first access can apply the two-year cleanup to that copy.
+Reproduce the read benchmark only on a disposable copy: `node scripts/benchmark-cbs-sqlite.cjs /absolute/path/staging-cbs.db`. The first access can apply the three-year cleanup to that copy.
 
 ## Validation
 

@@ -15,3 +15,17 @@ test('HTTP publisher requires employee/device proof bound to the exact body',asy
  assert.equal((await fetch(url,{method:'POST',body:JSON.stringify({log:log+'tampered'}),headers:sign()})).status,403);assert.equal(updates,0);
  const response=await fetch(url,{method:'POST',body,headers:sign()});assert.equal(response.status,200);assert.equal((await response.json()).flights[0].gate,'156');assert.equal(updates,1);
 });
+test('the 07:00 cleanup keeps today\'s flights and removes yesterday\'s',t=>{
+ const {db,store,boarding,setClock}=setup(t);store.ingest(log);
+ const {DashboardSySnapshot}=require('../dashboardSySnapshot'),saved=new DashboardSySnapshot({db});
+ saved.put({flightNo:'MU586',flightDate:'19OCT26',gate:'156'});
+ setClock('2026-10-20T13:30:00Z');
+ store.ingest(log.replaceAll('19OCT26','20OCT26').replace(/October 19, Monday/g,'October 20, Tuesday').replace(/15:36/g,'06:20'));
+ saved.put({flightNo:'MU586',flightDate:'20OCT26',gate:'157'});
+ const before=store.snapshot();assert.deepEqual(before.flights.map(row=>row.flightNo),['MU586']);
+ setClock('2026-10-20T14:00:00Z');
+ assert.deepEqual(store.snapshot(),before);
+ assert.deepEqual(db.prepare('SELECT DISTINCT flight_date FROM flight_day_sections').all(),[{flight_date:'20OCT26'}]);
+ assert.equal(saved.get('MU586','19OCT26'),null);assert.equal(saved.get('MU586','20OCT26').gate,'157');
+ assert.equal(boarding.cleanupIfDue(),false);
+});

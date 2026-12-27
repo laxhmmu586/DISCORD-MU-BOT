@@ -23,7 +23,7 @@ test('entries without a case or title are ignored, and old ones expire with the 
   const db = new Database(':memory:');
   assert.equal(log.record(db, { title:'Requested Bags' }), false);
   assert.equal(log.record(db, { ...row, title:'' }), false);
-  log.record(db, { ...row, title:'Requested Bags' }, new Date('2024-01-01T00:00:00Z'));
+  log.record(db, { ...row, title:'Requested Bags' }, new Date('2023-01-01T00:00:00Z'));
   log.record(db, { ...row, title:'Lost Baggage - Case Closed' }, new Date('2026-12-16T00:00:00Z'));
   assert.deepEqual(log.attach(db, [row])[0].emailLog.map((item) => item.title), ['Lost Baggage - Case Closed']);
 });

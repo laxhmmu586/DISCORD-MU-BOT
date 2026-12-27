@@ -34,9 +34,9 @@ function record(db, entry = {}, now = new Date()) {
   const title = text(entry.title, 160);
   if (!Number.isInteger(rowNumber) || rowNumber < 2 || !title) return false;
   ensure(db);
-  // Same two-year retention as the cases themselves.
+  // Same three-year retention as the cases themselves.
   const cutoff = new Date(now);
-  cutoff.setUTCFullYear(cutoff.getUTCFullYear() - 2);
+  cutoff.setUTCFullYear(cutoff.getUTCFullYear() - 3);
   db.prepare('DELETE FROM cbs_email_log WHERE at<?').run(cutoff.toISOString());
   db.prepare('INSERT INTO cbs_email_log(row_no,submitted_at,event_at,title,recipient,actor,error,at) VALUES(?,?,?,?,?,?,?,?)')
     .run(rowNumber, text(entry.submittedAt, 40), text(entry.eventAt, 40), title, text(entry.to, 320), text(entry.by, 160), text(entry.error, 500), now.toISOString());

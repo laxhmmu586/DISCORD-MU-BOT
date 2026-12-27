@@ -37,16 +37,18 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - English:
   - LBS: add photos to a case. Open the case and tap the photo button at the top right of Records, then take a photo or choose some from your library. Tap a photo to enlarge or delete it. Records is at the bottom of the case.
   - LBS: Case Progress is now a bar of coloured dots at the right of an open case. Tap it to see all steps and, under Email, the emails that were sent; tap × to close.
-  - LBS: Comments are now a chat. Open a case and tap the blue chat button at the bottom: your own comments are at the right, everyone else's at the left, and the newest is last. Tap the four squares to send pictures. Hold a comment to copy or delete it.
+  - LBS: Comments are now a chat. Open a case and tap the blue chat button at the bottom: your own comments are at the right, everyone else's at the left, and the newest is last. Send with the blue key of the keyboard. Tap the four squares to send pictures. Hold a comment to copy or delete it.
   - LBS: tap the four squares at the bottom of a case or in the chat to choose what to update: WorldTracer, Rush, Shipping, Email and the others.
   - LBS: tap Edit on Delivery Information to change how the passenger gets the bag (delivery or airport pickup) and the address.
   - LBS: Rush Bag opens on the list of cases. Tap New for a new case; the form has its own page, also for Update.
   - LBS: tap LAKE at the top left to go back to Open Case with all cases closed.
+  - Flights: today's flights stay on the page when the connection is slow or the server has a short gap.
   - Flight Control: a tile that is not done yet is now red instead of grey. Done stays green, a problem stays yellow.
 - 中文：
+  - Flights：网络慢或服务器短暂没有数据时，今天的航班会一直留在页面上。
   - LBS：可以给案件添加照片。打开案件，点 Records 右上角的照片按钮，拍照或从相册选。点照片可以放大或删除。Records 在案件的最下面。
   - LBS：Case Progress 改成案件右侧的一排彩色圆点。点一下展开全部步骤，Email 标签里是发过的邮件，点 × 收起。
-  - LBS：Comments 改成聊天的样子。打开案件，点底部的蓝色聊天按钮：自己的在右边，别人的在左边，最新的在最下面。点四宫格可以发图片。长按一条可以复制或删除。
+  - LBS：Comments 改成聊天的样子。打开案件，点底部的蓝色聊天按钮：自己的在右边，别人的在左边，最新的在最下面。写好后按键盘右下角的蓝色键发送。点四宫格可以发图片。长按一条可以复制或删除。
   - LBS：点案件底部或聊天页的四宫格按钮，选择要更新的内容：WorldTracer、Rush、Shipping、Email 等。
   - LBS：点 Delivery Information 上的 Edit，可以改取件方式（寄送或机场自取）和地址。
   - LBS：Rush Bag 打开就是案件列表。点 New 新建案件，表格在单独的页面，Update 也一样。

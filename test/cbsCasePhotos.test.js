@@ -36,7 +36,18 @@ test('wrong cases, other files and too many photos are refused',async t=>{
  assert.equal(await status({photo:'A'.repeat(3*1024*1024)}),413);assert.equal(await status({updatedBy:' '}),400);
  for(let i=0;i<20;i++)assert.equal(await status({}),201);
  assert.equal(await status({}),409);
+ // Records has its own 20.
+ assert.equal(await status({place:'record'}),201);assert.equal(await status({place:'elsewhere'}),400);
  assert.equal((await api.get('/..%2F..%2Fcbs.db')).status,404);assert.equal((await api.get('?kind=passenger&rows=')).status,400);
+});
+test('a photo says where it was added, and photos from before the split are chat photos',async t=>{
+ const {store,options}=fixture(t);
+ store.db.exec("CREATE TABLE cbs_case_photos(id TEXT PRIMARY KEY,kind TEXT NOT NULL,row_no INTEGER NOT NULL,at TEXT NOT NULL,by TEXT NOT NULL);INSERT INTO cbs_case_photos VALUES('old','passenger',2,'2026-12-26T00:00:00Z','Tester')");
+ const api=await serve(t,options),good={kind:'passenger',rowNumber:2,photo:jpeg,updatedBy:'Tester'};
+ for(const place of ['record','chat',undefined])assert.equal((await api.post('',{...good,place})).status,201);
+ const {photos}=await (await api.get('?kind=passenger&rows=2')).json();
+ assert.deepEqual(photos.map(photo=>photo.place).sort(),['chat','chat','chat','record']);
+ assert.equal(photos[0].id,'old');assert.equal(photos[0].place,'chat');
 });
 test('photos go when their case is deleted, and the review account sees none',async t=>{
  const {store,directory,options}=fixture(t);let day='2026-12-26';

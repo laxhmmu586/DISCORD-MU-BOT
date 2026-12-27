@@ -3,7 +3,7 @@
 // the 3.0.0 hotfix changes, for publish.cjs (hotfix.root = OUTPUT/web). Keep every earlier
 // edit here: a hotfix is always applied to the bundled 3.0.0 web, not to the previous hotfix.
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
-const ID = '3.0.0-25-lbs-chat-vector';
+const ID = '3.0.0-27-not-done-red';
 const SOURCE = path.join(__dirname, 'hotfix');
 // WCH: a permanent fourth card above the rail (placed by a1-glass-header.css). It counts like the
 // iOS app's WCH tile: passengers with a boarding number and WCHR, WCHS or WCHC in their record.
@@ -45,6 +45,12 @@ const WCH_EDITS = [
         if (key === "WCH") { hideTimelineNodeCard(); return renderWchPanel(); }`],
   // Without this the count would not follow a refresh that changes nothing else.
   ['sy.wchList || [], sy.infTicketAudit', 'wchRows(sy).map((row) => [row.bn, row.wch]), sy.infTicketAudit'],
+];
+// Cards that are not done are red (a1-glass-header.css), but only once flight data is shown: until then
+// every card is "pending" and stays grey.
+const READY_EDITS = [
+  [/ +nodes\.forEach\(\(node\) => \{(?=\r?\n +node\.dataset\.status = "pending";)/, (line) => line.replace(/^ +/, '$&delete document.body.dataset.syReady;\n$&')],
+  ['        let previousStarted = true;', '        document.body.dataset.syReady = "true";\n        let previousStarted = true;'],
 ];
 // One row of cards under the rail: the former top cards go in between the others. The page looks a card
 // up by its position, so data-index is numbered again in the new order.
@@ -110,7 +116,7 @@ const EDITS = {
 .flight-form-sheet[data-template="2"] thead th:nth-child(4) { width: 8%; }
 .flight-form-sheet[data-template="2"] thead th:nth-child(5) { width: 9%; }`]],
   // Flight Control header: in <body>, so it follows desktop-a1.css, which the client adds last in <head>.
-  'index.html': [['<body class="is-loading airport-scene">', '<body class="is-loading airport-scene"><link rel="stylesheet" href="/a1-glass-header.css">'], ...WCH_EDITS,
+  'index.html': [['<body class="is-loading airport-scene">', '<body class="is-loading airport-scene"><link rel="stylesheet" href="/a1-glass-header.css">'], ...WCH_EDITS, ...READY_EDITS,
     [/ *<button class="node"[\s\S]*<\/button>\r?\n(?= *<article class="node-card")/, oneRow],
     // Timeline icons like the iOS app's tiles.
     ['</body>', '<script defer src="/a1-app-icons.js"></script></body>']],

@@ -72,7 +72,15 @@
 .case-chat .rush-itinerary { overflow:hidden; }
 .record-photos { display:flex; flex-wrap:wrap; gap:10px; margin-top:12px; }
 .record-photos:empty { display:none; }
-.record-photos button { width:96px; height:96px; min-height:0; padding:0; overflow:hidden; border-radius:10px; background:#e3eaf4; box-shadow:none; cursor:zoom-in; }
+.record-photos > button { width:96px; height:96px; min-height:0; padding:0; overflow:hidden; border-radius:10px; background:#e3eaf4; box-shadow:none; cursor:zoom-in; }
+.record-photos > .record-add { display:grid; place-content:center; justify-items:center; gap:4px; border:1.5px dashed #a9c3e6; background:#f3f7fd; color:#1d5fb4; font-size:12px; font-weight:700; cursor:pointer; }
+.record-photos > .record-add:hover { background:#e4eefb; }
+.record-add svg { width:24px; height:24px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.record-draft { position:relative; display:grid; place-content:center; justify-items:center; gap:6px; width:96px; height:96px; overflow:hidden; border-radius:10px; background:#e3eaf4; }
+.record-draft img { position:absolute; inset:0; opacity:.45; }
+.record-draft > :not(img) { position:relative; }
+.record-draft button { min-height:0; padding:4px 9px; border-radius:8px; background:#fff; box-shadow:none; color:#123a73; font-size:12px; font-weight:700; }
+.record-draft [data-chat-retry] { background:#e5342b; color:#fff; }
 .record-photos img { display:block; width:100%; height:100%; object-fit:cover; }
 .chat-viewer { max-width:94vw; max-height:94vh; padding:14px; border:0; border-radius:16px; background:#fff; }
 .chat-viewer::backdrop { background:rgba(10,20,40,.7); }
