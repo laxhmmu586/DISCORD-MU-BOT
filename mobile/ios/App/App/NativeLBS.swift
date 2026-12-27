@@ -1421,16 +1421,6 @@ private final class LBSModel: ObservableObject {
     @Published var chatKey: String?
     /// Goes up when the newest comment should come into sight.
     @Published var chatJump = 0
-    /// Per case, the time of the newest comment that was on screen on this phone.
-    @Published private var seen = UserDefaults.standard.dictionary(forKey: "lbsCommentsSeen") as? [String: Double] ?? [:]
-    /// Comments from before the app counted unread ones are not new.
-    private let seenSince: Double = {
-        let kept = UserDefaults.standard.double(forKey: "lbsCommentsSince")
-        if kept > 0 { return kept }
-        let now = Date().timeIntervalSince1970
-        UserDefaults.standard.set(now, forKey: "lbsCommentsSince")
-        return now
-    }()
     @Published var baggageSearch: LBSBaggageSearch?
     @Published var busyForms = Set<String>()
 
@@ -2224,24 +2214,6 @@ private final class LBSModel: ObservableObject {
                 fail(error)
             }
         }
-    }
-
-    /// Comments of others that were not on this phone's screen yet.
-    func unread(_ key: String, _ events: [LBSRow]) -> Int {
-        guard !me.isEmpty else { return 0 }
-        let from = max(seen[key] ?? 0, seenSince)
-        return events.filter { event in
-            ["comment", "location"].contains(lbsText(event["key"])) && !isMine(lbsText(event["by"]))
-                && LBSDate.millis(lbsText(event["at"])) / 1000 > from
-        }.count
-    }
-
-    func markSeen(_ open: LBSOpenCase) {
-        guard let newest = open.comments.map({ LBSDate.millis($0.at) / 1000 }).max(), newest > max(seen[open.key] ?? 0, seenSince) else { return }
-        let old = Date().timeIntervalSince1970 - 180 * 86400
-        seen = seen.filter { $0.value > old }
-        seen[open.key] = newest
-        UserDefaults.standard.set(seen, forKey: "lbsCommentsSeen")
     }
 
     /// Older comments spell the same person differently ("Sam Lee", "sam.lee", "Sam"): the server knows them by one name.
@@ -3134,7 +3106,6 @@ private struct LBSCardHead<Tags: View>: View {
     let art: String
     var type = ""
     let open: Bool
-    var unread = 0
     let toggle: () -> Void
     @ViewBuilder var tags: () -> Tags
     @Environment(\.lbsCompact) private var compact
@@ -3144,7 +3115,6 @@ private struct LBSCardHead<Tags: View>: View {
             LBSArt(name: art, size: 26)
             VStack(alignment: .leading, spacing: 5) { tags() }
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if unread > 0 && !open { LBSUnread(count: unread) }
             if !type.isEmpty {
                 Text(type).font(LBSStyle.font(17, .heavy)).tracking(0.3).foregroundColor(LBSStyle.blue)
             }
@@ -3157,17 +3127,6 @@ private struct LBSCardHead<Tags: View>: View {
         .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { toggle() } }
         .accessibilityAddTraits(.isButton)
         .accessibilityValue(open ? "Expanded" : "Collapsed")
-    }
-}
-
-private struct LBSUnread: View {
-    let count: Int
-
-    var body: some View {
-        Text(count > 99 ? "99+" : String(count)).font(LBSStyle.font(13, .heavy)).foregroundColor(.white)
-            .padding(.horizontal, 6).frame(minWidth: 23, minHeight: 23)
-            .background(Capsule().fill(Color.css(0xe5382c)))
-            .accessibilityLabel("\(count) unread comments")
     }
 }
 
@@ -3252,7 +3211,7 @@ private struct LBSPassengerCard: View {
         let open = model.expanded.contains(key)
         VStack(spacing: 12) {
             LBSTicket(open: open) {
-                LBSCardHead(art: "passenger", type: price ?? lbsCaseType(row), open: open, unread: model.unread(key, lbsDicts(row["updateEvents"])), toggle: { toggle() }) {
+                LBSCardHead(art: "passenger", type: price ?? lbsCaseType(row), open: open, toggle: { toggle() }) {
                     if tags.isEmpty { LBSTagText(tag: "-") }
                     ForEach(tags, id: \.self) { tag in LBSTagText(tag: tag, copy: true) }
                     if let note = photoNote {
@@ -3348,7 +3307,7 @@ private struct LBSOnHandCard: View {
         let open = model.expanded.contains(item.key)
         VStack(spacing: 12) {
             LBSTicket(open: open) {
-                LBSCardHead(art: bagRoom ? "bag-room" : "on-hand", type: bagRoom ? "" : "OHL", open: open, unread: model.unread(item.key, item.events), toggle: { toggle() }) { tagLines }
+                LBSCardHead(art: bagRoom ? "bag-room" : "on-hand", type: bagRoom ? "" : "OHL", open: open, toggle: { toggle() }) { tagLines }
             } rows: { summary }
             .id("case-" + item.key)
             if open { details }
@@ -3962,13 +3921,6 @@ private enum LBSOpenCase {
         }
     }
 
-    var events: [LBSRow] {
-        switch self {
-        case .passenger(let row): return lbsDicts(row["updateEvents"])
-        case .onHand(let item): return item.events
-        }
-    }
-
     private var activity: [LBSActivity] {
         switch self {
         case .passenger(let row): return lbsPassengerActivity(row)
@@ -4144,17 +4096,11 @@ private struct LBSCaseBar: View {
     // MARK: Comments and Update, in the case
 
     private var caseRow: some View {
-        let unread = model.unread(key, open.events)
-        return HStack(spacing: 10) {
+        HStack(spacing: 10) {
             Button(action: openChat) {
                 HStack(spacing: 14) {
                     Image(systemName: "bubble.left.fill").font(.system(size: 25, weight: .medium))
-                        .overlay(alignment: .topTrailing) {
-                            if unread > 0 {
-                                LBSUnread(count: unread).padding(2).background(Capsule().fill(Color.white)).fixedSize().offset(x: 14, y: -11)
-                            }
-                        }
-                    Text("Comments").font(LBSStyle.font(20, .heavy)).padding(.leading, unread > 0 ? 4 : 0)
+                    Text("Comments").font(LBSStyle.font(20, .heavy))
                     Spacer(minLength: 0)
                 }
                 .foregroundColor(.white)
@@ -4477,11 +4423,9 @@ private struct LBSChatPage: View {
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .onAppear {
-                    model.markSeen(open)
                     DispatchQueue.main.async { reader.scrollTo("end", anchor: .bottom) }
                 }
                 .onChange(of: list.count) { _ in
-                    model.markSeen(open)
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { reader.scrollTo("end", anchor: .bottom) }
                 }
                 .onChange(of: model.chatJump) { _ in
