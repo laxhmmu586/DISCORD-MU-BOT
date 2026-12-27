@@ -8,8 +8,8 @@ import UniformTypeIdentifiers
 //
 // The app's LBS page (mobile/pages/cbs.html, bundled like MUFC Desktop), drawn natively:
 // Open Case and Closed Case (Passenger Filed, On-hand, Bag Room Unload Bag) with search,
-// counts, collapsible ticket cards, Case Progress, Current Stage / Resolution, Case Activity
-// (Comments / Emails / Delivery), History and Records. Same calls, bodies and headers as the
+// counts, collapsible ticket cards, Case Progress with the emails, Update (Current Stage /
+// Resolution), comments as a chat, delivery information, History and Records. Same calls, bodies and headers as the
 // page (NativeAPI adds the employee token and the device signature, like the page's fetch
 // shim): GET /cbs-revision, /cbs-cases, /cbs-unresolved-baggage, /cbs-avatars,
 // /cbs-email-preview, /test-baggage/:tag and the POST writes listed in each action. The look
@@ -1489,7 +1489,10 @@ private final class LBSModel: ObservableObject {
     func start() {
         guard !started else { return }
         started = true
-        Task { me = await lbsCurrentUpdater() }
+        Task {
+            me = await lbsCurrentUpdater()
+            fetchNames()
+        }
         Task { await checkRevision(announce: false) }
         loadActive()
         poll = Task { [weak self] in
@@ -1823,6 +1826,7 @@ private final class LBSModel: ObservableObject {
             scan(lbsText(row["resolutionNote"]))
             scan(lbsText(row["updateNote"]))
         }
+        add(me)
         let missing = Array(wanted.subtracting(askedNames)).sorted()
         guard !missing.isEmpty else { return }
         askedNames.formUnion(missing)
@@ -2240,7 +2244,14 @@ private final class LBSModel: ObservableObject {
         UserDefaults.standard.set(seen, forKey: "lbsCommentsSeen")
     }
 
-    func isMine(_ who: String) -> Bool { !me.isEmpty && lbsUpdaterName(who).lowercased() == me.lowercased() }
+    /// Older comments spell the same person differently ("Sam Lee", "sam.lee", "Sam"): the server knows them by one name.
+    func isMine(_ who: String) -> Bool {
+        guard !me.isEmpty, !who.isEmpty else { return false }
+        func plain(_ text: String) -> String { lbsReplace(lbsUpdaterName(text), "[._\\s-]+", " ", []).lowercased() }
+        if plain(who) == plain(me) { return true }
+        guard let mine = names[me], !mine.isEmpty else { return false }
+        return (names[who] ?? names[lbsUpdaterName(who)]) == mine
+    }
 
     func deleteComment(_ target: LBSCommentDelete) {
         confirm = LBSConfirm(message: "Delete this comment?\n\n\(target.comment)") { [weak self] in
@@ -4599,7 +4610,7 @@ private struct LBSPhotoAdder: ViewModifier {
     }
 }
 
-// MARK: - Case Activity
+// MARK: - Emails, delivery information
 
 /// One email of a case, or its delivery information.
 private struct LBSActivityEntry: View {
