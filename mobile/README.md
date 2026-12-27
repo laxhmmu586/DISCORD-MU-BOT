@@ -31,9 +31,17 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - 上传要提交审核的 build 后，把整理好的中英文说明一起发给用户：英文贴 App Store Connect 的「What's New in This Version」，中文发给同事。从 App Store 上现在那一版算起，不是从上一个 build 算起。
 - 上架后把「下一版」改成版本号，上面再开一个新的空「下一版」。版本号每次都要更高（1.0.2、1.0.3……），不然手机上不会出现更新提示。
 
-1.0.1 已在 2026-12-24 提交审核，说明从 1.0.2 开始写；之后的 build 都用 1.0.2 上传（`version` 填 1.0.2）。
+1.0.1 已在 2026-12-24 提交审核，说明从 1.0.2 开始写；1.0.2 在 2026-12-26 上传到 TestFlight；之后的 build 都用 1.0.3 上传（`version` 填 1.0.3）。
 
-#### 下一版（1.0.2）
+#### 下一版（1.0.3）
+- English:
+  - LBS: add photos to a case. Open the case and tap the photo button at the top right of Records, then take a photo or choose some from your library. Tap a photo to enlarge or delete it. Records now stands first in the case.
+  - LBS: Case Progress is now a bar of coloured dots at the left of an open case. Tap it to see all steps; tap × to close.
+- 中文：
+  - LBS：可以给案件添加照片。打开案件，点 Records 右上角的照片按钮，拍照或从相册选。点照片可以放大或删除。Records 移到了案件的最上面。
+  - LBS：Case Progress 改成案件左侧的一排彩色圆点。点一下展开全部步骤，点 × 收起。
+
+#### 1.0.2
 - English:
   - Baggage is now only for adding bags: choose Inbound, Outbound, No Tag or Rush Bag in the row at the top and fill in the form. If the bag is already there, the app opens its case in LBS. Search, updates and exchanges are in LBS. The Submit button is no longer hidden behind the tab bar.
   - Bags saved in Baggage as Outbound rush now also appear in LBS Rush Bag and are sent to Discord.
@@ -60,6 +68,9 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - 每个页面点头像弹出的都是同一个菜单（Baggage 和 Report 也一样了）。
 
 ### 下一步
+- **LBS 案件的照片和进度条（1.0.3，用户要求）**：
+  - 照片（`LBSRecordsCard`、`LBSPhotoCase`，服务器 `cbsCasePhotos.js`）：`/cbs-case-photos` 读、加、删，图片在服务器的 `data/cbs-photos`，清单在 `cbs.db` 的 `cbs_case_photos` 表，不写进案件本身，所以网页和客户端现在看不到。每个案件最多 20 张；app 先压到 680 KB 以下，因为 nginx 对这个地址只收 1 MB。审核账号看不到照片。**先部署服务器，再发 app。**
+  - 进度条（`LBSProgressBar`、`LBSProgressPanel`）：打开案件、侧栏收起时显示在左侧，圆点用线连起来（用户不要九宫格），顺序和展开后一样。同时打开几个案件时，显示最后打开的那个，展开后标题旁边有标签号。案件里面不再放 Case Progress 卡片，不要加回来。
 - **App 里的图文 What's New（1.0.2，用户要求）**：`WhatsNew.swift`。每个版本更新后第一次打开时显示一次（在更新提示和通知询问之前），头像菜单的 What's New 可以再看；手机是中文就显示中文，其他语言显示英文。
 - **Read & Sign 改名为 Memo（1.0.2，用户要求）**：app、网页、邮件和推送上的文字都改了；网址 `/read-sign`、接口和代码里的名字不变。本文下面写的 Read & Sign 就是 Memo。
 - **Notes（1.0.2，用户要求 Discord 风格，可以添加和编辑）**：`NativeNotes.swift`，app 里的路径是 `/app-notes.html`（网站的 `/notes` 仍然不在 app 里）。和 Desktop 共用服务器的 `/notes-book`（`notesBook.js`）：
@@ -121,7 +132,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - TestFlight build 132（2026-12-21，main `31a6fc0a`，PR #2046 和 #2049）：Schedule 的修复（下面「build 122 之后」那些）、Come Late / Call Off 新表单、LBS 全部分区原生（只剩 Logout 打开网页版）。这些只通过了云端编译，没有在真机上运行过；先在真机上试 Schedule（只有 lake@mu.com）、Briefing、LBS 和 Flights 的两个新按钮，有问题先修这些。
 - TestFlight build 122（2026-12-20，main `04f4f4da`）：Schedule、Briefing、LBS 第一版原生。
 - 没做：下面「其他还不是原生的页面」。
-- 发版：`gh workflow run ios-app.yml --ref main -f version=1.0.2 -f upload=true`（构建号自动加 1）。
+- 发版：`gh workflow run ios-app.yml --ref main -f version=1.0.3 -f upload=true`（构建号自动加 1）。
 - 网站（`has/public`）的 Schedule 改动已经部署。
 
 ### build 159（2026-12-21，main `cf44b8e2`，PR #2065、#2066）
@@ -177,7 +188,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 ### 发版（TestFlight，不需要 Mac）
 - 发版前在 `WhatsNew.swift` 的 `releases` 加上新版本号的几页（中英文和图片）；没有这个版本号的内容，app 里就不会显示。图片放 `Assets.xcassets/WhatsNew*`，只能用示例内容的截图（仓库是公开的，所有员工也会看到）。
 - 发版前先看上面的「What's New」，上传后把中英文说明发给用户。
-- GitHub → Actions →「iOS app (MUFC)」→ Run workflow，选 main（或分支），填版本号 1.0.2，勾 upload。命令行：`gh workflow run ios-app.yml --ref main -f version=1.0.2 -f upload=true`。build 号自动加一。不要改 bundle id、证书、Firebase 项目名。
+- GitHub → Actions →「iOS app (MUFC)」→ Run workflow，选 main（或分支），填版本号 1.0.3，勾 upload。命令行：`gh workflow run ios-app.yml --ref main -f version=1.0.3 -f upload=true`。build 号自动加一。不要改 bundle id、证书、Firebase 项目名。
 
 ### 部署
 - 网站：`has/public` 是源文件，`public/public/has` 是不进 git 的副本。先复制过去，再用 `diff -rq --strip-trailing-cr has/public public/public/has` 检查（只允许 `.has-generated.json` 不同）。然后 `cd public && npx -y firebase-tools@latest deploy --only hosting --project china-eastern`。改了 css/js 记得改 html 里的 `?v=` 版本号。
@@ -262,7 +273,7 @@ GitHub 仓库 → Settings → Secrets and variables → Actions → New reposit
 | `APP_STORE_CONNECT_KEY_P8` | 用记事本打开 .p8，整段复制（含 BEGIN/END 行） |
 
 ### 5. 打包上传
-GitHub → Actions → **iOS app (MUFC)** → Run workflow → 版本号填 `1.0.2` → Run。
+GitHub → Actions → **iOS app (MUFC)** → Run workflow → 版本号填 `1.0.3` → Run。
 约 10–20 分钟后，构建出现在 App Store Connect → TestFlight（Apple 处理还要 5–30 分钟）。
 之后每次更新：改版本号再跑一次，Build 号自动递增。
 

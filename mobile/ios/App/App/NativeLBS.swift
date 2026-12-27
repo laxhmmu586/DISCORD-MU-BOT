@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 import UIKit
 import WebKit
 import UniformTypeIdentifiers
@@ -1395,6 +1396,16 @@ private final class LBSModel: ObservableObject {
     private var modules: [String: String]?
 
     @Published var expanded = Set<String>()
+    /// The open cases, the one opened last at the end: its progress is in the bar at the left.
+    @Published var openOrder: [String] = []
+    @Published var progressOpen = false
+    @Published var photos: [String: [LBSPhoto]] = [:]
+    @Published var photoFailed = Set<String>()
+    @Published var photoUploads: [String: Int] = [:]
+    @Published var photoThumbs: [String: UIImage] = [:]
+    /// Goes up with every refresh, so that open cases read their photos again.
+    @Published var photoRound = 0
+    private let photoFiles = NSCache<NSString, NSData>()
     @Published var pages: [String: Int] = [:]
     @Published var activityFilter = "comment"
     @Published var forms: [String: LBSForm] = [:]
@@ -1536,6 +1547,7 @@ private final class LBSModel: ObservableObject {
     func refresh() async {
         guard !refreshing else { return }
         refreshing = true
+        photoRound += 1
         await load(force: true, silent: false)
         refreshing = false
     }
@@ -1931,6 +1943,97 @@ private final class LBSModel: ObservableObject {
     // MARK: Writes
 
     /// A write the page sends: the "Submitting" dialog stays up until the answer arrives.
+    // MARK: Progress of the open case
+
+    /// Of the case opened last that is in the list on screen.
+    var openProgress: LBSOpenProgress? {
+        guard tool == nil || tool == .shipment else { return nil }
+        for key in openOrder.reversed() where expanded.contains(key) {
+            if let found = progress(key) { return found }
+        }
+        return nil
+    }
+
+    private func progress(_ key: String) -> LBSOpenProgress? {
+        if tool == .shipment || group == .passenger {
+            let rows = tool == .shipment ? shipments.filter { !$0.onHand }.map { $0.row } : passengerRows
+            guard let row = rows.first(where: { "row-" + lbsText($0["rowNumber"]) == key }) else { return nil }
+            let progress = lbsPassengerProgress(row, name: { name($0) })
+            return LBSOpenProgress(tag: lbsDisplayBagTag(row), lastUpdate: lbsText(row["source"]) == "wrongBaggage" ? nil : progress.lastUpdate,
+                                   chips: progress.chips)
+        }
+        guard let item = onHandCases(group).first(where: { $0.key == key }) else { return nil }
+        return LBSOpenProgress(tag: lbsText(item.row["bagTag"]), lastUpdate: nil, chips: lbsOnHandProgress(item.active ?? item.row, name: { name($0) }))
+    }
+
+    // MARK: Photos of a case (cbsCasePhotos.js)
+
+    func loadPhotos(_ place: LBSPhotoCase) async {
+        do {
+            let rows = place.rows.map { lbsEncode($0) }.joined(separator: ",")
+            let response = try await NativeAPI.request("/cbs-case-photos?kind=\(place.kind)&rows=\(rows)").check("Photos could not load.")
+            let list = lbsDicts(response.object["photos"]).map { LBSPhoto(id: lbsText($0["id"]), at: lbsText($0["at"]), by: lbsText($0["by"])) }
+            photos[place.key] = list
+            photoFailed.remove(place.key)
+            for photo in list where photoThumbs[photo.id] == nil {
+                if Task.isCancelled { return }
+                guard let data = try? await photoData(photo.id) else { continue }
+                photoThumbs[photo.id] = await LBSPhotoFile.thumbnail(data)
+            }
+        } catch NativeAPI.Failure.signedOut {
+            onSignedOut?()
+        } catch {
+            // Leaving the case while it loads is not a failure.
+            if !Task.isCancelled { photoFailed.insert(place.key) }
+        }
+    }
+
+    func photoData(_ id: String) async throws -> Data {
+        if let kept = photoFiles.object(forKey: id as NSString) { return kept as Data }
+        let data = try await NativeAPI.request("/cbs-case-photos/" + lbsEncode(id)).check("The photo could not load.").body
+        photoFiles.setObject(data as NSData, forKey: id as NSString)
+        return data
+    }
+
+    /// One at a time; those already saved stay when a later one fails.
+    func addPhotos(_ place: LBSPhotoCase, count: Int, _ load: @escaping (Int) async -> UIImage?) {
+        guard count > 0, photoUploads[place.key] == nil else { return }
+        photoUploads[place.key] = count
+        Task {
+            defer { photoUploads[place.key] = nil }
+            let updatedBy = await lbsCurrentUpdater()
+            guard !updatedBy.isEmpty else {
+                alert = LBSAlert(message: "Your signed-in account could not be identified. Refresh the page and try again.")
+                return
+            }
+            for index in 0..<count {
+                do {
+                    guard let image = await load(index), let jpeg = await LBSPhotoFile.jpeg(image) else {
+                        throw NativeAPI.Failure.message("This photo could not be read.")
+                    }
+                    let body: [String: Any] = ["kind": place.kind, "rowNumber": place.row, "photo": jpeg.base64EncodedString(), "updatedBy": updatedBy]
+                    let response = try await NativeAPI.request("/cbs-case-photos", method: "POST", json: body).check("The photo could not be saved.")
+                    guard let saved = response.object["photo"] as? LBSRow else { throw NativeAPI.Failure.message("The photo could not be saved.") }
+                    let photo = LBSPhoto(id: lbsText(saved["id"]), at: lbsText(saved["at"]), by: lbsText(saved["by"]))
+                    photoFiles.setObject(jpeg as NSData, forKey: photo.id as NSString)
+                    photoThumbs[photo.id] = await LBSPhotoFile.thumbnail(jpeg)
+                    if !(photos[place.key] ?? []).contains(where: { $0.id == photo.id }) { photos[place.key, default: []].append(photo) }
+                    photoUploads[place.key] = count - index - 1
+                } catch {
+                    fail(error)
+                    return
+                }
+            }
+        }
+    }
+
+    func deletePhoto(_ photo: LBSPhoto, _ place: LBSPhotoCase) async throws {
+        try await NativeAPI.request("/cbs-case-photos/\(lbsEncode(photo.id))/delete", method: "POST", json: [String: Any]()).check("The photo could not be deleted.")
+        photos[place.key]?.removeAll { $0.id == photo.id }
+        photoThumbs[photo.id] = nil
+        photoFiles.removeObject(forKey: photo.id as NSString)
+    }
+
     private func post(_ path: String, _ body: Any?, fallback: String) async throws -> LBSRow {
         writing += 1
         defer { writing -= 1 }
@@ -2393,12 +2496,32 @@ struct NativeLBSView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     header
                     if menu == .hidden { path }
-                    ZStack(alignment: .top) {
-                        // Stays in place under the list of names, so nothing typed is lost.
-                        page.opacity(menu == .browser ? 0 : 1)
-                            .allowsHitTesting(menu != .browser)
-                            .accessibilityHidden(menu == .browser)
-                        if menu == .browser { browser.transition(.move(edge: .leading).combined(with: .opacity)) }
+                    let progress = menu == .hidden ? model.openProgress : nil
+                    ZStack(alignment: .topLeading) {
+                        HStack(alignment: .top, spacing: 0) {
+                            if let progress = progress {
+                                LBSProgressBar(progress: progress) { showProgress(true) }
+                                    .padding(EdgeInsets(top: 12, leading: 8, bottom: 0, trailing: 0))
+                                    .transition(.move(edge: .leading).combined(with: .opacity))
+                            }
+                            ZStack(alignment: .top) {
+                                // Stays in place under the list of names, so nothing typed is lost.
+                                page(narrow: menu != .hidden || progress != nil).opacity(menu == .browser ? 0 : 1)
+                                    .allowsHitTesting(menu != .browser)
+                                    .accessibilityHidden(menu == .browser)
+                                if menu == .browser { browser.transition(.move(edge: .leading).combined(with: .opacity)) }
+                            }
+                        }
+                        .accessibilityHidden(progress != nil && model.progressOpen)
+                        if let progress = progress, model.progressOpen {
+                            Color.css(0xdbe6f7, 0.72).ignoresSafeArea()
+                                .onTapGesture { showProgress(false) }
+                                .accessibilityHidden(true)
+                                .transition(.opacity)
+                            LBSProgressPanel(progress: progress) { showProgress(false) }
+                                .padding(EdgeInsets(top: 12, leading: 12, bottom: 104, trailing: 12))
+                                .transition(.move(edge: .leading).combined(with: .opacity))
+                        }
                     }
                     .padding(.leading, menu == .hidden ? 0 : Self.railWidth + 8)
                     .padding(.top, menu == .hidden ? 12 : 0) // the page scrolls away below the path, not against it
@@ -2440,6 +2563,10 @@ struct NativeLBSView: View {
         DragGesture(minimumDistance: 30).onEnded { value in
             let dx = value.translation.width, dy = value.translation.height
             guard abs(dx) >= 60, abs(dy) <= abs(dx) * 0.6 else { return }
+            if menu == .hidden, model.progressOpen, model.openProgress != nil {
+                if dx < 0 { showProgress(false) }
+                return
+            }
             guard menu == .browser || value.startLocation.x < width / 2 else { return }
             switch menu {
             case .rail: setMenu(dx > 0 ? .browser : .hidden)
@@ -2452,13 +2579,22 @@ struct NativeLBSView: View {
     private func setMenu(_ next: LBSMenu) {
         searchFocused = false
         hidForCase = false
+        model.progressOpen = false
         withAnimation(.easeOut(duration: 0.25)) { menu = next }
+    }
+
+    private func showProgress(_ open: Bool) {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { model.progressOpen = open }
     }
 
     /// Opening a case gives it the whole width; the rail returns when the last one is closed.
     private func casesChanged(_ cases: Set<String>) {
-        let opened = !cases.subtracting(openCases).isEmpty
+        let new = cases.subtracting(openCases)
+        let opened = !new.isEmpty
         openCases = cases
+        model.openOrder = model.openOrder.filter { cases.contains($0) && !new.contains($0) } + new.sorted()
+        model.progressOpen = false
         if opened, menu != .hidden {
             setMenu(.hidden)
             hidForCase = true
@@ -2467,19 +2603,20 @@ struct NativeLBSView: View {
         }
     }
 
-    private var page: some View {
+    /// `narrow`: beside the icon rail or the progress bar.
+    private func page(narrow: Bool) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if !model.notice.isEmpty { noticeBar }
-                if let tool = model.tool { LBSToolCard(model: model, tool: tool) } else { card }
+                if let tool = model.tool { LBSToolCard(model: model, tool: tool) } else { card(narrow: narrow) }
             }
-            .padding(.leading, menu == .hidden ? 12 : 6)
-            .padding(.trailing, menu == .hidden ? 12 : 10)
+            .padding(.leading, narrow ? 6 : 12)
+            .padding(.trailing, narrow ? 10 : 12)
             .padding(.bottom, 110)
         }
         .scrollDismissesKeyboard(.interactively)
         .pullToRefresh { await model.refresh() }
-        .environment(\.lbsCompact, menu != .hidden)
+        .environment(\.lbsCompact, narrow)
     }
 
     private var noticeBar: some View {
@@ -2545,7 +2682,7 @@ struct NativeLBSView: View {
         .accessibilityLabel(label)
     }
 
-    private var card: some View {
+    private func card(narrow: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             NativeTitle(nav: nav) {
                 Text(model.section == .closed ? "Closed Case" : "Open Case")
@@ -2554,7 +2691,7 @@ struct NativeLBSView: View {
             .padding(.bottom, 14)
             if model.section == .closed { monthMenu.padding(.bottom, 10) }
             searchBox
-            HStack(spacing: menu == .hidden ? 10 : 7) {
+            HStack(spacing: narrow ? 7 : 10) {
                 stat(.passenger, "AHL / DPR", "passenger")
                 stat(.onHand, "OHL", "on-hand")
                 stat(.bagRoom, "Unload", "bag-room")
@@ -2563,7 +2700,7 @@ struct NativeLBSView: View {
             groupHead.padding(.top, 8)
             list.padding(.top, 14)
         }
-        .padding(EdgeInsets(top: 18, leading: menu == .hidden ? 14 : 10, bottom: 20, trailing: menu == .hidden ? 14 : 10))
+        .padding(EdgeInsets(top: 18, leading: narrow ? 10 : 14, bottom: 20, trailing: narrow ? 10 : 14))
         .background(RoundedRectangle(cornerRadius: 24, style: .continuous)
             .fill(LinearGradient(colors: [Color.white.opacity(0.88), Color.css(0xf3f7fe, 0.88)], startPoint: .top, endPoint: .bottom))
             .shadow(color: Color.css(0x3a5a9a, 0.11), radius: 13, x: 0, y: 10))
@@ -3037,15 +3174,15 @@ private struct LBSPassengerCard: View {
         let original = lbsIsOriginalForm(row)
         let file = original ? lbsPassengerFile(row) : LBSPassengerFile()
         let closed = lbsIsClosedCase(row)
-        let progress = lbsPassengerProgress(row, name: { model.name($0) })
         let rows = original ? [] : lbsDetailRows(row)
+        LBSRecordsCard(model: model, key: key, events: lbsDicts(row["updateEvents"]),
+                       photos: id.isEmpty ? nil : LBSPhotoCase(key: key, kind: wrongBaggage ? "wrong" : "passenger", row: id, rows: [id]))
         if original {
             LBSPanel(padding: 20, radius: 16, border: .css(0xdce8f8)) {
                 sectionTitle("Passenger information") { model.editPassenger(row) }
                 LBSFieldGrid(fields: file.passengerFields, columns: 1)
             }
         }
-        LBSProgressCard(lastUpdate: wrongBaggage ? nil : progress.lastUpdate, chips: progress.chips)
         if !id.isEmpty { stage(closed) }
         LBSActivityCard(model: model, items: lbsPassengerActivity(row), pinned: lbsPassengerDelivery(row), kind: "passenger",
                         id: wrongBaggage ? "" : id, canComment: !id.isEmpty && !wrongBaggage && !closed)
@@ -3058,7 +3195,6 @@ private struct LBSPassengerCard: View {
                 LBSFieldGrid(fields: rows, columns: 2)
             }
         }
-        LBSRecordsCard(model: model, key: key, events: lbsDicts(row["updateEvents"]))
     }
 
     private func sectionTitle(_ title: String, edit: @escaping () -> Void) -> some View {
@@ -3259,9 +3395,11 @@ private struct LBSOnHandCard: View {
     }
 
     @ViewBuilder private var details: some View {
-        let row = item.active ?? item.row
         let bags = lbsDicts(item.row["bagIdentifications"]).map { lbsBag($0) }
-        LBSProgressCard(lastUpdate: nil, chips: lbsOnHandProgress(row, name: { model.name($0) }))
+        let number = lbsText((item.active ?? item.row)["rowNumber"])
+        LBSRecordsCard(model: model, key: item.key, events: item.events,
+                       photos: number.isEmpty ? nil : LBSPhotoCase(key: item.key, kind: "onhand", row: number,
+                                                                   rows: Array(item.history.map { lbsText($0["rowNumber"]) }.prefix(50))))
         if !bags.isEmpty { LBSPanel(radius: 12, border: .css(0xdce8f8)) { LBSBagCards(bags: bags) } }
         if let active = item.active {
             resolution(active, options: Self.options(lbsIsNotLoadBag(active)), title: "Resolution")
@@ -3271,7 +3409,6 @@ private struct LBSOnHandCard: View {
         LBSActivityCard(model: model, items: lbsOnHandActivity(item.row, history: item.history, events: item.events, active: item.active),
                         pinned: nil, kind: "onhand", id: lbsText(item.active?["rowNumber"]), canComment: item.active != nil)
         history
-        LBSRecordsCard(model: model, key: item.key, events: item.events)
     }
 
     private static func options(_ bagRoom: Bool) -> [LBSOption] {
@@ -3324,29 +3461,108 @@ private struct LBSOnHandCard: View {
 
 // MARK: - Case Progress
 
-private struct LBSProgressCard: View {
+private struct LBSOpenProgress {
+    let tag: String
     let lastUpdate: String?
     let chips: [LBSChip]
+}
 
-    private struct Look {
+/// The bar at the left of an open case: one dot for each step, in the order of the panel.
+private struct LBSProgressBar: View {
+    let progress: LBSOpenProgress
+    let open: () -> Void
+
+    /// More steps move closer together; the panel has them all.
+    private static let most = 14
+
+    var body: some View {
+        let chips = Array(progress.chips.prefix(Self.most))
+        let gap: CGFloat = chips.count <= 6 ? 30 : chips.count <= 9 ? 18 : 9
+        Button(action: open) {
+            VStack(spacing: 0) {
+                ForEach(chips.indices, id: \.self) { index in
+                    let color = Self.color(chips[index])
+                    if index > 0 {
+                        LinearGradient(colors: [Self.color(chips[index - 1]), color], startPoint: .top, endPoint: .bottom)
+                            .frame(width: 2.5, height: gap)
+                    }
+                    Circle().fill(color).frame(width: 15, height: 15)
+                        .padding(3)
+                        .background(Circle().fill(Color.white)
+                            .shadow(color: chips[index].latest ? Color.css(0x12b76a, 0.55) : Color.css(0x3a5a9a, 0.16), radius: chips[index].latest ? 5 : 2))
+                }
+                if chips.isEmpty { Circle().fill(Color.css(0xa9c1e2)).frame(width: 15, height: 15) }
+            }
+            .padding(.vertical, 16)
+            .frame(width: 42)
+            .background(RoundedRectangle(cornerRadius: 21, style: .continuous)
+                .fill(LinearGradient(colors: [Color.css(0xf8fbff), Color.css(0xeaf2fd)], startPoint: .top, endPoint: .bottom))
+                .shadow(color: Color.css(0x3a5a9a, 0.12), radius: 10, x: 0, y: 6))
+            .overlay(RoundedRectangle(cornerRadius: 21, style: .continuous).strokeBorder(Color.white.opacity(0.9)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Case Progress")
+        .accessibilityValue(progress.chips.first { $0.latest }?.title ?? "")
+        .accessibilityHint("Shows all steps")
+    }
+
+    /// Solid, so that the line does not shine through a step that has not started.
+    private static func color(_ chip: LBSChip) -> Color {
+        if chip.pending { return .css(chip.closed ? 0x9fdcbb : chip.tone == .normal ? 0xa9c1e2 : 0xc4b3ee) }
+        return LBSProgressPanel.look(chip).dot
+    }
+}
+
+private struct LBSProgressPanel: View {
+    let progress: LBSOpenProgress
+    let close: () -> Void
+
+    fileprivate struct Look {
         let ink: Color
         let dot: Color
         let fill: Color
         let line: Color
     }
 
+    private var chips: [LBSChip] { progress.chips }
+
     var body: some View {
-        LBSPanel {
-            HStack(alignment: .firstTextBaseline, spacing: 14) {
-                Text("Case Progress").font(LBSStyle.font(16, .heavy)).foregroundColor(.css(0x1c5eaf)).fixedSize()
-                if let lastUpdate = lastUpdate {
-                    Text(lastUpdate).font(LBSStyle.font(12, .bold)).foregroundColor(LBSStyle.muted).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("Case Progress").font(LBSStyle.font(18, .heavy)).foregroundColor(.css(0x1c5eaf)).fixedSize()
+                        Text(progress.tag).font(LBSStyle.arial(14)).foregroundColor(LBSStyle.ink).lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    if let lastUpdate = progress.lastUpdate {
+                        Text(lastUpdate).font(LBSStyle.font(12, .bold)).foregroundColor(LBSStyle.muted).lineLimit(1).minimumScaleFactor(0.8)
+                    }
                 }
+                Spacer(minLength: 0)
+                Button(action: close) {
+                    Image(systemName: "xmark").font(.system(size: 17, weight: .semibold)).foregroundColor(.css(0x345780))
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close")
             }
-            .padding(.bottom, 16)
+            .padding(EdgeInsets(top: 10, leading: 18, bottom: 6, trailing: 8))
+            ScrollView { steps.padding(EdgeInsets(top: 14, leading: 14, bottom: 18, trailing: 14)) }
+        }
+        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white)
+            .shadow(color: Color.css(0x3a5a9a, 0.2), radius: 16, x: 0, y: 8))
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape, close)
+    }
+
+    private var steps: some View {
+        VStack(alignment: .leading, spacing: 0) {
             if chips.isEmpty { Text("No tracking updates yet").font(LBSStyle.font(13)).foregroundColor(LBSStyle.muted) }
             VStack(spacing: 22) {
-                ForEach(chips.indices, id: \.self) { index in chipView(chips[index], style: look(chips[index])) }
+                ForEach(chips.indices, id: \.self) { index in chipView(chips[index], style: Self.look(chips[index])) }
             }
             .background(alignment: .topLeading) {
                 Color.css(0xa9c8e8).frame(width: 2).frame(maxHeight: .infinity).padding(.vertical, 20).offset(x: 29)
@@ -3381,7 +3597,7 @@ private struct LBSProgressCard: View {
         }
     }
 
-    private func look(_ chip: LBSChip) -> Look {
+    fileprivate static func look(_ chip: LBSChip) -> Look {
         if chip.latest { return Look(ink: .css(0x067647), dot: .css(0x12b76a), fill: .css(0xe8f8ee), line: .css(0x75d8a0)) }
         if chip.closed { return Look(ink: .css(0x067647), dot: .css(0x12b76a), fill: .css(0xdcfae6), line: .css(0x067647, chip.pending ? 0.6 : 1)) }
         switch chip.tone {
@@ -3864,21 +4080,174 @@ private struct LBSActivityCard: View {
 
 // MARK: - Records, baggage
 
+private struct LBSPhoto: Identifiable, Equatable {
+    let id: String
+    let at: String
+    let by: String
+}
+
+/// Where the photos of a case are kept: a new one goes to `row`; a bag that was On-hand before
+/// also shows those of its earlier `rows`.
+private struct LBSPhotoCase: Equatable {
+    let key: String
+    let kind: String
+    let row: String
+    let rows: [String]
+}
+
+private enum LBSPhotoFile {
+    /// The server takes requests of up to 1 MB, and base64 adds a third.
+    private static let most = 680_000
+
+    static func jpeg(_ image: UIImage) async -> Data? {
+        await Task.detached(priority: .userInitiated) {
+            for (side, quality) in [(1600.0, 0.72), (1600, 0.55), (1600, 0.4), (1200, 0.45), (900, 0.4)] as [(CGFloat, CGFloat)] {
+                if let data = draw(image, side, quality), data.count <= most { return data }
+            }
+            return nil
+        }.value
+    }
+
+    static func thumbnail(_ data: Data) async -> UIImage? {
+        await Task.detached(priority: .userInitiated) {
+            guard let image = UIImage(data: data) else { return nil }
+            let scale = min(1, 480 / max(image.size.width, image.size.height, 1))
+            return image.preparingThumbnail(of: CGSize(width: max(1, image.size.width * scale), height: max(1, image.size.height * scale)))
+        }.value
+    }
+
+    private static func draw(_ image: UIImage, _ side: CGFloat, _ quality: CGFloat) -> Data? {
+        // In pixels: a photo made at 3x counts three times its size in points.
+        let width = image.size.width * image.scale, height = image.size.height * image.scale
+        guard width > 0, height > 0 else { return nil }
+        let scale = min(1, side / max(width, height))
+        let size = CGSize(width: max(1, (width * scale).rounded()), height: max(1, (height * scale).rounded()))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: quality) { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+    }
+}
+
 private struct LBSRecordsCard: View {
     @ObservedObject var model: LBSModel
     let key: String
     let events: [LBSRow]
+    /// Nil for a row without a number: nothing can be added to it.
+    let photos: LBSPhotoCase?
+
+    @State private var showCamera = false
+    @State private var showLibrary = false
+    @State private var picked: [PhotosPickerItem] = []
+    @State private var viewing: LBSPhoto?
+
+    private struct Load: Equatable {
+        let place: LBSPhotoCase?
+        let round: Int
+    }
 
     var body: some View {
         let result = lbsRecords(events)
         let active = model.recordTabs[key] ?? result.active
         LBSPanel(border: .css(0xc9d9ec)) {
-            Text("Records").font(LBSStyle.font(15.2, .bold)).foregroundColor(.css(0x1c5eaf)).padding(.bottom, 12)
+            HStack {
+                Text("Records").font(LBSStyle.font(18, .heavy)).foregroundColor(.css(0x1c5eaf))
+                Spacer(minLength: 0)
+                if photos != nil { addButton }
+            }
+            .padding(.bottom, 12)
             HStack(spacing: 6) {
                 ForEach(result.records, id: \.type) { record in tab(record.type, on: record.type == active) }
             }
-            if let record = result.records.first(where: { $0.type == active }) { panel(record).padding(.top, 4) }
+            if let place = photos { gallery(place) }
+            if let record = result.records.first(where: { $0.type == active }) { panel(record).padding(.top, 12) }
         }
+        .task(id: Load(place: photos, round: model.photoRound)) {
+            if let place = photos { await model.loadPhotos(place) }
+        }
+        .photosPicker(isPresented: $showLibrary, selection: $picked, maxSelectionCount: 10, matching: .images, preferredItemEncoding: .compatible)
+        .onChange(of: picked) { items in
+            guard !items.isEmpty, let place = photos else { return }
+            picked = []
+            model.addPhotos(place, count: items.count) { index in
+                guard let data = try? await items[index].loadTransferable(type: Data.self) else { return nil }
+                return UIImage(data: data)
+            }
+        }
+        .fullScreenCover(isPresented: $showCamera) {
+            MissFlightCameraPicker(onImage: { image in
+                if let place = photos { model.addPhotos(place, count: 1) { _ in image } }
+            }, onDone: { showCamera = false })
+            .ignoresSafeArea()
+        }
+        .background(EmptyView().fullScreenCover(item: $viewing) { photo in
+            if let place = photos { LBSPhotoView(model: model, photo: photo, place: place) }
+        })
+    }
+
+    private var addButton: some View {
+        Menu {
+            if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                Button { showCamera = true } label: { Label("Take Photo", systemImage: "camera") }
+            }
+            Button { showLibrary = true } label: { Label("Photo Library", systemImage: "photo.on.rectangle") }
+        } label: {
+            addIcon
+                .foregroundColor(LBSStyle.blue)
+                .frame(width: 44, height: 44)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.css(0xdbe8fc)))
+                .contentShape(Rectangle())
+        }
+        .disabled(model.photoUploads[key] != nil)
+        .accessibilityLabel("Add photo")
+    }
+
+    /// Apple's own "add photo" symbol is there from iOS 17.
+    @ViewBuilder private var addIcon: some View {
+        if #available(iOS 17.0, *) {
+            Image(systemName: "photo.badge.plus").font(.system(size: 20, weight: .semibold))
+        } else {
+            Image(systemName: "photo").font(.system(size: 19, weight: .semibold))
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: "plus.circle.fill").font(.system(size: 12, weight: .bold))
+                        .background(Circle().fill(Color.css(0xdbe8fc)).padding(-1.5)).offset(x: 5, y: 4)
+                }
+        }
+    }
+
+    @ViewBuilder private func gallery(_ place: LBSPhotoCase) -> some View {
+        let list = model.photos[key] ?? []
+        let waiting = model.photoUploads[key] ?? 0
+        if !list.isEmpty || waiting > 0 {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                ForEach(list) { photo in
+                    Button { viewing = photo } label: {
+                        tile { if let image = model.photoThumbs[photo.id] { Image(uiImage: image).resizable().scaledToFill() } else { ProgressView() } }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Photo, " + LBSDate.full(photo.at) + ", " + model.name(photo.by))
+                }
+                ForEach(0..<waiting, id: \.self) { _ in tile { ProgressView() }.accessibilityLabel("Adding photo") }
+            }
+            .padding(.top, 12)
+        }
+        if model.photoFailed.contains(key) {
+            Button { Task { await model.loadPhotos(place) } } label: {
+                Label("Photos could not load. Tap to try again.", systemImage: "arrow.clockwise")
+                    .font(LBSStyle.font(13, .semibold)).foregroundColor(.css(0xb42318))
+                    .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func tile<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        Color.css(0xe9f1fc).aspectRatio(1, contentMode: .fit)
+            .overlay(content())
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(Rectangle())
     }
 
     private func tab(_ type: String, on: Bool) -> some View {
@@ -3903,9 +4272,70 @@ private struct LBSRecordsCard: View {
             .background(RoundedRectangle(cornerRadius: 9).fill(Color.css(0x07110a)))
             if record.exists { Text(note).font(LBSStyle.font(10.8, .bold)).foregroundColor(LBSStyle.muted) }
         }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.css(0xf3f7ff)))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.css(0xb9d2f3)))
+    }
+}
+
+/// A photo on the whole screen, with who added it.
+private struct LBSPhotoView: View {
+    @ObservedObject var model: LBSModel
+    let photo: LBSPhoto
+    let place: LBSPhotoCase
+    @Environment(\.dismiss) private var dismiss
+    @State private var image: UIImage?
+    @State private var failure = ""
+    @State private var asking = false
+    @State private var deleting = false
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if let image = image { NotesZoom(image: image).ignoresSafeArea() } else if failure.isEmpty { ProgressView().tint(.white) }
+            VStack(spacing: 10) {
+                HStack {
+                    button("trash", "Delete photo") { asking = true }.disabled(deleting)
+                    Spacer()
+                    button("xmark", "Close") { dismiss() }
+                }
+                Spacer()
+                if !failure.isEmpty { note(failure) }
+                note(LBSDate.full(photo.at) + " · " + model.name(photo.by))
+            }
+            .padding(14)
+        }
+        .task {
+            do {
+                let data = try await model.photoData(photo.id)
+                image = UIImage(data: data)
+                if image == nil { failure = "The photo could not load." }
+            } catch { failure = error.localizedDescription }
+        }
+        .confirmationDialog("Delete this photo?", isPresented: $asking, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { remove() }
+        }
+    }
+
+    private func remove() {
+        deleting = true
+        Task {
+            defer { deleting = false }
+            do {
+                try await model.deletePhoto(photo, place)
+                dismiss()
+            } catch { failure = error.localizedDescription }
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(LBSStyle.font(13, .semibold)).foregroundColor(.white).multilineTextAlignment(.center)
+            .padding(.horizontal, 14).padding(.vertical, 8).background(Capsule().fill(Color.black.opacity(0.55)))
+    }
+
+    private func button(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 16, weight: .bold)).foregroundColor(.white)
+                .frame(width: 44, height: 44).background(Circle().fill(Color.black.opacity(0.55)))
+        }
+        .accessibilityLabel(label)
     }
 }
 

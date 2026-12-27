@@ -3579,6 +3579,7 @@ app.get('/cbs-damage-images/:ref', async (req, res) => {
   }
 });
 
+require('./cbsCasePhotos').register(app);
 require('./cbsBagTagEdit').register(app,require('./googleDrive').correctCbsBagTag);
 require('./cbsFlightEdit').register(app,require('./googleDrive').correctCbsFlight);
 
