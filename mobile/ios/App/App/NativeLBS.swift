@@ -4229,8 +4229,7 @@ private struct LBSCaseBar: View {
             }
         }
         .background(Color.css(0xf3f7fd).ignoresSafeArea(edges: .bottom))
-<<<<<<< HEAD
-        .modifier(LBSPhotoAdder(model: model, place: open.photos, showCamera: $showCamera, showLibrary: $showLibrary))
+        .modifier(LBSPhotoAdder(model: model, place: open.chatPhotos, showCamera: $showCamera, showLibrary: $showLibrary))
         .onAppear {
             let shot = ProcessInfo.processInfo.environment["MUFC_SHOT"] ?? ""
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
@@ -4249,9 +4248,6 @@ private struct LBSCaseBar: View {
                 if shot == "keys" { if chat { edit { $0.text = "Passenger will call back" }; writing = true } else { openChat() } }
             }
         }
-=======
-        .modifier(LBSPhotoAdder(model: model, place: open.chatPhotos, showCamera: $showCamera, showLibrary: $showLibrary))
->>>>>>> claude/app-delivery-edit
         .onChange(of: writing) { on in
             guard on else { return }
             show(.none)
