@@ -4258,8 +4258,7 @@ private struct LBSCaseBar: View {
                 leaveKeyboard()
                 show(panel == .tiles ? .none : .tiles)
             } label: {
-                Image(systemName: "plus.circle").font(.system(size: 29, weight: .regular)).foregroundColor(LBSStyle.ink)
-                    .rotationEffect(.degrees(panel == .tiles ? 45 : 0))
+                Image(systemName: panel == .tiles ? "xmark" : "square.grid.2x2.fill").font(.system(size: 25, weight: .semibold)).foregroundColor(LBSStyle.blue)
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
