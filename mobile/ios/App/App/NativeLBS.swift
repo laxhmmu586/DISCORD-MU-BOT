@@ -2521,17 +2521,11 @@ struct NativeLBSView: View {
     /// The case just opened while another one above it closed.
     @State private var scrollTo: String?
     @State private var openedBag = false
-    /// Top edge of the keyboard on the screen; below everything while there is none.
-    @State private var keyboardTop = CGFloat.infinity
     @FocusState private var searchFocused: Bool
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         GeometryReader { proxy in
-            // The page makes room for the keys but not for the row of suggestions above them,
-            // which would cover the bar of a case: this is what is still missing.
-            let covered = model.openCase == nil ? 0 : max(0, proxy.frame(in: .global).maxY - keyboardTop)
-            let room = (proxy.size.height - covered) * 0.6
             ZStack(alignment: .topLeading) {
                 LinearGradient(colors: [Color.css(0xeef4ff), Color.css(0xe3ecfb)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
                 VStack(alignment: .leading, spacing: 0) {
@@ -2567,31 +2561,26 @@ struct NativeLBSView: View {
                     }
                     .padding(.leading, menu == .hidden ? 0 : Self.railWidth + 8)
                     .padding(.top, menu == .hidden ? 12 : 0) // the page scrolls away below the path, not against it
+                    // Above the keyboard the progress bar is longer than the room: it goes on behind the
+                    // bar of the case, and does not push that (or the chat's) under the keys.
+                    .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
                     if let open = open {
-                        LBSCaseBar(model: model, open: open, chat: false, room: room) { showChat(open.key) }
+                        LBSCaseBar(model: model, open: open, chat: false, room: proxy.size.height * 0.6) { showChat(open.key) }
                             .id(open.key)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
-                .padding(.bottom, covered)
+                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
                 .accessibilityHidden(model.chatCase != nil)
                 if menu != .hidden { rail.transition(.move(edge: .leading).combined(with: .opacity)) }
                 if let open = model.chatCase {
-                    LBSChatPage(model: model, open: open, room: room) { showChat(nil) }
-                        .padding(.bottom, covered)
-                        .background(Color.css(0xf3f7fd).ignoresSafeArea()) // behind the keyboard, not the case
+                    LBSChatPage(model: model, open: open, room: proxy.size.height * 0.6) { showChat(nil) }
+                        .frame(width: proxy.size.width, height: proxy.size.height)
                         .transition(.move(edge: .trailing))
                 }
                 if model.writing > 0 { submitting }
             }
             .simultaneousGesture(swipe(proxy.size.width))
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
-            guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect, frame.height > 0 else { return }
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { keyboardTop = frame.minY }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { keyboardTop = .infinity }
         }
         .environment(\.colorScheme, .light)
         .onAppear {
@@ -4437,7 +4426,7 @@ private struct LBSChatPage: View {
                     }
                     .padding(.horizontal, 12).padding(.top, 16)
                 }
-                .scrollDismissesKeyboard(.immediately)
+                .scrollDismissesKeyboard(.interactively)
                 .onAppear {
                     DispatchQueue.main.async { reader.scrollTo("end", anchor: .bottom) }
                 }
