@@ -42,10 +42,12 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - LBS: tap Edit on Delivery Information to change how the passenger gets the bag (delivery or airport pickup) and the address.
   - LBS: Rush Bag opens on the list of cases. Tap New for a new case; the form has its own page, also for Update.
   - LBS: tap LAKE at the top left to go back to Open Case with all cases closed.
+  - New home page: tap a flight number at the top (or swipe) to change the flight, SY is next to it, and FC Dashboard opens Flight Control of that flight. Jet Bridge, Baggage, Broadcast, Notes, Report and Form are the cards below.
   - Flights: today's flights stay on the page when the connection is slow or the server has a short gap.
   - Flight Control: a tile that is not done yet is now red instead of grey. Done stays green, a problem stays yellow.
   - Schedule: new Switch Shift button at the top to trade a shift with a colleague: choose the date and the colleague. The buttons at the left now have names under them.
 - 中文：
+  - 首页换了新样子：点最上面的航班号（或左右滑）切换航班，旁边是 SY，FC Dashboard 打开这班的 Flight Control。下面的卡片是 Jet Bridge、Baggage、Broadcast、Notes、Report 和 Form。
   - Flights：网络慢或服务器短暂没有数据时，今天的航班会一直留在页面上。
   - LBS：可以给案件添加照片。打开案件，点 Records 右上角的照片按钮，拍照或从相册选。点照片可以放大或删除。Records 在案件的最下面。
   - LBS：Case Progress 改成案件右侧的一排彩色圆点。点一下展开全部步骤，Email 标签里是发过的邮件，点 × 收起。
@@ -84,6 +86,10 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - 每个页面点头像弹出的都是同一个菜单（Baggage 和 Report 也一样了）。
 
 ### 下一步
+- **首页（1.0.3，用户给的「A 版 Indigo Sapphire Glass」图和素材包）**：`NativeFlightsView`（App.swift），图片是 `Assets.xcassets/Home*`。
+  - 两班以上时最上面显示航班号，点或左右滑切换；选中的航班也是 SCAN 用的航班。只有一班时不显示切换和圆点。FC Dashboard 打开选中航班的 Flight Control，没有航班时变灰。
+  - Arrival Time / Gate Time 不在用户的图里，有任务时才显示在日期下面。
+  - 底部栏（`MUFCTabBar`）改成同样的深靛蓝玻璃，所有页面都一样；图标还是 app 原来的，不要换成素材包里的线条图标（用户以前说很奇怪）。Form 页用同一张背景和卡片。
 - **LBS 案件的照片和进度条（1.0.3，用户要求）**：
   - 照片（`LBSRecordsCard`、`LBSPhotoCase`，服务器 `cbsCasePhotos.js`）：`/cbs-case-photos` 读、加、删，图片在服务器的 `data/cbs-photos`，清单在 `cbs.db` 的 `cbs_case_photos` 表，不写进案件本身，所以网页和客户端现在看不到。每个案件最多 20 张；app 先压到 680 KB 以下，因为 nginx 对这个地址只收 1 MB。审核账号看不到照片。**先部署服务器，再发 app。**
   - 案件页（用户选定的样子）：一次只打开一个案件。右侧是进度条（`LBSProgressBar`，圆点用线连起来，不要九宫格），点开 `LBSProgressPanel`，里面有 Progress 和 Email 两个标签。底部不显示导航栏（`pageHidesTabs`），换成 `LBSCaseBar`：Comments 大按钮（只有用户给的聊天气泡矢量图 `CaseChat`，不要文字、小字和未读数字）和四宫格图标的 Update 按钮（也没有文字）。只要有案件打开就是这样，左边图标栏出来时也一样；案件都收起时才显示导航栏。
