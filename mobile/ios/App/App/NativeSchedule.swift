@@ -57,9 +57,9 @@ struct NativeScheduleView: View {
             model.sample()
             DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
                 if shot.hasPrefix("switch") { model.showSwitchShift() }
-                if shot == "switch2" || shot == "switch3" {
+                if shot == "switch3" || shot == "switch4" {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                        model.tradePartner = shot == "switch2" ? "e3" : "e7"
+                        model.tradePartner = shot == "switch3" ? "e3" : "e7"
                         model.updateTradeHint()
                         shotScroll(2000)
                     }
@@ -3874,7 +3874,7 @@ private struct SchedShiftCalendar: View {
 /// Trade Shift: your day with the shift on it, who works it, and what the schedule will show.
 private struct SchedTradeForm: View {
     @ObservedObject var model: ScheduleModel
-    @State private var calendarOpen = false
+    @State private var calendarOpen = ProcessInfo.processInfo.environment["MUFC_SHOT"] == "switch2"
 
     private var mine: SchedAssignment? {
         model.data.flatMap { $0.day(model.composeDate)?.assignments[$0.employeeId] }
