@@ -4036,7 +4036,7 @@ async function pruneExpiredCbsRows({ title, sheetId, range, dateIndexes, rowOffs
   const response = await sheets.spreadsheets.values.get({ spreadsheetId:CBS_SHEET_ID, range:`${escapeSheetTitle(title)}!${range}` });
   const values = response.data.values || [];
   const cutoff = new Date(now);
-  cutoff.setUTCFullYear(cutoff.getUTCFullYear() - 2);
+  cutoff.setUTCFullYear(cutoff.getUTCFullYear() - 3);
   const expiredIndexes = [];
   values.forEach((row, index) => {
     const createdAt = dateIndexes.map((dateIndex) => row[dateIndex]).find((value) => Number.isFinite(Date.parse(value))) || '';

@@ -46,7 +46,7 @@ function createCasePhotos({storage=require('./cbsStorage'),directory=process.env
   if(!db().prepare('DELETE FROM cbs_case_photos WHERE id=?').run(String(id)).changes)throw fail(404,'This photo is no longer in the case.');
   fs.rmSync(file(id),{force:true});
  }
- // Cases are deleted after two years; their photos go with them.
+ // Cases are deleted after three years; their photos go with them.
  function sweep(){
   const day=now().toISOString().slice(0,10);if(swept===day)return;swept=day;
   for(const photo of db().prepare('SELECT id,kind,row_no FROM cbs_case_photos').all())if(!exists(photo.kind,photo.row_no))remove(photo.id);
