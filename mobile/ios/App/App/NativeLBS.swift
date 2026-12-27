@@ -2579,6 +2579,7 @@ struct NativeLBSView: View {
                 if let open = model.chatCase {
                     LBSChatPage(model: model, open: open, room: room) { showChat(nil) }
                         .padding(.bottom, covered)
+                        .background(Color.css(0xf3f7fd).ignoresSafeArea()) // behind the keyboard, not the case
                         .transition(.move(edge: .trailing))
                 }
                 if model.writing > 0 { submitting }
