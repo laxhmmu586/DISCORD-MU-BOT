@@ -2748,6 +2748,18 @@ struct NativeLBSView: View {
         withAnimation(.easeOut(duration: 0.25)) { menu = next }
     }
 
+    /// LAKE at the top left: the first page of LBS, with every case closed and the icon rail in sight.
+    private func goHome() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        model.expanded = []
+        model.search = ""
+        model.pages = [:]
+        model.group = .passenger
+        setMenu(.rail)
+        model.show(.open)
+        scrollTo = "top"
+    }
+
     private func showChat(_ key: String?) {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
@@ -2800,6 +2812,7 @@ struct NativeLBSView: View {
         let narrow = beside != nil
         return ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
+                Color.clear.frame(height: 0).id("case-top")
                 if !model.notice.isEmpty { noticeBar }
                 if let tool = model.tool { LBSToolCard(model: model, tool: tool) } else { card(narrow: narrow) }
             }
@@ -2832,7 +2845,7 @@ struct NativeLBSView: View {
 
     private var header: some View {
         HStack(spacing: 4) {
-            NativeTitle(nav: nav) {
+            Button(action: goHome) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("LAKE").font(LBSStyle.font(menu == .browser ? 24 : 18, .black)).tracking(1.5).foregroundColor(.css(0x123662))
                     if menu == .browser {
@@ -2840,7 +2853,11 @@ struct NativeLBSView: View {
                             .lineLimit(1).fixedSize()
                     }
                 }
+                .frame(minWidth: 44, minHeight: 52, alignment: .leading)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("LAKE, back to Open Case")
             if menu != .browser {
                 liveStatus.padding(.leading, 22)
             }
