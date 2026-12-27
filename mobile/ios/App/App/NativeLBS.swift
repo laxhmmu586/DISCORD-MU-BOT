@@ -2633,6 +2633,7 @@ struct NativeLBSView: View {
                 if !model.notice.isEmpty { noticeBar }
                 if let tool = model.tool { LBSToolCard(model: model, tool: tool) } else { card(narrow: narrow) }
             }
+            .padding(.top, ProcessInfo.processInfo.environment["MUFC_SHOT"] == "lbsrecords" ? -325 : 0)
             .padding(.leading, narrow ? 6 : 12)
             .padding(.trailing, narrow ? 10 : 12)
             .padding(.bottom, 110)
