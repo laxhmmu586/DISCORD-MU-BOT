@@ -15,7 +15,7 @@ struct CapacitorApp: App {
         WindowGroup {
             if let shot = ProcessInfo.processInfo.environment["MUFC_SHOT"] {
                 ZStack(alignment: .bottom) {
-                    if shot == "whats" { NativeFlightsView(nav: nav).task { try? await Task.sleep(nanoseconds: 1_000_000_000); WhatsNew.shared.show() } } else { NativeLBSView(nav: nav) }
+                    if shot == "dash" { DashShot() } else if shot == "whats" { NativeFlightsView(nav: nav).task { try? await Task.sleep(nanoseconds: 1_000_000_000); WhatsNew.shared.show() } } else { NativeLBSView(nav: nav) }
                     if !nav.pageHidesTabs { MUFCTabBar(nav: nav).padding(.horizontal, 12).padding(.bottom, 6) }
                 }
                 .preferredColorScheme(.dark)

@@ -1017,3 +1017,17 @@ private extension View {
             .overlay(shape.strokeBorder(Color.css(0xa9d7f5, 0.22), lineWidth: 1))
     }
 }
+
+struct DashShot: View {
+    var body: some View {
+        let list: [(String, String, String, String, String)] = [("CREW_APIS", "CREW APIS", "done", "OK", ""), ("GD_CHECK", "GD CHECK", "pending", "----", ""), ("MEAL_ORDER", "MEAL ORDER", "pending", "----", ""), ("FSC", "FSC", "done", "OK", ""),
+            ("NEXTDAY_INFO", "NEXTDAY INFO", "pending", "SENDING", ""), ("NET", "NET", "done", "OK", ""), ("TKT", "TKT", "issue", "2", "2"), ("INF_TKT", "INF TKT", "done", "0", "0"),
+            ("MISSING_BAG", "MISSING BAG", "issue", "!", ""), ("CC", "CC", "pending", "----", ""), ("CCL", "CCL", "pending", "----", ""), ("WCH", "WCH", "done", "3", "3")]
+        ZStack {
+            Color.css(0x000618).ignoresSafeArea()
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: 4), spacing: 7) {
+                ForEach(list, id: \.0) { DashTileView(tile: DashTile(key: $0.0, label: $0.1, status: $0.2, value: $0.3, count: $0.4), height: 104) }
+            }.padding(12)
+        }
+    }
+}
