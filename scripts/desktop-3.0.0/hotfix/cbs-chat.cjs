@@ -1,6 +1,6 @@
 'use strict';
-// LBS case page: chat-style comments on top with the input box under them (lbs-chat.js, lbs-chat.css),
-// Delivery Information with Edit, then Baggage information and Records. Case Progress stays as it is.
+// LBS case page: Delivery Information with Edit under Passenger information, then chat-style comments with the
+// input box under them (lbs-chat.js, lbs-chat.css), Baggage information and Records. Case Progress stays as it is.
 const DELIVERY = `    function deliveryCardHtml(row) {
       const item = passengerDeliveryItem(row);
       if (!item) return '';
@@ -55,9 +55,11 @@ module.exports = [
   [/    function filterCaseActivity\([\s\S]*?\n    \}\r?\n/, ''],
   [/    openCasesCard\?\.addEventListener\('click', \(event\) => \{\r?\n      const tab = event\.target\.closest\('\[data-activity-filter\]'\);[\s\S]*?\n    \}\);\r?\n/, ''],
   [/    openCasesCard\?\.addEventListener\('submit', async \(event\) => \{\r?\n      const form = event\.target\.closest\('\.case-activity-composer'\);[\s\S]*?\n    \}\);\r?\n/, ''],
-  // Passenger case: chat, Delivery Information, Baggage information, Records.
+  // Passenger case, right column: chat, Baggage information, Records.
   ["${trackingControlHtml(row, 'current')}${caseActivityHtml(passengerActivityItems(row), { kind:'passenger', id:row.source === 'wrongBaggage' ? '' : (row.rowNumber || ''), canComment:Boolean(row.rowNumber) && row.source !== 'wrongBaggage' && !isClosedCase(row), pinned:passengerDeliveryItem(row) })}",
-    "${LbsChat.html(passengerActivityItems(row), { kind:row.source === 'wrongBaggage' ? 'wrong' : 'passenger', id:row.source === 'wrongBaggage' ? '' : (row.rowNumber || ''), photoRow:row.rowNumber || '', canComment:Boolean(row.rowNumber) && row.source !== 'wrongBaggage' && !isClosedCase(row), form:row.rowNumber ? trackingControlHtml(row, 'current') : '' })}${deliveryCardHtml(row)}"],
+    "${LbsChat.html(passengerActivityItems(row), { kind:row.source === 'wrongBaggage' ? 'wrong' : 'passenger', id:row.source === 'wrongBaggage' ? '' : (row.rowNumber || ''), photoRow:row.rowNumber || '', canComment:Boolean(row.rowNumber) && row.source !== 'wrongBaggage' && !isClosedCase(row), form:row.rowNumber ? trackingControlHtml(row, 'current') : '' })}"],
+  // Delivery Information stands right under Passenger information, above the chat.
+  ['${passengerInfoTop(detailHtml)}<div class="case-detail-layout">', '${passengerInfoTop(detailHtml)}${deliveryCardHtml(row)}<div class="case-detail-layout">'],
   ['<h3>Records</h3>${passengerRecords}</section>', "<h3>Records</h3>${passengerRecords}${LbsChat.recordPhotos(row.source === 'wrongBaggage' ? 'wrong' : 'passenger', row.rowNumber)}</section>"],
   // On-hand and Bag Room case: the same chat, with its resolutions behind +.
   ["        const activityHtml = caseActivityHtml(onHandActivityItems(row, allUpdateEvents, active), { kind:'onhand', id:active?.rowNumber || '', canComment:Boolean(active) });\n", ''],

@@ -76,7 +76,8 @@
 .chat-viewer button { min-height:0; padding:8px 16px; border-radius:10px; background:#e8eef7; color:#123a73; font-size:13px; }
 .chat-viewer button[data-viewer-delete] { background:#fff; border:1px solid #fda29b; color:#b42318; }
 .chat-viewer img { display:block; max-width:calc(94vw - 28px); max-height:calc(94vh - 84px); min-width:200px; min-height:120px; object-fit:contain; }
-.case-delivery { padding:16px 18px; border:1px solid #c6ecd6; border-radius:16px; background:#f3fbf6; }
+.case-passenger-top:has(+ .case-delivery) { margin-bottom:0; }
+.case-delivery { margin:0 0 18px; padding:16px 18px; border:1px solid #c6ecd6; border-radius:16px; background:#f3fbf6; }
 .case-delivery .case-section-heading { display:flex; align-items:center; gap:12px; }
 .case-delivery h3 { flex:1; margin:0; color:#1e1b4b; font-size:16px; }
 .case-delivery .activity-avatar { background:#dcfae6; color:#067647; }
