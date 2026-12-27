@@ -148,9 +148,31 @@ test('recurring second-account total needs no week, is supervisor-only and count
  const config=(await f.request('sup','/requests/settings')).data;const zero=await f.request('sup','/requests/settings',{revision:config.revision,employeeId:'one',secondaryWeeklyHours:0});assert.equal(zero.status,200);assert.equal(zero.data.people.one.secondaryWeeklyHours,0);
 });
 
-test('Trade Shift rejects unscheduled and nonworking days for either participant',async t=>{
+test('Trade Shift needs a working shift of your own and a colleague who is not on leave',async t=>{
+ const f=await fixture(t),leave=[{code:'CS',color:'#000000'},{code:'VAC',color:'#ffffff'},{code:'N',color:'#000000'},{code:'CO',color:'#dddddd'},{code:'X',color:'#ff0000',approvedOff:true}];
+ for(const assignment of [null,X,...leave]){f.seed(DATE,{...(assignment?{one:assignment}:{}),two:F});const result=await f.submit('one');assert.equal(result.status,400);assert.match(result.data.error,/scheduled working shift/);for(const query of ['','&cover=1'])assert.equal((await f.request('one','/requests/trade-options?date='+DATE+query)).data.employees.find(p=>p.id==='two').eligible,false);}
+ for(const assignment of leave){f.seed(DATE,{one:C,two:assignment});const result=await f.submit('one');assert.equal(result.status,400);assert.match(result.data.error,/not available/);assert.equal((await f.request('one','/requests/trade-options?date='+DATE+'&cover=1')).data.employees.find(p=>p.id==='two').eligible,false);}
+});
+test('a colleague who is off takes the shift after confirming, and the requester leaves that day',async t=>{
  const f=await fixture(t);
- for(const assignment of [null,X,{code:'CS',color:'#000000'},{code:'VAC',color:'#ffffff'},{code:'N',color:'#000000'},{code:'CO',color:'#dddddd'}]){for(const requester of [true,false]){f.seed(DATE,requester?{...(assignment?{one:assignment}:{}),two:F}:{one:C,...(assignment?{two:assignment}:{})});const result=await f.submit('one');assert.equal(result.status,400);assert.match(result.data.error,/scheduled working shift/);const options=(await f.request('one','/requests/trade-options?date='+DATE)).data;assert.equal(options.employees.find(p=>p.id==='two').eligible,false);}}
+ for(const [i,assignment] of [null,X].entries()){
+  const date=add(DATE,i);f.seed(date,{one:C,three:F,...(assignment?{two:assignment}:{})});const before=f.read(date).assignments;
+  const option=async query=>(await f.request('one','/requests/trade-options?date='+date+query)).data.employees.find(p=>p.id==='two');
+  assert.equal((await option('')).eligible,false,'clients that do not ask for cover never see an employee without a shift');
+  const cover=await option('&cover=1');assert.equal(cover.eligible,true);assert.equal(cover.off,true);
+  const r=await f.submit('one','trade',{date});assert.equal(r.status,200);assert.equal(r.data.status,'awaiting_partner');assert.deepEqual(f.read(date).assignments,before);
+  assert.equal((await f.request('two','/requests/'+r.data.id,{action:'confirm'})).data.status,'approved');assert.deepEqual(f.read(date).assignments,{three:F,two:C});
+ }
+});
+test('taking a shift still needs the skill, and a sixth working day needs a Supervisor',async t=>{
+ const f=await fixture(t);f.seed(DATE,{one:C});await f.configure('two',[]);assert.match((await f.submit('one')).data.error,/not qualified/);await f.configure('two');
+ for(let i=1;i<6;i++)f.seed(add(DATE,i),{two:C});const r=(await f.submit('one')).data;
+ assert.equal((await f.request('two','/requests/'+r.id,{action:'confirm'})).data.status,'awaiting_supervisor');assert.deepEqual(f.read(DATE).assignments,{one:C});
+ assert.equal((await f.request('sup','/requests/'+r.id,{action:'approve'})).data.status,'approved');assert.deepEqual(f.read(DATE).assignments,{two:C});
+});
+test('a shift is not handed over when the colleague was scheduled after the request',async t=>{
+ const f=await fixture(t);f.seed(DATE,{one:C});const r=(await f.submit('one')).data;f.seed(DATE,{one:C,two:F});
+ assert.equal((await f.request('two','/requests/'+r.id,{action:'confirm'})).status,409);assert.deepEqual(f.read(DATE).assignments,{one:C,two:F});
 });
 
 test('picker and request catalogs use the dominant saved duty color without rewriting custom cells',async t=>{
