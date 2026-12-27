@@ -22,3 +22,9 @@ body:has(.timeline) .flight-telex-position{border-inline-start:0!important}
 body:has(.timeline) .hero>#warning-action{right:max(44px,16vw)!important;top:clamp(210px,28.8vh,400px)!important}
 /* All cards stand in one row, where the bottom row always was, at their usual size (owner's choice): when
    they do not fit the window the row scrolls and can be dragged. The space above the rail stays free. */
+/* Not done yet = red frame and red ring, once flight data is shown (body[data-sy-ready], set in index.html).
+   Before that, and while NEXTDAY INFO is being sent, a waiting card keeps its grey look. */
+body[data-sy-ready] .timeline.a1-timeline.a1-timeline .node.node:is([data-status="pending"],[data-status="locked"]):not([data-web-only],[data-time="SENDING"])::before{background-image:url("/assets/a1/frame-red.svg")!important;filter:none!important}
+body[data-sy-ready] .timeline.a1-timeline.a1-timeline .node.node:is([data-status="pending"],[data-status="locked"]):not([data-web-only],[data-time="SENDING"]) .node-value{width:26px!important;height:26px!important;min-width:0!important;padding:0!important;border:3px dotted #ff4d6d!important;border-radius:50%!important;background:#ff4d6d26!important;box-shadow:0 0 12px #ff365d88!important}
+body[data-sy-ready] .timeline.a1-timeline.a1-timeline .node.node[data-status="locked"]:not([data-web-only]){opacity:1!important}
+body[data-sy-ready] .timeline.a1-timeline.a1-timeline .node.node[data-status="locked"]:not([data-web-only]) .node-value::after{content:none!important;display:none!important}
