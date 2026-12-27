@@ -2260,8 +2260,15 @@ private final class LBSModel: ObservableObject {
     func addComment(kind: String, id: String) {
         let key = "\(kind):\(id)"
         var composer = composers[key] ?? LBSComposer()
-        let text = lbsTrim(composer.text)
+        let typed = composer.text, text = lbsTrim(typed)
         guard !text.isEmpty, !composer.busy else { return }
+        // The keyboard stays up: what is typed while this one is sent stays in the field.
+        func sent() {
+            let now = composers[key]?.text ?? ""
+            composers[key] = LBSComposer()
+            if now.hasPrefix(typed) { composers[key]?.text = String(now.dropFirst(typed.count)) }
+            chatJump += 1
+        }
         composer.busy = true
         composers[key] = composer
         Task {
@@ -2272,13 +2279,13 @@ private final class LBSModel: ObservableObject {
                 return
             }
             if kind == "passenger" {
-                if await updateCase(id, ["type": "comment", "comment": text, "updatedBy": updatedBy]) { composers[key] = LBSComposer(); chatJump += 1 }
+                if await updateCase(id, ["type": "comment", "comment": text, "updatedBy": updatedBy]) { sent() }
                 return
             }
             do {
                 _ = try await post("/cbs-unresolved-baggage/\(lbsEncode(id))/update", ["action": "comment", "comment": text, "updatedBy": updatedBy],
                                    fallback: "Comment save failed")
-                composers[key] = LBSComposer()
+                sent()
                 await loadUnresolved()
                 chatJump += 1
             } catch {
@@ -4253,14 +4260,15 @@ private struct LBSCaseBar: View {
     private var inputRow: some View {
         HStack(alignment: .bottom, spacing: 8) {
             if open.target != nil {
-                TextField("Write a comment...", text: Binding(get: { composer.text }, set: { text in edit { $0.text = String(text.prefix(480)) } }), axis: .vertical)
+                TextField("Write a comment...", text: Binding(get: { composer.text }, set: typed), axis: .vertical)
+                    .submitLabel(.send)
                     .lineLimit(1...5).font(LBSStyle.font(16)).foregroundColor(LBSStyle.ink)
                     .focused($writing)
                     .padding(.horizontal, 12).padding(.vertical, 11)
                     .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white))
                     .contentShape(Rectangle())
                     .onTapGesture { writing = true }
-                if !lbsTrim(composer.text).isEmpty { sendButton }
+                if composer.busy { ProgressView().tint(LBSStyle.blue).frame(width: 30, height: 44).accessibilityLabel("Sending") }
             } else if let first = open.stages.first(where: { $0.value == "reopen" }) ?? open.stages.first {
                 Button { openForm(first.value) } label: {
                     Text(first.label + " " + open.tag).font(LBSStyle.font(16, .semibold)).foregroundColor(LBSStyle.blue).lineLimit(1)
@@ -4284,22 +4292,31 @@ private struct LBSCaseBar: View {
         .padding(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 8))
     }
 
-    private var sendButton: some View {
-        Button {
-            guard let place = open.target else { return }
-            leaveKeyboard()
-            model.addComment(kind: place.kind, id: place.id)
-        } label: {
-            Group {
-                if composer.busy { ProgressView().tint(.white) } else { Image(systemName: "paperplane.fill").font(.system(size: 19, weight: .semibold)) }
-            }
-            .foregroundColor(.white)
-            .frame(width: 48, height: 44)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(LBSStyle.blue))
+    /// The keyboard's blue key sends, like in WeChat. In a field of several lines iOS types a new line for
+    /// that key and calls no onSubmit, so the new line is what tells that it was pressed.
+    private func typed(_ text: String) {
+        let old = composer.text
+        guard let sent = Self.withoutReturn(old, text) else {
+            edit { $0.text = String(text.prefix(480)) }
+            return
         }
-        .buttonStyle(.plain)
-        .disabled(composer.busy)
-        .accessibilityLabel("Send comment")
+        edit { $0.text = String(text.prefix(480)) } // the field shows the new line; the next step takes it out again
+        DispatchQueue.main.async {
+            edit { $0.text = String(sent.prefix(480)) }
+            if let place = open.target { model.addComment(kind: place.kind, id: place.id) }
+        }
+    }
+
+    /// The text without the new line that the key added, or nil when something else changed. The key can
+    /// correct the last word at the same time; pasted lines are no key.
+    private static func withoutReturn(_ old: String, _ new: String) -> String? {
+        let a = Array(old), b = Array(new)
+        var start = 0, end = 0
+        while start < min(a.count, b.count), a[start] == b[start] { start += 1 }
+        while end < min(a.count, b.count) - start, a[a.count - 1 - end] == b[b.count - 1 - end] { end += 1 }
+        let added = b[start..<(b.count - end)]
+        guard added.last == "\n", !added.dropLast().contains(where: { $0.isWhitespace }) else { return nil }
+        return String(b[..<(b.count - end - 1)] + b[(b.count - end)...])
     }
 
     private func edit(_ change: (inout LBSComposer) -> Void) {
