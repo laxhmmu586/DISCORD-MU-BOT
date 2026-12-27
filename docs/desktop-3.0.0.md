@@ -63,9 +63,9 @@ Every hotfix is applied to the bundled 3.0.0 web files, so `scripts/desktop-3.0.
 | 24 | `3.0.0-23-lbs-comments-icon` | 2026-12-27 | 2027-03-30 | 2026-12-27, 07:22 UTC | LBS case: the Comments tab shows two speech bubbles instead of the word, in the tab colours; the word stays as tooltip and for screen readers (`lbs-chat.js`, `lbs-chat.css`). Includes sequence 23. |
 | 25 | `3.0.0-24-lbs-chat-height` | 2026-12-27 | 2027-03-30 | 2026-12-27, 07:22 UTC | LBS case: the chat's messages take 61 % of the window height instead of 46 %, and 38 % while the panel behind + is open (`lbs-chat.css`). Includes sequence 24. |
 | 26 | `3.0.0-25-lbs-chat-vector` | 2026-12-27 | 2027-03-30 | 2026-12-27, 07:28 UTC | LBS case: the Comments tab icon is the supplied vector HAS-Aviation-Chat (two bubbles, a wing cut out of the front one) in the same tab colours (`lbs-chat.js`, `lbs-chat.css`). Includes sequence 25. |
-| 27 | `3.0.0-26-lbs-record-photos` | not yet | | | LBS case: a picture sent in the chat shows only in the chat; Records has its own Add photo button and shows only pictures added there (`lbs-chat.js`, `lbs-chat.css`). Needs the server with `place` in `cbsCasePhotos.js`. Includes sequence 26. |
+| 27 | `3.0.0-26-lbs-record-photos` | 2026-12-27 | 2027-03-30 | 2026-12-27, 07:44 UTC | LBS case: a picture sent in the chat shows only in the chat; Records has its own Add photo button and shows only pictures added there (`lbs-chat.js`, `lbs-chat.css`). Needs the server with `place` in `cbsCasePhotos.js`. Includes sequence 26. |
 
-Sequence 1 was only signed locally as a test and never uploaded; sequence 27 is built but not signed or uploaded. New files are in `scripts/desktop-3.0.0/hotfix/`. Clients refuse a hotfix that contains a file named `desktop-*`, `flight-session.js` or `assets/firebase/*`, so `desktop-a1.css` cannot be changed by one: style changes go in a new file that the page loads.
+Sequence 1 was only signed locally as a test and never uploaded; the next one is 28. New files are in `scripts/desktop-3.0.0/hotfix/`. Clients refuse a hotfix that contains a file named `desktop-*`, `flight-session.js` or `assets/firebase/*`, so `desktop-a1.css` cannot be changed by one: style changes go in a new file that the page loads.
 
 Next hotfix: extract the installed 3.0.0 `resources/app.asar`, add the edit to `hotfix.cjs` and give it a new `ID`, then
 
