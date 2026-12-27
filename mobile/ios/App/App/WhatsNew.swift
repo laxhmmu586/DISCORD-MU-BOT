@@ -71,14 +71,14 @@ final class WhatsNew {
     private static let releases: [String: [(picture: Item.Picture, en: Words, zh: Words)]] = [
         "1.0.3": [
             (.screen("WhatsNewCasePhotos"),
-             ("LBS: photos in a case", "Open a case and tap the photo button at the top right of Records. Take a photo, or choose some from your library. Tap a photo to enlarge or delete it."),
-             ("LBS 案件可以加照片", "打开案件，点 Records 右上角的照片按钮，拍照或从相册选。点照片可以放大或删除。")),
+             ("LBS: photos in a case", "Open a case and tap the photo button of Records, at the bottom of the case. Take a photo, or choose some from your library. Tap a photo to enlarge or delete it."),
+             ("LBS 案件可以加照片", "打开案件，在最下面的 Records 右上角点照片按钮，拍照或从相册选。点照片可以放大或删除。")),
             (.screen("WhatsNewCaseProgress"),
              ("LBS: progress at the right", "The coloured dots at the right of an open case are its steps. Tap them to see the whole Case Progress, with the emails that were sent under Email."),
              ("LBS 进度条在右侧", "打开案件后，右侧的彩色圆点就是进度。点一下展开完整的 Case Progress，Email 标签里是发过的邮件。")),
             (.screen("WhatsNewCaseChat"),
-             ("LBS: comments as a chat", "Tap Comments at the bottom of a case. Your own comments are at the right. Hold a comment to copy or delete it."),
-             ("LBS comment 变成聊天", "点案件底部的 Comments，自己的在右边。长按一条可以复制或删除。")),
+             ("LBS: comments as a chat", "Tap Comments at the bottom of a case. Your own comments are at the right. Tap + to send pictures, which also appear in Records. Hold a comment to copy or delete it."),
+             ("LBS comment 变成聊天", "点案件底部的 Comments，自己的在右边。点 + 发图片，图片也会出现在 Records。长按一条可以复制或删除。")),
             (.screen("WhatsNewCaseUpdate"),
              ("LBS: one Update button", "Tap Update at the bottom of a case, or + in the chat, and choose what to update: WorldTracer, Rush, Shipping, Email and the others."),
              ("LBS 一个 Update 按钮", "点案件底部的 Update，或聊天页的 +，选择要更新的内容：WorldTracer、Rush、Shipping、Email 等。")),
