@@ -13,6 +13,14 @@ struct CapacitorApp: App {
 
     var body: some Scene {
         WindowGroup {
+            if let shot = ProcessInfo.processInfo.environment["MUFC_SHOT"] {
+                ZStack(alignment: .bottom) {
+                    if shot == "forms" { NativeFormsView(nav: nav) } else if shot == "schedule" { NativeScheduleView(nav: nav) } else { NativeFlightsView(nav: nav) }
+                    MUFCTabBar(nav: nav).padding(.horizontal, 12).padding(.bottom, 6)
+                }
+                .onAppear { nav.previewPath(shot == "schedule" ? "/schedule.html" : "/flights.html") }
+                .preferredColorScheme(shot == "schedule" ? .light : .dark)
+            } else {
             ZStack {
                 ZStack(alignment: .bottom) {
                     CapacitorView()
@@ -64,6 +72,7 @@ struct CapacitorApp: App {
                     AppUpdate.shared.check()
                     NativePushCenter.shared.sync()
                 }
+            }
             }
         }
     }
@@ -282,6 +291,7 @@ final class WebNavigator: ObservableObject {
         AppTab.all.filter { showsSchedule || $0.title != "Schedule" }
     }
 
+    func previewPath(_ p: String) { nativePath = p }
     private weak var webView: WKWebView?
     private var observation: NSKeyValueObservation?
 
@@ -789,6 +799,13 @@ final class NativeFlightsModel: ObservableObject {
     }
 
     func refresh(force: Bool) async {
+        if let shot = ProcessInfo.processInfo.environment["MUFC_SHOT"] {
+            let all = ["MU586", "MU578"].map { Flight(raw: ["flightNo": $0, "flightDate": NativeSession.today]) }
+            flights = shot == "none" ? [] : shot == "one" ? [all[0]] : all
+            tasks = shot == "tasks" ? [QuickTask(id: "arrival", label: "Arrival"), QuickTask(id: "gate", label: "Gate")] : []
+            loaded = true
+            return
+        }
         if running { return }
         running = true
         if force { refreshing = true }
