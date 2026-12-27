@@ -77,11 +77,13 @@ window.LbsChat = (() => {
       : `<span class="chat-bubble">${escapeHtml(updaterDisplayText(item.text) || '-')}</span>`;
     return `<div class="chat-message${mine ? ' is-mine' : ''}"><span class="activity-avatar chat-face" aria-hidden="true" data-avatar-who="${escapeHtml(who)}">${escapeHtml(updaterDisplayName(who).trim().charAt(0).toUpperCase() || '•')}</span><span class="activity-who">${escapeHtml(name)}</span><div class="chat-body">${body}${state}${remove}</div></div>`;
   }
+  // A picture belongs to the chat or to Records, never to both. One without a place was sent in the chat.
+  const photosAt = (key, place) => (photos.get(key) || []).filter((photo) => (photo.place || 'chat') === place);
   function messagesHtml(chat) {
-    const saved = [...chat.comments, ...(photos.get(chat.key) || []).map((photo) => ({ kind:'photo', id:photo.id, who:photo.by, at:photo.at }))]
+    const saved = [...chat.comments, ...photosAt(chat.key, 'chat').map((photo) => ({ kind:'photo', id:photo.id, who:photo.by, at:photo.at }))]
       .map((item, index) => ({ item, index, time:Number.isFinite(millis(item.at)) ? millis(item.at) : -1 }))
       .sort((a, b) => a.time - b.time || a.index - b.index).map(({ item }) => item);
-    const list = saved.concat(drafts.get(chat.key) || []);
+    const list = saved.concat((drafts.get(chat.key) || []).filter((item) => item.place !== 'record'));
     if (!list.length) return `<p class="chat-empty">${label('No comments yet.', '暂无备注。')}</p>`;
     return list.map((item, index) => {
       // The time stands above a message that comes more than five minutes after the one before.
@@ -89,7 +91,14 @@ window.LbsChat = (() => {
       return (time ? `<p class="chat-time">${escapeHtml(time)}</p>` : '') + messageHtml(item);
     }).join('');
   }
-  const recordPhotosHtml = (key) => (photos.get(key) || []).map((photo) => `<button type="button" data-chat-photo="${escapeHtml(photo.id)}" aria-label="${label('Photo', '照片')}"><img alt="" data-photo="${escapeHtml(photo.id)}"></button>`).join('');
+  function recordPhotosHtml(key) {
+    if (!/:\d+$/.test(key)) return '';
+    const saved = photosAt(key, 'record').map((photo) => `<button type="button" data-chat-photo="${escapeHtml(photo.id)}" aria-label="${label('Photo', '照片')}"><img alt="" data-photo="${escapeHtml(photo.id)}"></button>`);
+    const waiting = (drafts.get(key) || []).filter((item) => item.place === 'record').map((item) => `<div class="record-draft"><img alt="" src="${item.url}">${item.failed
+      ? `<button type="button" data-chat-retry="${item.draft}" title="${escapeHtml(item.error || '')}">${label('Try again', '重试')}</button><button type="button" data-chat-discard="${item.draft}">${label('Remove', '去掉')}</button>`
+      : '<span class="chat-sending" role="status" aria-label="Uploading"></span>'}</div>`);
+    return `${saved.join('')}${waiting.join('')}<button type="button" class="record-add" data-record-add>${svg(ICONS.photo)}<span>${label('Add photo', '添加照片')}</span></button>`;
+  }
   function paint(key, toEnd = false) {
     const chat = chats.get(key);
     if (!chat) return;
@@ -151,7 +160,7 @@ window.LbsChat = (() => {
     dialog.addEventListener('click', async (event) => {
       if (event.target === dialog || event.target.closest('[data-viewer-close]')) return dialog.close();
       const button = event.target.closest('[data-viewer-delete]');
-      if (!button || !confirm(label('Delete this photo? It is removed from Comments and from Records.', '确认删除这张照片？Comments 和 Records 里都会删掉。'))) return;
+      if (!button || !confirm(label('Delete this photo?', '确认删除这张照片？'))) return;
       button.disabled = true;
       try {
         await post(`cbs-case-photos/${encodeURIComponent(id)}/delete`, {});
@@ -193,9 +202,9 @@ window.LbsChat = (() => {
           if (!updatedBy) throw Error(label('Your signed-in account could not be identified. Refresh the page and try again.', '无法识别登录账号，请刷新页面再试。'));
           if (draft.kind === 'photo') {
             draft.blob ||= await jpeg(draft.file);
-            const { photo } = await post('cbs-case-photos', { kind, rowNumber:photoRow, photo:await base64(draft.blob), updatedBy });
+            const { photo } = await post('cbs-case-photos', { kind, rowNumber:photoRow, photo:await base64(draft.blob), place:draft.place, updatedBy });
             files.set(photo.id, Promise.resolve(draft.url));
-            photos.set(key, [...(photos.get(key) || []), photo]);
+            photos.set(key, [...(photos.get(key) || []), { ...photo, place:photo.place || draft.place }]);
           } else {
             const passenger = kind === 'passenger';
             const { record } = await post(`${passenger ? 'cbs-cases' : 'cbs-unresolved-baggage'}/${encodeURIComponent(id)}/update`, passenger ? { type:'comment', comment:draft.text, updatedBy } : { action:'comment', comment:draft.text, updatedBy });
@@ -272,18 +281,36 @@ window.LbsChat = (() => {
     area.value = ''; texts.delete(box.dataset.chat); grow(area); area.focus();
     add(box.dataset.chat, [{ kind:'comment', text }]);
   }
-  function addFiles(key, list) {
+  function addFiles(key, list, place = 'chat') {
     const pictures = [...list].filter((file) => file.type.startsWith('image/'));
-    if (pictures.length) add(key, pictures.map((file) => ({ kind:'photo', file, url:URL.createObjectURL(file) })));
+    if (pictures.length) add(key, pictures.map((file) => ({ kind:'photo', place, file, url:URL.createObjectURL(file) })));
+  }
+
+  function pickRecordPhotos(key) {
+    // The input is not part of the page: a refresh of the card while the file window is open would drop it.
+    const input = Object.assign(document.createElement('input'), { type:'file', accept:'image/*', multiple:true });
+    input.addEventListener('change', () => addFiles(key, input.files, 'record'));
+    input.click();
+  }
+  function redo(key, number, discard) {
+    const draft = (drafts.get(key) || []).find((item) => String(item.draft) === number);
+    if (!draft) return;
+    if (discard) drop(key, draft); else draft.failed = false;
+    paint(key);
+    if (!discard) void deliver(key);
   }
 
   document.addEventListener('click', (event) => {
     const photo = event.target.closest?.('[data-chat-photo]');
     if (photo) return openPhoto(photo.dataset.chatPhoto);
-    const box = event.target.closest?.('[data-chat]');
+    const hit = (name) => event.target.closest?.(`[${name}]`);
+    const grid = hit('data-record-photos'), box = hit('data-chat');
+    if (grid && hit('data-record-add')) return pickRecordPhotos(grid.dataset.recordPhotos);
+    if (!box && !grid) return;
+    const key = box ? box.dataset.chat : grid.dataset.recordPhotos, again = hit('data-chat-retry'), away = hit('data-chat-discard');
+    if (again || away) return redo(key, again?.dataset.chatRetry || away.dataset.chatDiscard, Boolean(away));
     if (!box) return;
-    const hit = (name) => event.target.closest(`[${name}]`);
-    const key = box.dataset.chat, tab = hit('data-chat-tab'), stage = hit('data-chat-stage'), retry = hit('data-chat-retry'), discard = hit('data-chat-discard');
+    const tab = hit('data-chat-tab'), stage = hit('data-chat-stage');
     if (tab) {
       window._caseActivityFilter = box.dataset.activityFilterValue = tab.dataset.chatTab;
       box.querySelectorAll('[data-chat-tab]').forEach((item) => { item.classList.toggle('is-active', item === tab); item.setAttribute('aria-selected', String(item === tab)); });
@@ -298,12 +325,6 @@ window.LbsChat = (() => {
       box.querySelector('.chat-form-head strong').textContent = stage.dataset.title;
       show(box, 'form');
       box.querySelector('.chat-form form')?.querySelector('input:not([type="hidden"],[type="radio"],[type="file"]):not(:disabled),textarea,[data-cbs-inline-fields] select,.unresolved-update-fields select')?.focus({ preventScroll:true });
-    } else if (retry || discard) {
-      const draft = (drafts.get(key) || []).find((item) => String(item.draft) === (retry?.dataset.chatRetry || discard?.dataset.chatDiscard));
-      if (!draft) return;
-      if (discard) drop(key, draft); else draft.failed = false;
-      paint(key);
-      if (retry) void deliver(key);
     }
   });
   document.addEventListener('change', (event) => {
