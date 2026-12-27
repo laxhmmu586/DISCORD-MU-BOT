@@ -1740,6 +1740,8 @@
     }
     function trackingKeyFromText(value) {
       const text = String(value || '').toLowerCase();
+      // An edit of delivery, passenger or baggage information is no second "Create".
+      if (/^(?:delivery|passenger|baggage)$/.test(text)) return text;
       if (/close/.test(text)) return 'closed';
       if (/reopen/.test(text)) return 'reopen';
       if (/ship/.test(text)) return 'shipping';
@@ -2234,7 +2236,7 @@
       }
       if (caseType !== 'AHL') return chronological;
       const take = (predicate) => chronological.filter(predicate);
-      const create = take((event) => event.key === 'create');
+      const create = take((event) => ['create', 'delivery', 'passenger', 'baggage'].includes(event.key));
       const worldTracer = take((event) => event.key === 'worldtracer');
       const passengerAuthorization = take((event) => event.key === 'email' && ['Sent authorization form to passenger', 'Require Open Bag Authorization at PVG'].includes(event.title));
       const pvgAuthorization = take((event) => event.key === 'email' && event.title === 'Sent Open Bag Authorization to PVG');

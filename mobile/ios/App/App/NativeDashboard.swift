@@ -395,8 +395,13 @@ private enum DashStyle {
         }
     }
 
-    static func tile(_ status: String) -> Color {
-        status == "done" ? .css(0x4be3a5) : status == "issue" ? issue : .css(0x7d9ab2)
+    /// Not done yet is red, like the desktop client; grey is left for NEXTDAY INFO while it is being sent.
+    static func tile(_ tile: DashTile) -> Color {
+        switch tile.status {
+        case "done": return .css(0x4be3a5)
+        case "issue": return issue
+        default: return tile.value == "SENDING" ? .css(0x7d9ab2) : .css(0xff4d6d)
+        }
     }
 
     /// An SF Symbol this iOS version has, else a plain square.
@@ -591,7 +596,7 @@ struct NativeDashboardView: View {
             ForEach(tiles) { tile in
                 Button { tap(tile) } label: { DashTileView(tile: tile, height: height) }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("\(tile.label): \(tile.value == "----" ? "Pending" : tile.value)")
+                    .accessibilityLabel("\(tile.label): \(tile.value == "----" ? "Not done" : tile.value)")
             }
         }
     }
@@ -657,8 +662,13 @@ private struct DashTileView: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        let color = DashStyle.tile(tile.status)
+        let color = DashStyle.tile(tile)
         let issue = tile.status == "issue"
+        let sending = tile.value == "SENDING"
+        let open = !issue && !sending && tile.status != "done"
+        let glass: [Color] = issue ? [.css(0x4b4220, 0.88), .css(0x171507, 0.92)]
+            : open ? [.css(0x4a1f2e, 0.88), .css(0x19070e, 0.92)] : [.css(0x1d3f50, 0.82), .css(0x03121f, 0.9)]
+        let rim: Color = issue ? .css(0xffe98a, 0.75) : open ? .css(0xffa3b3, 0.75) : .css(0x9fdcea, 0.7)
         VStack(spacing: 0) {
             Image(systemName: DashStyle.symbol(tile.key))
                 .font(.system(size: fit(17, 21), weight: .regular))
@@ -680,19 +690,18 @@ private struct DashTileView: View {
         .frame(height: height)
         .background(
             ZStack {
-                shape.fill(LinearGradient(colors: issue ? [.css(0x4b4220, 0.88), .css(0x171507, 0.92)] : [.css(0x1d3f50, 0.82), .css(0x03121f, 0.9)],
-                                          startPoint: .top, endPoint: .bottom))
+                shape.fill(LinearGradient(colors: glass, startPoint: .top, endPoint: .bottom))
                 shape.fill(LinearGradient(colors: [Color.white.opacity(0.16), .clear], startPoint: .topLeading, endPoint: .center))
-                shape.fill(EllipticalGradient(colors: [color.opacity(tile.status == "pending" ? 0.12 : 0.42), .clear],
+                shape.fill(EllipticalGradient(colors: [color.opacity(sending ? 0.12 : 0.42), .clear],
                                               center: UnitPoint(x: 0.5, y: 1.05), startRadiusFraction: 0, endRadiusFraction: 0.5))
             }
         )
-        .overlay(shape.strokeBorder(LinearGradient(colors: [issue ? .css(0xffe98a, 0.75) : .css(0x9fdcea, 0.7), color.opacity(0.55)],
+        .overlay(shape.strokeBorder(LinearGradient(colors: [rim, color.opacity(0.55)],
                                                    startPoint: .top, endPoint: .bottom), lineWidth: 1))
         .overlay(alignment: .bottom) {
             Capsule().fill(color).frame(height: 2).padding(.horizontal, 15).padding(.bottom, fit(3.5, 5))
                 .shadow(color: color, radius: 4)
-                .opacity(tile.status == "pending" ? 0.35 : 1)
+                .opacity(sending ? 0.35 : 1)
         }
         .contentShape(shape)
     }

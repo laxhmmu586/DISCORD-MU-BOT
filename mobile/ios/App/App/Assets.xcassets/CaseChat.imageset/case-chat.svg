@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="61.4" height="43.8" viewBox="0 0 614 438" fill="none">
+  <g transform="translate(0 -32)">
+  <!-- Rear bubble: deliberately separated from the foreground bubble. -->
+  <path fill="#FFFFFF" fill-rule="evenodd" d="
+    M454 165 H532
+    C565 165 591 191 591 224
+    V349 C591 373 578 391 559 402
+    L605 462 L489 415 H268
+    C236 415 211 388 211 355 V311 H354
+    C409 311 454 278 454 219 Z
+    M337 394
+    C395 380 454 371 488 350
+    C511 336 532 310 548 309
+    H570 C553 331 545 354 527 368
+    C507 383 422 388 337 394 Z"/>
+  <!-- Foreground bubble with aircraft-wing-shaped transparent cutout. -->
+  <path fill="#FFFFFF" fill-rule="evenodd" d="
+    M141 41 H389
+    C418 41 440 64 440 94
+    V218 C440 260 410 295 365 295
+    H122 L8 336 L68 267 V117
+    C68 75 99 41 141 41 Z
+    M111 272
+    C174 252 231 243 266 233
+    C312 220 345 181 372 155
+    C379 149 388 150 404 150
+    L362 225 C350 239 334 243 308 247
+    C251 254 190 263 111 272 Z"/>
+  </g>
+</svg>

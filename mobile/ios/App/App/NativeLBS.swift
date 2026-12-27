@@ -338,9 +338,13 @@ private let lbsStages: [(key: String, text: String)] = [
 
 private func lbsStageText(_ key: String) -> String? { lbsStages.first { $0.key == key }?.text }
 
+/// Events of an edited card. They are no step of their own and no second "Create".
+private let lbsEditKeys = ["delivery", "passenger", "baggage"]
+
 /// trackingKeyFromText.
 private func lbsTrackingKey(_ value: String) -> String {
     let text = value.lowercased()
+    if lbsEditKeys.contains(text) { return text }
     let checks: [(String, String)] = [
         ("^final[\\s_-]*destination", "final_destination"), ("close", "closed"), ("reopen", "reopen"), ("ship", "shipping"), ("lost", "lost"), ("location", "location"),
         ("on[\\s_-]*hand[\\s_-]*match", "on_hand_match"), ("upcoming[\\s_-]*rush", "upcoming_rush"), ("rush", "rush"),
@@ -721,7 +725,7 @@ private func lbsOrderedEvents(_ row: LBSRow, _ source: [LBSEvent]) -> [LBSEvent]
         }
         return out
     }
-    let create = take { $0.key == "create" }
+    let create = take { $0.key == "create" || lbsEditKeys.contains($0.key) }
     let worldTracer = take { $0.key == "worldtracer" }
     let passengerAuthorization = take { $0.key == "email" && ["Sent authorization form to passenger", "Require Open Bag Authorization at PVG"].contains($0.title) }
     let pvgAuthorization = take { $0.key == "email" && $0.title == "Sent Open Bag Authorization to PVG" }
@@ -1358,6 +1362,38 @@ private struct LBSPassengerEdit: Identifiable {
     var busy = false
 }
 
+/// Delivery Information of a passenger case: the choices of the PIR form.
+private struct LBSDeliveryEdit: Identifiable {
+    static let methods = [("permanent", "Delivery to a permanent address"), ("temporary", "Delivery to a temporary address"), ("pickup", "Airport Self-Pickup")]
+
+    let id = UUID()
+    let rowNumber: String
+    var method: String
+    var permanentAddress: String
+    var temporaryAddress: String
+    var validUntil: String
+    var error = ""
+    var busy = false
+
+    /// What is missing, or nil when it can be saved.
+    var problem: String? {
+        switch method {
+        case "permanent": return lbsTrim(permanentAddress).isEmpty ? "Please enter the permanent address." : nil
+        case "temporary": return lbsTrim(temporaryAddress).isEmpty ? "Please enter the temporary address." : nil
+        case "pickup": return nil
+        default: return "Please select a collection / delivery method."
+        }
+    }
+
+    /// Only what belongs to the chosen method is sent.
+    var body: [String: Any] {
+        ["type": "delivery", "deliveryPreference": method,
+         "permanentAddress": method == "permanent" ? lbsTrim(permanentAddress) : "",
+         "temporaryAddress": method == "temporary" ? lbsTrim(temporaryAddress) : "",
+         "temporaryAddressValidUntil": method == "temporary" ? validUntil : ""]
+    }
+}
+
 private struct LBSConfirm: Identifiable {
     let id = UUID()
     let message: String
@@ -1431,6 +1467,7 @@ private final class LBSModel: ObservableObject {
     @Published var writing = 0
     @Published var preview: LBSPreview?
     @Published var passengerEdit: LBSPassengerEdit?
+    @Published var deliveryEdit: LBSDeliveryEdit?
     @Published var refreshing = false
 
     // Rush Bag, Missing Bag Report, Add Baggage, Baggage Chart (nil: the case lists)
@@ -1997,7 +2034,7 @@ private final class LBSModel: ObservableObject {
         do {
             let rows = place.rows.map { lbsEncode($0) }.joined(separator: ",")
             let response = try await NativeAPI.request("/cbs-case-photos?kind=\(place.kind)&rows=\(rows)").check("Photos could not load.")
-            let list = lbsDicts(response.object["photos"]).map { LBSPhoto(id: lbsText($0["id"]), at: lbsText($0["at"]), by: lbsText($0["by"])) }
+            let list = lbsDicts(response.object["photos"]).filter { (lbsText($0["place"]) == "record") != place.chat }.map { LBSPhoto(id: lbsText($0["id"]), at: lbsText($0["at"]), by: lbsText($0["by"])) }
             photos[place.key] = list
             photoFailed.remove(place.key)
             for photo in list where photoThumbs[photo.id] == nil {
@@ -2064,7 +2101,8 @@ private final class LBSModel: ObservableObject {
                 guard !updatedBy.isEmpty else {
                     throw NativeAPI.Failure.message("Your signed-in account could not be identified. Refresh the page and try again.")
                 }
-                let body: [String: Any] = ["kind": place.kind, "rowNumber": place.row, "photo": jpeg.base64EncodedString(), "updatedBy": updatedBy]
+                let body: [String: Any] = ["kind": place.kind, "rowNumber": place.row, "place": place.chat ? "chat" : "record",
+                                           "photo": jpeg.base64EncodedString(), "updatedBy": updatedBy]
                 let response = try await NativeAPI.request("/cbs-case-photos", method: "POST", json: body).check("The photo could not be saved.")
                 guard let saved = response.object["photo"] as? LBSRow else { throw NativeAPI.Failure.message("The photo could not be saved.") }
                 let photo = LBSPhoto(id: lbsText(saved["id"]), at: lbsText(saved["at"]), by: lbsText(saved["by"]))
@@ -2081,7 +2119,7 @@ private final class LBSModel: ObservableObject {
     }
 
     func askDeletePhoto(_ photo: LBSPhoto, _ place: LBSPhotoCase) {
-        confirm = LBSConfirm(message: "Delete this photo? It is removed from Comments and from Records.") { [weak self] in
+        confirm = LBSConfirm(message: "Delete this photo?") { [weak self] in
             guard let self = self else { return }
             Task { do { try await self.deletePhoto(photo, place) } catch { self.fail(error) } }
         }
@@ -2356,6 +2394,35 @@ private final class LBSModel: ObservableObject {
             } catch {
                 passengerEdit?.busy = false
                 passengerEdit?.error = error.localizedDescription
+            }
+        }
+    }
+
+    func editDelivery(_ row: LBSRow) {
+        let record = lbsMerged(row)
+        deliveryEdit = LBSDeliveryEdit(rowNumber: lbsText(row["rowNumber"]), method: lbsText(record["deliveryPreference"]),
+                                       permanentAddress: lbsText(record["permanentAddress"]), temporaryAddress: lbsText(record["temporaryAddress"]),
+                                       validUntil: lbsText(record["temporaryAddressValidUntil"]))
+    }
+
+    func saveDeliveryEdit() {
+        guard var edit = deliveryEdit, !edit.busy else { return }
+        edit.error = edit.problem ?? ""
+        edit.busy = edit.error.isEmpty
+        deliveryEdit = edit
+        guard edit.busy else { return }
+        Task {
+            var body = edit.body
+            body["updatedBy"] = await lbsCurrentUpdater()
+            do {
+                _ = try await post("/cbs-cases/\(lbsEncode(edit.rowNumber))/update", body, fallback: "Save failed")
+                deliveryEdit = nil
+                await loadCases()
+            } catch NativeAPI.Failure.signedOut {
+                onSignedOut?()
+            } catch {
+                deliveryEdit?.busy = false
+                deliveryEdit?.error = error.localizedDescription
             }
         }
     }
@@ -2644,6 +2711,7 @@ struct NativeLBSView: View {
         })
         .sheet(item: $model.preview) { _ in LBSPreviewSheet(model: model) }
         .background(EmptyView().sheet(item: $model.passengerEdit) { _ in LBSPassengerSheet(model: model) })
+        .background(EmptyView().sheet(item: $model.deliveryEdit) { _ in LBSDeliverySheet(model: model) })
         .background(EmptyView().sheet(item: $model.bagEdit) { _ in LBSBaggageSheet(model: model) })
         .background(EmptyView().sheet(item: $model.rushSheet) { item in LBSRushSheet(model: model, row: item.row) })
     }
@@ -2678,6 +2746,18 @@ struct NativeLBSView: View {
         hidForCase = false
         model.progressOpen = false
         withAnimation(.easeOut(duration: 0.25)) { menu = next }
+    }
+
+    /// LAKE at the top left: the first page of LBS, with every case closed and the icon rail in sight.
+    private func goHome() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        model.expanded = []
+        model.search = ""
+        model.pages = [:]
+        model.group = .passenger
+        setMenu(.rail)
+        model.show(.open)
+        scrollTo = "top"
     }
 
     private func showChat(_ key: String?) {
@@ -2732,6 +2812,7 @@ struct NativeLBSView: View {
         let narrow = beside != nil
         return ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
+                Color.clear.frame(height: 0).id("case-top")
                 if !model.notice.isEmpty { noticeBar }
                 if let tool = model.tool { LBSToolCard(model: model, tool: tool) } else { card(narrow: narrow) }
             }
@@ -2764,7 +2845,7 @@ struct NativeLBSView: View {
 
     private var header: some View {
         HStack(spacing: 4) {
-            NativeTitle(nav: nav) {
+            Button(action: goHome) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("LAKE").font(LBSStyle.font(menu == .browser ? 24 : 18, .black)).tracking(1.5).foregroundColor(.css(0x123662))
                     if menu == .browser {
@@ -2772,7 +2853,11 @@ struct NativeLBSView: View {
                             .lineLimit(1).fixedSize()
                     }
                 }
+                .frame(minWidth: 44, minHeight: 52, alignment: .leading)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("LAKE, back to Open Case")
             if menu != .browser {
                 liveStatus.padding(.leading, 22)
             }
@@ -3299,7 +3384,7 @@ private struct LBSPassengerCard: View {
         let original = lbsIsOriginalForm(row)
         let file = original ? lbsPassengerFile(row) : LBSPassengerFile()
         let rows = original ? [] : lbsDetailRows(row)
-        if let delivery = lbsPassengerDelivery(row) { LBSActivityEntry(model: model, item: delivery) }
+        if let delivery = lbsPassengerDelivery(row) { LBSActivityEntry(model: model, item: delivery, edit: id.isEmpty ? nil : { model.editDelivery(row) }) }
         if original {
             LBSPanel(padding: 20, radius: 16, border: .css(0xdce8f8)) {
                 sectionTitle("Passenger information") { model.editPassenger(row) }
@@ -4007,6 +4092,8 @@ private enum LBSOpenCase {
         }
     }
 
+    var chatPhotos: LBSPhotoCase? { photos?.ofChat }
+
     private var wrongBaggage: Bool {
         if case .passenger(let row) = self { return lbsText(row["source"]) == "wrongBaggage" }
         return false
@@ -4043,7 +4130,7 @@ private enum LBSOpenCase {
     /// nextTrackingKey: the step that usually comes next, marked among the tiles.
     var next: String? {
         guard case .passenger(let row) = self, target != nil else { return nil }
-        switch lbsEvents(row).last?.key ?? "create" {
+        switch lbsEvents(row).last(where: { !lbsEditKeys.contains($0.key) })?.key ?? "create" {
         case "worldtracer": return "rush"
         case "rush", "location": return "shipping"
         case "shipping": return "closed"
@@ -4102,7 +4189,7 @@ private struct LBSCaseBar: View {
             }
         }
         .background(Color.css(0xf3f7fd).ignoresSafeArea(edges: .bottom))
-        .modifier(LBSPhotoAdder(model: model, place: open.photos, showCamera: $showCamera, showLibrary: $showLibrary))
+        .modifier(LBSPhotoAdder(model: model, place: open.chatPhotos, showCamera: $showCamera, showLibrary: $showLibrary))
         .onChange(of: writing) { on in
             guard on else { return }
             show(.none)
@@ -4137,27 +4224,17 @@ private struct LBSCaseBar: View {
     private var caseRow: some View {
         HStack(spacing: 10) {
             Button(action: openChat) {
-                HStack(spacing: 14) {
-                    Image(systemName: "bubble.left.fill").font(.system(size: 25, weight: .medium))
-                    Text("Comments").font(LBSStyle.font(20, .heavy))
-                    Spacer(minLength: 0)
-                }
-                .foregroundColor(.white)
-                .padding(.horizontal, 16)
+                Image("CaseChat").resizable().scaledToFit().foregroundColor(.white).frame(width: 60, height: 42)
                 .frame(maxWidth: .infinity, minHeight: 62)
                 .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(LinearGradient(colors: [Color.css(0x2f74dc), Color.css(0x1a56a6)], startPoint: .topLeading, endPoint: .bottomTrailing)))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel("Comments")
             if !open.stages.isEmpty {
                 Button { show(panel == .tiles ? .none : .tiles) } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: panel == .tiles ? "xmark" : "square.and.pencil").font(.system(size: 19, weight: .semibold)).frame(height: 22)
-                        Text(panel == .tiles ? "Close" : "Update").font(LBSStyle.font(13, .bold))
-                    }
+                    Image(systemName: panel == .tiles ? "xmark" : "square.grid.2x2.fill").font(.system(size: 28, weight: .semibold))
                     .foregroundColor(LBSStyle.blue)
                     .frame(width: 84, height: 62)
                     .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white))
@@ -4198,8 +4275,7 @@ private struct LBSCaseBar: View {
                 leaveKeyboard()
                 show(panel == .tiles ? .none : .tiles)
             } label: {
-                Image(systemName: "plus.circle").font(.system(size: 29, weight: .regular)).foregroundColor(LBSStyle.ink)
-                    .rotationEffect(.degrees(panel == .tiles ? 45 : 0))
+                Image(systemName: panel == .tiles ? "xmark" : "square.grid.2x2.fill").font(.system(size: 25, weight: .semibold)).foregroundColor(LBSStyle.blue)
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -4236,21 +4312,16 @@ private struct LBSCaseBar: View {
     // MARK: Tiles
 
     private var tiles: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if !chat && !open.stages.isEmpty {
-                Text("Update").font(LBSStyle.font(13, .bold)).foregroundColor(LBSStyle.muted)
-            }
-            grid((chat ? photoTiles : []) + open.stages.map { stage in
-                Tile(id: stage.value, title: Self.short[stage.value] ?? stage.label, icon: Self.icons[stage.value] ?? "square.and.pencil",
-                     next: stage.value == open.next) { openForm(stage.value) }
-            })
-        }
+        grid((chat ? photoTiles : []) + open.stages.map { stage in
+            Tile(id: stage.value, title: Self.short[stage.value] ?? stage.label, icon: Self.icons[stage.value] ?? "square.and.pencil",
+                 next: stage.value == open.next) { openForm(stage.value) }
+        })
         .padding(EdgeInsets(top: 14, leading: 12, bottom: 12, trailing: 12))
     }
 
     private var photoTiles: [Tile] {
         var list: [Tile] = []
-        if open.photos != nil {
+        if open.chatPhotos != nil {
             list.append(Tile(id: "album", title: "Album", icon: "photo.fill") { show(.none); showLibrary = true })
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
                 list.append(Tile(id: "camera", title: "Camera", icon: "camera.fill") { show(.none); showCamera = true })
@@ -4394,14 +4465,15 @@ private struct LBSChatPage: View {
     @State private var viewing: LBSPhoto?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Comments, and the photos of the case where they were added.
+    /// Comments, and the photos sent in the chat. Those of Records are not here.
     private var items: [LBSActivity] {
-        let photos = (model.photos[open.key] ?? []).map { LBSActivity(kind: "photo", who: $0.by, at: $0.at, photo: $0) }
+        let place = open.chatPhotos?.key ?? ""
+        let photos = (model.photos[place] ?? []).map { LBSActivity(kind: "photo", who: $0.by, at: $0.at, photo: $0) }
         let saved = photos.isEmpty ? open.comments : (open.comments + photos).enumerated().sorted { a, b in
             let ta = LBSDate.millis(a.element.at), tb = LBSDate.millis(b.element.at)
             return ta == tb ? a.offset < b.offset : ta < tb
         }.map { $0.element }
-        return saved + (model.photoDrafts[open.key] ?? []).map { LBSActivity(kind: "photo", who: model.me, at: $0.at, sending: $0) }
+        return saved + (model.photoDrafts[place] ?? []).map { LBSActivity(kind: "photo", who: model.me, at: $0.at, sending: $0) }
     }
 
     var body: some View {
@@ -4441,9 +4513,9 @@ private struct LBSChatPage: View {
             LBSCaseBar(model: model, open: open, chat: true, room: room)
         }
         .background(Color.css(0xe9edf4).ignoresSafeArea())
-        .task { if let place = open.photos { await model.loadPhotos(place) } }
+        .task { if let place = open.chatPhotos { await model.loadPhotos(place) } }
         .fullScreenCover(item: $viewing) { photo in
-            if let place = open.photos { LBSPhotoView(model: model, photo: photo, place: place) }
+            if let place = open.chatPhotos { LBSPhotoView(model: model, photo: photo, place: place) }
         }
     }
 
@@ -4508,7 +4580,7 @@ private struct LBSChatPage: View {
             .buttonStyle(.plain)
             .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 8))
             .contextMenu {
-                if let place = open.photos {
+                if let place = open.chatPhotos {
                     Button(role: .destructive) { model.askDeletePhoto(photo, place) } label: { Label("Delete", systemImage: "trash") }
                 }
             }
@@ -4516,7 +4588,7 @@ private struct LBSChatPage: View {
     }
 
     @ViewBuilder private func picture(_ draft: LBSPhotoDraft) -> some View {
-        if draft.failed, let place = open.photos {
+        if draft.failed, let place = open.chatPhotos {
             LBSPhotoRetry(model: model, draft: draft, place: place) {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.circle.fill").font(.system(size: 22)).foregroundColor(.css(0xe5382c))
@@ -4611,6 +4683,7 @@ private struct LBSActivityEntry: View {
     @ObservedObject var model: LBSModel
     let item: LBSActivity
     var source: (kind: String, id: String)?
+    var edit: (() -> Void)?
 
     private struct Look {
         let fill: Color
@@ -4652,6 +4725,17 @@ private struct LBSActivityEntry: View {
                     Spacer(minLength: 4)
                     if let source = source, item.kind == "email", !item.title.isEmpty {
                         small("Preview", .css(0x5b21b6), .css(0xc4b5fd)) { model.openPreview(kind: source.kind, row: source.id, title: item.title, text: item.text) }
+                    }
+                    if let edit = edit {
+                        // The same button as the other cards of the case.
+                        Button(action: edit) {
+                            Text("Edit").font(LBSStyle.arial(12)).foregroundColor(.css(0x1369c8))
+                                .padding(.horizontal, 13).frame(height: 30)
+                                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white))
+                                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.css(0xbfd7f6)))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Edit \(heading(item))")
                     }
                 }
                 if let lines = item.lines {
@@ -4732,6 +4816,10 @@ private struct LBSPhotoCase: Equatable {
     let kind: String
     let row: String
     let rows: [String]
+    /// The photos of the chat and those of Records are kept apart, each with its own `key`.
+    var chat = false
+
+    var ofChat: LBSPhotoCase { LBSPhotoCase(key: key + "#chat", kind: kind, row: row, rows: rows, chat: true) }
 }
 
 private enum LBSPhotoFile {
@@ -5108,6 +5196,13 @@ private struct LBSBagCards: View {
 
 // MARK: - Sheets
 
+/// A light form page. The app is dark, and so is the page of a sheet unless the sheet itself says otherwise.
+private struct LBSLightSheet: ViewModifier {
+    func body(content: Content) -> some View {
+        content.environment(\.colorScheme, .light).preferredColorScheme(.light)
+    }
+}
+
 private struct LBSPassengerSheet: View {
     @ObservedObject var model: LBSModel
 
@@ -5130,7 +5225,7 @@ private struct LBSPassengerSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { model.passengerEdit = nil } } }
         }
-        .environment(\.colorScheme, .light)
+        .modifier(LBSLightSheet())
     }
 
     private func field(_ title: String, _ path: WritableKeyPath<LBSPassengerEdit, String>, keyboard: UIKeyboardType = .default) -> some View {
@@ -5139,6 +5234,86 @@ private struct LBSPassengerSheet: View {
             TextField("", text: Binding(get: { model.passengerEdit?[keyPath: path] ?? "" }, set: { model.passengerEdit?[keyPath: path] = $0 }))
                 .font(LBSStyle.font(16)).keyboardType(keyboard).autocorrectionDisabled()
                 .textInputAutocapitalization(keyboard == .emailAddress ? .never : .characters)
+                .modifier(LBSInputBox())
+        }
+    }
+}
+
+private struct LBSDeliverySheet: View {
+    @ObservedObject var model: LBSModel
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if let edit = model.deliveryEdit {
+                    VStack(alignment: .leading, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            title("Collection / delivery method")
+                            ForEach(LBSDeliveryEdit.methods, id: \.0) { method in choice(method.0, method.1, chosen: edit.method == method.0) }
+                        }
+                        if edit.method == "permanent" { address("Permanent address", \.permanentAddress) }
+                        if edit.method == "temporary" {
+                            address("Temporary address", \.temporaryAddress)
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    title("Valid until (optional)")
+                                    Spacer()
+                                    if !edit.validUntil.isEmpty {
+                                        Button("Clear") { model.deliveryEdit?.validUntil = "" }.font(LBSStyle.font(13, .bold))
+                                    }
+                                }
+                                LBSDateField(text: binding(\.validUntil))
+                            }
+                        }
+                        if !edit.error.isEmpty {
+                            Text(edit.error).font(LBSStyle.font(14, .semibold)).foregroundColor(.css(0xb42318))
+                        }
+                        LBSPurpleButton(title: "Save", fill: true, busy: edit.busy) { model.saveDeliveryEdit() }
+                    }
+                    .padding(20)
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle("Edit delivery information")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { model.deliveryEdit = nil } } }
+        }
+        .modifier(LBSLightSheet())
+    }
+
+    private func title(_ text: String) -> some View {
+        Text(text).font(LBSStyle.font(13, .bold)).foregroundColor(.css(0x475467))
+    }
+
+    private func binding(_ path: WritableKeyPath<LBSDeliveryEdit, String>) -> Binding<String> {
+        Binding(get: { model.deliveryEdit?[keyPath: path] ?? "" }, set: { model.deliveryEdit?[keyPath: path] = $0 })
+    }
+
+    private func choice(_ value: String, _ text: String, chosen: Bool) -> some View {
+        Button {
+            model.deliveryEdit?.method = value
+            model.deliveryEdit?.error = ""
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: chosen ? "largecircle.fill.circle" : "circle").font(.system(size: 20)).foregroundColor(chosen ? LBSStyle.blue : .css(0x98a2b3))
+                Text(text).font(LBSStyle.font(15, .semibold)).foregroundColor(LBSStyle.purpleInk)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 48)
+            .background(RoundedRectangle(cornerRadius: 11).fill(chosen ? Color.css(0xeef5ff) : Color.white))
+            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(chosen ? LBSStyle.blue : Color.css(0xd9d3fb)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+
+    private func address(_ text: String, _ path: WritableKeyPath<LBSDeliveryEdit, String>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            title(text)
+            TextField("Street, city, state, ZIP", text: Binding(get: { model.deliveryEdit?[keyPath: path] ?? "" },
+                                                                set: { model.deliveryEdit?[keyPath: path] = String($0.prefix(500)) }), axis: .vertical)
+                .lineLimit(3...6).font(LBSStyle.font(16)).autocorrectionDisabled().textInputAutocapitalization(.words)
                 .modifier(LBSInputBox())
         }
     }
@@ -5164,7 +5339,7 @@ private struct LBSPreviewSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { model.preview = nil } } }
         }
-        .environment(\.colorScheme, .light)
+        .modifier(LBSLightSheet())
     }
 }
 
@@ -5843,7 +6018,7 @@ private struct LBSRushSheet: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { model.rushSheet = nil }.disabled(model.toolBusy) } }
         }
         .interactiveDismissDisabled(model.toolBusy)
-        .environment(\.colorScheme, .light)
+        .modifier(LBSLightSheet())
     }
 }
 
@@ -6546,7 +6721,7 @@ private struct LBSBaggageSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { model.bagEdit = nil } } }
         }
-        .environment(\.colorScheme, .light)
+        .modifier(LBSLightSheet())
     }
 
     private func text(_ index: Int, _ path: WritableKeyPath<LBSBagEdit.Bag, String>, limit: Int) -> Binding<String> {
