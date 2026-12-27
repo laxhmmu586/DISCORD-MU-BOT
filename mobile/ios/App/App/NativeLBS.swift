@@ -338,9 +338,13 @@ private let lbsStages: [(key: String, text: String)] = [
 
 private func lbsStageText(_ key: String) -> String? { lbsStages.first { $0.key == key }?.text }
 
+/// Events of an edited card. They are no step of their own and no second "Create".
+private let lbsEditKeys = ["delivery", "passenger", "baggage"]
+
 /// trackingKeyFromText.
 private func lbsTrackingKey(_ value: String) -> String {
     let text = value.lowercased()
+    if lbsEditKeys.contains(text) { return text }
     let checks: [(String, String)] = [
         ("^final[\\s_-]*destination", "final_destination"), ("close", "closed"), ("reopen", "reopen"), ("ship", "shipping"), ("lost", "lost"), ("location", "location"),
         ("on[\\s_-]*hand[\\s_-]*match", "on_hand_match"), ("upcoming[\\s_-]*rush", "upcoming_rush"), ("rush", "rush"),
@@ -721,7 +725,7 @@ private func lbsOrderedEvents(_ row: LBSRow, _ source: [LBSEvent]) -> [LBSEvent]
         }
         return out
     }
-    let create = take { $0.key == "create" }
+    let create = take { $0.key == "create" || lbsEditKeys.contains($0.key) }
     let worldTracer = take { $0.key == "worldtracer" }
     let passengerAuthorization = take { $0.key == "email" && ["Sent authorization form to passenger", "Require Open Bag Authorization at PVG"].contains($0.title) }
     let pvgAuthorization = take { $0.key == "email" && $0.title == "Sent Open Bag Authorization to PVG" }
@@ -4106,7 +4110,7 @@ private enum LBSOpenCase {
     /// nextTrackingKey: the step that usually comes next, marked among the tiles.
     var next: String? {
         guard case .passenger(let row) = self, target != nil else { return nil }
-        switch lbsEvents(row).last?.key ?? "create" {
+        switch lbsEvents(row).last(where: { !lbsEditKeys.contains($0.key) })?.key ?? "create" {
         case "worldtracer": return "rush"
         case "rush", "location": return "shipping"
         case "shipping": return "closed"
