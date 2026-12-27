@@ -879,6 +879,8 @@ private struct LBSActivity {
     var delete: LBSCommentDelete?
     /// In the chat: a photo of the case, where it was added.
     var photo: LBSPhoto?
+    /// In the chat: a photo that is still on its way to the server.
+    var sending: LBSPhotoDraft?
 }
 
 private let lbsShippingEmailTitles = [
@@ -1402,7 +1404,8 @@ private final class LBSModel: ObservableObject {
     @Published var progressOpen = false
     @Published var photos: [String: [LBSPhoto]] = [:]
     @Published var photoFailed = Set<String>()
-    @Published var photoUploads: [String: Int] = [:]
+    @Published var photoDrafts: [String: [LBSPhotoDraft]] = [:]
+    private var photoSending = Set<String>()
     @Published var photoThumbs: [String: UIImage] = [:]
     /// Goes up with every refresh, so that open cases read their photos again.
     @Published var photoRound = 0
@@ -2017,35 +2020,70 @@ private final class LBSModel: ObservableObject {
         return data
     }
 
-    /// One at a time; those already saved stay when a later one fails.
+    /// The photos show at once and go to the server one at a time. One that fails stays, to be sent again or removed.
     func addPhotos(_ place: LBSPhotoCase, count: Int, _ load: @escaping (Int) async -> UIImage?) {
-        guard count > 0, photoUploads[place.key] == nil else { return }
-        photoUploads[place.key] = count
+        guard count > 0 else { return }
+        let drafts = (0..<count).map { _ in LBSPhotoDraft() }
+        photoDrafts[place.key, default: []] += drafts
         Task {
-            defer { photoUploads[place.key] = nil }
-            let updatedBy = await lbsCurrentUpdater()
-            guard !updatedBy.isEmpty else {
-                alert = LBSAlert(message: "Your signed-in account could not be identified. Refresh the page and try again.")
-                return
-            }
-            for index in 0..<count {
-                do {
-                    guard let image = await load(index), let jpeg = await LBSPhotoFile.jpeg(image) else {
-                        throw NativeAPI.Failure.message("This photo could not be read.")
-                    }
-                    let body: [String: Any] = ["kind": place.kind, "rowNumber": place.row, "photo": jpeg.base64EncodedString(), "updatedBy": updatedBy]
-                    let response = try await NativeAPI.request("/cbs-case-photos", method: "POST", json: body).check("The photo could not be saved.")
-                    guard let saved = response.object["photo"] as? LBSRow else { throw NativeAPI.Failure.message("The photo could not be saved.") }
-                    let photo = LBSPhoto(id: lbsText(saved["id"]), at: lbsText(saved["at"]), by: lbsText(saved["by"]))
-                    photoFiles.setObject(jpeg as NSData, forKey: photo.id as NSString)
-                    photoThumbs[photo.id] = await LBSPhotoFile.thumbnail(jpeg)
-                    if !(photos[place.key] ?? []).contains(where: { $0.id == photo.id }) { photos[place.key, default: []].append(photo) }
-                    photoUploads[place.key] = count - index - 1
-                } catch {
-                    fail(error)
-                    return
+            var unread = 0
+            for (index, draft) in drafts.enumerated() {
+                if let image = await load(index), let jpeg = await LBSPhotoFile.jpeg(image) {
+                    let thumb = await LBSPhotoFile.thumbnail(jpeg)
+                    editDraft(place, draft.id) { $0.jpeg = jpeg; $0.thumb = thumb }
+                    chatJump += 1
+                } else {
+                    removeDraft(place, draft.id)
+                    unread += 1
                 }
             }
+            if unread > 0 { alert = LBSAlert(message: unread == 1 ? "A photo could not be read." : "\(unread) photos could not be read.") }
+            await sendPhotos(place)
+        }
+    }
+
+    func retryPhoto(_ place: LBSPhotoCase, _ id: UUID) {
+        editDraft(place, id) { $0.failed = false }
+        Task { await sendPhotos(place) }
+    }
+
+    func removeDraft(_ place: LBSPhotoCase, _ id: UUID) { photoDrafts[place.key]?.removeAll { $0.id == id } }
+
+    private func editDraft(_ place: LBSPhotoCase, _ id: UUID, _ change: (inout LBSPhotoDraft) -> Void) {
+        guard let index = photoDrafts[place.key]?.firstIndex(where: { $0.id == id }) else { return }
+        change(&photoDrafts[place.key]![index])
+    }
+
+    private func sendPhotos(_ place: LBSPhotoCase) async {
+        guard photoSending.insert(place.key).inserted else { return }
+        defer { photoSending.remove(place.key) }
+        var failure: Error?
+        while let draft = photoDrafts[place.key]?.first(where: { !$0.failed && $0.jpeg != nil }), let jpeg = draft.jpeg {
+            do {
+                let updatedBy = await lbsCurrentUpdater()
+                guard !updatedBy.isEmpty else {
+                    throw NativeAPI.Failure.message("Your signed-in account could not be identified. Refresh the page and try again.")
+                }
+                let body: [String: Any] = ["kind": place.kind, "rowNumber": place.row, "photo": jpeg.base64EncodedString(), "updatedBy": updatedBy]
+                let response = try await NativeAPI.request("/cbs-case-photos", method: "POST", json: body).check("The photo could not be saved.")
+                guard let saved = response.object["photo"] as? LBSRow else { throw NativeAPI.Failure.message("The photo could not be saved.") }
+                let photo = LBSPhoto(id: lbsText(saved["id"]), at: lbsText(saved["at"]), by: lbsText(saved["by"]))
+                photoFiles.setObject(jpeg as NSData, forKey: photo.id as NSString)
+                photoThumbs[photo.id] = draft.thumb
+                if !(photos[place.key] ?? []).contains(where: { $0.id == photo.id }) { photos[place.key, default: []].append(photo) }
+                removeDraft(place, draft.id)
+            } catch {
+                editDraft(place, draft.id) { $0.failed = true }
+                failure = error
+            }
+        }
+        if let failure = failure { fail(failure) }
+    }
+
+    func askDeletePhoto(_ photo: LBSPhoto, _ place: LBSPhotoCase) {
+        confirm = LBSConfirm(message: "Delete this photo? It is removed from Comments and from Records.") { [weak self] in
+            guard let self = self else { return }
+            Task { do { try await self.deletePhoto(photo, place) } catch { self.fail(error) } }
         }
     }
 
@@ -4211,10 +4249,10 @@ private struct LBSCaseBar: View {
 
     private var photoTiles: [Tile] {
         var list: [Tile] = []
-        if open.photos != nil && model.photoUploads[key] == nil {
-            list.append(Tile(id: "album", title: "Album", icon: "photo.fill") { showLibrary = true })
+        if open.photos != nil {
+            list.append(Tile(id: "album", title: "Album", icon: "photo.fill") { show(.none); showLibrary = true })
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                list.append(Tile(id: "camera", title: "Camera", icon: "camera.fill") { showCamera = true })
+                list.append(Tile(id: "camera", title: "Camera", icon: "camera.fill") { show(.none); showCamera = true })
             }
         }
         return list
@@ -4358,11 +4396,11 @@ private struct LBSChatPage: View {
     /// Comments, and the photos of the case where they were added.
     private var items: [LBSActivity] {
         let photos = (model.photos[open.key] ?? []).map { LBSActivity(kind: "photo", who: $0.by, at: $0.at, photo: $0) }
-        if photos.isEmpty { return open.comments }
-        return (open.comments + photos).enumerated().sorted { a, b in
+        let saved = photos.isEmpty ? open.comments : (open.comments + photos).enumerated().sorted { a, b in
             let ta = LBSDate.millis(a.element.at), tb = LBSDate.millis(b.element.at)
             return ta == tb ? a.offset < b.offset : ta < tb
         }.map { $0.element }
+        return saved + (model.photoDrafts[open.key] ?? []).map { LBSActivity(kind: "photo", who: model.me, at: $0.at, sending: $0) }
     }
 
     var body: some View {
@@ -4380,10 +4418,6 @@ private struct LBSChatPage: View {
                                 Text(time).font(LBSStyle.font(12, .medium)).foregroundColor(.css(0x65728a)).padding(.top, index > 0 ? 4 : 0)
                             }
                             message(item)
-                        }
-                        if model.photoUploads[open.key] != nil {
-                            HStack { Spacer(); ProgressView().frame(width: 80, height: 80).background(RoundedRectangle(cornerRadius: 8).fill(Color.white)) }
-                                .padding(.trailing, 50).accessibilityLabel("Adding photo")
                         }
                         Color.clear.frame(height: 1).id("end")
                     }
@@ -4406,6 +4440,7 @@ private struct LBSChatPage: View {
             LBSCaseBar(model: model, open: open, chat: true, room: room)
         }
         .background(Color.css(0xe9edf4).ignoresSafeArea())
+        .task { if let place = open.photos { await model.loadPhotos(place) } }
         .fullScreenCover(item: $viewing) { photo in
             if let place = open.photos { LBSPhotoView(model: model, photo: photo, place: place) }
         }
@@ -4440,12 +4475,12 @@ private struct LBSChatPage: View {
     }
 
     private func message(_ item: LBSActivity) -> some View {
-        let mine = model.isMine(item.who)
+        let mine = item.sending != nil || model.isMine(item.who)
         return HStack(alignment: .top, spacing: 12) {
             if mine { Spacer(minLength: 36) } else { face(item.who) }
             VStack(alignment: .leading, spacing: 3) {
                 if !mine { Text(model.name(item.who)).font(LBSStyle.font(12, .semibold)).foregroundColor(.css(0x56637d)) }
-                if let photo = item.photo { picture(photo) } else { bubble(item, mine) }
+                if let photo = item.photo { picture(photo) } else if let draft = item.sending { picture(draft) } else { bubble(item, mine) }
             }
             if mine { face(item.who) } else { Spacer(minLength: 36) }
         }
@@ -4468,16 +4503,46 @@ private struct LBSChatPage: View {
     }
 
     private func picture(_ photo: LBSPhoto) -> some View {
-        Button { viewing = photo } label: {
-            Group {
-                if let image = model.photoThumbs[photo.id] { Image(uiImage: image).resizable().scaledToFill() } else { ProgressView() }
+        Button { viewing = photo } label: { picture(model.photoThumbs[photo.id]) }
+            .buttonStyle(.plain)
+            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 8))
+            .contextMenu {
+                if let place = open.photos {
+                    Button(role: .destructive) { model.askDeletePhoto(photo, place) } label: { Label("Delete", systemImage: "trash") }
+                }
             }
-            .frame(width: 150, height: 150).background(Color.white)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .contentShape(Rectangle())
+            .accessibilityLabel("Photo, " + model.name(photo.by))
+    }
+
+    @ViewBuilder private func picture(_ draft: LBSPhotoDraft) -> some View {
+        if draft.failed, let place = open.photos {
+            LBSPhotoRetry(model: model, draft: draft, place: place) {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.circle.fill").font(.system(size: 22)).foregroundColor(.css(0xe5382c))
+                    picture(draft.thumb)
+                }
+            }
+        } else {
+            picture(draft.thumb)
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(draft.thumb == nil ? 0 : 0.3)))
+                .overlay { if draft.thumb != nil { ProgressView().tint(.white) } }
+                .accessibilityLabel("Sending photo")
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Photo, " + model.name(photo.by))
+    }
+
+    /// The whole picture in its own shape, not cropped to a square.
+    private func picture(_ image: UIImage?) -> some View {
+        var size = CGSize(width: 150, height: 150)
+        if let image = image, image.size.width > 0, image.size.height > 0 {
+            let scale = min(180 / image.size.width, 220 / image.size.height)
+            size = CGSize(width: max(70, image.size.width * scale), height: max(70, image.size.height * scale))
+        }
+        return Group {
+            if let image = image { Image(uiImage: image).resizable().scaledToFill() } else { ProgressView() }
+        }
+        .frame(width: size.width, height: size.height).background(Color.white)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .contentShape(Rectangle())
     }
 
     private func face(_ who: String) -> some View {
@@ -4491,6 +4556,22 @@ private struct LBSChatPage: View {
         .frame(width: 40, height: 40)
         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         .accessibilityHidden(true)
+    }
+}
+
+/// A photo that was not sent: tap it to try again or to remove it.
+private struct LBSPhotoRetry<Content: View>: View {
+    @ObservedObject var model: LBSModel
+    let draft: LBSPhotoDraft
+    let place: LBSPhotoCase
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        Menu {
+            Button { model.retryPhoto(place, draft.id) } label: { Label("Send again", systemImage: "arrow.clockwise") }
+            Button(role: .destructive) { model.removeDraft(place, draft.id) } label: { Label("Remove", systemImage: "trash") }
+        } label: { content() }
+        .accessibilityLabel("Photo not sent")
     }
 }
 
@@ -4634,6 +4715,15 @@ private struct LBSPhoto: Identifiable, Equatable {
     let by: String
 }
 
+/// A photo that was chosen but is not on the server yet. It stays until it is saved or removed.
+private struct LBSPhotoDraft: Identifiable {
+    let id = UUID()
+    let at = ISO8601DateFormatter().string(from: Date())
+    var jpeg: Data?
+    var thumb: UIImage?
+    var failed = false
+}
+
 /// Where the photos of a case are kept: a new one goes to `row`; a bag that was On-hand before
 /// also shows those of its earlier `rows`.
 private struct LBSPhotoCase: Equatable {
@@ -4733,7 +4823,6 @@ private struct LBSRecordsCard: View {
                 .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.css(0xdbe8fc)))
                 .contentShape(Rectangle())
         }
-        .disabled(model.photoUploads[key] != nil)
         .accessibilityLabel("Add photo")
     }
 
@@ -4752,8 +4841,8 @@ private struct LBSRecordsCard: View {
 
     @ViewBuilder private func gallery(_ place: LBSPhotoCase) -> some View {
         let list = model.photos[key] ?? []
-        let waiting = model.photoUploads[key] ?? 0
-        if !list.isEmpty || waiting > 0 {
+        let drafts = model.photoDrafts[key] ?? []
+        if !list.isEmpty || !drafts.isEmpty {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                 ForEach(list) { photo in
                     Button { viewing = photo } label: {
@@ -4762,7 +4851,15 @@ private struct LBSRecordsCard: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Photo, " + LBSDate.full(photo.at) + ", " + model.name(photo.by))
                 }
-                ForEach(0..<waiting, id: \.self) { _ in tile { ProgressView() }.accessibilityLabel("Adding photo") }
+                ForEach(drafts) { draft in
+                    if draft.failed {
+                        LBSPhotoRetry(model: model, draft: draft, place: place) {
+                            draftTile(draft, Image(systemName: "exclamationmark.circle.fill").font(.system(size: 24)).foregroundColor(.css(0xe5382c)))
+                        }
+                    } else {
+                        draftTile(draft, ProgressView()).accessibilityLabel("Adding photo")
+                    }
+                }
             }
             .padding(.top, 12)
         }
@@ -4773,6 +4870,15 @@ private struct LBSRecordsCard: View {
                     .frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+        }
+    }
+
+    private func draftTile<Mark: View>(_ draft: LBSPhotoDraft, _ mark: Mark) -> some View {
+        tile {
+            ZStack {
+                if let image = draft.thumb { Image(uiImage: image).resizable().scaledToFill().opacity(0.5) }
+                mark
+            }
         }
     }
 
