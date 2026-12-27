@@ -4387,15 +4387,10 @@ private struct LBSCaseBar: View {
     // MARK: Tiles
 
     private var tiles: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if !chat && !open.stages.isEmpty {
-                Text("Update").font(LBSStyle.font(13, .bold)).foregroundColor(LBSStyle.muted)
-            }
-            grid((chat ? photoTiles : []) + open.stages.map { stage in
-                Tile(id: stage.value, title: Self.short[stage.value] ?? stage.label, icon: Self.icons[stage.value] ?? "square.and.pencil",
-                     next: stage.value == open.next) { openForm(stage.value) }
-            })
-        }
+        grid((chat ? photoTiles : []) + open.stages.map { stage in
+            Tile(id: stage.value, title: Self.short[stage.value] ?? stage.label, icon: Self.icons[stage.value] ?? "square.and.pencil",
+                 next: stage.value == open.next) { openForm(stage.value) }
+        })
         .padding(EdgeInsets(top: 14, leading: 12, bottom: 12, trailing: 12))
     }
 
