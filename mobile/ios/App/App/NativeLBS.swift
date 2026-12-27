@@ -1612,6 +1612,7 @@ private final class LBSModel: ObservableObject {
     }
 
     private func load(force: Bool, silent: Bool) async {
+        if ProcessInfo.processInfo.environment["MUFC_SHOT"] != nil { return }
         if tool != nil { await loadTool(force: force, silent: silent); return }
         if group == .passenger { await loadCases(force: force, silent: silent) } else { await loadUnresolved(force: force, silent: silent) }
     }
@@ -2734,6 +2735,7 @@ struct NativeLBSView: View {
         .onAppear {
             model.onSignedOut = { nav.nativeSignedOutLocally() }
             if let shot = ProcessInfo.processInfo.environment["MUFC_SHOT"] { model.sample(shot)
+                if shot == "home" { DispatchQueue.main.asyncAfter(deadline: .now() + 6) { goHome() } }
                 if shot.hasPrefix("rail") { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { setMenu(.rail) } }
                 if shot.hasPrefix("delivery") { DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
                     model.editDelivery(model.passengerRows[0])
