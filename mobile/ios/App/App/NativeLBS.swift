@@ -2561,11 +2561,13 @@ struct NativeLBSView: View {
         GeometryReader { proxy in
             ZStack(alignment: .topLeading) {
                 LinearGradient(colors: [Color.css(0xeef4ff), Color.css(0xe3ecfb)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+                // Below the page, so that an open panel of the case bar covers it.
+                if menu != .hidden { rail.transition(.move(edge: .leading).combined(with: .opacity)) }
                 VStack(alignment: .leading, spacing: 0) {
                     header
                     if menu == .hidden { path }
-                    let open = menu == .hidden ? model.openCase : nil
-                    let progress = open.map { model.progress($0) }
+                    let open = model.openCase
+                    let progress = menu == .hidden ? open.map { model.progress($0) } : nil
                     ZStack(alignment: .topLeading) {
                         HStack(alignment: .top, spacing: 0) {
                             ZStack(alignment: .top) {
@@ -2605,7 +2607,6 @@ struct NativeLBSView: View {
                 }
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
                 .accessibilityHidden(model.chatCase != nil)
-                if menu != .hidden { rail.transition(.move(edge: .leading).combined(with: .opacity)) }
                 if let open = model.chatCase {
                     LBSChatPage(model: model, open: open, room: proxy.size.height * 0.6) { showChat(nil) }
                         .frame(width: proxy.size.width, height: proxy.size.height)
@@ -2631,7 +2632,7 @@ struct NativeLBSView: View {
             model.stop()
             if hidesTabs { nav.pageHidesTabs = false }
         }
-        // In a case its own bar stands at the bottom; the menu button or closing the case brings the tabs back.
+        // While a case is open its own bar stands at the bottom, also beside the icon rail; closing the case brings the tabs back.
         .onChange(of: hidesTabs) { nav.pageHidesTabs = $0 }
         .onChange(of: scenePhase) { phase in
             if phase == .active { Task { await model.checkRevision(announce: true) } }
@@ -2647,7 +2648,7 @@ struct NativeLBSView: View {
         .background(EmptyView().sheet(item: $model.rushSheet) { item in LBSRushSheet(model: model, row: item.row) })
     }
 
-    private var hidesTabs: Bool { menu == .hidden && model.openCase != nil }
+    private var hidesTabs: Bool { model.openCase != nil }
 
     /// Right: rail, then the list of names. Left: back to the rail, then no rail. It starts on the
     /// left half (from the list of names anywhere) and never goes back a page.
