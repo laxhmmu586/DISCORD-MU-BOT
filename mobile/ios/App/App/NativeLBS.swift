@@ -2563,6 +2563,7 @@ struct NativeLBSView: View {
     @State private var openedBag = false
     /// Top edge of the keyboard on the screen; below everything while there is none.
     @State private var keyboardTop = CGFloat.infinity
+    @State private var kbLog = ""
     @FocusState private var searchFocused: Bool
     @Environment(\.scenePhase) private var scenePhase
 
@@ -2622,12 +2623,16 @@ struct NativeLBSView: View {
                         .transition(.move(edge: .trailing))
                 }
                 if model.writing > 0 { submitting }
+                if ProcessInfo.processInfo.environment["MUFC_SHOT"] == "keyslog" {
+                    Text("kb \(kbLog) maxY \(Int(proxy.frame(in: .global).maxY)) inset \(Int(proxy.safeAreaInsets.bottom)) cov \(Int(covered))").font(.system(size: 12)).background(Color.yellow)
+                }
             }
             .simultaneousGesture(swipe(proxy.size.width))
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
             guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect, frame.height > 0 else { return }
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { keyboardTop = frame.minY }
+            kbLog += "\(Int(frame.minY))+\(Int(frame.height)) "
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { keyboardTop = .infinity }
@@ -4125,10 +4130,10 @@ private struct LBSCaseBar: View {
             let shot = ProcessInfo.processInfo.environment["MUFC_SHOT"] ?? ""
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 if shot == "tiles" && !chat { show(.tiles) }
-                if shot == "form" && !chat { openForm("worldtracer") }
+                if shot.hasPrefix("form") && !chat { openForm("worldtracer") }
                 if shot == "chat" && !chat { openChat() }
                 if shot == "chattiles" { if chat { show(.tiles) } else { openChat() } }
-                if shot == "keys" { if chat { edit { $0.text = "Passenger will call back" }; writing = true } else { openChat() } }
+                if shot.hasPrefix("keys") { if chat { edit { $0.text = "Passenger will call back" }; writing = true } else { openChat() } }
             }
         }
         .onChange(of: writing) { on in
