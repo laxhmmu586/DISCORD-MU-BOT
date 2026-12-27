@@ -4,6 +4,8 @@
 // it uses the helpers of cbs.html (label, escapeHtml, apiBase, ...) once the page runs.
 window.LbsChat = (() => {
   'use strict';
+  // Two speech bubbles: the back one an outline, the front one filled with two lines cut out.
+  const COMMENTS_ICON = '<svg viewBox="33 22 116 110" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" d="M120 46v-4q0-14-14-14H53q-14 0-14 14v31q0 14 9 14v11l8-8"/><path fill="currentColor" fill-rule="evenodd" d="M81 55h50a16 16 0 0 1 16 16v28a16 16 0 0 1-16 16h-9v15l-19-15H81a16 16 0 0 1-16-16V71a16 16 0 0 1 16-16zM87 73a4 4 0 0 0 0 8h28a4 4 0 0 0 0-8zm0 17a4 4 0 0 0 0 8h38a4 4 0 0 0 0-8z"/></svg>';
   const send = window.fetch.bind(window);
   const PHOTO_BYTES = 700 * 1024; // The server takes requests up to 1 MB, and base64 adds a third.
   const chats = new Map();   // key -> the case as last rendered
@@ -237,7 +239,7 @@ window.LbsChat = (() => {
     const days = [];
     emails.forEach((item) => { const day = activityDayLabel(item.at); if (days.at(-1)?.day !== day) days.push({ day, items:[] }); days.at(-1).items.push(item); });
     const emailHtml = days.map(({ day, items:list }) => `<div class="activity-group"><div class="activity-day"><span>${escapeHtml(day)}</span></div>${list.map((item) => activityItemHtml(item)).join('')}</div>`).join('') || `<p class="activity-empty">${label('Nothing here yet.', '暂无记录。')}</p>`;
-    const tabs = [['comment', label('Comments', '备注')], ['email', label('Emails', '邮件')]].map(([value, text]) => `<button type="button" role="tab" data-chat-tab="${value}" class="${value === filter ? 'is-active' : ''}" aria-selected="${value === filter}">${text}</button>`).join('');
+    const tabs = [['comment', label('Comments', '备注'), COMMENTS_ICON], ['email', label('Emails', '邮件')]].map(([value, text, icon]) => `<button type="button" role="tab" data-chat-tab="${value}" class="${value === filter ? 'is-active' : ''}" aria-selected="${value === filter}"${icon ? ` title="${text}" aria-label="${text}"` : ''}>${icon || text}</button>`).join('');
     const stages = stageTiles(form), hasPhotos = Boolean(photoRow);
     const reopen = stages.find((stage) => stage.value === 'reopen');
     const box = canComment
