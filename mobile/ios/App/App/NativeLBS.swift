@@ -4272,9 +4272,6 @@ private struct LBSRecordsCard: View {
             .background(RoundedRectangle(cornerRadius: 9).fill(Color.css(0x07110a)))
             if record.exists { Text(note).font(LBSStyle.font(10.8, .bold)).foregroundColor(LBSStyle.muted) }
         }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.css(0xf3f7ff)))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.css(0xb9d2f3)))
     }
 }
 
