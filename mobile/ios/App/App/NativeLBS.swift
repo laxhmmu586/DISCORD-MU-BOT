@@ -4272,7 +4272,7 @@ private struct LBSCaseBar: View {
         var list: [Tile] = []
         if open.photos != nil && model.photoUploads[key] == nil {
             list.append(Tile(id: "album", title: "Album", icon: "photo.fill") { showLibrary = true })
-            if UIImagePickerController.isSourceTypeAvailable(.camera) {
+            if UIImagePickerController.isSourceTypeAvailable(.camera) || ProcessInfo.processInfo.environment["MUFC_SHOT"] != nil {
                 list.append(Tile(id: "camera", title: "Camera", icon: "camera.fill") { showCamera = true })
             }
         }
