@@ -2736,6 +2736,7 @@ struct NativeLBSView: View {
                     model.editDelivery(model.passengerRows[0])
                     if shot == "deliverytemp" { model.deliveryEdit?.method = "temporary"; model.deliveryEdit?.temporaryAddress = "1 Example Street, Los Angeles, CA 90001"; model.deliveryEdit?.validUntil = "2027-01-05" }
                 } }
+                if shot == "paxedit" { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { model.editPassenger(model.passengerRows[0]) } }
                 if shot == "records" { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { scrollTo = "shot" } }
                 return }
             model.start()
