@@ -61,7 +61,14 @@ struct NativeScheduleView: View {
             let shot = ProcessInfo.processInfo.environment["MUFC_SHOT"] ?? ""
             model.sample()
             DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
-                if shot == "switch" { model.showSwitchShift() }
+                if shot.hasPrefix("switch") { model.showSwitchShift() }
+                if shot == "switch2" || shot == "switch3" {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                        model.tradePartner = shot == "switch2" ? "e3" : "e7"
+                        model.updateTradeHint()
+                        shotScroll(2000)
+                    }
+                }
                 if shot == "hidden" { menu = .hidden }
                 if shot == "names" { menu = .browser }
                 if shot == "half" || shot == "scrolled" { shotScroll(shot == "half" ? 70 : 260) }
@@ -1827,7 +1834,12 @@ final class ScheduleModel: ObservableObject {
         tradeNote = "Finding eligible colleagues…"
         Task {
             do {
-                let result = try await requestsAPI("/trade-options?cover=1&date=" + date)
+                let all = data?.day(date)?.assignments ?? [:]
+                let list = (data?.employees ?? []).filter { $0.id != "e0" && $0.id != "e1" }.enumerated().map { i, e -> String in
+                    let off = i < 4, a = all[e.id]
+                    return "{\"id\":\"\(e.id)\",\"name\":\"\(e.name)\",\"eligible\":true,\"off\":\(off),\"requiresSupervisorApproval\":\(i == 2),\"assignment\":" + (off ? "null" : "{\"code\":\"\(a?.code ?? "C")\",\"color\":\"#a4c2f4\"}") + "}"
+                }.joined(separator: ",")
+                let result = ReportJSONParser.parse(Data("{\"employees\":[\(list)]}".utf8))!
                 guard run == partnerRun, type == composeType else { return }
                 let eligible = (result["employees"]?.list ?? []).filter { $0["eligible"]?.truthy ?? false }
                 tradeOptions = eligible.map(SchedTradePick.init)
