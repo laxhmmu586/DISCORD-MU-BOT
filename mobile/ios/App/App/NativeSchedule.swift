@@ -3758,7 +3758,7 @@ struct SchedRequestCard: View {
                 Text(Self.statusLabels[request.status] ?? request.status)
                     .font(SchedStyle.font(11, .bold))
                     .foregroundColor(statusColor)
-                    .lineLimit(1)
+                    .lineLimit(1).fixedSize()
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     .background(Capsule().fill(statusColor.opacity(0.12)))
             }
@@ -4005,6 +4005,8 @@ private struct SchedShiftCalendar: View {
     var body: some View {
         let lead = SchedDates.weekday(month)
         let count = SchedDates.noon(month).flatMap { SchedDates.gregorian.range(of: .day, in: .month, for: $0)?.count } ?? 30
+        // This month opens at this week: the weeks before it can't be picked.
+        let start = month.prefix(7) == SchedDates.today.prefix(7) ? (lead + SchedDates.day(SchedDates.today) - 1) / 7 * 7 : 0
         VStack(spacing: 8) {
             HStack {
                 step("chevron.left", -1, "Previous month").disabled(month <= SchedDates.today)
@@ -4017,7 +4019,7 @@ private struct SchedShiftCalendar: View {
                 ForEach(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], id: \.self) { name in
                     Text(name).font(SchedStyle.font(11, .semibold)).foregroundColor(SchedStyle.muted)
                 }
-                ForEach(0..<(lead + count), id: \.self) { index in
+                ForEach(start..<(lead + count), id: \.self) { index in
                     if index < lead { Color.clear.frame(height: 52) } else { cell(SchedDates.addDays(month, index - lead)) }
                 }
             }
