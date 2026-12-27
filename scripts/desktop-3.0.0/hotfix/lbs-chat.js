@@ -4,8 +4,8 @@
 // it uses the helpers of cbs.html (label, escapeHtml, apiBase, ...) once the page runs.
 window.LbsChat = (() => {
   'use strict';
-  // Two speech bubbles: the back one an outline, the front one filled with two lines cut out.
-  const COMMENTS_ICON = '<svg viewBox="33 22 116 110" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" d="M120 46v-4q0-14-14-14H53q-14 0-14 14v31q0 14 9 14v11l8-8"/><path fill="currentColor" fill-rule="evenodd" d="M81 55h50a16 16 0 0 1 16 16v28a16 16 0 0 1-16 16h-9v15l-19-15H81a16 16 0 0 1-16-16V71a16 16 0 0 1 16-16zM87 73a4 4 0 0 0 0 8h28a4 4 0 0 0 0-8zm0 17a4 4 0 0 0 0 8h38a4 4 0 0 0 0-8z"/></svg>';
+  // The supplied vector (HAS-Aviation-Chat): two bubbles, a wing cut out of the front one, in the tab's colour.
+  const COMMENTS_ICON = '<svg viewBox="0 32 614 438" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M454 165 H532 C565 165 591 191 591 224 V349 C591 373 578 391 559 402 L605 462 L489 415 H268 C236 415 211 388 211 355 V311 H354 C409 311 454 278 454 219 Z M337 394 C395 380 454 371 488 350 C511 336 532 310 548 309 H570 C553 331 545 354 527 368 C507 383 422 388 337 394 Z"/><path fill="currentColor" fill-rule="evenodd" d="M141 41 H389 C418 41 440 64 440 94 V218 C440 260 410 295 365 295 H122 L8 336 L68 267 V117 C68 75 99 41 141 41 Z M111 272 C174 252 231 243 266 233 C312 220 345 181 372 155 C379 149 388 150 404 150 L362 225 C350 239 334 243 308 247 C251 254 190 263 111 272 Z"/></svg>';
   const send = window.fetch.bind(window);
   const PHOTO_BYTES = 700 * 1024; // The server takes requests up to 1 MB, and base64 adds a third.
   const chats = new Map();   // key -> the case as last rendered
