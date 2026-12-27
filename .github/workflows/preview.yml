@@ -27,7 +27,7 @@ jobs:
           xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" -b
           xcrun simctl status_bar "$ID" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4
           for d in com.apple.keyboard.preferences com.apple.Preferences; do xcrun simctl spawn "$ID" defaults write $d DidShowContinuousPathIntroduction -bool true; done
-          xcrun simctl spawn "$ID" notifyutil -s com.apple.BiometricKit.enrollmentChanged 1; xcrun simctl spawn "$ID" notifyutil -p com.apple.BiometricKit.enrollmentChanged
+          xcrun simctl spawn "$ID" notifyutil -s com.apple.BiometricKit.enrollmentChanged 1 || true; xcrun simctl spawn "$ID" notifyutil -p com.apple.BiometricKit.enrollmentChanged || true
           xcrun simctl install "$ID" "$APP"
           for s in lock; do
             SIMCTL_CHILD_MUFC_SHOT=$s xcrun simctl launch --terminate-running-process "$ID" net.mufcapp.app
