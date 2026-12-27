@@ -1917,6 +1917,14 @@ private final class LBSModel: ObservableObject {
             passengerRows = [["rowNumber": "9", "caseType": "AHL", "bagTag": "MU123456", "status": "Open", "worldTracerFileNumber": "LAXMU12345", "submittedAt": "2026-12-23T20:00:00.000Z", "submittedBy": "Lake", "updateEvents": events]]
             passengerLoad = .ready
         }
+        if shot.hasPrefix("rush") {
+            tool = .rush; rushLoad = .ready
+            rushRows = [["createdAt": "3", "worldTracerFileNumber": "LAXMU12347", "originalTagNumber": "MU123458", "rushTagNumber": "MU123459", "flightRows": [["flightDate": "2026-12-26", "flightNumber": "MU586", "from": "LAX", "to": "PVG"]]],
+                ["createdAt": "2", "worldTracerFileNumber": "LAXMU12346", "originalTagNumber": "DL123456", "rushTagNumber": "DL123456", "flightRows": [["flightDate": "2026-12-25", "flightNumber": "MU586", "from": "LAX", "to": "PVG"], ["flightDate": "2026-12-26", "flightNumber": "MU283", "from": "PVG", "to": "VTE"]]],
+                ["createdAt": "1", "worldTracerFileNumber": "LAXMU12345", "originalTagNumber": "UA123456", "rushTagNumber": "MU123457", "flightRows": [["flightDate": "2026-12-24", "flightNumber": "MU586", "from": "LAX", "to": "PVG"]]]]
+            if shot == "rushform" { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.newRush() } }
+            return
+        }
         let key = shot == "lbsonhand" ? onHandCases(.onHand)[0].key : "row-9"
         photos[key] = (0..<3).map { LBSPhoto(id: "p\($0)", at: "2026-12-26T19:00:00.000Z", by: "Lake") }
         for index in 0..<3 { photoThumbs["p\(index)"] = UIImage(named: "Shot\(index)"); photoFiles.setObject(UIImage(named: "Shot\(index)")!.jpegData(compressionQuality: 0.9)! as NSData, forKey: "p\(index)" as NSString) }
@@ -2656,7 +2664,7 @@ struct NativeLBSView: View {
                 if !model.notice.isEmpty { noticeBar }
                 if let tool = model.tool { LBSToolCard(model: model, tool: tool) } else { card(narrow: narrow) }
             }
-            .padding(.top, ProcessInfo.processInfo.environment["MUFC_SHOT"] == "lbsrecords" ? -325 : 0)
+            .padding(.top, ["lbsrecords", "bar", "tiles", "form"].contains(ProcessInfo.processInfo.environment["MUFC_SHOT"] ?? "") ? -325 : 0)
             .padding(.leading, narrow ? 6 : 12)
             .padding(.trailing, narrow ? 10 : 12)
             .padding(.bottom, bar ? 24 : 110)
@@ -3949,6 +3957,15 @@ private struct LBSCaseBar: View {
         }
         .background(Color.css(0xf3f7fd).ignoresSafeArea(edges: .bottom))
         .modifier(LBSPhotoAdder(model: model, place: open.photos, showCamera: $showCamera, showLibrary: $showLibrary))
+        .onAppear {
+            let shot = ProcessInfo.processInfo.environment["MUFC_SHOT"] ?? ""
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                if ["tiles", "lbsonhand"].contains(shot) { show(.tiles) }
+                if shot == "form" { openForm("worldtracer") }
+                if shot == "bar" { edit { $0.text = "Passenger will call back tomorrow" } }
+                if shot == "keys" { writing = true }
+            }
+        }
         .onChange(of: writing) { if $0 { show(.none) } }
         // A saved form is cleared by the model; one that failed keeps what was typed.
         .onChange(of: busy) { busy in
