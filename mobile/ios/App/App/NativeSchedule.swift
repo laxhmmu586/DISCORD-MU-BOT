@@ -13,7 +13,7 @@ import WebKit
 //   GET  /staff-schedule-api/revision                      (live updates, polled)
 //   POST /staff-schedule-api/undo                          (managers)
 //   GET  /staff-schedule-api/requests (+ view=self), POST …/requests, POST …/requests/:id,
-//        GET …/requests/trade-options?date=&cover=1, GET …/requests/settings, POST …/requests/notifications/read
+//        GET …/requests/trade-options?date=&mode=cover|swap or &partnerId=, GET …/requests/settings, POST …/requests/notifications/read
 //   GET  /staff-schedule-api/announcements, POST …/announcements/read
 //   GET  /staff-schedule-api/notice, POST …/notice        GET /staff-schedule-api/rules
 //   GET  /attendance-api/employees, POST /attendance-api/requests  (Come Late, Call Off / Sick)
@@ -56,14 +56,17 @@ struct NativeScheduleView: View {
             let shot = ProcessInfo.processInfo.environment["MUFC_SHOT"] ?? ""
             model.sample()
             DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
-                if shot.hasPrefix("switch") { model.showSwitchShift() }
-                if shot == "switch3" || shot == "switch4" {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                        model.tradePartner = shot == "switch3" ? "e3" : "e7"
-                        model.updateTradeHint()
-                        shotScroll(2000)
+                if ["cover", "swap", "calendar"].contains(shot) {
+                    model.showSwitchShift()
+                    if shot != "cover" { model.setTradeMode(.swap) }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                        model.choosePartner("e3")
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                            if shot == "swap", let day = model.swapDays.first(where: { $0.eligible }) { model.setSwapDate(day.date) }
+                        }
                     }
                 }
+                if shot == "agree" { model.dialog = .requests }
                 if shot == "half" || shot == "scrolled" { shotScroll(shot == "half" ? 70 : 260) }
             }
         }
@@ -840,7 +843,16 @@ struct SchedRequest: Identifiable {
             out.append(day)
             day = SchedDates.addDays(day, 1)
         }
+        if !returnDate.isEmpty { out.append(returnDate) }
         return out
+    }
+
+    /// Swap Shifts: the colleague's date, which the requester works in return.
+    var returnDate: String { raw["returnDate"]?.textOrEmpty ?? "" }
+
+    func assignment(_ key: String) -> SchedAssignment? {
+        guard let a = raw[key], a.truthy else { return nil }
+        return SchedAssignment(a)
     }
 }
 
@@ -885,7 +897,25 @@ struct SchedRule: Identifiable {
     let emphasis: String
 }
 
-/// A colleague who can take the shift: off that day, or working and then the two duties are exchanged.
+enum SchedTradeMode { case cover, swap }
+
+/// A working day of the colleague that can be taken in return (Swap Shifts).
+struct SchedSwapDay {
+    let date: String
+    let assignment: SchedAssignment
+    let eligible: Bool
+    let requiresSupervisor: Bool
+
+    init?(_ json: ReportJSON) {
+        guard let a = json["assignment"] else { return nil }
+        date = json["date"]?.textOrEmpty ?? ""
+        assignment = SchedAssignment(a)
+        eligible = json["eligible"]?.truthy ?? false
+        requiresSupervisor = json["requiresSupervisorApproval"]?.truthy ?? false
+    }
+}
+
+/// A colleague to trade with, and their shift on your day.
 struct SchedTradePick: Identifiable {
     let id: String
     let name: String
@@ -1162,10 +1192,15 @@ final class ScheduleModel: ObservableObject {
     @Published var composeBusy = false
     @Published var tradeOptions: [SchedTradePick] = []
     @Published var tradePartner = ""
+    @Published var tradeMode = SchedTradeMode.cover
+    @Published var swapDays: [SchedSwapDay] = []
+    @Published var swapDate = ""
+    @Published var swapLoading = false
     @Published var tradeNote = ""
     @Published var tradeLoading = false
     private var composeRequestId = UUID().uuidString.lowercased()
     private var partnerRun = 0
+    private var swapRun = 0
 
     // Request Off (Quick Access, the app's range field + Use CTO?)
     @Published var offStart = SchedDates.today
@@ -1234,7 +1269,11 @@ final class ScheduleModel: ObservableObject {
         let text = "{\"schemaVersion\":2,\"canEdit\":true,\"canViewAll\":true,\"employeeId\":\"e0\",\"start\":\"\(start)\",\"employees\":[\(staff)],\"days\":[\(days)]}"
         guard let json = ReportJSONParser.parse(Data(text.utf8)) else { return }
         data = SchedData(json)
-        inbox = SchedInbox(ReportJSONParser.parse(Data("{\"requests\":[],\"notifications\":[],\"pending\":0,\"unread\":0}".utf8))!)
+        let d1 = SchedDates.addDays(SchedDates.today, 1), d2 = SchedDates.addDays(SchedDates.today, 3)
+        let c = "{\"code\":\"C\",\"color\":\"#66ff66\"}", f = "{\"code\":\"F\",\"color\":\"#a4c2f4\"}"
+        let head = "\"type\":\"trade\",\"status\":\"awaiting_partner\",\"partnerId\":\"e0\",\"partnerName\":\"Alex\",\"canConfirm\":true,\"canDecline\":true,\"date\":\"\(d1)\",\"before\":\(c)"
+        let list = "{\"id\":\"r1\",\"employeeId\":\"e3\",\"employeeName\":\"Drew\",\"note\":\"Thank you!\",\"returnDate\":\"\(d2)\",\"partnerReturnBefore\":\(f),\(head)},{\"id\":\"r2\",\"employeeId\":\"e4\",\"employeeName\":\"Emery\",\(head)}"
+        inbox = SchedInbox(ReportJSONParser.parse(Data("{\"employeeId\":\"e0\",\"requests\":[\(ProcessInfo.processInfo.environment["MUFC_SHOT"] == "agree" ? list : "")],\"notifications\":[],\"pending\":0,\"unread\":0}".utf8))!)
         dataVersion += 1
         loaded = true
         status = ""
@@ -1690,6 +1729,8 @@ final class ScheduleModel: ObservableObject {
         var body: [String: Any] = ["action": action]
         if let reason = reason { body["reason"] = reason }
         if let shift = shift { body["shift"] = shift }
+        // The server takes the agreement only from an app that has shown the second date.
+        if action == "confirm", !request.returnDate.isEmpty { body["returnDate"] = request.returnDate }
         do {
             _ = try await requestsAPI("/" + request.id, body: body)
             requestsMessage = action == "decline" ? "Request denied." : "Request updated."
@@ -1781,6 +1822,8 @@ final class ScheduleModel: ObservableObject {
         composeNote = ""
         composeError = ""
         composeOffCode = ""
+        tradeMode = .cover
+        tradePartner = ""
         menu = nil
         dialog = .compose
         updatePartners()
@@ -1817,46 +1860,97 @@ final class ScheduleModel: ObservableObject {
         partnerRun += 1
         let run = partnerRun, type = composeType, date = composeDate
         composeError = composeAllowed ? "" : (type == "work" ? "Choose an unassigned or rest day." : "Choose a date with a scheduled working shift.")
+        let before = tradePartner
         tradeOptions = []
-        tradePartner = ""
-        tradeNote = ""
+        clearPartner()
+        tradeLoading = false
         guard type == "trade", composeAllowed else { return }
         tradeLoading = true
-        tradeNote = "Finding eligible colleagues…"
+        let mode = tradeMode
         Task {
             do {
-                let all = data?.day(date)?.assignments ?? [:]
-                let list = (data?.employees ?? []).filter { $0.id != "e0" && $0.id != "e1" }.enumerated().map { i, e -> String in
-                    let off = i < 4, a = all[e.id]
-                    return "{\"id\":\"\(e.id)\",\"name\":\"\(e.name)\",\"eligible\":true,\"off\":\(off),\"requiresSupervisorApproval\":\(i == 2),\"assignment\":" + (off ? "null" : "{\"code\":\"\(a?.code ?? "C")\",\"color\":\"#a4c2f4\"}") + "}"
-                }.joined(separator: ",")
+                _ = mode
+                let list = (data?.employees ?? []).filter { $0.id != "e0" }.map { "{\"id\":\"\($0.id)\",\"name\":\"\($0.name)\",\"eligible\":true,\"off\":true,\"assignment\":null}" }.joined(separator: ",")
                 let result = ReportJSONParser.parse(Data("{\"employees\":[\(list)]}".utf8))!
                 guard run == partnerRun, type == composeType else { return }
-                let eligible = (result["employees"]?.list ?? []).filter { $0["eligible"]?.truthy ?? false }
-                tradeOptions = eligible.map(SchedTradePick.init)
+                tradeOptions = (result["employees"]?.list ?? []).filter { $0["eligible"]?.truthy ?? false }.map(SchedTradePick.init)
                 tradeLoading = false
-                updateTradeHint()
+                if tradeOptions.contains(where: { $0.id == before }) { choosePartner(before) } else { updateTradeHint() }
             } catch {
                 guard run == partnerRun else { return }
                 tradeLoading = false
-                if !signedOut(error) {
-                    composeError = error.localizedDescription
-                    tradeNote = ""
-                }
+                if !signedOut(error) { composeError = error.localizedDescription }
             }
         }
     }
 
+    func setTradeMode(_ mode: SchedTradeMode) {
+        guard mode != tradeMode else { return }
+        tradeMode = mode
+        updatePartners()
+    }
+
+    private func clearPartner() {
+        swapRun += 1
+        tradePartner = ""
+        swapDays = []
+        swapDate = ""
+        swapLoading = false
+        tradeNote = ""
+    }
+
+    /// Swap Shifts then needs the colleague's days.
+    func choosePartner(_ id: String) {
+        clearPartner()
+        tradePartner = id
+        composeError = ""
+        updateTradeHint()
+        guard tradeMode == .swap else { return }
+        let run = swapRun
+        swapLoading = true
+        Task {
+            do {
+                let list = (data?.days ?? []).compactMap { d -> String? in
+                    guard d.date >= SchedDates.today, let a = d.assignments[id], a.code != "X" else { return nil }
+                    return "{\"date\":\"\(d.date)\",\"eligible\":\(!canTrade(d.date)),\"assignment\":{\"code\":\"\(a.code)\",\"color\":\"\(a.color)\"}}"
+                }.joined(separator: ",")
+                let result = ReportJSONParser.parse(Data("{\"days\":[\(list)]}".utf8))!
+                guard run == swapRun else { return }
+                swapDays = (result["days"]?.list ?? []).compactMap(SchedSwapDay.init)
+                swapLoading = false
+                updateTradeHint()
+            } catch {
+                guard run == swapRun else { return }
+                swapLoading = false
+                if !signedOut(error) { composeError = error.localizedDescription }
+            }
+        }
+    }
+
+    func setSwapDate(_ date: String) {
+        swapDate = date
+        composeError = ""
+        updateTradeHint()
+    }
+
     func updateTradeHint() {
-        tradeNote = tradeOptions.isEmpty ? "No eligible colleagues for this date. Try another date."
-            : tradePick?.requiresSupervisor == true ? "Your colleague must confirm, then a Supervisor or above must approve. The schedule changes after that."
-            : "The schedule changes after your colleague confirms."
+        let name = tradePick?.name ?? "your colleague"
+        if tradeOptions.isEmpty {
+            tradeNote = tradeMode == .cover ? "Nobody can cover this shift. Try another date or Swap Shifts." : "No colleague can swap this shift. Try another date."
+        } else if tradeMode == .swap, tradePick != nil, !swapLoading, !swapDays.contains(where: { $0.eligible }) {
+            tradeNote = name + " has no shift that you can take in return."
+        } else if tradeMode == .swap ? swapDay?.requiresSupervisor == true : tradePick?.requiresSupervisor == true {
+            tradeNote = "We notify " + name + ". The schedule changes after " + name + " agrees and a Supervisor approves."
+        } else {
+            tradeNote = "We notify " + name + ". The schedule changes only after " + name + " agrees."
+        }
     }
 
     var tradePick: SchedTradePick? { tradeOptions.first { $0.id == tradePartner } }
+    var swapDay: SchedSwapDay? { swapDays.first { $0.date == swapDate } }
 
     var composeSubmitDisabled: Bool {
-        composeBusy || !composeAllowed || (composeType == "trade" && (tradeLoading || tradePick == nil))
+        composeBusy || !composeAllowed || (composeType == "trade" && (tradeLoading || tradePick == nil || (tradeMode == .swap && swapDay == nil)))
     }
 
     func submitCompose() {
@@ -1874,7 +1968,11 @@ final class ScheduleModel: ObservableObject {
                 }
                 var body: [String: Any] = ["requestId": composeRequestId, "type": composeType, "date": composeDate, "note": composeNote]
                 if composeType == "off" { body["days"] = [composeDate: composeOffCode] }
-                if composeType == "trade" { body["partnerId"] = tradePartner }
+                if composeType == "trade" {
+                    body["partnerId"] = tradePartner
+                    // The same day is an exchange of duties, without a second date.
+                    if tradeMode == .swap, swapDate != composeDate { body["returnDate"] = swapDate }
+                }
                 _ = try await requestsAPI("", body: body)
                 await refreshInbox()
                 pendingLive = true
@@ -3294,6 +3392,14 @@ struct SchedDialogHost: View {
     let size: CGSize
 
     var body: some View {
+        if model.dialog == .compose, model.composeType == "trade", !model.composeChoices {
+            SchedTradePage(model: model)
+        } else {
+            card
+        }
+    }
+
+    private var card: some View {
         ZStack {
             Color.css(0x0c162a, 0.35).ignoresSafeArea()
                 .onTapGesture { dismissOnScrim() }
@@ -3660,7 +3766,11 @@ struct SchedRequestCard: View {
                 Text(request.employeeName).font(SchedStyle.font(13, .semibold)).foregroundColor(SchedStyle.text)
             }
             if request.type == "trade" {
-                Text(tradeText).font(SchedStyle.font(13)).foregroundColor(SchedStyle.text)
+                if request.canConfirm {
+                    Text(request.employeeName + (request.returnDate.isEmpty && sameDay == nil ? " asks you to cover a shift" : " wants to swap shifts with you"))
+                        .font(SchedStyle.font(14, .semibold)).foregroundColor(SchedStyle.text)
+                }
+                SchedTradeResult(rows: tradeRows)
             }
             if request.type == "off" && !request.shownDays.isEmpty {
                 Text(offText).font(SchedStyle.font(12)).foregroundColor(SchedStyle.muted)
@@ -3689,6 +3799,7 @@ struct SchedRequestCard: View {
     }
 
     private var dateText: String {
+        if !request.returnDate.isEmpty { return SchedDates.card(request.date) + " ↔ " + SchedDates.card(request.returnDate) }
         let end = request.endDate.isEmpty || request.endDate == request.date ? "" : " – " + SchedDates.card(request.endDate)
         return SchedDates.card(request.date) + end
     }
@@ -3700,10 +3811,18 @@ struct SchedRequestCard: View {
         return (approved ? "Approved by " : "Denied by ") + name
     }
 
-    private var tradeText: String {
-        let mine = request.shift("before").0, theirs = request.shift("partnerBefore").0
-        if theirs.isEmpty || theirs == "X" { return request.partnerName + " works " + request.employeeName + "’s " + mine + " shift" }
-        return "↔ " + request.partnerName + " · " + (mine.isEmpty ? "—" : mine) + " ↔ " + (theirs.isEmpty ? "—" : theirs)
+    /// The colleague's own duty on the requester's day: the two duties change places.
+    private var sameDay: SchedAssignment? {
+        guard request.returnDate.isEmpty, let a = request.assignment("partnerBefore"), a.code != "X" else { return nil }
+        return a
+    }
+
+    private var tradeRows: [SchedTradeRow] {
+        func named(_ id: String, _ name: String) -> String { id == model.inbox?.employeeId ? name + " (You)" : name }
+        guard let mine = request.assignment("before") else { return [] }
+        return SchedTradeRow.rows(date: request.date, name: named(request.employeeId, request.employeeName), shift: mine,
+                                  partner: named(request.partnerId, request.partnerName), sameDay: sameDay,
+                                  returnDate: request.returnDate, returnShift: request.assignment("partnerReturnBefore"))
     }
 
     private var offText: String {
@@ -3738,8 +3857,19 @@ struct SchedRequestCard: View {
                 } else if request.canApprove {
                     mark(true, "Approve request") { model.act(request, "approve") }
                 }
-                if request.canConfirm { mark(true, "Confirm trade") { model.act(request, "confirm") } }
-                if request.canDecline { mark(false, "Deny request") { model.act(request, "decline") } }
+                if request.canConfirm {
+                    Button { model.act(request, "confirm") } label: {
+                        Text("Agree").font(SchedStyle.font(15, .bold)).foregroundColor(.white).padding(.horizontal, 26).frame(height: 40)
+                            .background(Capsule().fill(Color.css(0x1d6bf0)))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(busy)
+                    Button { model.act(request, "decline") } label: { Text("Decline").schedPill(height: 40) }
+                        .buttonStyle(.plain)
+                        .disabled(busy)
+                } else if request.canDecline {
+                    mark(false, "Deny request") { model.act(request, "decline") }
+                }
                 Spacer(minLength: 0)
                 if request.canCancel {
                     Button { model.act(request, "cancel") } label: {
@@ -3773,16 +3903,14 @@ struct SchedComposeDialog: View {
             SchedDialogTitle(title: model.composeChoices ? "New request" : (schedTitles[model.composeType] ?? "Request")) { model.dialog = nil }
             if model.composeChoices {
                 SchedChoice(options: [("off", "Off"), ("trade", "Trade"), ("work", "I Can Work")], selected: model.composeType) { type in
-                    if type == "off" { model.showRequestOff(date: model.composeDate) } else { model.chooseComposeType(type) }
+                    if type == "off" { model.showRequestOff(date: model.composeDate) }
+                    else if type == "trade" { model.showCompose("trade", date: model.composeDate) }
+                    else { model.chooseComposeType(type) }
                 }
                 .padding(.top, 14)
             }
-            if model.composeType == "trade" {
-                SchedTradeForm(model: model)
-            } else {
-                SchedFieldLabel(text: "Date")
-                SchedDateField(date: Binding(get: { model.composeDate }, set: { model.setComposeDate($0) }), minimum: SchedDates.today)
-            }
+            SchedFieldLabel(text: "Date")
+            SchedDateField(date: Binding(get: { model.composeDate }, set: { model.setComposeDate($0) }), minimum: SchedDates.today)
             if model.composeType == "off" {
                 SchedFieldLabel(text: "Day")
                 SchedChoice(options: [("X", "X · Rest"), ("VAC", "Vacation")], selected: model.composeOffCode) { model.composeOffCode = $0 }
@@ -3796,22 +3924,87 @@ struct SchedComposeDialog: View {
     }
 }
 
-/// A month with your own shift on every day; only days you can trade can be chosen.
+/// One date of a trade: whose shift is crossed out, and who works it then.
+struct SchedTradeRow: Identifiable {
+    struct Person {
+        let name: String
+        /// Crossed out.
+        let old: SchedAssignment?
+        let new: SchedAssignment?
+    }
+    let date: String
+    let people: [Person]
+    var id: String { date }
+
+    static func rows(date: String, name: String, shift: SchedAssignment, partner: String, sameDay: SchedAssignment?,
+                     returnDate: String, returnShift: SchedAssignment?) -> [SchedTradeRow] {
+        var rows = [SchedTradeRow(date: date, people: [Person(name: name, old: shift, new: sameDay), Person(name: partner, old: sameDay, new: shift)])]
+        if !returnDate.isEmpty, let back = returnShift {
+            rows.append(SchedTradeRow(date: returnDate, people: [Person(name: partner, old: back, new: nil), Person(name: name, old: nil, new: back)]))
+        }
+        return rows
+    }
+}
+
+/// What the schedule shows after the colleague agrees.
+struct SchedTradeResult: View {
+    let rows: [SchedTradeRow]
+
+    var body: some View {
+        VStack(spacing: 12) {
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                if index > 0 { Rectangle().fill(Color.css(0xc3d3ec)).frame(height: 1) }
+                HStack(spacing: 14) {
+                    Text(SchedDates.friendly(row.date)).font(SchedStyle.font(16, .bold)).foregroundColor(SchedStyle.heading)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                        .frame(width: 84, height: 60)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.css(0xdcebfd)))
+                    Rectangle().fill(Color.css(0xc3d3ec)).frame(width: 1, height: 64)
+                    VStack(spacing: 6) {
+                        ForEach(Array(row.people.enumerated()), id: \.offset) { person($0.element) }
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func person(_ person: SchedTradeRow.Person) -> some View {
+        HStack(spacing: 8) {
+            Text(person.name).font(SchedStyle.font(16)).foregroundColor(SchedStyle.heading).lineLimit(1).minimumScaleFactor(0.8)
+            Spacer(minLength: 4)
+            if person.old != nil {
+                SchedChip(assignment: person.old).overlay(Capsule().fill(Color.css(0xf01414)).frame(width: 46, height: 3))
+            }
+            if person.new != nil { SchedChip(assignment: person.new) }
+        }
+        .frame(height: 32)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(person.name + ": " + (person.old.map { "no longer " + $0.code } ?? "") + (person.new.map { " works " + $0.code } ?? ""))
+    }
+}
+
+/// A month with a person's shift on every day; only the open days can be chosen.
 private struct SchedShiftCalendar: View {
-    @ObservedObject var model: ScheduleModel
-    let done: () -> Void
+    let chosen: String
+    let last: String
+    let shift: (String) -> SchedAssignment?
+    let open: (String) -> Bool
+    let pick: (String) -> Void
     @State private var month: String // its first day
 
-    init(model: ScheduleModel, done: @escaping () -> Void) {
-        self.model = model
-        self.done = done
-        _month = State(initialValue: String(model.composeDate.prefix(7)) + "-01")
+    init(chosen: String, last: String, shift: @escaping (String) -> SchedAssignment?, open: @escaping (String) -> Bool, pick: @escaping (String) -> Void) {
+        self.chosen = chosen
+        self.last = last
+        self.shift = shift
+        self.open = open
+        self.pick = pick
+        _month = State(initialValue: String((chosen.isEmpty ? SchedDates.today : chosen).prefix(7)) + "-01")
     }
 
     var body: some View {
         let lead = SchedDates.weekday(month)
         let count = SchedDates.noon(month).flatMap { SchedDates.gregorian.range(of: .day, in: .month, for: $0)?.count } ?? 30
-        let last = model.data?.days.map(\.date).max() ?? month
         VStack(spacing: 8) {
             HStack {
                 step("chevron.left", -1, "Previous month").disabled(month <= SchedDates.today)
@@ -3846,162 +4039,245 @@ private struct SchedShiftCalendar: View {
     }
 
     private func cell(_ date: String) -> some View {
-        let past = date < SchedDates.today, open = !past && model.canTrade(date), chosen = date == model.composeDate
-        let shift = past ? nil : model.data.flatMap { $0.day(date)?.assignments[$0.employeeId] }
+        let past = date < SchedDates.today, isOpen = !past && open(date), isChosen = date == chosen
+        let assignment = past ? nil : shift(date)
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        return Button {
-            model.setComposeDate(date)
-            done()
-        } label: {
+        return Button { pick(date) } label: {
             VStack(spacing: 1) {
-                Text(String(SchedDates.day(date))).font(SchedStyle.font(12, chosen || date == SchedDates.today ? .bold : .medium))
-                    .foregroundColor(chosen || date == SchedDates.today ? SchedStyle.blue : SchedStyle.text)
-                if shift != nil { SchedChip(assignment: shift) } else { Color.clear.frame(height: 30) }
+                Text(String(SchedDates.day(date))).font(SchedStyle.font(12, isChosen || date == SchedDates.today ? .bold : .medium))
+                    .foregroundColor(isChosen || date == SchedDates.today ? SchedStyle.blue : SchedStyle.text)
+                if assignment != nil { SchedChip(assignment: assignment) } else { Color.clear.frame(height: 30) }
             }
             .frame(maxWidth: .infinity, minHeight: 52, maxHeight: 52)
-            .background(shape.fill(chosen ? Color.css(0xdfecff) : .clear))
-            .overlay(shape.strokeBorder(chosen ? SchedStyle.blue : .clear, lineWidth: 1.5))
-            .opacity(open ? 1 : 0.35)
+            .background(shape.fill(isChosen ? Color.css(0xdfecff) : .clear))
+            .overlay(shape.strokeBorder(isChosen ? SchedStyle.blue : .clear, lineWidth: 1.5))
+            .opacity(isOpen ? 1 : 0.35)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(!open)
-        .accessibilityLabel(SchedDates.long(date) + ", " + (shift?.code ?? "no shift"))
-        .accessibilityAddTraits(chosen ? .isSelected : [])
+        .disabled(!isOpen)
+        .accessibilityLabel(SchedDates.long(date) + ", " + (assignment?.code ?? "no shift"))
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 }
 
-/// Trade Shift: your day with the shift on it, who works it, and what the schedule will show.
-private struct SchedTradeForm: View {
-    @ObservedObject var model: ScheduleModel
-    @State private var calendarOpen = ProcessInfo.processInfo.environment["MUFC_SHOT"] == "switch2"
+/// Trade Shift, a page of its own: Cover Shift (a colleague works your day) or Swap Shifts (you work one
+/// of theirs in return). The shifts fill in from the schedule.
+private struct SchedTradePage: View {
+    private enum Field { case mine, theirs }
 
-    private var mine: SchedAssignment? {
-        model.data.flatMap { $0.day(model.composeDate)?.assignments[$0.employeeId] }
+    @ObservedObject var model: ScheduleModel
+    @State private var calendar: Field? = ProcessInfo.processInfo.environment["MUFC_SHOT"] == "calendar" ? .theirs : nil
+
+    private var mine: SchedAssignment? { shift(model.composeDate) }
+    private func shift(_ date: String) -> SchedAssignment? {
+        model.data.flatMap { $0.day(date)?.assignments[$0.employeeId] }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SchedFieldLabel(text: "1. Your shift")
-            day
-            SchedFieldLabel(text: "2. Who works it")
-            colleague
-            if let pick = model.tradePick, let mine = mine {
-                SchedFieldLabel(text: "3. After it is confirmed")
-                result(pick, mine)
-            }
-            if !model.tradeNote.isEmpty {
-                Text(model.tradeNote).font(SchedStyle.font(12)).foregroundColor(SchedStyle.muted)
-                    .fixedSize(horizontal: false, vertical: true).padding(.top, 8)
-            }
-        }
-    }
-
-    // MARK: Day
-
-    /// The day and your shift on it; tapping it opens the calendar.
-    private var day: some View {
-        VStack(spacing: 8) {
-            Button { withAnimation(.easeOut(duration: 0.2)) { calendarOpen.toggle() } } label: {
-                HStack(spacing: 10) {
-                    Text(SchedDates.long(model.composeDate)).font(SchedStyle.font(16, .semibold)).foregroundColor(SchedStyle.text)
-                    Spacer(minLength: 4)
-                    SchedChip(assignment: mine)
-                    Image(systemName: "calendar").font(.system(size: 17, weight: .medium)).foregroundColor(SchedStyle.muted)
+        VStack(spacing: 0) {
+            header
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 16) {
+                    modes
+                    card { fields }
+                    if !rows.isEmpty { card { SchedTradeResult(rows: rows) } }
+                    card { note }
+                    if !model.tradeNote.isEmpty {
+                        Text(model.tradeNote).font(SchedStyle.font(13)).foregroundColor(SchedStyle.muted)
+                            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    }
+                    SchedError(text: model.composeError)
+                    submit
                 }
-                .schedInput()
-                .contentShape(Rectangle())
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 30)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(SchedDates.long(model.composeDate) + ", your shift " + (mine?.code ?? "none"))
-            .accessibilityHint("Opens the calendar")
-            if calendarOpen {
-                SchedShiftCalendar(model: model) { withAnimation(.easeOut(duration: 0.2)) { calendarOpen = false } }
-            }
+            .scrollDismissesKeyboard(.interactively)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(LinearGradient(colors: [.css(0xe3f0ff), .css(0xc6defa)], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
         .disabled(model.composeBusy)
     }
 
-    // MARK: Colleague
+    private var header: some View {
+        ZStack {
+            Text("Trade Shift").font(SchedStyle.font(26, .bold)).foregroundColor(SchedStyle.heading)
+            HStack {
+                Button { model.dialog = nil } label: {
+                    Image(systemName: "chevron.left").font(.system(size: 22, weight: .semibold)).foregroundColor(SchedStyle.heading)
+                        .frame(width: 48, height: 48).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back")
+                Spacer()
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+    }
+
+    private var modes: some View {
+        HStack(spacing: 0) {
+            mode("Cover Shift", .cover)
+            mode("Swap Shifts", .swap)
+        }
+        .padding(4)
+        .background(RoundedRectangle(cornerRadius: 17, style: .continuous).fill(Color.white.opacity(0.6)))
+        .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).strokeBorder(Color.white))
+    }
+
+    private func mode(_ title: String, _ value: SchedTradeMode) -> some View {
+        let on = model.tradeMode == value
+        return Button {
+            calendar = nil
+            model.setTradeMode(value)
+        } label: {
+            Text(title).font(SchedStyle.font(17, .semibold)).foregroundColor(on ? .white : SchedStyle.heading)
+                .frame(maxWidth: .infinity).frame(height: 48)
+                .background { if on { blue(13) } }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func blue(_ radius: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: radius, style: .continuous)
+            .fill(LinearGradient(colors: [.css(0x1f76ff), .css(0x0a57e0)], startPoint: .top, endPoint: .bottom))
+            .shadow(color: Color.css(0x0a57e0, 0.3), radius: 6, x: 0, y: 3)
+    }
+
+    private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        content()
+            .padding(16)
+            .frame(maxWidth: .infinity)
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white.opacity(0.62))
+                .shadow(color: Color.css(0x3c6db0, 0.12), radius: 10, x: 0, y: 5))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(0.9)))
+    }
+
+    // MARK: Fields
+
+    private var fields: some View {
+        let swap = model.tradeMode == .swap
+        return VStack(spacing: 12) {
+            row("Your shift") { dateBox(.mine, model.composeDate, mine) }
+            if calendar == .mine {
+                SchedShiftCalendar(chosen: model.composeDate, last: model.data?.days.map(\.date).max() ?? model.composeDate,
+                                   shift: { shift($0) }, open: { model.canTrade($0) }) { date in
+                    close()
+                    model.setComposeDate(date)
+                }
+            }
+            row(swap ? "Trade with" : "Cover by") { colleague }
+            if swap {
+                row(model.tradePick.map { $0.name + "’s shift" } ?? "Their shift") { dateBox(.theirs, model.swapDate, model.swapDay?.assignment) }
+                    .opacity(model.tradePick == nil ? 0.5 : 1)
+                    .disabled(model.tradePick == nil || model.swapLoading)
+                if calendar == .theirs, model.tradePick != nil {
+                    SchedShiftCalendar(chosen: model.swapDate.isEmpty ? (model.swapDays.first { $0.eligible }?.date ?? "") : model.swapDate,
+                                       last: model.swapDays.map(\.date).max() ?? SchedDates.today,
+                                       shift: { date in model.swapDays.first { $0.date == date }?.assignment },
+                                       open: { date in model.swapDays.contains { $0.date == date && $0.eligible } }) { date in
+                        close()
+                        model.setSwapDate(date)
+                    }
+                    .id(model.tradePartner)
+                }
+            }
+        }
+    }
+
+    private func close() { withAnimation(.easeOut(duration: 0.2)) { calendar = nil } }
+
+    private func row<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
+        HStack(spacing: 10) {
+            Text(title).font(SchedStyle.font(16, .semibold)).foregroundColor(SchedStyle.heading)
+                .lineLimit(2).minimumScaleFactor(0.75)
+                .frame(width: 104, alignment: .leading)
+            content()
+        }
+    }
+
+    /// The date with the shift on it; tapping it opens the calendar.
+    private func dateBox(_ field: Field, _ date: String, _ shift: SchedAssignment?) -> some View {
+        Button { withAnimation(.easeOut(duration: 0.2)) { calendar = calendar == field ? nil : field } } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "calendar").font(.system(size: 19)).foregroundColor(SchedStyle.heading)
+                Text(date.isEmpty ? (field == .theirs && model.swapLoading ? "Loading…" : "Choose") : SchedDates.friendly(date))
+                    .font(SchedStyle.font(17)).foregroundColor(date.isEmpty ? SchedStyle.muted : SchedStyle.heading).lineLimit(1)
+                Spacer(minLength: 2)
+                if shift != nil { SchedChip(assignment: shift) }
+            }
+            .schedInput(minHeight: 50)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel((date.isEmpty ? "Choose a date" : SchedDates.long(date)) + (shift.map { ", " + $0.code } ?? ""))
+        .accessibilityHint("Opens the calendar")
+    }
 
     private var colleague: some View {
-        let off = model.tradeOptions.filter(\.off), working = model.tradeOptions.filter { !$0.off }
-        return Menu {
-            if !off.isEmpty {
-                Section("Off that day") { ForEach(off) { choice($0) } }
-            }
-            if !working.isEmpty {
-                Section("Working that day: you swap duties") { ForEach(working) { choice($0) } }
+        Menu {
+            ForEach(model.tradeOptions) { pick in
+                let title = pick.name + (pick.requiresSupervisor ? " · Supervisor approval" : "")
+                Button {
+                    calendar = nil
+                    model.choosePartner(pick.id)
+                } label: {
+                    if pick.id == model.tradePartner { Label(title, systemImage: "checkmark") } else { Text(title) }
+                }
             }
         } label: {
             HStack(spacing: 10) {
-                if let pick = model.tradePick {
-                    face(pick.id, pick.name)
-                    Text(pick.name).font(SchedStyle.font(16, .semibold)).foregroundColor(SchedStyle.text).lineLimit(1)
-                    Spacer(minLength: 4)
-                    SchedChip(assignment: pick.assignment)
-                } else {
-                    Text(model.tradeLoading ? "Loading…" : "Choose a colleague").font(SchedStyle.font(16)).foregroundColor(SchedStyle.muted)
-                    Spacer(minLength: 4)
-                }
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 14, weight: .medium)).foregroundColor(SchedStyle.muted)
+                Text(model.tradePick?.name ?? (model.tradeLoading ? "Loading…" : "Choose"))
+                    .font(SchedStyle.font(17)).foregroundColor(model.tradePick == nil ? SchedStyle.muted : SchedStyle.heading).lineLimit(1)
+                Spacer(minLength: 2)
+                Image(systemName: "chevron.down").font(.system(size: 15, weight: .semibold)).foregroundColor(SchedStyle.heading)
             }
-            .schedInput()
+            .schedInput(minHeight: 50)
             .contentShape(Rectangle())
         }
-        .disabled(model.tradeOptions.isEmpty || model.composeBusy)
+        .disabled(model.tradeOptions.isEmpty)
     }
 
-    private func choice(_ pick: SchedTradePick) -> some View {
-        let title = pick.name + (pick.off ? "" : " · " + (pick.assignment?.code ?? "")) + (pick.requiresSupervisor ? " · Supervisor approval" : "")
-        return Button {
-            model.tradePartner = pick.id
-            model.composeError = ""
-            model.updateTradeHint()
-        } label: {
-            if pick.id == model.tradePartner { Label(title, systemImage: "checkmark") } else { Text(title) }
+    // MARK: Result, note, Submit
+
+    private var rows: [SchedTradeRow] {
+        guard let pick = model.tradePick, let mine = mine else { return [] }
+        let you = model.accountName + " (You)"
+        if model.tradeMode == .cover {
+            return SchedTradeRow.rows(date: model.composeDate, name: you, shift: mine, partner: pick.name, sameDay: nil, returnDate: "", returnShift: nil)
         }
+        guard let back = model.swapDay else { return [] }
+        let same = back.date == model.composeDate
+        return SchedTradeRow.rows(date: model.composeDate, name: you, shift: mine, partner: pick.name, sameDay: same ? back.assignment : nil,
+                                  returnDate: same ? "" : back.date, returnShift: back.assignment)
     }
 
-    private func face(_ id: String, _ name: String) -> some View {
-        ZStack {
-            Circle().fill(LinearGradient(colors: [.css(0xf4f7fd), .css(0xc9d6ef)], startPoint: .topLeading, endPoint: .bottomTrailing))
-            Text(schedInitials(name)).font(SchedStyle.font(10, .bold)).foregroundColor(.css(0x2c477d))
-            if let url = schedURL(model.data?.employees.first { $0.id == id }?.avatar) { SchedImage(url: url, fill: true) }
-        }
-        .frame(width: 30, height: 30)
-        .clipShape(Circle())
+    private var note: some View {
+        TextField("Optional note…", text: $model.composeNote, axis: .vertical)
+            .font(SchedStyle.font(16)).foregroundColor(SchedStyle.text)
+            .lineLimit(2...5)
+            .padding(.vertical, 10)
+            .schedInput(minHeight: 60)
     }
 
-    // MARK: Result
-
-    private func result(_ pick: SchedTradePick, _ mine: SchedAssignment) -> some View {
-        VStack(spacing: 0) {
-            change(model.data?.employeeId ?? "", "You", from: mine, to: pick.off ? nil : pick.assignment)
-            Divider()
-            change(pick.id, pick.name, from: pick.assignment, to: mine)
+    private var submit: some View {
+        Button { model.submitCompose() } label: {
+            HStack(spacing: 8) {
+                if model.composeBusy { ProgressView().tint(.white) }
+                Text("Submit").font(SchedStyle.font(19, .bold)).foregroundColor(.white)
+            }
+            .frame(maxWidth: .infinity).frame(height: 56)
+            .background(blue(16))
+            .opacity(model.composeSubmitDisabled ? 0.45 : 1)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 12)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.css(0xeef3fb)))
-    }
-
-    /// The old cell crossed out, then the new one.
-    private func change(_ id: String, _ name: String, from old: SchedAssignment?, to new: SchedAssignment?) -> some View {
-        HStack(spacing: 10) {
-            face(id, name == "You" ? model.accountName : name)
-            Text(name).font(SchedStyle.font(14, .semibold)).foregroundColor(SchedStyle.text).lineLimit(1)
-            Spacer(minLength: 4)
-            SchedChip(assignment: old)
-                .opacity(old == nil ? 1 : 0.55)
-                .overlay {
-                    if old != nil { Capsule().fill(Color.css(0xe0303c)).frame(width: 42, height: 2.5).rotationEffect(.degrees(-38)) }
-                }
-            Image(systemName: "arrow.right").font(.system(size: 13, weight: .semibold)).foregroundColor(SchedStyle.muted)
-            SchedChip(assignment: new).frame(width: 34)
-        }
-        .frame(height: 48)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(name + ": " + (old?.code ?? "off") + " becomes " + (new?.code ?? "off"))
+        .buttonStyle(.plain)
+        .disabled(model.composeSubmitDisabled)
     }
 }
 
@@ -4389,8 +4665,8 @@ struct SchedRulesDialog: View {
                         "Select I Can Work, confirm the date, and add a note if needed.",
                         "Tap Submit request. Your supervisor will review your availability."]),
         ("Trade Shift", ["Tap a date with a working shift in your own schedule row.",
-                         "Select Trade Shift and choose who works your shift that day: a colleague who is off, or one who is working and swaps duties with you.",
-                         "Tap Submit request. After your colleague confirms, the schedule changes; some trades also require Supervisor approval."]),
+                         "Select Trade Shift. Cover Shift: a colleague who is off works your day. Swap Shifts: you work one of your colleague’s days in return.",
+                         "Tap Submit. Your colleague gets a notification; the schedule changes after they tap Agree. Some trades also require Supervisor approval."]),
         ("Request Off", ["Tap a date with a working shift in your own schedule row.",
                          "Select Request Off, confirm the date, and add details.",
                          "Tap Submit request. Your shift changes only after approval."]),
