@@ -338,9 +338,13 @@ private let lbsStages: [(key: String, text: String)] = [
 
 private func lbsStageText(_ key: String) -> String? { lbsStages.first { $0.key == key }?.text }
 
+/// Events of an edited card. They are no step of their own and no second "Create".
+private let lbsEditKeys = ["delivery", "passenger", "baggage"]
+
 /// trackingKeyFromText.
 private func lbsTrackingKey(_ value: String) -> String {
     let text = value.lowercased()
+    if lbsEditKeys.contains(text) { return text }
     let checks: [(String, String)] = [
         ("^final[\\s_-]*destination", "final_destination"), ("close", "closed"), ("reopen", "reopen"), ("ship", "shipping"), ("lost", "lost"), ("location", "location"),
         ("on[\\s_-]*hand[\\s_-]*match", "on_hand_match"), ("upcoming[\\s_-]*rush", "upcoming_rush"), ("rush", "rush"),
@@ -721,7 +725,7 @@ private func lbsOrderedEvents(_ row: LBSRow, _ source: [LBSEvent]) -> [LBSEvent]
         }
         return out
     }
-    let create = take { $0.key == "create" }
+    let create = take { $0.key == "create" || lbsEditKeys.contains($0.key) }
     let worldTracer = take { $0.key == "worldtracer" }
     let passengerAuthorization = take { $0.key == "email" && ["Sent authorization form to passenger", "Require Open Bag Authorization at PVG"].contains($0.title) }
     let pvgAuthorization = take { $0.key == "email" && $0.title == "Sent Open Bag Authorization to PVG" }
@@ -4160,7 +4164,7 @@ private enum LBSOpenCase {
     /// nextTrackingKey: the step that usually comes next, marked among the tiles.
     var next: String? {
         guard case .passenger(let row) = self, target != nil else { return nil }
-        switch lbsEvents(row).last?.key ?? "create" {
+        switch lbsEvents(row).last(where: { !lbsEditKeys.contains($0.key) })?.key ?? "create" {
         case "worldtracer": return "rush"
         case "rush", "location": return "shipping"
         case "shipping": return "closed"
@@ -5256,6 +5260,13 @@ private struct LBSBagCards: View {
 
 // MARK: - Sheets
 
+/// A light form page. The app is dark, and so is the page of a sheet unless the sheet itself says otherwise.
+private struct LBSLightSheet: ViewModifier {
+    func body(content: Content) -> some View {
+        content.environment(\.colorScheme, .light).preferredColorScheme(.light)
+    }
+}
+
 private struct LBSPassengerSheet: View {
     @ObservedObject var model: LBSModel
 
@@ -5278,7 +5289,7 @@ private struct LBSPassengerSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { model.passengerEdit = nil } } }
         }
-        .environment(\.colorScheme, .light)
+        .modifier(LBSLightSheet())
     }
 
     private func field(_ title: String, _ path: WritableKeyPath<LBSPassengerEdit, String>, keyboard: UIKeyboardType = .default) -> some View {
@@ -5331,7 +5342,7 @@ private struct LBSDeliverySheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { model.deliveryEdit = nil } } }
         }
-        .environment(\.colorScheme, .light)
+        .modifier(LBSLightSheet())
     }
 
     private func title(_ text: String) -> some View {
@@ -5392,7 +5403,7 @@ private struct LBSPreviewSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { model.preview = nil } } }
         }
-        .environment(\.colorScheme, .light)
+        .modifier(LBSLightSheet())
     }
 }
 
@@ -6071,7 +6082,7 @@ private struct LBSRushSheet: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { model.rushSheet = nil }.disabled(model.toolBusy) } }
         }
         .interactiveDismissDisabled(model.toolBusy)
-        .environment(\.colorScheme, .light)
+        .modifier(LBSLightSheet())
     }
 }
 
@@ -6774,7 +6785,7 @@ private struct LBSBaggageSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { model.bagEdit = nil } } }
         }
-        .environment(\.colorScheme, .light)
+        .modifier(LBSLightSheet())
     }
 
     private func text(_ index: Int, _ path: WritableKeyPath<LBSBagEdit.Bag, String>, limit: Int) -> Binding<String> {
