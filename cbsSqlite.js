@@ -28,7 +28,7 @@ class CbsSqlite {
  bump(book,gid){this.db.prepare('UPDATE cbs_revision SET value=value+1 WHERE id=1').run();if(book!==undefined)this.db.prepare('INSERT OR REPLACE INTO cbs_tab_revision VALUES(?,?,?)').run(book,gid,this.revision());}
  tabRevision(book,gids){return gids.reduce((sum,gid)=>sum+(this.db.prepare('SELECT value FROM cbs_tab_revision WHERE book=? AND gid=?').get(book,gid)?.value||0),0);}
  prune(configs,now=new Date()){
-  const cutoff=new Date(now);cutoff.setUTCFullYear(cutoff.getUTCFullYear()-2);
+  const cutoff=new Date(now);cutoff.setUTCFullYear(cutoff.getUTCFullYear()-3);
   return this.db.transaction(()=>{
    let removed=0;const expiredImages=new Set();const del=this.db.prepare('DELETE FROM cbs_rows WHERE book=? AND gid=? AND row_no=?');
    for(const config of configs){

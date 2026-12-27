@@ -141,9 +141,9 @@ test('Rush Bag navigation turns yellow when any case is missing a WorldTracer nu
   assert.match(page,/function loadActiveCbsModule/);assert.match(page,/section==='missing'&&!window\._missingSyncStarted/);
 });
 
-test('CBS sheets automatically remove data older than two years', () => {
+test('CBS sheets automatically remove data older than three years', () => {
   assert.match(drive, /async function pruneExpiredCbsRows\(\{ title, sheetId, range, dateIndexes, rowOffset = 0 \}, now = new Date\(\)\)/);
-  assert.match(drive, /cutoff\.setUTCFullYear\(cutoff\.getUTCFullYear\(\) - 2\)/);
+  assert.match(drive, /cutoff\.setUTCFullYear\(cutoff\.getUTCFullYear\(\) - 3\)/);
   assert.match(drive, /dateIndexes\.map\(\(dateIndex\) => row\[dateIndex\]\)/);
   assert.match(drive, /createdTime < cutoff\.getTime\(\)/);
   assert.match(drive, /sheetId, dimension:'ROWS'/);
