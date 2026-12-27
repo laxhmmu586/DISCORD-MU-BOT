@@ -2665,6 +2665,7 @@ struct NativeLBSView: View {
         .onAppear {
             model.onSignedOut = { nav.nativeSignedOutLocally() }
             if let shot = ProcessInfo.processInfo.environment["MUFC_SHOT"] { model.sample(shot)
+                if shot.hasPrefix("rail") { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { setMenu(.rail) } }
                 if shot == "records" { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { scrollTo = "row-9" } }
                 return }
             model.start()
@@ -4156,6 +4157,7 @@ private struct LBSCaseBar: View {
             let shot = ProcessInfo.processInfo.environment["MUFC_SHOT"] ?? ""
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 if shot == "tiles" && !chat { show(.tiles) }
+                if shot == "railtiles" && !chat { DispatchQueue.main.asyncAfter(deadline: .now() + 5) { show(.tiles) } }
                 if shot.hasPrefix("form") && !chat { openForm("worldtracer") }
                 if shot == "formkeys" && !chat {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
