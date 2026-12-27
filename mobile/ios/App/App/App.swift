@@ -681,7 +681,6 @@ struct MUFCTabBar: View {
                     VStack(spacing: 4) {
                         Image(systemName: tab.icon)
                             .font(.system(size: 21, weight: .semibold))
-                            .symbolRenderingMode(.hierarchical)
                             .frame(width: 30, height: 26)
                         Text(tab.title)
                             .font(.system(size: 11, weight: selected ? .semibold : .medium))
@@ -895,6 +894,7 @@ struct NativeFlightsView: View {
                         header
                         flightArea.padding(.top, 14)
                         Spacer(minLength: 18)
+                        pageDots
                         cards
                     }
                     .frame(maxWidth: 520)
@@ -966,17 +966,6 @@ struct NativeFlightsView: View {
                     .padding(.horizontal, 24)
                     .padding(.top, 14)
                 }
-                if model.flights.count > 1 {
-                    HStack(spacing: 9) {
-                        ForEach(model.flights) { flight in
-                            Circle().fill(flight.id == current.id ? Color.css(0xf8faff) : .css(0x8ea6da, 0.75))
-                                .frame(width: 8, height: 8)
-                        }
-                    }
-                    .padding(.leading, 26)
-                    .padding(.top, 18)
-                    .accessibilityHidden(true)
-                }
                 if let message = model.message {
                     Text(message)
                         .font(.system(size: 13))
@@ -995,11 +984,28 @@ struct NativeFlightsView: View {
                     .foregroundColor(.css(0xd5def2))
                     .lineSpacing(4)
                     .fixedSize(horizontal: false, vertical: true)
+                    // Left of the bright part of the clouds.
+                    .frame(maxWidth: 236, alignment: .leading)
             }
             .shadow(color: .css(0x01062a, 0.9), radius: 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 24)
             .padding(.top, 20)
+        }
+    }
+
+    @ViewBuilder private var pageDots: some View {
+        if model.flights.count > 1 {
+            HStack(spacing: 9) {
+                ForEach(model.flights) { flight in
+                    Circle().fill(flight.id == current?.id ? Color.css(0xf8faff) : .css(0x8ea6da, 0.75))
+                        .frame(width: 8, height: 8)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 26)
+            .padding(.bottom, 20)
+            .accessibilityHidden(true)
         }
     }
 
@@ -1170,7 +1176,6 @@ struct NativeFlightsView: View {
                 Image(systemName: "chevron.right").font(.system(size: 15, weight: .semibold))
             }
             .foregroundColor(.css(0xf5f8ff))
-            .opacity(current == nil ? 0.45 : 1)
             .padding(.horizontal, 18)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(HomeGlass(radius: 18, arc: true))
@@ -1183,11 +1188,11 @@ struct NativeFlightsView: View {
 
     private func card(_ title: String, picture: String, open: @escaping () -> Void) -> some View {
         Button(action: open) {
-            VStack(spacing: 4) {
+            VStack(spacing: 2) {
                 Image(picture)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 42, height: 42)
+                    .frame(width: 46, height: 46)
                     .accessibilityHidden(true)
                 Text(title)
                     .font(.system(size: 14, weight: .medium))
