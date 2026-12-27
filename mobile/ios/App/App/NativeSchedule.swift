@@ -24,21 +24,23 @@ struct NativeScheduleView: View {
     @ObservedObject var nav: WebNavigator
     @StateObject private var model = ScheduleModel()
     @State private var menu = ChannelMenu.rail
+    /// The rail starts under Quick Access and goes up with it.
+    @StateObject private var railTop = ChannelRailTop()
 
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .top) {
                 SchedBackdrop().ignoresSafeArea()
-                ChannelLayout(menu: $menu, name: "Schedule", groups: channels) {
+                ChannelLayout(menu: $menu, name: "Schedule", groups: channels, railTop: railTop) {
                     SchedHeader(model: model, nav: nav)
                 } page: {
                     ScrollView {
-                        SchedContent(model: model, nav: nav)
-                            .padding(.leading, menu == .hidden ? 12 : 6)
-                            .padding(.trailing, menu == .hidden ? 12 : 10)
+                        SchedContent(model: model, nav: nav, rail: menu != .hidden)
                             .padding(.top, 12)
                             .padding(.bottom, 28 + 90)
                     }
+                    .coordinateSpace(name: SchedTopKey.space)
+                    .onPreferenceChange(SchedTopKey.self) { [railTop] y in railTop.set(y) }
                     .scrollDismissesKeyboard(.interactively)
                     .pullToRefresh { await model.refreshAll() }
                 }
@@ -66,25 +68,25 @@ struct NativeScheduleView: View {
     /// Managers also get Employee View and Add/Edit.
     private var channels: [ChannelGroup] {
         let history = !model.historyMonth.isEmpty
-        var schedule = [Channel(title: "Current Schedule", symbol: "calendar", color: 0x2563c9, selected: !history) {
+        var schedule = [Channel(title: "Current Schedule", symbol: "calendar", color: 0x2563c9, selected: !history, shortTitle: "Live") {
             if !model.historyMonth.isEmpty { model.toggleHistory() }
         }]
         guard let data = model.data else { return [ChannelGroup(title: "SCHEDULE", channels: schedule)] }
-        schedule.append(Channel(title: "History", symbol: "clock.arrow.circlepath", color: 0x7a5af0, selected: history) {
+        schedule.append(Channel(title: "History", symbol: "clock.arrow.circlepath", color: 0x7a5af0, selected: history, shortTitle: "History") {
             if model.historyMonth.isEmpty { model.toggleHistory() }
         })
         if model.inbox != nil {
-            schedule.append(Channel(title: "Req History", symbol: "doc.text.fill", color: 0xe0303c) { model.showInbox(tab: "completed") })
+            schedule.append(Channel(title: "Req History", symbol: "doc.text.fill", color: 0xe0303c, shortTitle: "Req") { model.showInbox(tab: "completed") })
         }
-        schedule.append(Channel(title: "Rules", symbol: "shield.lefthalf.filled", color: 0x1f8fb8) { model.openRules() })
+        schedule.append(Channel(title: "Rules", symbol: "shield.lefthalf.filled", color: 0x1f8fb8, shortTitle: "Rules") { model.openRules() })
         var management: [Channel] = []
         if data.canEdit || model.previewSelf {
-            management.append(Channel(title: model.previewSelf ? "Manager View" : "Employee View", symbol: "person.3.fill", color: 0x2e9a5e) {
+            management.append(Channel(title: model.previewSelf ? "Manager View" : "Employee View", symbol: "person.3.fill", color: 0x2e9a5e, shortTitle: "View") {
                 model.toggleEmployeeView()
             })
         }
         if data.canEdit {
-            management.append(Channel(title: "Add/Edit", symbol: "square.and.pencil", color: 0xe08a1e) { model.openAddEdit() })
+            management.append(Channel(title: "Add/Edit", symbol: "square.and.pencil", color: 0xe08a1e, shortTitle: "Edit") { model.openAddEdit() })
         }
         let groups = [ChannelGroup(title: "SCHEDULE", channels: schedule)]
         return management.isEmpty ? groups : groups + [ChannelGroup(title: "MANAGEMENT", channels: management)]
@@ -1728,6 +1730,12 @@ final class ScheduleModel: ObservableObject {
         updatePartners()
     }
 
+    /// Quick Access: a Trade Shift request, from your next working day on.
+    func showSwitchShift() {
+        let today = SchedDates.today
+        showCompose("trade", date: data?.days.map(\.date).first { $0 >= today && canTrade($0) } ?? today)
+    }
+
     func chooseComposeType(_ type: String) {
         composeType = type
         updatePartners()
@@ -2233,11 +2241,39 @@ struct SchedHeader: View {
 
 // MARK: - Page content
 
+/// Where the part above the rail ends (announcement and Quick Access); 0 without one.
+private struct SchedTopKey: PreferenceKey {
+    static let space = "sched-scroll"
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
 struct SchedContent: View {
     @ObservedObject var model: ScheduleModel
     @ObservedObject var nav: WebNavigator
+    /// The rail is at the left of all but the top part.
+    let rail: Bool
+
+    private var showsQuickAccess: Bool {
+        model.loadError == nil && (model.loaded || model.data != nil) && model.data?.employeeId.isEmpty == false
+    }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if !model.announcements.isEmpty || showsQuickAccess {
+                top
+                    .padding(.horizontal, 12)
+                    .background(GeometryReader { proxy in
+                        Color.clear.preference(key: SchedTopKey.self, value: proxy.frame(in: .named(SchedTopKey.space)).maxY)
+                    })
+            }
+            page
+                .padding(.leading, rail ? channelRailSpace + 6 : 12)
+                .padding(.trailing, rail ? 10 : 12)
+        }
+    }
+
+    private var top: some View {
         VStack(alignment: .leading, spacing: 14) {
             if let first = model.announcements.first {
                 Button { model.openAnnouncement() } label: {
@@ -2257,6 +2293,12 @@ struct SchedContent: View {
                 }
                 .buttonStyle(.plain)
             }
+            if showsQuickAccess { SchedQuickAccess(model: model) }
+        }
+    }
+
+    private var page: some View {
+        VStack(alignment: .leading, spacing: 14) {
             if let error = model.loadError {
                 NativeErrorCard(title: "Schedule unavailable", message: error, dark: false,
                                 retry: { model.retry() })
@@ -2265,7 +2307,6 @@ struct SchedContent: View {
                 Text(model.status)
                     .font(SchedStyle.font(14)).foregroundColor(SchedStyle.muted)
             } else {
-                if model.data?.employeeId.isEmpty == false { SchedQuickAccess(model: model) }
                 notices
                 titleRow
                 if !model.status.isEmpty {
@@ -2374,20 +2415,24 @@ struct SchedQuickAccess: View {
     @ObservedObject var model: ScheduleModel
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             tile("Come Late", "/assets/attendance/coming-late.png") { model.showAttendance("late") }
             tile("Call Off / Sick", "/assets/attendance/call-off-sick.png") { model.showAttendance("sick") }
             tile("Report Time", "/assets/report-timesheet-person-v3.png") { model.showTimesheet() }
             tile("Request Off", "/assets/request-off-calendar-v1.png") { model.showRequestOff() }
+            tile("Switch Shift", nil) { model.showSwitchShift() }
         }
-        .padding(10)
+        .padding(8)
         .schedGlass(radius: 22)
     }
 
-    private func tile(_ title: String, _ image: String, action: @escaping () -> Void) -> some View {
+    private func tile(_ title: String, _ image: String?, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 6) {
-                SchedImage(url: schedURL(image)).frame(width: 46, height: 46)
+                Group {
+                    if let image = image { SchedImage(url: schedURL(image)) } else { Image("ScheduleSwitchShift").resizable().scaledToFit() }
+                }
+                .frame(width: 46, height: 46)
                 Text(title)
                     .font(SchedStyle.font(13, .bold))
                     .foregroundColor(SchedStyle.heading)
@@ -2395,7 +2440,7 @@ struct SchedQuickAccess: View {
                     .lineLimit(2)
                     .minimumScaleFactor(0.8)
             }
-            .padding(.horizontal, 4)
+            .padding(.horizontal, 2)
             .frame(maxWidth: .infinity)
             .frame(height: 98)
             .schedGlass(radius: 16, opacity: 0.65)
