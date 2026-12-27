@@ -5187,6 +5187,13 @@ private struct LBSBagCards: View {
 
 // MARK: - Sheets
 
+/// A light form page. The app is dark, and so is the page of a sheet unless the sheet itself says otherwise.
+private struct LBSLightSheet: ViewModifier {
+    func body(content: Content) -> some View {
+        content.environment(\.colorScheme, .light).preferredColorScheme(.light)
+    }
+}
+
 private struct LBSPassengerSheet: View {
     @ObservedObject var model: LBSModel
 
@@ -5209,7 +5216,7 @@ private struct LBSPassengerSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { model.passengerEdit = nil } } }
         }
-        .environment(\.colorScheme, .light)
+        .modifier(LBSLightSheet())
     }
 
     private func field(_ title: String, _ path: WritableKeyPath<LBSPassengerEdit, String>, keyboard: UIKeyboardType = .default) -> some View {
@@ -5262,7 +5269,7 @@ private struct LBSDeliverySheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { model.deliveryEdit = nil } } }
         }
-        .environment(\.colorScheme, .light)
+        .modifier(LBSLightSheet())
     }
 
     private func title(_ text: String) -> some View {
@@ -5323,7 +5330,7 @@ private struct LBSPreviewSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { model.preview = nil } } }
         }
-        .environment(\.colorScheme, .light)
+        .modifier(LBSLightSheet())
     }
 }
 
@@ -6002,7 +6009,7 @@ private struct LBSRushSheet: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { model.rushSheet = nil }.disabled(model.toolBusy) } }
         }
         .interactiveDismissDisabled(model.toolBusy)
-        .environment(\.colorScheme, .light)
+        .modifier(LBSLightSheet())
     }
 }
 
@@ -6705,7 +6712,7 @@ private struct LBSBaggageSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { model.bagEdit = nil } } }
         }
-        .environment(\.colorScheme, .light)
+        .modifier(LBSLightSheet())
     }
 
     private func text(_ index: Int, _ path: WritableKeyPath<LBSBagEdit.Bag, String>, limit: Int) -> Binding<String> {
