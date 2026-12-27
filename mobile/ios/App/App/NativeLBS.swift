@@ -3984,7 +3984,6 @@ private struct LBSCaseBar: View {
         }
         .background(Color.css(0xf3f7fd).ignoresSafeArea(edges: .bottom))
         .modifier(LBSPhotoAdder(model: model, place: open.photos, showCamera: $showCamera, showLibrary: $showLibrary))
-<<<<<<< HEAD
         .onAppear {
             let shot = ProcessInfo.processInfo.environment["MUFC_SHOT"] ?? ""
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
@@ -3995,15 +3994,12 @@ private struct LBSCaseBar: View {
                 if shot == "chat" { model.chatJump += 1 }
             }
         }
-        .onChange(of: writing) { if $0 { show(.none) } }
-=======
         .onChange(of: writing) { on in
             guard on else { return }
             show(.none)
             model.activityFilter = "comment"
             model.chatJump += 1
         }
->>>>>>> claude/lbs-case-bar
         // A saved form is cleared by the model; one that failed keeps what was typed.
         .onChange(of: busy) { busy in
             if !busy, case .form = panel, model.forms[key] == nil { show(.none) }
