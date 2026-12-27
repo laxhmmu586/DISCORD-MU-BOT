@@ -79,9 +79,13 @@ class BoardingSqliteLive {
     if (!previous) this.saveCleanupAt.run(now());
     this.nextCleanupAt = nextBoardingCleanup(previous?.value ?? now());
     this.clearData = db.transaction(() => {
-      db.exec('DELETE FROM boarding_scan_details; DELETE FROM scans; DELETE FROM boarding_nbrd; DELETE FROM boarding_nbrd_versions; DELETE FROM boarding_box_cache; DELETE FROM boarding_box_confirmations; DELETE FROM boarding_box_numbers; DELETE FROM flight_day_sections;');
-      for(const table of ['dashboard_sy_snapshots','flight_list_cache','record_scans']) {
-        if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table))db.exec('DELETE FROM '+table);
+      db.exec('DELETE FROM boarding_scan_details; DELETE FROM scans; DELETE FROM boarding_nbrd; DELETE FROM boarding_nbrd_versions; DELETE FROM boarding_box_cache; DELETE FROM boarding_box_confirmations; DELETE FROM boarding_box_numbers;');
+      const exists = table => db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table);
+      if (exists('record_scans')) db.exec('DELETE FROM record_scans');
+      // Today's flights stay: emptying them made every page show "No flights" until the next log read.
+      const today = operationalDate(new Date(this.now()));
+      for (const [table, column] of [['flight_day_sections', 'flight_date'], ['dashboard_sy_snapshots', 'date'], ['flight_list_cache', 'date']]) {
+        if (exists(table)) db.prepare(`DELETE FROM ${table} WHERE ${column}<>?`).run(today);
       }
       this.saveCleanupAt.run(this.now());
     });

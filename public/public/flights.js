@@ -28,18 +28,24 @@
   let renderedDate='';
   const loader = document.querySelector('.flight-loading');
   const finishLoading = () => { loader.hidden = true; document.body.classList.remove('is-loading'); cards.setAttribute('aria-busy','false'); };
+  // Today's flights never go back to none; an empty answer after a full one is a server gap.
+  function savedToday(){try{const saved=JSON.parse(localStorage.getItem(cacheKey()));return saved?.date===today()&&Array.isArray(saved.flights)&&saved.flights.length?saved.flights:null;}catch{return null;}}
   async function refresh(showLoading = false) {
     if (running) return; running = true; reload.disabled = true;
     cards.setAttribute('aria-busy','true');
     if (showLoading) { loader.hidden = false; document.body.classList.add('is-loading'); }
+    // A request without an answer must not block the next refresh.
+    const abort = new AbortController(), timer = setTimeout(() => abort.abort(), 20000);
     try {
-      const response = await fetch((window.MU_API_BASE || 'https://api.mufcapp.net').replace(/\/$/,'') + '/flights'+(showLoading?'?refresh=1':''), {cache:'no-store', headers:{Authorization:'Bearer '+await firebase.auth().currentUser.getIdToken()}}), data = await response.json();
+      const response = await fetch((window.MU_API_BASE || 'https://api.mufcapp.net').replace(/\/$/,'') + '/flights'+(showLoading?'?refresh=1':''), {cache:'no-store', signal:abort.signal, headers:{Authorization:'Bearer '+await firebase.auth().currentUser.getIdToken()}}), data = await response.json();
       if (!response.ok || data.error) throw new Error(data.error || 'Unable to read flight logs.');
       if(!Array.isArray(data.flights))throw new Error('Unable to read flight list.');
+      const kept=data.flights.length?null:savedToday();
+      if(kept){paint(kept);return;}
       paint(data.flights);revision=data.revision||'';
       try{localStorage.setItem(cacheKey(),JSON.stringify({date:today(),flights:data.flights,revision}));}catch{}
-    } catch (error) { status.hidden = false; if(!signature)cards.innerHTML = '<div class="flight-empty"><h2>Flights unavailable</h2><p>Please refresh to try again.</p></div>'; status.textContent = error.message; }
-    finally { running = false; reload.disabled = false; finishLoading(); }
+    } catch (error) { status.hidden = false; if(!signature)cards.innerHTML = '<div class="flight-empty"><h2>Flights unavailable</h2><p>Please refresh to try again.</p></div>'; status.textContent = error.name==='AbortError' ? 'The server is slow to answer. Trying again.' : error.message; }
+    finally { clearTimeout(timer); running = false; reload.disabled = false; finishLoading(); }
   }
   reload.onclick = () => refresh(true);
   setInterval(()=>{if(!document.hidden)void refresh();},10000);
