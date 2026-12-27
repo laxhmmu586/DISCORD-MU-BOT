@@ -4,7 +4,7 @@
 .case-chat :is(.chat-send,.chat-plus,.chat-tile,.chat-form-head) svg { width:24px; height:24px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
 .chat-tabs { display:flex; justify-content:center; gap:28px; border-bottom:1px solid #d3deee; }
 .chat-tabs button { padding:12px 6px 10px; border-radius:0; border-bottom:3px solid transparent; background:transparent; color:#526e93; font-size:15px; font-weight:700; }
-.chat-tabs button svg { display:block; width:25px; height:24px; margin:-2px auto -3px; }
+.chat-tabs button svg { display:block; width:34px; height:24px; margin:-2px auto -3px; }
 .chat-tabs button.is-active { border-bottom-color:#1d5fb4; color:#0f1f44; }
 .chat-tabs button.is-active:has(svg) { color:#1d5fb4; }
 .case-chat:not([data-activity-filter-value="email"]) .case-activity-list,.case-chat[data-activity-filter-value="email"] :is(.chat-scroll,.chat-bar,.chat-panel) { display:none; }
