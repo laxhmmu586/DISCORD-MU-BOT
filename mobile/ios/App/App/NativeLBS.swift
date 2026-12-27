@@ -2321,6 +2321,12 @@ private final class LBSModel: ObservableObject {
         composers[key] = composer
         Task {
             defer { composers[key]?.busy = false }
+            if ProcessInfo.processInfo.environment["MUFC_SHOT"] != nil {
+                var events = passengerRows[0]["updateEvents"] as? [LBSRow] ?? []
+                events.append(["key": "comment", "title": "Comment", "at": "2026-12-26T21:07:00.000Z", "by": "Lake", "fields": [["Comment", text]]])
+                passengerRows[0]["updateEvents"] = events
+                sent(); return
+            }
             let updatedBy = await lbsCurrentUpdater()
             guard !updatedBy.isEmpty else {
                 alert = LBSAlert(message: "Your signed-in account could not be identified. Refresh the page and try again.")
@@ -4271,6 +4277,12 @@ private struct LBSCaseBar: View {
                 }
                 if ["chat", "chatsend"].contains(shot) && !chat { openChat() }
                 if shot == "chattiles" { if chat { show(.tiles) } else { openChat() } }
+                if shot.hasPrefix("press") { if chat { writing = true
+                    func first(_ view: UIView) -> UITextView? { view.isFirstResponder ? view as? UITextView : view.subviews.lazy.compactMap(first).first }
+                    func type(_ text: String) { UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }.lazy.compactMap(first).first?.insertText(text) }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { type("Passenger will call back") }
+                    if shot == "presssend" { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { type("\n") }; DispatchQueue.main.asyncAfter(deadline: .now() + 6) { type("Next") } }
+                } else { openChat() } }
                 if shot == "keys" { if chat { edit { $0.text = "Passenger will call back" }; writing = true } else { openChat() } }
             }
         }
