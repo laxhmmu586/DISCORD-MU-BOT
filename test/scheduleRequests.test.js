@@ -1,8 +1,8 @@
 const test=require('node:test'),assert=require('node:assert/strict'),crypto=require('node:crypto'),express=require('express'),Database=require('better-sqlite3');
 const {registerStaffSchedule}=require('../has/server/staffSchedule'),{createEmployeeStore}=require('../has/server/employees'),{applyAttendanceToSchedule}=require('../has/server/scheduleRequests');
 const DATE='2026-11-06',add=require('../has/public/schedule-summary').addDays;
-async function fixture(t){
- const db=new Database(':memory:');db.exec('CREATE TABLE employee_avatars(employee_id TEXT PRIMARY KEY,data TEXT)');
+async function fixture(t,prepare=()=>{}){
+ const db=new Database(':memory:');prepare(db);db.exec('CREATE TABLE employee_avatars(employee_id TEXT PRIMARY KEY,data TEXT)');
  const rows=[['one','Alice','Agent'],['two','Bob','Agent'],['three','Charlie','Agent'],['sup','Sue','Supervisor'],['test','Test','Agent'],['other','Outside','Agent']].map(([id,name,position],i)=>({id,name:id+' full name',nickname:name,eid:String(1000+i),position,station:'LAX',account:id==='other'?'CZ':'MU',loginId:id==='test'?'test@hm.com':''}));
  const employees={...createEmployeeStore(db,{seed:rows}),db},app=express();app.use(express.json());const service=registerStaffSchedule(app,{now:()=>new Date('2026-10-29T18:00:00Z'),employees,profiles:{linked:u=>employees.get().employees.find(e=>e.id===u.uid)},authenticate:async req=>{if(!req.headers.authorization)throw Error('Sign in');return {uid:req.headers.authorization};}}),server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));t.after(()=>{service.close();server.closeAllConnections();server.close();db.close();});
  const request=async(user,path='',body)=>{const response=await fetch('http://127.0.0.1:'+server.address().port+'/staff-schedule-api'+path,{method:body?'POST':'GET',headers:{authorization:user,'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});return {status:response.status,data:await response.json()};};
@@ -150,8 +150,8 @@ test('recurring second-account total needs no week, is supervisor-only and count
 
 test('Trade Shift needs a working shift of your own and a colleague who is not on leave',async t=>{
  const f=await fixture(t),leave=[{code:'CS',color:'#000000'},{code:'VAC',color:'#ffffff'},{code:'N',color:'#000000'},{code:'CO',color:'#dddddd'},{code:'X',color:'#ff0000',approvedOff:true}];
- for(const assignment of [null,X,...leave]){f.seed(DATE,{...(assignment?{one:assignment}:{}),two:F});const result=await f.submit('one');assert.equal(result.status,400);assert.match(result.data.error,/scheduled working shift/);for(const query of ['','&cover=1'])assert.equal((await f.request('one','/requests/trade-options?date='+DATE+query)).data.employees.find(p=>p.id==='two').eligible,false);}
- for(const assignment of leave){f.seed(DATE,{one:C,two:assignment});const result=await f.submit('one');assert.equal(result.status,400);assert.match(result.data.error,/not available/);assert.equal((await f.request('one','/requests/trade-options?date='+DATE+'&cover=1')).data.employees.find(p=>p.id==='two').eligible,false);}
+ for(const assignment of [null,X,...leave]){f.seed(DATE,{...(assignment?{one:assignment}:{}),two:F});const result=await f.submit('one');assert.equal(result.status,400);assert.match(result.data.error,/scheduled working shift/);for(const query of ['','&mode=cover','&mode=swap'])assert.equal((await f.request('one','/requests/trade-options?date='+DATE+query)).data.employees.find(p=>p.id==='two').eligible,false);}
+ for(const assignment of leave){f.seed(DATE,{one:C,two:assignment});const result=await f.submit('one');assert.equal(result.status,400);assert.match(result.data.error,/not available/);assert.equal((await f.request('one','/requests/trade-options?date='+DATE+'&mode=cover')).data.employees.find(p=>p.id==='two').eligible,false);}
 });
 test('a colleague who is off takes the shift after confirming, and the requester leaves that day',async t=>{
  const f=await fixture(t);
@@ -159,7 +159,7 @@ test('a colleague who is off takes the shift after confirming, and the requester
   const date=add(DATE,i);f.seed(date,{one:C,three:F,...(assignment?{two:assignment}:{})});const before=f.read(date).assignments;
   const option=async query=>(await f.request('one','/requests/trade-options?date='+date+query)).data.employees.find(p=>p.id==='two');
   assert.equal((await option('')).eligible,false,'clients that do not ask for cover never see an employee without a shift');
-  const cover=await option('&cover=1');assert.equal(cover.eligible,true);assert.equal(cover.off,true);
+  const cover=await option('&mode=cover');assert.equal(cover.eligible,true);assert.equal(cover.off,true);
   const r=await f.submit('one','trade',{date});assert.equal(r.status,200);assert.equal(r.data.status,'awaiting_partner');assert.deepEqual(f.read(date).assignments,before);
   assert.equal((await f.request('two','/requests/'+r.data.id,{action:'confirm'})).data.status,'approved');assert.deepEqual(f.read(date).assignments,{three:F,two:C});
  }
@@ -173,6 +173,42 @@ test('taking a shift still needs the skill, and a sixth working day needs a Supe
 test('a shift is not handed over when the colleague was scheduled after the request',async t=>{
  const f=await fixture(t);f.seed(DATE,{one:C});const r=(await f.submit('one')).data;f.seed(DATE,{one:C,two:F});
  assert.equal((await f.request('two','/requests/'+r.id,{action:'confirm'})).status,409);assert.deepEqual(f.read(DATE).assignments,{one:C,two:F});
+});
+
+test('Swap Shifts exchanges two days only after the colleague agrees with both dates in view',async t=>{
+ const f=await fixture(t),back=add(DATE,1);f.seed(DATE,{one:C,three:D});f.seed(back,{one:X,two:F,three:D});
+ const list=(await f.request('one','/requests/trade-options?mode=swap&date='+DATE)).data.employees;assert.equal(list.find(p=>p.id==='two').eligible,true);
+ const days=(await f.request('one','/requests/trade-options?date='+DATE+'&partnerId=two')).data.days;assert.deepEqual(days,[{date:back,assignment:F,eligible:true,requiresSupervisorApproval:false,reason:''}]);
+ const r=(await f.submit('one','trade',{returnDate:back})).data;assert.equal(r.status,'awaiting_partner');assert.deepEqual([r.returnDate,r.partnerReturnBefore],[back,F]);
+ assert.deepEqual(f.read(DATE).assignments,{one:C,three:D});assert.deepEqual(f.read(back).assignments,{one:X,two:F,three:D});
+ const old=await f.request('two','/requests/'+r.id,{action:'confirm'});assert.equal(old.status,409);assert.match(old.data.error,/swaps two dates/);
+ assert.equal((await f.request('two','/requests/'+r.id,{action:'confirm',returnDate:back})).data.status,'approved');
+ assert.deepEqual(f.read(DATE).assignments,{three:D,two:C});assert.deepEqual(f.read(back).assignments,{three:D,one:F});
+});
+test('Swap Shifts refuses days that either colleague already works or has off, and changed schedules',async t=>{
+ const f=await fixture(t),back=add(DATE,1),submit=returnDate=>f.submit('one','trade',{returnDate});
+ f.seed(DATE,{one:C,two:D});f.seed(back,{two:F});assert.match((await submit(back)).data.error,/already has a duty or leave/);
+ f.seed(DATE,{one:C});for(const mine of [D,{code:'VAC',color:'#ffffff'}]){f.seed(back,{one:mine,two:F});assert.match((await submit(back)).data.error,/You already have a duty or leave/);assert.equal((await f.request('one','/requests/trade-options?date='+DATE+'&partnerId=two')).data.days[0].eligible,false);}
+ f.seed(back,{});assert.match((await submit(back)).data.error,/no working shift/);assert.match((await submit(DATE)).data.error,/two different dates/);assert.equal((await submit('2026-10-28')).status,400);
+ f.seed(back,{two:F});await f.configure('one',['C']);assert.match((await submit(back)).data.error,/not qualified for F/);await f.configure('one');
+ const r=(await submit(back)).data;assert.equal((await f.submit('one','off',{date:back,days:{[back]:'X'}})).status,400);
+ f.seed(back,{two:D});assert.equal((await f.request('two','/requests/'+r.id,{action:'confirm',returnDate:back})).status,409);assert.deepEqual(f.read(DATE).assignments,{one:C});
+});
+test('Swap Shifts of an Arrival shift needs a Supervisor after the colleague agrees',async t=>{
+ const f=await fixture(t),back=add(DATE,1);f.seed(DATE,{one:C});f.seed(back,{two:redA});const r=(await f.submit('one','trade',{returnDate:back})).data;
+ assert.equal((await f.request('two','/requests/'+r.id,{action:'confirm',returnDate:back})).data.status,'awaiting_supervisor');assert.deepEqual(f.read(DATE).assignments,{one:C});
+ assert.equal((await f.request('sup','/requests/'+r.id,{action:'approve'})).data.status,'approved');assert.deepEqual([f.read(DATE).assignments,f.read(back).assignments],[{two:C},{one:redA}]);
+});
+
+test('a trade request is pushed to the chosen colleague only, with both shifts in the text',async t=>{
+ const {createPushService}=require('../has/server/approvalPush'),{createNotificationCenter}=require('../has/server/notificationCenter');let push;const sent=[];
+ const f=await fixture(t,db=>{db.exec('CREATE TABLE employee_accounts(uid TEXT PRIMARY KEY,employee_id TEXT NOT NULL,provider TEXT NOT NULL,created_at TEXT NOT NULL)');push=createPushService({db,env:{},send:async(token,payload)=>sent.push([token,payload])});});t.after(()=>push.close());
+ for(const uid of ['one','two','three','sup']){f.db.prepare("INSERT INTO employee_accounts VALUES(?,?,'password','now')").run(uid,uid);f.db.prepare("INSERT INTO notification_tokens VALUES(?,?,?,?,'ios-app','','now','now',1)").run(uid,uid,uid,uid);}
+ const center=createNotificationCenter({db:f.db,employees:f.employees,profiles:{linked:u=>f.employees.get().employees.find(e=>e.id===u.uid)},push});t.after(()=>center.close?.());
+ f.db.prepare('INSERT INTO hr_notification_policies VALUES(?,1,?)').run(JSON.stringify(['company','','']),JSON.stringify({schedule_approval:{enabled:true,positions:['Supervisor']}}));
+ const back=add(DATE,1);f.seed(DATE,{one:C});f.seed(back,{two:F});const wait=async()=>{await new Promise(resolve=>setTimeout(resolve,30));await push.flush();};
+ let r=(await f.submit('one')).data;await wait();assert.deepEqual(sent.map(([token])=>token),['two']);assert.equal(sent[0][1].title,'Trade Shift Request');assert.equal(sent[0][1].body,'Alice asks you to cover C on '+DATE+'. Open it to agree or decline.');assert.equal(sent[0][1].requestId,r.id);
+ await f.request('one','/requests/'+r.id,{action:'cancel'});r=(await f.submit('one','trade',{returnDate:back})).data;await wait();assert.equal(sent.length,2);assert.equal(sent[1][1].body,'Alice wants to swap shifts: you work C on '+DATE+', and Alice works your F on '+back+'. Open it to agree or decline.');
 });
 
 test('picker and request catalogs use the dominant saved duty color without rewriting custom cells',async t=>{

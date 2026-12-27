@@ -65,7 +65,7 @@ function registerStaffSchedule(app,{employees,profiles,authenticate=require('./p
  });
  const requestAccess=req=>req.query.view==='self'?{...req.scheduleAccess,canEdit:false}:req.scheduleAccess;
  app.get('/staff-schedule-api/requests',handler(req=>requests.list(requestAccess(req))));
- app.get('/staff-schedule-api/requests/trade-options',handler(req=>requests.tradeOptions(req.query.date,requestAccess(req),req.query.cover==='1')));
+ app.get('/staff-schedule-api/requests/trade-options',handler(req=>req.query.partnerId?requests.swapOptions(req.query.date,String(req.query.partnerId),requestAccess(req)):requests.tradeOptions(req.query.date,requestAccess(req),req.query.mode)));
  app.get('/staff-schedule-api/requests/settings',handler(req=>requests.config(requestAccess(req),req.query.period)));
  app.post('/staff-schedule-api/requests/settings',handler(req=>requests.saveConfig(req.body||{},req.scheduleAccess)));
  app.post('/staff-schedule-api/requests',handler(req=>requests.create(req.body||{},req.scheduleAccess)));
