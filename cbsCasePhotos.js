@@ -1,9 +1,12 @@
 'use strict';
-// Photos staff add to an LBS case from the app's Records card. The pictures are files next to the
+// Photos staff add to an LBS case, in its chat or in its Records: a photo shows only where it was
+// added. The pictures are files next to the
 // CBS database, and the list is a table in it: nothing is written to the case itself, so case lists,
 // Case Progress and the web page stay as they are.
 const fs=require('node:fs'),path=require('node:path'),{randomUUID}=require('node:crypto');
 const LIMIT=20,MAX_BYTES=2*1024*1024;
+// Without a place it is a chat photo: clients from before the split upload from the chat.
+const PLACES=['chat','record'];
 // The table a case's row number belongs to.
 const TABLES={
  passenger:()=>Number(process.env.CBS_SHEET_GID||0),
@@ -18,7 +21,9 @@ function createCasePhotos({storage=require('./cbsStorage'),directory=process.env
  function db(){
   if(!storage.enabled())throw fail(503,'Case photos are not available.');
   const {db}=storage.local();
-  if(ready!==db){db.exec('CREATE TABLE IF NOT EXISTS cbs_case_photos(id TEXT PRIMARY KEY,kind TEXT NOT NULL,row_no INTEGER NOT NULL,at TEXT NOT NULL,by TEXT NOT NULL);CREATE INDEX IF NOT EXISTS cbs_case_photos_case ON cbs_case_photos(kind,row_no)');ready=db;}
+  if(ready!==db){db.exec(`CREATE TABLE IF NOT EXISTS cbs_case_photos(id TEXT PRIMARY KEY,kind TEXT NOT NULL,row_no INTEGER NOT NULL,at TEXT NOT NULL,by TEXT NOT NULL,place TEXT NOT NULL DEFAULT 'chat');CREATE INDEX IF NOT EXISTS cbs_case_photos_case ON cbs_case_photos(kind,row_no)`);
+   if(!db.prepare('PRAGMA table_info(cbs_case_photos)').all().some(column=>column.name==='place'))db.exec("ALTER TABLE cbs_case_photos ADD COLUMN place TEXT NOT NULL DEFAULT 'chat'");
+   ready=db;}
   return db;
  }
  const file=id=>path.join(directory,id+'.jpg');
@@ -27,10 +32,10 @@ function createCasePhotos({storage=require('./cbsStorage'),directory=process.env
   return {kind:String(kind),row:Number(row)};
  }
  const exists=(kind,row)=>Boolean(db().prepare('SELECT 1 FROM cbs_rows WHERE book=? AND gid=? AND row_no=?').get(storage.book,TABLES[kind](),row));
- const view=({id,at,by})=>({id,at,by});
+ const view=({id,at,by,place})=>({id,at,by,place});
  function list(kind,rows){
   const numbers=[...new Set(String(rows??'').split(','))].slice(0,50).map(row=>parse(kind,row).row);
-  const read=db().prepare('SELECT id,at,by FROM cbs_case_photos WHERE kind=? AND row_no=?');
+  const read=db().prepare('SELECT id,at,by,place FROM cbs_case_photos WHERE kind=? AND row_no=?');
   return numbers.flatMap(row=>read.all(kind,row)).sort((a,b)=>a.at.localeCompare(b.at)).map(view);
  }
  function read(id){
@@ -49,17 +54,18 @@ function createCasePhotos({storage=require('./cbsStorage'),directory=process.env
  function add(body={}){
   const {kind,row}=parse(body.kind,body.rowNumber);
   if(!exists(kind,row))throw fail(404,'This case was not found.');
+  const place=body.place===undefined?'chat':String(body.place);if(!PLACES.includes(place))throw fail(400,'Choose a valid place for the photo.');
   const by=text(body.updatedBy,160);if(!by)throw fail(400,'Your account could not be identified.');
   const base64=String(body.photo??'');
   if(base64.length>MAX_BYTES*4/3+4)throw fail(413,'This photo is too large.');
   const bytes=/^[A-Za-z0-9+/]+={0,2}$/.test(base64)?Buffer.from(base64,'base64'):Buffer.alloc(0);
   if(bytes.length<4||bytes[0]!==0xff||bytes[1]!==0xd8||bytes[2]!==0xff)throw fail(400,'Only JPEG photos can be added.');
   sweep();
-  if(db().prepare('SELECT count(*) AS n FROM cbs_case_photos WHERE kind=? AND row_no=?').get(kind,row).n>=LIMIT)throw fail(409,`A case can have up to ${LIMIT} photos.`);
-  const photo={id:randomUUID(),at:now().toISOString(),by};
+  if(db().prepare('SELECT count(*) AS n FROM cbs_case_photos WHERE kind=? AND row_no=? AND place=?').get(kind,row,place).n>=LIMIT)throw fail(409,`${place==='chat'?'The comments':'The records'} of a case can have up to ${LIMIT} photos.`);
+  const photo={id:randomUUID(),at:now().toISOString(),by,place};
   fs.mkdirSync(directory,{recursive:true,mode:0o700});
   fs.writeFileSync(file(photo.id),bytes,{mode:0o600});
-  try{db().prepare('INSERT INTO cbs_case_photos VALUES(?,?,?,?,?)').run(photo.id,kind,row,photo.at,by);}
+  try{db().prepare('INSERT INTO cbs_case_photos(id,kind,row_no,at,by,place) VALUES(?,?,?,?,?,?)').run(photo.id,kind,row,photo.at,by,place);}
   catch(error){fs.rmSync(file(photo.id),{force:true});throw error;}
   return photo;
  }
