@@ -2666,7 +2666,7 @@ struct NativeLBSView: View {
             model.onSignedOut = { nav.nativeSignedOutLocally() }
             if let shot = ProcessInfo.processInfo.environment["MUFC_SHOT"] { model.sample(shot)
                 if shot.hasPrefix("rail") { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { setMenu(.rail) } }
-                if shot == "records" { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { scrollTo = "row-9" } }
+                if shot == "records" { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { scrollTo = "shot" } }
                 return }
             model.start()
             // Flight Control's MISSING BAG tile opens the report (cbs.html?section=missing).
@@ -2771,7 +2771,7 @@ struct NativeLBSView: View {
                 guard let key = key else { return }
                 scrollTo = nil
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { reader.scrollTo("case-" + key, anchor: ProcessInfo.processInfo.environment["MUFC_SHOT"] == "records" ? .bottom : .top) }
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { reader.scrollTo("case-" + key, anchor: key == "shot" ? .bottom : .top) }
                 }
             }
         }
@@ -3366,7 +3366,7 @@ private struct LBSPassengerCard: View {
             }
         }
         LBSRecordsCard(model: model, key: key, events: lbsDicts(row["updateEvents"]),
-                       photos: LBSOpenCase.passenger(row).photos)
+                       photos: LBSOpenCase.passenger(row).photos).id("case-shot")
     }
 
     private func sectionTitle(_ title: String, edit: @escaping () -> Void) -> some View {
