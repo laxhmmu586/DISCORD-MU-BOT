@@ -2857,6 +2857,12 @@ function buildCbsUpdateFields(update = {}) {
     let passengerPatch;try{passengerPatch=CbsReport.normalizePassenger(update);}catch{return null;}
     return {passengerPatch,updateEvent:{key:'passenger',title:'Passenger information updated',fields:[['Passenger Name',passengerPatch.passengerName],['Email',passengerPatch.email],['Phone',passengerPatch.phone],['Ticket Number',passengerPatch.ticketNumber]]}};
   }
+  if(type==='delivery'){
+    // updateCbsCase refuses a DPR case: the stored case decides that, not the request.
+    let deliveryPatch;try{if(!update.deliveryPreference)throw new Error('Select a collection / delivery method');deliveryPatch=PirDelivery.normalize({...update,caseType:''});}catch(error){return {error:error.message};}
+    const fields=PirDelivery.fields(deliveryPatch).filter(([key])=>key!=='Instructions');
+    return {deliveryPatch,updateEvent:{key:'delivery',title:'Delivery information updated',fields}};
+  }
   if(type==='baggage'){
     let bags;try{bags=CbsReport.normalizeBags(update.bagIdentifications);}catch{return null;}
     return {baggagePatch:{bagIdentifications:bags,bagTag:normalizeCbsBagTags(bags.map(b=>b.tag))},updateEvent:{key:'baggage',title:'Baggage information updated',fields:[['Bags',String(bags.length)]]}};
@@ -4401,7 +4407,7 @@ app.post('/cbs-cases/:rowNumber/update', async (req, res) => {
     const updateFields = buildCbsUpdateFields(req.body || {});
     if (updateFields?.updateEvent) updateFields.updateEvent.by = sanitizeCbsText(req.body?.updatedBy, 160);
     if (updateFields?.followUpEvent) updateFields.followUpEvent.by = sanitizeCbsText(req.body?.updatedBy, 160);
-    if (!updateFields) return res.status(400).json({ error: 'Valid case update details are required' });
+    if (!updateFields || updateFields.error) return res.status(400).json({ error: updateFields?.error || 'Valid case update details are required' });
     const isSignedPvgEmail = updateFields.updateEvent?.key === 'email' && updateFields.updateEvent.title === 'Sent Open Bag Authorization to PVG';
     const emailAttachments = isSignedPvgEmail ? sanitizeCbsAttachments(req.body?.attachments) : [];
     if (isSignedPvgEmail && emailAttachments.length !== 1) {
@@ -4409,6 +4415,7 @@ app.post('/cbs-cases/:rowNumber/update', async (req, res) => {
     }
     const result = await updateCbsCase(req.params.rowNumber, updateFields);
     if (result.notFound) return res.status(404).json({ error: 'Case not found' });
+    if (result.noDelivery) return res.status(400).json({ error: 'A damage (DPR) case has no delivery information' });
     if (updateFields.updateEvent?.key === 'upcoming_rush') {
       Object.assign(result, await finishUpcomingRushUpdate(result.record, updateFields.updateEvent, sanitizeCbsText(req.body?.updatedBy, 160)));
     }
