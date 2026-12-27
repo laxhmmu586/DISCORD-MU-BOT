@@ -1929,7 +1929,7 @@ private final class LBSModel: ObservableObject {
             unresolvedRows = [["rowNumber": "9", "bagTag": "DL123456", "flightNumber": "MU583", "flightDate": "2026-12-25", "bagType": "Passenger bag", "location": "Office", "createdAt": "2026-12-25T19:56:02.140Z", "createdBy": "Lake", "updateEvents": Array(events.prefix(1))]]
             unresolvedLoaded = true; unresolvedLoad = .ready
         } else {
-            passengerRows = [["rowNumber": "9", "caseType": "AHL", "bagTag": "MU123456", "status": "Open", "worldTracerFileNumber": "LAXMU12345", "submittedAt": "2026-12-23T20:00:00.000Z", "submittedBy": "Lake", "updateEvents": events]]
+            passengerRows = [["rowNumber": "9", "caseType": "AHL", "bagTag": "MU123456", "status": "Open", "worldTracerFileNumber": "LAXMU12345", "submittedAt": "2026-12-23T20:00:00.000Z", "submittedBy": "Lake", "passengerName": "TEST PASSENGER", "email": "passenger@example.com", "phone": "+13105550100", "formVersion": "3", "deliveryPreference": "pickup", "updateEvents": events]]
             passengerLoad = .ready
         }
         if shot.hasPrefix("rush") {
@@ -2620,7 +2620,9 @@ struct NativeLBSView: View {
         .environment(\.colorScheme, .light)
         .onAppear {
             model.onSignedOut = { nav.nativeSignedOutLocally() }
-            if let shot = ProcessInfo.processInfo.environment["MUFC_SHOT"] { model.sample(shot); return }
+            if let shot = ProcessInfo.processInfo.environment["MUFC_SHOT"] { model.sample(shot)
+                if shot == "records" { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { scrollTo = "row-9" } }
+                return }
             model.start()
             // Flight Control's MISSING BAG tile opens the report (cbs.html?section=missing).
             if nav.nativeQuery["section"] == "missing" { model.openTool(.missing) }
@@ -2724,7 +2726,7 @@ struct NativeLBSView: View {
                 guard let key = key else { return }
                 scrollTo = nil
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { reader.scrollTo("case-" + key, anchor: .top) }
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { reader.scrollTo("case-" + key, anchor: ProcessInfo.processInfo.environment["MUFC_SHOT"] == "records" ? .bottom : .top) }
                 }
             }
         }
