@@ -47,7 +47,8 @@ struct CapacitorApp: App {
                 .background(
                     VStack(spacing: 0) { nav.topColor; nav.bottomColor }.ignoresSafeArea()
                 )
-                .preferredColorScheme(nav.nativePage.map { $0.isLight ? .light : .dark } ?? (nav.topIsLight ? .light : .dark))
+                // The lock page is dark, whatever page is under it.
+                .preferredColorScheme(appLock.isCovered ? .dark : nav.nativePage.map { $0.isLight ? .light : .dark } ?? (nav.topIsLight ? .light : .dark))
 
                 if appLock.isCovered {
                     AppLockView(lock: appLock)
@@ -165,65 +166,49 @@ struct AppLockView: View {
     @ObservedObject var lock: AppLock
 
     var body: some View {
-        // The Lake Horizon design (MUFC-H-Lake-Horizon.svg, 430 × 900): the picture holds the
-        // sky, the glass shield and the lake; text and the button sit on it at the design's places.
+        // The "Sapphire Security" design (899 × 1750): sizes follow the width of the screen, heights
+        // on the page follow its height, so the parts keep their places on every iPhone.
         GeometryReader { g in
             let w = g.size.width, h = g.size.height
-            let scale = max(w / 430, h / 900)
-            let y = { (svg: CGFloat) -> CGFloat in h / 2 + (svg - 450) * scale }
+            let scale = w / 899
+            let y = { (design: CGFloat) -> CGFloat in design / 1750 * h }
             ZStack(alignment: .top) {
-                Color.css(0x061624)
-                Image("LockHorizon")
+                Image("LockBackground")
                     .resizable()
-                    .frame(width: 430 * scale, height: 900 * scale)
-                    .position(x: w / 2, y: h / 2)
-                VStack(spacing: 0) {
+                    .scaledToFill()
+                    .frame(width: w, height: h)
+                    .clipped()
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 12 * scale) {
                     Text("MUFC")
-                        .font(.system(size: 40 * scale, weight: .semibold))
-                        .tracking(5.2 * scale)
-                        .foregroundColor(.css(0xf5f9fc))
-                        .shadow(color: Color.css(0x061523, 0.32), radius: 0, x: 0, y: 1.5)
+                        .font(.system(size: 104 * scale, weight: .bold).width(.expanded))
                     Text("Internal Access Only")
-                        .font(.system(size: 21 * scale))
-                        .foregroundColor(.css(0xb9c8d6))
-                        .padding(.top, 12 * scale)
+                        .font(.system(size: 47 * scale))
+                        .opacity(0.92)
                 }
-                .frame(width: w)
-                .position(x: w / 2, y: y(523))
+                .foregroundColor(.css(0xf7fbff))
+                .shadow(color: .css(0x001023, 0.5), radius: 5)
+                .lineLimit(1)
+                .frame(width: w - 138 * scale, alignment: .leading)
+                .position(x: w / 2, y: y(293))
+                Image("LockShield")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 460 * scale)
+                    .position(x: w / 2, y: y(762))
+                    .accessibilityHidden(true)
                 if lock.isLocked {
-                    VStack(spacing: 14) {
-                        Button(action: { lock.unlock() }) {
-                            HStack(spacing: 15 * scale) {
-                                Image(systemName: lock.biometryName == "Touch ID" ? "touchid" : lock.biometryName == "Face ID" ? "faceid" : "lock")
-                                    .font(.system(size: 30 * scale, weight: .light))
-                                Text("Unlock with \(lock.biometryName)")
-                                    .font(.system(size: 17.5 * scale, weight: .medium))
-                            }
-                            .foregroundColor(.css(0xf3f8fc))
-                            .frame(width: 278 * scale, height: 60 * scale)
-                            .background(
-                                Capsule().fill(LinearGradient(stops: [
-                                    .init(color: .css(0x7ba8be, 0.37), location: 0), .init(color: .css(0x284358, 0.66), location: 0.29),
-                                    .init(color: .css(0x153044, 0.83), location: 0.64), .init(color: .css(0x355a72, 0.58), location: 1)],
-                                    startPoint: .top, endPoint: .bottom))
-                                    .shadow(color: Color.css(0x00101d, 0.45), radius: 3, x: 0, y: 0)
-                            )
-                            .overlay(Capsule().strokeBorder(LinearGradient(colors: [.css(0xa9cbd8, 0.81), .css(0x57758a, 0.52), .css(0x55798e, 0.53)],
-                                                                           startPoint: .top, endPoint: .bottom), lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
-                        if let message = lock.message {
-                            Text(message)
-                                .font(.footnote)
-                                .foregroundColor(.css(0xb9c8d6))
-                        }
+                    unlockButton(scale)
+                        .position(x: w / 2, y: y(1443))
+                    if let message = lock.message {
+                        Text(message)
+                            .font(.footnote)
+                            .foregroundColor(.css(0xd3e2ee))
+                            .position(x: w / 2, y: y(1443) + 88 * scale)
                     }
-                    .frame(width: w)
-                    .position(x: w / 2, y: y(670) + (lock.message == nil ? 0 : 17))
                 }
             }
             .frame(width: w, height: h)
-            .clipped()
         }
         .ignoresSafeArea()
         .onAppear {
@@ -232,6 +217,32 @@ struct AppLockView: View {
                 if UIApplication.shared.applicationState == .active { lock.unlock() }
             }
         }
+    }
+
+    private func unlockButton(_ scale: CGFloat) -> some View {
+        Button(action: { lock.unlock() }) {
+            HStack(spacing: 48 * scale) {
+                Image(systemName: lock.biometryName == "Touch ID" ? "touchid" : lock.biometryName == "Face ID" ? "faceid" : "lock")
+                    .font(.system(size: 60 * scale, weight: .regular))
+                Text("Unlock with \(lock.biometryName)")
+                    .font(.system(size: 41 * scale, weight: .medium))
+            }
+            .foregroundColor(.css(0xf7fbff))
+            .frame(width: 676 * scale, height: 120 * scale)
+            .background(
+                Capsule().fill(LinearGradient(stops: [
+                    .init(color: .css(0x547c9d, 0.9), location: 0), .init(color: .css(0x335f80, 0.91), location: 0.1),
+                    .init(color: .css(0x143750, 0.95), location: 0.32), .init(color: .css(0x07283e, 0.95), location: 0.61),
+                    .init(color: .css(0x19405b, 0.93), location: 0.85), .init(color: .css(0x416e90, 0.83), location: 1)
+                ], startPoint: .top, endPoint: .bottom))
+            )
+            .overlay(Capsule().strokeBorder(LinearGradient(stops: [
+                .init(color: .css(0xf8fdff), location: 0), .init(color: .css(0xc3deed), location: 0.18), .init(color: .css(0x678da9), location: 0.46),
+                .init(color: .css(0xa2c2d8), location: 0.68), .init(color: .css(0x577c99), location: 1)
+            ], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.2))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }
 

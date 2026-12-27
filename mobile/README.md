@@ -43,11 +43,13 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - LBS: Rush Bag opens on the list of cases. Tap New for a new case; the form has its own page, also for Update.
   - LBS: tap LAKE at the top left to go back to Open Case with all cases closed.
   - New home page: tap a flight number at the top (or swipe) to change the flight, SY is next to it, and FC Dashboard opens Flight Control of that flight. Jet Bridge, Baggage, Broadcast, Notes, Report and Form are the cards below.
+  - The Face ID page has a new look.
   - Flights: today's flights stay on the page when the connection is slow or the server has a short gap.
   - Flight Control: a tile that is not done yet is now red instead of grey. Done stays green, a problem stays yellow.
   - Schedule: new Switch Shift button at the top to trade a shift with a colleague: choose the date and the colleague. The buttons at the left now have names under them.
 - 中文：
   - 首页换了新样子：点最上面的航班号（或左右滑）切换航班，旁边是 SY，FC Dashboard 打开这班的 Flight Control。下面的卡片是 Jet Bridge、Baggage、Broadcast、Notes、Report 和 Form。
+  - Face ID 解锁页换了新样子。
   - Flights：网络慢或服务器短暂没有数据时，今天的航班会一直留在页面上。
   - LBS：可以给案件添加照片。打开案件，点 Records 右上角的照片按钮，拍照或从相册选。点照片可以放大或删除。Records 在案件的最下面。
   - LBS：Case Progress 改成案件右侧的一排彩色圆点。点一下展开全部步骤，Email 标签里是发过的邮件，点 × 收起。
@@ -168,7 +170,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - Flights 和 LBS 右上角加了圆形头像（`AccountAvatarButton`，NativeProfile.swift，位置同 Schedule：60 pt 高的行、离右边 14 pt），点了打开原生 Profile；头像来自 `/profile-api`（`AccountAvatarStore`，5 分钟内不重取，Profile 保存后刷新）。LBS 顶部去掉了 Form 和 Logout 两个图标。
 
 ### build 152（2026-12-21，main `c35c2f4b`，PR #2063）
-- Face ID 锁屏（`AppLockView`，App.swift）照用户给的 Lake Horizon 设计：夜空、玻璃盾牌和湖面是从设计 SVG 用 Chrome 渲染成的图片（`Assets.xcassets/LockHorizon`，1290×2700）；MUFC、Internal Access Only 和「Unlock with Face ID」胶囊按钮是原生画的，按设计 430×900 的坐标放（铺满屏幕时按比例缩放）。
+- Face ID 锁屏（`AppLockView`，App.swift）照用户 2026-12-27 给的「Sapphire Security」图：云层背景 `LockBackground` 和护盾 `LockShield` 是素材包里的 PNG，MUFC、Internal Access Only 和按钮由 app 画，位置按 899×1750 设计稿比例。锁着时状态栏文字总是白色。
 
 ### build 149（2026-12-21，main `54e2b095`，PR #2061）
 - 登录页（`login.html` MUFC 和 `has-login.html` HAS）是原生的（`NativeLogin.swift`）：MUFC 登录页是新设计（背景图 `LoginBackground`（你给的深蓝发光弧线图）、斜体 MUFC 加蓝色弧线 logo、圆角输入框、浅蓝 Login 按钮、描边 Face ID 按钮，文字居中，2026-12-21 按截图改的，网页 login.html 还是旧的卡片样式）；HAS 外观照网页；登录仍在后面的网页里完成（填网页的输入框再提交），所以网页的登录状态和 Face ID 提示照旧。网页上的 Face ID 按钮去掉了，改成原生按钮。
