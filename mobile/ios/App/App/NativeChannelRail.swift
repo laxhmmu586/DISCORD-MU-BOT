@@ -1,6 +1,6 @@
 import SwiftUI
 
-// The section menu of Briefing, Schedule and Baggage, as LBS has it (Report has its icons in a row, ChannelRow):
+// The section menu of Briefing, as LBS has it (Schedule, Report and Baggage have their icons in a row, ChannelRow):
 //   A  the icon rail beside the page (the page opens like this)
 //   B  swipe right: the sections by group, with their names
 //   C  swipe left, or while working: no rail, the page has the whole width
@@ -15,7 +15,7 @@ struct Channel: Identifiable {
     let symbol: String
     let color: UInt32
     var selected = false
-    /// Under the icon in a ChannelRow, and in the rail when it is set.
+    /// Under the icon in a ChannelRow.
     var shortTitle = ""
     let action: () -> Void
     var id: String { title }
@@ -55,27 +55,6 @@ extension EnvironmentValues {
         get { self[ChannelCompactKey.self] }
         set { self[ChannelCompactKey.self] = newValue }
     }
-}
-
-/// The width that the rail takes at the left of the page.
-let channelRailSpace: CGFloat = 70
-
-/// How far down the rail starts, for a page with something of the full width above it (Schedule's
-/// Quick Access). An object of its own, so that scrolling redraws the rail and not the page.
-final class ChannelRailTop: ObservableObject {
-    @Published private(set) var y: CGFloat = 0
-
-    func set(_ value: CGFloat) {
-        let next = max(0, value.rounded())
-        if next != y { y = next }
-    }
-}
-
-private struct ChannelRailOffset: ViewModifier {
-    @ObservedObject var top: ChannelRailTop
-    let used: Bool
-
-    func body(content: Content) -> some View { content.padding(.top, used ? top.y : 0) }
 }
 
 private struct ChannelScrollKey: PreferenceKey {
@@ -230,8 +209,6 @@ struct ChannelLayout<Header: View, Page: View>: View {
     /// While true the rail is away; it returns afterwards.
     let working: Bool
     let canSwipe: () -> Bool
-    /// Set by a page that goes under the rail: it has the whole width and leaves channelRailSpace free itself.
-    let railTop: ChannelRailTop?
     let header: () -> Header
     let page: () -> Page
 
@@ -239,19 +216,16 @@ struct ChannelLayout<Header: View, Page: View>: View {
     @Namespace private var drops
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var areas = ChannelScrollAreas()
-    @StateObject private var noTop = ChannelRailTop()
-    private let railWidth = channelRailSpace - 8
+    private let railWidth: CGFloat = 62
 
     init(menu: Binding<ChannelMenu>, name: String, groups: [ChannelGroup], theme: ChannelTheme = .light, working: Bool = false,
-         canSwipe: @escaping () -> Bool = { true }, railTop: ChannelRailTop? = nil,
-         @ViewBuilder header: @escaping () -> Header, @ViewBuilder page: @escaping () -> Page) {
+         canSwipe: @escaping () -> Bool = { true }, @ViewBuilder header: @escaping () -> Header, @ViewBuilder page: @escaping () -> Page) {
         _menu = menu
         self.name = name
         self.groups = groups
         self.theme = theme
         self.working = working
         self.canSwipe = canSwipe
-        self.railTop = railTop
         self.header = header
         self.page = page
     }
@@ -268,13 +242,13 @@ struct ChannelLayout<Header: View, Page: View>: View {
                     page()
                         .environment(\.channelCompact, menu != .hidden)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                        .padding(.leading, menu == .hidden || railTop != nil ? 0 : channelRailSpace)
+                        .padding(.leading, menu == .hidden ? 0 : railWidth + 8)
                         .opacity(menu == .browser ? 0 : 1)
                         .allowsHitTesting(menu != .browser)
                         .accessibilityHidden(menu == .browser)
                     if menu == .browser {
                         browser
-                            .padding(.leading, channelRailSpace)
+                            .padding(.leading, railWidth + 8)
                             .transition(.move(edge: .leading).combined(with: .opacity))
                     }
                     if menu != .hidden { rail.transition(.move(edge: .leading).combined(with: .opacity)) }
@@ -331,19 +305,10 @@ struct ChannelLayout<Header: View, Page: View>: View {
         VStack(spacing: 0) {
             ForEach(channels) { channel in
                 Button { go(channel) } label: {
-                    VStack(spacing: 0) {
-                        icon(channel, 34)
-                            .frame(maxWidth: .infinity, minHeight: 36, maxHeight: channel.shortTitle.isEmpty ? 64 : 52)
-                            .background { if channel.selected { WaterDrop(dark: theme.isDark).placed(in: drops) } }
-                        if !channel.shortTitle.isEmpty {
-                            Text(channel.shortTitle)
-                                .font(.system(size: 11, weight: channel.selected ? .bold : .semibold))
-                                .foregroundColor(channel.selected ? theme.ink : theme.muted)
-                                .lineLimit(1).minimumScaleFactor(0.8)
-                                .padding(.bottom, 4)
-                        }
-                    }
-                    .contentShape(Rectangle())
+                    icon(channel, 34)
+                        .frame(maxWidth: .infinity, maxHeight: 64)
+                        .background { if channel.selected { WaterDrop(dark: theme.isDark).placed(in: drops) } }
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(WaterPress(tint: theme.accent))
                 .accessibilityLabel(channel.title)
@@ -357,7 +322,6 @@ struct ChannelLayout<Header: View, Page: View>: View {
         .padding(.leading, 8)
         .padding(.top, 12)
         .padding(.bottom, 100) // above the tab bar
-        .modifier(ChannelRailOffset(top: railTop ?? noTop, used: menu == .rail))
         .frame(maxHeight: .infinity, alignment: .top)
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .accessibilityElement(children: .contain)
