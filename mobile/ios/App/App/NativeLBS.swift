@@ -1990,7 +1990,7 @@ private final class LBSModel: ObservableObject {
             going.thumb = UIImage(named: "Shot1"); lost.thumb = UIImage(named: "Shot0"); lost.failed = true
             photoDrafts[key + "#chat"] = [lost, going]
         }
-        if shot == "list" {
+        if shot.hasPrefix("list") {
             for (row, tag, kind, count) in [("10", "MU123457", "AHL", 0), ("11", "DL123458", "DPR", 1), ("12", "MU123459", "AHL", 0), ("13", "UA123460", "AHL", 2)] {
                 passengerRows.append(["rowNumber": row, "caseType": kind, "bagTag": tag, "status": "Open", "submittedAt": "2026-12-22T20:00:00.000Z", "submittedBy": "Lake", "updateEvents": Array((0..<count).map { said("Alex", "2026-12-26T2\($0):00:00.000Z", "Hello") })])
             }
