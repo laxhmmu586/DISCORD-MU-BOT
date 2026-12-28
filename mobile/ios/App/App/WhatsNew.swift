@@ -69,7 +69,7 @@ final class WhatsNew {
     private typealias Words = (title: String, text: String)
 
     private static let releases: [String: [(picture: Item.Picture, en: Words, zh: Words)]] = [
-        "1.0.3": [
+        "1.1.0": [
             (.screen("WhatsNewHome"),
              ("New home page", "Tap a flight number at the top, or swipe, to change the flight. SY is next to it, and FC Dashboard opens Flight Control of that flight."),
              ("首页新样子", "点最上面的航班号，或左右滑，切换航班。旁边是 SY，点 FC Dashboard 打开这班的 Flight Control。")),

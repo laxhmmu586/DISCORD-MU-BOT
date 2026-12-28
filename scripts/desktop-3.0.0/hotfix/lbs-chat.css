@@ -26,7 +26,8 @@
 .chat-message.is-mine .chat-body { grid-column:1; grid-row:1; flex-direction:row-reverse; }
 .chat-bubble { position:relative; min-width:0; padding:9px 13px; border-radius:8px; background:#fff; color:#101828; font-size:15px; font-weight:500; line-height:1.45; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; }
 .chat-bubble::before { content:""; position:absolute; top:13px; left:-5px; width:12px; height:12px; border-radius:2px; background:inherit; transform:rotate(45deg); z-index:0; }
-.is-mine .chat-bubble { background:#95ec69; }
+.is-mine .chat-bubble { background:#1d5fb4; color:#fff; }
+.is-mine .chat-bubble::selection { background:#a9cdf7; color:#0f1f44; }
 .is-mine .chat-bubble::before { left:auto; right:-5px; }
 .case-chat .chat-photo { flex:0 0 auto; padding:0; overflow:hidden; border-radius:8px; background:#d8e0ec; cursor:zoom-in; }
 .chat-photo img { display:block; min-width:90px; min-height:70px; max-width:220px; max-height:240px; object-fit:cover; }

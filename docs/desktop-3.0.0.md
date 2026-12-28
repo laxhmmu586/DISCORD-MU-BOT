@@ -65,8 +65,9 @@ Every hotfix is applied to the bundled 3.0.0 web files, so `scripts/desktop-3.0.
 | 26 | `3.0.0-25-lbs-chat-vector` | 2026-12-27 | 2027-03-30 | 2026-12-27, 07:28 UTC | LBS case: the Comments tab icon is the supplied vector HAS-Aviation-Chat (two bubbles, a wing cut out of the front one) in the same tab colours (`lbs-chat.js`, `lbs-chat.css`). Includes sequence 25. |
 | 27 | `3.0.0-26-lbs-record-photos` | 2026-12-27 | 2027-03-30 | 2026-12-27, 07:44 UTC | LBS case: a picture sent in the chat shows only in the chat; Records has its own Add photo button and shows only pictures added there (`lbs-chat.js`, `lbs-chat.css`). Needs the server with `place` in `cbsCasePhotos.js`. Includes sequence 26. |
 | 28 | `3.0.0-27-not-done-red` | 2026-12-27 | 2027-03-30 | 2026-12-27, 07:54 UTC | Flight Control timeline: a card that is not done yet is red instead of grey; done stays green, a found problem yellow. Grey is left for no flight data yet and NEXTDAY INFO being sent (`index.html`, `a1-glass-header.css`). Includes sequence 27. |
+| 29 | `3.0.0-28-lbs-chat-blue` | 2026-12-27 | 2027-03-30 | 2026-12-27, 22:06 UTC | LBS case chat: own messages are white on blue instead of dark on green (`lbs-chat.css`). Includes sequence 28. |
 
-Sequence 1 was only signed locally as a test and never uploaded; the next one is 28. New files are in `scripts/desktop-3.0.0/hotfix/`. Clients refuse a hotfix that contains a file named `desktop-*`, `flight-session.js` or `assets/firebase/*`, so `desktop-a1.css` cannot be changed by one: style changes go in a new file that the page loads.
+Sequence 1 was only signed locally as a test and never uploaded; the next one is 30. New files are in `scripts/desktop-3.0.0/hotfix/`. Clients refuse a hotfix that contains a file named `desktop-*`, `flight-session.js` or `assets/firebase/*`, so `desktop-a1.css` cannot be changed by one: style changes go in a new file that the page loads.
 
 Next hotfix: extract the installed 3.0.0 `resources/app.asar`, add the edit to `hotfix.cjs` and give it a new `ID`, then
 

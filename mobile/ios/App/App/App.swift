@@ -889,6 +889,13 @@ struct NativeFlightsView: View {
 
     private let gap: CGFloat = 12
 
+    /// How much taller than their smallest size (288 points in all) the cards are drawn. They take
+    /// the room a tall phone has left once two flights and their tasks (340 points) are on the page.
+    private func cardScale(_ page: CGFloat) -> CGFloat {
+        let height = min(max(page - 340, 288), 410)
+        return (height - gap) / (288 - gap)
+    }
+
     private var current: NativeFlightsModel.Flight? {
         model.flights.first { $0.id == picked }
             ?? model.flights.first { $0.flightNo == NativeSession.flightNo && $0.flightDate == NativeSession.flightDate }
@@ -907,7 +914,7 @@ struct NativeFlightsView: View {
                         flightArea.padding(.top, 14)
                         Spacer(minLength: 18)
                         pageDots
-                        cards
+                        cards(cardScale(proxy.size.height - bottom))
                     }
                     .frame(maxWidth: 520)
                     .frame(minHeight: max(0, proxy.size.height - bottom))
@@ -1122,7 +1129,7 @@ struct NativeFlightsView: View {
 
     // MARK: The cards
 
-    private var cards: some View {
+    private func cards(_ scale: CGFloat) -> some View {
         VStack(spacing: gap) {
             GeometryReader { proxy in
                 let right = (proxy.size.width - gap) * 0.57
@@ -1131,22 +1138,22 @@ struct NativeFlightsView: View {
                     VStack(spacing: gap) {
                         dashboardCard
                         HStack(spacing: gap) {
-                            card("Baggage", picture: "HomeBaggage") { nav.load(path: "/baggage.html") }
-                            card("Broadcast", picture: "HomeBroadcast") { nav.load(path: "/app-broadcast.html") }
+                            card("Baggage", picture: "HomeBaggage", scale: scale) { nav.load(path: "/baggage.html") }
+                            card("Broadcast", picture: "HomeBroadcast", scale: scale) { nav.load(path: "/app-broadcast.html") }
                         }
-                        .frame(height: 84)
+                        .frame(height: 84 * scale)
                     }
                     .frame(width: right)
                 }
             }
-            .frame(height: 192)
+            .frame(height: 192 * scale)
             HStack(spacing: gap) {
-                card("Notes", picture: "HomeNotes") { nav.load(path: "/app-notes.html") }
-                card("Report", picture: "HomeReport") { nav.load(path: "/report.html") }
+                card("Notes", picture: "HomeNotes", scale: scale) { nav.load(path: "/app-notes.html") }
+                card("Report", picture: "HomeReport", scale: scale) { nav.load(path: "/report.html") }
                 // 240, CBS Form and Miss FLT are chosen there.
-                card("Form", picture: "HomeForm") { nav.load(path: "/forms.html") }
+                card("Form", picture: "HomeForm", scale: scale) { nav.load(path: "/forms.html") }
             }
-            .frame(height: 84)
+            .frame(height: 84 * scale)
         }
         .padding(.horizontal, 16)
     }
@@ -1198,16 +1205,16 @@ struct NativeFlightsView: View {
         .accessibilityLabel(current.map { "\($0.flightNo) Flight Control Dashboard" } ?? "Flight Control Dashboard")
     }
 
-    private func card(_ title: String, picture: String, open: @escaping () -> Void) -> some View {
+    private func card(_ title: String, picture: String, scale: CGFloat, open: @escaping () -> Void) -> some View {
         Button(action: open) {
-            VStack(spacing: 2) {
+            VStack(spacing: 2 + 6 * (scale - 1)) {
                 Image(picture)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 46, height: 46)
+                    .frame(width: 46 * scale, height: 46 * scale)
                     .accessibilityHidden(true)
                 Text(title)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.system(size: scale > 1.2 ? 15 : 14, weight: .medium))
                     .foregroundColor(.css(0xf5f8ff))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
