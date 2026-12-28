@@ -45,7 +45,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - New home page: tap a flight number at the top (or swipe) to change the flight, SY is next to it, and FC Dashboard opens Flight Control of that flight. Jet Bridge, Baggage, Broadcast, Notes, Report and Form are the cards below.
   - The login page and the Face ID page have a new look.
   - Flights: today's flights stay on the page when the connection is slow or the server has a short gap.
-  - Flight Control: a tile that is not done yet is now red instead of grey. Done stays green, a problem stays yellow.
+  - Flight Control has a new look. A tile that is not done yet is now red instead of grey. Done stays green, a problem stays yellow.
   - Schedule: new Switch Shift button at the top to trade a shift with a colleague: choose the date and the colleague. The buttons at the left now have names under them.
 - 中文：
   - 首页换了新样子：点最上面的航班号（或左右滑）切换航班，旁边是 SY，FC Dashboard 打开这班的 Flight Control。下面的卡片是 Jet Bridge、Baggage、Broadcast、Notes、Report 和 Form。
@@ -58,7 +58,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - LBS：点 Delivery Information 上的 Edit，可以改取件方式（寄送或机场自取）和地址。
   - LBS：Rush Bag 打开就是案件列表。点 New 新建案件，表格在单独的页面，Update 也一样。
   - LBS：点左上角的 LAKE，回到 Open Case，所有案件收起。
-  - Flight Control：还没完成的按钮改成红色，不再是灰色。完成是绿色，有问题是黄色。
+  - Flight Control 换了新样子，还没完成的按钮改成红色，不再是灰色。完成是绿色，有问题是黄色。
   - Schedule：最上面新增 Switch Shift 按钮，选日期和同事就能申请换班。左侧按钮下面都写了名字。
 
 #### 1.0.2
@@ -128,8 +128,8 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - 底部条（`MUFCTabBar`，App.swift）：玻璃条、图标和颜色用 app 原来的（2026-12-22 用户说 SVG 那套线条图标很奇怪，已换回；**不要**再改图标）。条的上沿在 SCAN 两侧有弧度地升起来包住圆钮（`TabBarOutline`，用户要求）。Flights / Briefing / 中间凸起的 SCAN / Schedule / LBS，Read & Sign 去掉了。看不到 Schedule 的账号右半边只有 LBS，SCAN 仍在正中。SCAN 打开原生登机扫描；还没选航班时，今天只有一班就直接用，有几班先问，没有就去 Flights（`WebNavigator.openScan`）。
   - 头像菜单（`AccountMenu`）：Read & Sign 在 Notifications 上面。iOS 16.4 起是 app 自己画的列表（popover），每一项都是一行；更旧的系统仍用系统菜单。
   - Flights 卡片的 Enter Boarding 改成 Flight Control Dashboard，选中航班并打开原生 Flight Control（`/index.html`，`NativeDashboard.swift`；`index` 已从 `AppScope.excludedNames` 拿掉）。
-  - Flight Control：样式照用户的「4×4 Glass Matrix」图，背景图是 `Assets.xcassets/DashboardBackground`。**不要**那张图的底部条和 Telex Checklist（用户说没有这个 checklist）。有没确认的告警时，标题行右边出现红色警告徽章。20 个方块固定显示，5 行 × 4 列，顺序照用户的表格（`dashboard-core.js` 的 `TILE_ORDER`，2026-12-21 用户要求），所有航班都一样，没有数据时是虚线圈；5 行都露在底部栏和 SCAN 上面（`grid`）。WCH 是轮椅人数，按旅客记录里的 WCHR/WCHS/WCHC 算（服务器的 `wchList` 一直是空的），点开看各类数量和名单。
-  - 顶部（2026-12-21，用户的 MUFC-K-Glass-Header.svg）：三个圆环换成流光丝带和蓝宝石 GATE 圆，BDT / ETD 在丝带里。底图是背景版 SVG 渲染的 `Assets.xcassets/DashboardGlassHeader`（3x PNG，SVG 的模糊滤镜 iOS 不支持），文字用实际数据，位置按 700×220 设计稿比例（`DashGlassHeader`）。警告徽章（2026-12-21，用户的 MUFC-Warning-Red-Glass.svg）在「Flight Control」标题右边、头像左边，只显示图标和数量；底图和图标是 SVG 渲染的 `DashboardWarningBadge` / `DashboardWarningIcon`，数字由 app 画。
+  - Flight Control：样式照用户 2026-12-27 给的 Cloudlight 图和素材包（1.1.0），方块的玻璃由 app 按素材包卡片的颜色画（`DashCardGlass`：蓝是完成，黄是有问题，红是没完成），完成和提醒的图标是素材包的 PNG，方块上的图标还是系统图标（素材包的是描摹版，形状一样但边缘不平）。背景图是 `Assets.xcassets/DashboardBackground`。**不要**那张图的底部条和 Telex Checklist（用户说没有这个 checklist）。有没确认的告警时，标题行右边出现红色警告徽章。20 个方块固定显示，5 行 × 4 列，顺序照用户的表格（`dashboard-core.js` 的 `TILE_ORDER`，2026-12-21 用户要求），所有航班都一样，没有数据时是虚线圈；5 行都露在底部栏和 SCAN 上面（`grid`）。WCH 是轮椅人数，按旅客记录里的 WCHR/WCHS/WCHC 算（服务器的 `wchList` 一直是空的），点开看各类数量和名单。
+  - 顶部：流光丝带和蓝宝石 GATE 圆，BDT / ETD 在丝带里。底图 `Assets.xcassets/DashboardGlassHeader` 由素材包的 FC-BDT-ETD-GATE-Complete-Background.svg 渲染（两端淡出、底色调淡、光点调亮，更接近效果图；SVG 的模糊滤镜 iOS 不支持，所以用 PNG），文字用实际数据，位置按 862×260 设计稿比例（`DashGlassHeader`）。警告徽章在「Flight Control」标题右边、头像左边，只显示图标和数量；底图和图标是素材包的 `DashboardWarningBadge` / `DashboardWarningIcon`，数字由 app 画。
   - 警告徽章（2026-12-22，用户「warning再往左边一点」）：和标题同一行，比原来最多往左 36 点；屏幕窄时先保证标题不缩小。
   - 审核账号（test@hm.com）的方块数字和员工一样：姓名换成固定的假名、护照号换成代号，WCHR 等服务代码不打码；NO TKT 警告按用户要求保留，所以 INF TKT 会显示异常。
   - 数据：服务器从 Google Drive 读完整 Eterm log（`etermLog.js`，见 docs/google-drive-dependencies.md）。“没数据”是虚线圈，“有问题”才是黄色。
