@@ -139,6 +139,15 @@ private final class DashboardModel: ObservableObject {
     private static let savedKey = "mufc.dashboard.completed"
 
     func start(_ nav: WebNavigator) {
+        if let shot = ProcessInfo.processInfo.environment["MUFC_SHOT"] {
+            let names = [("CREW_APIS", "CREW APIS"), ("GD_CHECK", "GD CHECK"), ("MEAL_ORDER", "MEAL ORDER"), ("FSC", "FSC"), ("NEXTDAY_INFO", "NEXTDAY INFO"), ("NET", "NET"), ("TKT", "TKT"), ("INF_TKT", "INF TKT"), ("MISSING_BAG", "MISSING BAG"), ("CHD", "CHD LIST"), ("GOV", "GOV/AQQ"), ("WEBEDI", "WEB/EDI/RS"), ("DUP_NAME", "DUP NAME"), ("DUP_BAG", "DUP BAG"), ("NBRD", "CKIN/NBRD"), ("WCH", "WCH"), ("CCL", "CCL"), ("CC", "CC"), ("INITIAL_FLIGHT", "INITIAL FLIGHT"), ("BDT_CHG", "BDT CHG")]
+            let red = shot == "fc-red"
+            view = DashView(ready: true, kicker: "777-773L | B2020", flight: "MU586 / 27DEC26", gate: "154", bdt: "1045", etd: "1130", warnings: 1, openWarnings: 1, tiles: names.enumerated().map { i, n in
+                let issue = n.0 == "MEAL_ORDER" || n.0 == "INF_TKT", open = red && i > 7 && i % 2 == 0
+                return DashTile(key: n.0, label: n.1, status: issue ? "issue" : open ? "pending" : "done", value: red && n.0 == "NEXTDAY_INFO" ? "SENDING" : "1", count: n.0 == "INF_TKT" ? "1" : n.0 == "WCH" && !open ? "4" : "")
+            }, saved: "")
+            return
+        }
         guard let number = NativeSession.flightNo, let date = NativeSession.flightDate else {
             Task { @MainActor in nav.load(path: "/flights.html") }
             return
