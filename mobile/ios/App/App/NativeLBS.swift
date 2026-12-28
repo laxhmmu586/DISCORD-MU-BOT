@@ -2635,6 +2635,9 @@ struct NativeLBSView: View {
                             if let progress = progress {
                                 LBSProgressBar(progress: progress) { showProgress(true) }
                                     .padding(EdgeInsets(top: 12, leading: 8, bottom: 0, trailing: 0))
+                                    .frame(maxHeight: .infinity, alignment: .top)
+                                    .contentShape(Rectangle())
+                                    .simultaneousGesture(pullOut)
                                     .transition(.move(edge: .leading).combined(with: .opacity))
                             }
                             page(inCase: open != nil)
@@ -2715,6 +2718,14 @@ struct NativeLBSView: View {
             } else if dx < 0, model.progressOpen, model.openCase != nil {
                 showProgress(false)
             }
+        }
+    }
+
+    /// To the right from the progress bar, or the space below it: all steps. `swipe` closes them again.
+    private var pullOut: some Gesture {
+        DragGesture(minimumDistance: 15).onEnded { value in
+            let dx = value.translation.width, dy = value.translation.height
+            if dx >= 40, abs(dy) <= dx * 0.6 { showProgress(true) }
         }
     }
 
