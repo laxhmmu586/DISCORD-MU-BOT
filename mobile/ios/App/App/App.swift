@@ -529,6 +529,7 @@ final class WebNavigator: ObservableObject {
 
     /// The app's sign-in was refused (expired or revoked): sign in again on the website.
     func nativeSignedOutLocally() {
+        if ProcessInfo.processInfo.environment["MUFC_SHOT"] != nil { return }
         nativePath = nil
         load(path: "/login.html?next=%2Fflights.html")
     }
