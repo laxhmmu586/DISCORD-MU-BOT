@@ -15,7 +15,7 @@ struct CapacitorApp: App {
         WindowGroup {
             if ProcessInfo.processInfo.environment["MUFC_SHOT"] != nil {
                 ZStack(alignment: .bottom) {
-                    if ProcessInfo.processInfo.environment["MUFC_SHOT"]!.hasPrefix("brief") { NativeBriefingView(nav: nav) } else if ["list", "rush", "lbsopen", "records", "tiles"].contains(ProcessInfo.processInfo.environment["MUFC_SHOT"]!) { NativeLBSView(nav: nav) } else { NativeScheduleView(nav: nav) }
+                    if ProcessInfo.processInfo.environment["MUFC_SHOT"]!.hasPrefix("brief") { NativeBriefingView(nav: nav) } else if ["list", "rush", "lbsopen", "records", "tiles", "lbscase"].contains(ProcessInfo.processInfo.environment["MUFC_SHOT"]!) { NativeLBSView(nav: nav) } else { NativeScheduleView(nav: nav) }
                     if !nav.pageHidesTabs { MUFCTabBar(nav: nav).padding(.horizontal, 12).padding(.bottom, 6) }
                 }
                 .preferredColorScheme(.light)
