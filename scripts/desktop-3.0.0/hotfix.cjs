@@ -3,7 +3,7 @@
 // the 3.0.0 hotfix changes, for publish.cjs (hotfix.root = OUTPUT/web). Keep every earlier
 // edit here: a hotfix is always applied to the bundled 3.0.0 web, not to the previous hotfix.
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
-const ID = '3.0.0-29-warning-click';
+const ID = '3.0.0-30-new-logo';
 const SOURCE = path.join(__dirname, 'hotfix');
 // WCH: a permanent fourth card above the rail (placed by a1-glass-header.css). It counts like the
 // iOS app's WCH tile: passengers with a boarding number and WCHR, WCHS or WCHC in their record.
@@ -151,7 +151,8 @@ for (const page of SETTINGS_PAGES) (EDITS[page + '.html'] ||= []).push(['</body>
 const ADD = ['a1-glass-header.css', 'a1-glass-header.svg', 'a1-app-icons.js', 'a1-sapphire-login.css', 'a1-sapphire-login.svg', 'a1-sapphire-flight.css', 'a1-sapphire-button.css', 'a1-settings-icon.css', 'lbs-chat.js', 'lbs-chat.css'];
 // Bundled 3.0.0 files replaced whole. desktop-a1.css (not changeable by a hotfix) shows this picture on
 // the login, Select Your Flight and Flight Control pages: the blue clouds instead of the lake.
-const REPLACE = ['assets/a1/lake-background.webp'];
+// mufc-logo-light.png is the wordmark in the window bar, the top bars and the login card.
+const REPLACE = ['assets/a1/lake-background.webp', 'assets/a1/mufc-logo-light.png'];
 function build(web, out) {
   const save = (name, data) => { const target = path.join(out, 'web', name); fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, data); };
   assert(!fs.existsSync(out), 'Output must be new');

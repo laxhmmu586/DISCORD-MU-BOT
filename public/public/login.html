@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en">
   <head>
-  <link rel="apple-touch-icon" sizes="180x180" href="/has/assets/mufc-app-icon-v5-180.png">
-  <link rel="icon" type="image/png" sizes="192x192" href="/has/assets/mufc-app-icon-v5-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/has/assets/mufc-app-icon-v6-180.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="/has/assets/mufc-app-icon-v6-192.png">
   <link rel="manifest" href="/has/push-manifest.webmanifest?v=20261220-mufc-v4">
     <script src="/flight-session.js"></script>
     <meta charset="utf-8" />
@@ -121,16 +121,10 @@
         margin-bottom: 4px;
       }
 
-      .brand svg {
-        width: 25px;
-        height: 25px;
-        color: #8bbcff;
-      }
-
-      .brand strong {
-        font-size: 30px;
-        line-height: 1;
-        letter-spacing: 4px;
+      .brand img {
+        display: block;
+        width: 140px;
+        height: auto;
       }
 
       .subhead {
@@ -253,10 +247,7 @@
   <body class="airport-scene login-orbit">
     <main class="login-card" aria-label="Login">
       <div class="brand">
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path d="M3 13.5h18M10 4l4 9-4 7M5.5 8.5l2.5 5-2.5 4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
-        <strong>MUFC</strong>
+        <img src="/has/assets/mufc-logo-light-v1.png" alt="MUFC" width="140" height="55">
       </div>
       <p class="subhead">Internal Access Only</p>
       <form id="login-form" method="post" autocomplete="on" novalidate>

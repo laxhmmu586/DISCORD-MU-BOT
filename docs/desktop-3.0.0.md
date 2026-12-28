@@ -67,8 +67,9 @@ Every hotfix is applied to the bundled 3.0.0 web files, so `scripts/desktop-3.0.
 | 28 | `3.0.0-27-not-done-red` | 2026-12-27 | 2027-03-30 | 2026-12-27, 07:54 UTC | Flight Control timeline: a card that is not done yet is red instead of grey; done stays green, a found problem yellow. Grey is left for no flight data yet and NEXTDAY INFO being sent (`index.html`, `a1-glass-header.css`). Includes sequence 27. |
 | 29 | `3.0.0-28-lbs-chat-blue` | 2026-12-27 | 2027-03-30 | 2026-12-27, 22:06 UTC | LBS case chat: own messages are white on blue instead of dark on green (`lbs-chat.css`). Includes sequence 28. |
 | 30 | `3.0.0-29-warning-click` | 2026-12-28 | 2027-03-31 | 2026-12-28, 02:54 UTC | Flight Control: WARNING can be clicked anywhere on the button and its ring. In windows up to about 900 px high the empty space above the timeline lay over it and took the clicks (`a1-glass-header.css`). Includes sequence 29. |
+| 31 | `3.0.0-30-new-logo` | not pushed yet | | | New MUFC wordmark (white letters, one cyan arc) in the window bar, the top bars and the login card (`assets/a1/mufc-logo-light.png` replaced, colour filter removed from `a1-sapphire-login.css`). The desktop, taskbar and installer icon (`assets/MUFC.png`, `MUFC.ico`) only change with a new Core installer. Includes sequence 30. |
 
-Sequence 1 was only signed locally as a test and never uploaded; the next one is 31. New files are in `scripts/desktop-3.0.0/hotfix/`. Clients refuse a hotfix that contains a file named `desktop-*`, `flight-session.js` or `assets/firebase/*`, so `desktop-a1.css` cannot be changed by one: style changes go in a new file that the page loads.
+Sequence 1 was only signed locally as a test and never uploaded; the next one is 32. New files are in `scripts/desktop-3.0.0/hotfix/`. Clients refuse a hotfix that contains a file named `desktop-*`, `flight-session.js` or `assets/firebase/*`, so `desktop-a1.css` cannot be changed by one: style changes go in a new file that the page loads.
 
 Next hotfix: extract the installed 3.0.0 `resources/app.asar`, add the edit to `hotfix.cjs` and give it a new `ID`, then
 
