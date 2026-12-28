@@ -2431,30 +2431,37 @@ private struct BriefingLoadRing: View {
 
 // MARK: - Duty panel
 
-/// Above Team Assignment: opens Today's Team, the sheet from the bottom, and closes it.
+/// Above Team Assignment: Team (13), the first faces and an arrow. Opens the sheet of Today's Team.
 private struct BriefingTeamBar: View {
     @ObservedObject var model: BriefingModel
 
     var body: some View {
         Button { model.toggleTeam() } label: {
-            HStack(spacing: 9) {
-                Image(systemName: "person.3.fill")
-                    .font(.system(size: 13, weight: .semibold)).foregroundColor(.white)
-                    .frame(width: 32, height: 32)
-                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.css(0x204da7)))
-                Text(model.teamTitle)
-                    .font(BriefingStyle.arial(16, bold: true)).foregroundColor(BriefingStyle.cardTitle)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.up")
-                    .font(.system(size: 14, weight: .bold)).foregroundColor(BriefingStyle.accent)
+            HStack(spacing: 10) {
+                Image(systemName: "person.2.fill").font(.system(size: 17, weight: .semibold)).foregroundColor(BriefingStyle.accent)
+                Text("Team (\(model.people.count))").font(BriefingStyle.system(16, .bold)).foregroundColor(BriefingStyle.ink)
+                Spacer(minLength: 8)
+                HStack(spacing: -9) {
+                    ForEach(model.people.prefix(4)) { person in
+                        BriefingAvatar(person: person, size: 30).overlay(Circle().strokeBorder(Color.white, lineWidth: 1.5))
+                    }
+                }
+                Image(systemName: "chevron.down").font(.system(size: 13, weight: .bold)).foregroundColor(BriefingStyle.ink)
                     .rotationEffect(.degrees(model.rosterOpen ? 180 : 0))
-                    .padding(.trailing, 4)
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(Color.css(0xf0f4fb)))
+                    .overlay(Circle().strokeBorder(Color.css(0xdfe7f2)))
             }
+            .padding(.horizontal, 12)
+            .frame(height: 46)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white)
+                .shadow(color: Color.css(0x1d3c6a, 0.07), radius: 6, x: 0, y: 3))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(BriefingStyle.cardBorder))
             .contentShape(Rectangle())
-            .briefingCard(padding: EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10))
         }
         .buttonStyle(.plain)
-        .accessibilityValue(model.rosterOpen ? "Open" : "Closed")
+        .accessibilityLabel("Team, \(model.people.count) people")
+        .accessibilityValue(model.rosterOpen ? "Expanded" : "Collapsed")
     }
 }
 
@@ -2883,8 +2890,6 @@ private struct BriefingFinishBar: View {
 // MARK: - Today's Team (the sheet from the bottom)
 
 private extension BriefingModel {
-    var teamTitle: String { (recordDate == BriefingDates.today() ? "Today’s Team" : "Working Team") + " (\(people.count))" }
-
     func toggleTeam() { withAnimation(.easeOut(duration: 0.25)) { rosterOpen.toggle() } }
 }
 
@@ -2925,7 +2930,7 @@ private struct BriefingTeamSheet: View {
                 Capsule().fill(Color.css(0x9fb0cc)).frame(width: 44, height: 5).padding(.top, 8).padding(.bottom, 6)
                 HStack(spacing: 9) {
                     Image(systemName: "person.2.fill").font(.system(size: 17, weight: .semibold)).foregroundColor(BriefingStyle.accent)
-                    Text(model.teamTitle)
+                    Text((today ? "Today’s Team" : "Working Team") + " (\(model.people.count))")
                         .font(BriefingStyle.system(17, .bold)).foregroundColor(BriefingStyle.ink)
                     if !today { Text(model.recordDate).font(BriefingStyle.system(12)).foregroundColor(Color.css(0x505f7e)) }
                     Spacer(minLength: 0)
