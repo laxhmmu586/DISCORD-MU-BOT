@@ -43,9 +43,7 @@ current browser device. `UNREGISTERED` FCM tokens are disabled automatically.
 
 Successful Schedule `create`/`act` mutations enqueue after the store accepts the
 request, inside the same outer database transaction. Recipients come from actual
-`canApprove` / `canConfirm` views and Schedule eligibility. A trade first notifies
-its partner; if confirmation requires Supervisor approval, the Supervisor queue is
-notified next. Existing shared queues remain shared: every user actually able to
+`canApprove` views and Schedule eligibility. Existing shared queues remain shared: every user actually able to
 handle the current task is eligible; unrelated managers are not broadcast targets.
 
 HAS Uniform, New Access, Incident, Expense, and Terrific mutations reuse each

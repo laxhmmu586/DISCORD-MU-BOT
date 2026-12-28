@@ -22,7 +22,8 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),{registerS
  const create=(user,type,extra={})=>req(user,'',{requestId:require('node:crypto').randomUUID(),type,date,note:'Fixture request',...extra});
  try{
   for(const employeeId of ['one','two']){const config=await req('sup','/settings');await req('sup','/settings',{revision:config.revision,employeeId,capabilities:config.shifts.map(s=>s.key),secondaryWeeklyHours:0});}
-  const trade=await create('one','trade',{partnerId:'two'});await req('two','/'+trade.id,{action:'confirm'});
+  // Trade Shift was removed; a request from before that keeps its own category.
+  const trade={id:'old-trade',employeeId:'one',partnerId:'two',type:'trade',date,note:'Fixture request',status:'approved',confirmedBy:'two',completedBy:'two',completedByName:'Vicky',approvalMode:'automatic',before:assignments.one,partnerBefore:assignments.two,createdAt:date+'T17:00:00Z',completedAt:date+'T18:00:00Z'};db.prepare('INSERT INTO schedule_requests VALUES(?,?,?)').run(trade.id,trade.id,JSON.stringify(trade));
   const off=await create('one','off',{days:{[date]:'X'}});await req('sup','/'+off.id,{action:'approve',days:{[date]:'X'}});
   const approved=await create('one','timesheet',{category:'report_time',note:'Approved time correction'});await req('sup','/'+approved.id,{action:'approve'});
   const denied=await create('one','timesheet',{category:'request_fix_time',note:'Denied time correction'});await req('sup','/'+denied.id,{action:'decline',reason:'Unable to accommodate this request'});
