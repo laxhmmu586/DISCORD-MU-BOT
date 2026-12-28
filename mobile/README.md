@@ -48,6 +48,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Flight Control: a tile that is not done yet is now red instead of grey. Done stays green, a problem stays yellow.
   - Schedule: new Switch Shift button at the top: Cover Shift (a colleague who is off works your day) or Swap Shifts (you work one of their days in return). Your shifts fill in from the schedule. Your colleague gets a notification, also under the bell; the schedule changes only after they tap Agree. Live, History, Req, Rules, View and Edit are now in a row at the top, with their names; the schedule has the whole width.
   - Briefing: the icons at the left are now a row above the flight, with a name under each; the page has the whole width.
+  - LBS: the icons at the left are now a row at the top too: Open, Rush, Add Bag, Miss Bag, Shipment, Email, Chart and Close. The row stays while a case is open.
 - 中文：
   - 首页换了新样子：点最上面的航班号（或左右滑）切换航班，旁边是 SY，FC Dashboard 打开这班的 Flight Control。下面的卡片是 Jet Bridge、Baggage、Broadcast、Notes、Report 和 Form。
   - Face ID 解锁页换了新样子。
@@ -62,6 +63,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Flight Control：还没完成的按钮改成红色，不再是灰色。完成是绿色，有问题是黄色。
   - Schedule：最上面新增 Switch Shift 按钮，Cover Shift 是请那天休息的同事替你上，Swap Shifts 是两个人互换两天的班，自己的班会自动显示。对方会收到通知（铃铛里也有），点 Agree 以后班表才会换。Live、History、Req、Rules、View、Edit 移到最上面横着一排，下面写了名字，班表占满整个宽度。
   - Briefing：左侧的图标移到航班卡片上面横着一排，每个下面写了名字，内容占满整个宽度。
+  - LBS：左侧的图标也移到最上面一排，下面写了名字：Open、Rush、Add Bag、Miss Bag、Shipment、Email、Chart、Close。打开案件时也一直在。
 
 #### 1.0.2
 - English:
@@ -96,7 +98,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - 底部栏（`MUFCTabBar`）改成同样的深靛蓝玻璃，所有页面都一样；图标还是 app 原来的，不要换成素材包里的线条图标（用户以前说很奇怪）。Form 页用同一张背景和卡片。
 - **LBS 案件的照片和进度条（1.1.0，用户要求）**：
   - 照片（`LBSRecordsCard`、`LBSPhotoCase`，服务器 `cbsCasePhotos.js`）：`/cbs-case-photos` 读、加、删，图片在服务器的 `data/cbs-photos`，清单在 `cbs.db` 的 `cbs_case_photos` 表，不写进案件本身，所以网页和客户端现在看不到。每个案件最多 20 张；app 先压到 680 KB 以下，因为 nginx 对这个地址只收 1 MB。审核账号看不到照片。**先部署服务器，再发 app。**
-  - 案件页（用户选定的样子）：一次只打开一个案件。右侧是进度条（`LBSProgressBar`，圆点用线连起来，不要九宫格），点开 `LBSProgressPanel`，里面有 Progress 和 Email 两个标签。底部不显示导航栏（`pageHidesTabs`），换成 `LBSCaseBar`：Comments 大按钮（只有用户给的聊天气泡矢量图 `CaseChat`，不要文字、小字和未读数字）和四宫格图标的 Update 按钮（也没有文字）。只要有案件打开就是这样，左边图标栏出来时也一样；案件都收起时才显示导航栏。
+  - 案件页（用户选定的样子）：一次只打开一个案件。右侧是进度条（`LBSProgressBar`，圆点用线连起来，不要九宫格），点开 `LBSProgressPanel`，里面有 Progress 和 Email 两个标签。底部不显示导航栏（`pageHidesTabs`），换成 `LBSCaseBar`：Comments 大按钮（只有用户给的聊天气泡矢量图 `CaseChat`，不要文字、小字和未读数字）和四宫格图标的 Update 按钮（也没有文字）。只要有案件打开就是这样；案件都收起时才显示导航栏。
   - 案件里卡片的顺序（用户选定）：Delivery Information、Passenger information、Baggage information，Records 在最下面。
   - 修改 Delivery Information（用户要求，客户端也有）：`LBSDeliverySheet`，选项和 PIR 表格一样，发 `POST /cbs-cases/:row/update`，`type: "delivery"`。DPR 案件没有这一项。**先部署服务器，再发 app。**
   - 聊天页 `LBSChatPage`：盖在 LBS 页面上，不用 fullScreenCover（App Lock 盖不住 cover，alert 也弹不出来）。聊天里发的图片只在聊天里，Records 的图片只从 Records 上传（用户要求），用 `cbs_case_photos` 的 `place`（`chat` 或 `record`）区分。图片先显示再上传（`LBSPhotoDraft`），失败的留着，点一下可以重发或去掉。+ 里只有一组图标：Album、Camera 在最前面，后面是全部更新选项（用户不要 Location、Others、Pick up at LAX，也不要 Update 标题）。
@@ -115,11 +117,11 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - `NotesMark.rebase` 和 `notesFormat.js` 的 `rebase` 是同一套规则，改的时候两边一起改。
 - **Baggage（1.0.2，用户要求只做添加）**：最上面一排 `ChannelRow` 是 Inbound、Outbound、No Tag、Departure Rush Bag，一打开就是 Inbound 的表格。没有查询页、行李记录页、Update 和 Exchange，这些都在 LBS 里，不要加回来（用户说多余）。标签号填满 8 位就查 `GET /test-baggage/:tag`，提交前再查一次；已经有的不存，直接打开 `/cbs.html?bag=标签`，由 `LBSModel.openBag` 找到案件（先开着的，再 Rush Bag，再已关闭的）。Outbound 一次填几件时，其他标签留到下次打开 Baggage。Departure Rush Bag 不跳转，因为这种行李通常已经有了，由服务器更新案件。提交按钮是卡片里的最后一项（`submitButton`）；页面底部留 `tabBar + 20` 的空位，不要做成悬浮在底部栏上面的按钮（用户说很奇怪）。
   - `POST /test-baggage` 存 Outbound rush 时，服务器会自动建 LBS Rush Bag 案件并发 Discord（`linkOutboundRushBag`，网页、LBS Add Baggage 和旧版 app 也一样）；已有的案件不会被改。行程只有这班航班，目的地不是三个字母时写 PVG。
-- **Briefing、Schedule、Report、Baggage 的图标横排在上面**：共用 `ChannelRow`（`NativeChannelRail.swift`），图标下面写简称，超过 7 个时图标小一号。没有左侧栏，也不能左右滑切换（用户 2026-12-27 要求去掉左侧栏）。
+- **Briefing、Schedule、LBS、Report、Baggage 的图标横排在上面**：共用 `ChannelRow`（`NativeChannelRail.swift`），图标下面写简称，超过 7 个时图标小一号。没有左侧栏，也不能左右滑切换（用户 2026-12-27 要求去掉左侧栏）。
   - Briefing：一排在日期和 Arrival / Departure 下面、航班卡片上面。Team（打开名单时切到 Duty）、Flight、Duty、Time（出港是 Lead，即 Gate Lead）、资料弹窗、Default / Express / Clear。打开名单或在 Duty 里输入人名时这一排收起，做完再出现。
   - Schedule：六个图标在最上面，下面是五个快捷按钮。
   - Report（1.0.2 用户要求改成上面一排）：不用侧栏，六种报表的图标横排在顶部栏下面（`ChannelRow`），没有返回箭头（用户去掉了；点 MUFC 或底部栏回 Flights），页面用满宽度。标题下面不放说明文字（用户划掉了）。
-  - LBS 用自己的一套（图标是图片，`NativeLBS.swift`）。
+  - LBS：图标是图片（`Channel.art`），顺序和名字是用户给的：Open、Rush、Add Bag、Miss Bag、Shipment、Email、Chart、Close（`LBSChannel.all`）。打开案件时这一排也在；再点一次当前的图标会收起打开的案件。
 - **FedEx 账单和 Schedule 日期（2026-12-24 用户要求，还没在真机上试过）**：
   - LBS Shipment：FedEx 不再有 BDO。电脑上展开一条 FedEx 寄送，在「FedEx Invoice」框里填或改 Invoice # 和 Price（美元），已关闭的案件也能改；列表的 Shipment Details 显示 Invoice #，多一列 Price。App 只显示：卡片上方是日期（不带时间、不写寄送方式）和 Invoice #，原来 AHL 的位置是价格（没填显示「—」）。ADC / MBI 卡片上方也只有日期和 BDO。
   - 保存走 `POST /cbs-cases/:row/update`，`type: shipping_invoice`（`updateCbsShippingInvoice`）：只改 Shipping 事件里的 Invoice Number / Price，不发旅客邮件，不改寄送日期和案件状态。旧记录里的 BDO（如 0000）还存着，只是不显示。
@@ -145,7 +147,6 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Briefing：Express 是原生的（`BriefingExpressDialog`：名单增删改存、Print preview 海报 PDF、Email 预览和发送，接口同 arrival-express.js）；Checklist 按钮去掉了。
   - Briefing：不能编辑的员工也看原生的 Flight / Duty / Time 页面（只读，Time 和 Notes 能填），不再显示服务器给的 HALLMARK 员工表（`employeeView` 恒为 false）。
   - Read & Sign：「＋ New Read & Sign」是原生的（`ReadSignComposeSheet`：收件范围、标题、Memo #、截止时间、正文、最多 5 个附件 10 MB、先预览再发布，POST /read-sign-api）。
-  - LBS 侧栏（`LBSMenu`，NativeLBS.swift）：默认左边是常驻图标栏；向右滑展开成带名字的分组列表；向左滑或展开一个案件时收起，顶部显示菜单按钮和路径（点按钮或向右滑恢复），最后一个案件收起后图标栏自动回来。图标栏旁边的卡片用 `lbsCompact` 收窄边距。底部导航一直显示。
 - LBS：Logout 去掉了（侧栏本来已经没有这个按钮，删了没用的 `openWeb`）。
   - 还会打开网页版的：Read & Sign 的 Print / Save PDF（保持现状）。铃铛是原生通知列表（NotificationBell，不含只在网页版处理的 HR 表单申请）。Schedule 有每天各岗位人数统计表（SchedCoverage，只给能编辑班表的 Supervisor / Business Manager）和保存当月班表为图片（Photo）。Schedule 经理的 Add/Edit 已是原生弹窗：点班次、日期、姓名或 Add/Edit 按钮；调整姓名顺序和多格复制粘贴只在电脑网页版。
 - **编辑权限（服务器 `has/public/employee-permissions.js`）**：Briefing 编辑只给 Business Manager、Supervisor、Lead；Schedule 编辑只给 Business Manager、Supervisor（用户 2026-12-21 要求）。管理员在权限页给个人单独开或关的设置仍然优先。

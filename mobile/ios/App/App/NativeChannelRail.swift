@@ -1,7 +1,6 @@
 import SwiftUI
 
-// The section menu of Briefing, Schedule, Report and Baggage: icons in a row above the page.
-// (LBS has its own rail, NativeLBS.swift.)
+// The section menu of Briefing, Schedule, LBS, Report and Baggage: icons in a row above the page.
 
 /// One entry of the menu: a part of the page, or a window it opens.
 struct Channel: Identifiable {
@@ -11,6 +10,8 @@ struct Channel: Identifiable {
     var selected = false
     /// Under the icon in a ChannelRow.
     var shortTitle = ""
+    /// LBS: its picture, in place of the coloured tile.
+    var art: String?
     let action: () -> Void
     var id: String { title }
 }
@@ -27,7 +28,7 @@ struct ChannelTheme {
     static let dark = ChannelTheme(edge: .css(0x9fc6ff, 0.18), accent: .css(0x6fc0ff), ink: .css(0xf2f6ff), muted: .css(0x9eb2d1), isDark: true)
 }
 
-// MARK: - Water drop (the chosen icon of a rail, LBS too)
+// MARK: - Water drop (the chosen icon)
 
 /// A clear drop behind the chosen icon. It glides from the icon chosen before and wobbles as it lands.
 struct WaterDrop: View {
@@ -122,7 +123,7 @@ struct ChannelRow: View {
     @Namespace private var drops
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Briefing has up to nine: smaller icons, so that every name still fits.
+    /// Briefing has up to nine and LBS eight: smaller icons, so that every name still fits.
     private var many: Bool { channels.count > 7 }
 
     var body: some View {
@@ -130,7 +131,9 @@ struct ChannelRow: View {
             ForEach(channels) { channel in
                 Button(action: channel.action) {
                     VStack(spacing: 1) {
-                        ChannelIcon(channel: channel, size: many ? 28 : 34)
+                        Group {
+                            if let art = channel.art { LBSArt(name: art, size: 34) } else { ChannelIcon(channel: channel, size: many ? 28 : 34) }
+                        }
                             .frame(width: many ? 38 : 52, height: many ? 42 : 52)
                             .background { if channel.selected { WaterDrop(dark: theme.isDark).placed(in: drops).scaleEffect(many ? 0.8 : 1) } }
                         Text(channel.shortTitle)
