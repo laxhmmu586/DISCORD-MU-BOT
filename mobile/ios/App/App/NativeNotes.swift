@@ -229,12 +229,12 @@ final class NotesModel: ObservableObject {
 private enum NotesStyle {
     static let ink = Color.css(0xf2f6ff)
     static let text = Color.css(0xdce6f7)
-    static let muted = Color.css(0x9eb2d1)
-    static let accent = Color.css(0x6fc0ff)
-    static let panel = LinearGradient(colors: [.css(0x14304f, 0.92), .css(0x081a30, 0.94)], startPoint: .top, endPoint: .bottom)
-    static let edge = Color.css(0x9fc6ff, 0.18)
-    static let row = Color.css(0x163557, 0.85)
-    static let background = LinearGradient(colors: [.css(0x0d2440), .css(0x071628)], startPoint: .top, endPoint: .bottom)
+    static let muted = Color.css(0xabb9e2)
+    static let accent = Color.css(0x8fb4ff)
+    static let panel = LinearGradient(colors: [.css(0x263a70, 0.92), .css(0x0b1440, 0.94)], startPoint: .top, endPoint: .bottom)
+    static let edge = Color.css(0xa9c2ff, 0.18)
+    static let row = Color.css(0x1b2b66, 0.85)
+    static let background = LinearGradient(colors: [.css(0x14204f), .css(0x030930)], startPoint: .top, endPoint: .bottom)
     /// The height that the tab bar and its Scan button cover.
     static let tabBar: CGFloat = 104
 
@@ -485,14 +485,14 @@ struct NativeNotesView: View {
                     .accessibilityHidden(openPage != nil)
                 if let page = openPage {
                     reader(page)
-                        .background(NotesStyle.background.ignoresSafeArea())
+                        .background(IndigoBackdrop().ignoresSafeArea())
                         .transition(reduceMotion ? .opacity : .move(edge: .trailing))
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
         }
-        .background(NotesStyle.background.ignoresSafeArea())
+        .background(IndigoBackdrop().ignoresSafeArea())
         .environment(\.colorScheme, .dark)
         .task { await start() }
         .fullScreenCover(item: $editing) { item in
@@ -621,7 +621,7 @@ struct NativeNotesView: View {
                     .overlay(alignment: .bottomTrailing) {
                         if item.isPrivate {
                             Image(systemName: "lock.fill").font(.system(size: 8, weight: .bold)).foregroundColor(.white)
-                                .frame(width: 16, height: 16).background(Circle().fill(Color.css(0x0b1d33))).offset(x: 5, y: 5)
+                                .frame(width: 16, height: 16).background(Circle().fill(Color.css(0x0a1238))).offset(x: 5, y: 5)
                         }
                     }
             }
@@ -711,7 +711,7 @@ struct NativeNotesView: View {
         .padding(.leading, 12)
         .padding(.trailing, 6)
         .frame(height: 42)
-        .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.css(0x061325, 0.7)))
+        .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.css(0x050c33, 0.7)))
         .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(NotesStyle.edge))
     }
 
@@ -939,12 +939,10 @@ struct NativeNotesView: View {
 
     /// One language of an announcement, large enough to read aloud from.
     private func card(_ page: NotesPage) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-        return VStack(alignment: .leading, spacing: 14) { content(page, size: 20) }
+        VStack(alignment: .leading, spacing: 14) { content(page, size: 20) }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(shape.fill(NotesStyle.row))
-            .overlay(shape.strokeBorder(NotesStyle.edge))
+            .background(HomeGlass(radius: 18))
     }
 
     private func tool(_ symbol: String) -> some View {
@@ -1064,7 +1062,7 @@ private struct NotesArranger: View {
         NavigationStack {
             List {
                 Section {
-                    ForEach(list) { row in line(row).listRowBackground(Color.css(0x163557)) }
+                    ForEach(list) { row in line(row).listRowBackground(Color.css(0x1b2b66)) }
                         .onMove { from, to in
                             list.move(fromOffsets: from, toOffset: to)
                             send(order(list.map(\.id)))
@@ -1076,7 +1074,7 @@ private struct NotesArranger: View {
                 Section {
                     Button { ask(nil) } label: { Label("Add \(one)", systemImage: "plus").font(.system(size: 16, weight: .semibold)) }
                         .foregroundColor(.css(0x4fd08b))
-                        .listRowBackground(Color.css(0x163557))
+                        .listRowBackground(Color.css(0x1b2b66))
                 }
             }
             .environment(\.editMode, .constant(.active))
@@ -1347,7 +1345,7 @@ private struct NotesEditor: View {
             }
             if book == .notes {
                 NotesTextView(text: binding(boxes[0], \.body), marks: binding(boxes[0], \.marks), selection: $selection)
-                    .background(Color.css(0x061325, 0.6))
+                    .background(Color.css(0x050c33, 0.6))
             } else {
                 boxList
             }
@@ -1411,7 +1409,7 @@ private struct NotesEditor: View {
             }
             .padding(.horizontal, 13)
             .frame(height: 38)
-            .background(Capsule().fill(selected ? Color.css(0x1763c6) : NotesStyle.row))
+            .background(Capsule().fill(selected ? Color.css(0x3b60dc) : NotesStyle.row))
             .overlay(Capsule().strokeBorder(selected ? NotesStyle.accent : NotesStyle.edge, lineWidth: 1))
             .contentShape(Capsule())
         }
@@ -1447,7 +1445,7 @@ private struct NotesEditor: View {
             .padding(.vertical, 12)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(Color.css(0x061325, 0.6))
+        .background(Color.css(0x050c33, 0.6))
     }
 
     private func boxCard(_ box: NotesPage, _ index: Int) -> some View {
@@ -1512,7 +1510,7 @@ private struct NotesEditor: View {
         .foregroundColor(NotesStyle.accent)
         .buttonStyle(.plain)
         .padding(.horizontal, 10)
-        .background(Color.css(0x14304f))
+        .background(Color.css(0x1a2a63))
     }
 
     private func swatch(_ value: String, _ kind: NotesMark.Kind, _ label: String) -> some View {

@@ -492,9 +492,9 @@ struct NativeErrorCard: View {
         .padding(24)
         .frame(maxWidth: .infinity)
         .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
-            .fill(dark ? Color.css(0x070f1f, 0.93) : Color.white))
+            .fill(dark ? Color.css(0x0b1440, 0.93) : Color.white))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
-            .strokeBorder(dark ? Color.css(0x4c69a2, 0.4) : Color.css(0xd6e0ee)))
+            .strokeBorder(dark ? Color.css(0x6686c3, 0.5) : Color.css(0xd6e0ee)))
     }
 }
 

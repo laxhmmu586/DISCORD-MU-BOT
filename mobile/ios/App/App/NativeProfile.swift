@@ -898,7 +898,8 @@ final class NotificationStore: ObservableObject {
         var items: [Item] = []
         for request in inbox.requests where request.canApprove || request.canConfirm || request.canDecline {
             items.append(Item(id: request.id, requestId: request.id,
-                              label: title(request.type) + " · " + request.employeeName + " · " + dates(request.date, request.endDate)))
+                              label: title(request.type) + " · " + request.employeeName + (request.canConfirm ? " asks you to agree" : "") + " · "
+                                + dates(request.date, request.endDate) + (request.returnDate.isEmpty ? "" : " ↔ " + request.returnDate)))
         }
         for notice in inbox.notifications where !notice.seen {
             func value(_ key: String) -> String { notice.raw[key]?.textOrEmpty ?? "" }
