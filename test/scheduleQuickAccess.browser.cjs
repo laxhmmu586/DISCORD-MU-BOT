@@ -10,6 +10,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),{registerS
  db.prepare('INSERT INTO staff_schedule_days VALUES(?,0,?)').run(date,JSON.stringify({assignments,labels:['Holiday'],dateColor:'#00ff00'}));
  db.prepare('INSERT INTO staff_schedule_days VALUES(?,0,?)').run('2026-10-30',JSON.stringify({assignments:{},labels:['Short'],dateColor:null}));
  app.get('/__/firebase/init.js',(_req,res)=>res.type('text/javascript').send("const uid=new URLSearchParams(location.search).get('user')||'one',user={uid,getIdToken:async()=>uid,providerData:[]};const auth={currentUser:user,onAuthStateChanged:fn=>{setTimeout(()=>fn(user),0);return ()=>{};}};window.firebase={apps:[{}],auth:()=>auth};"));
+ app.get('/has-page-api/schedule/access',(_req,res)=>res.json({canAccess:true,canManage:false}));
  app.get('/profile-api',async(req,res)=>{const p=profiles.linked(await authenticate(req));res.json({state:'ready',profile:{...p,canViewForm:false}});});app.get('/has-report-api/context',(_req,res)=>res.json({permissions:{},canAdmin:false}));app.get('/attendance-api/employees',(_req,res)=>res.json({employees:rows.map(p=>({id:p.id,name:p.nickname}))}));app.post('/attendance-api/requests',(req,res)=>setTimeout(()=>res.json({record:{...req.body,reference:'TEST-ATTENDANCE',employeeName:'Lake',submittedAt:new Date().toISOString()}}),800));app.use(require('../has/static').withShared(path.resolve('public/public')));
  const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));const origin='http://127.0.0.1:'+server.address().port,browser=await chromium.launch({channel:'msedge',headless:true}),context=await browser.newContext(),errors=[];context.setDefaultTimeout(15000);
  await context.route('**/www.gstatic.com/**',route=>route.fulfill({contentType:'text/javascript',body:''}));await context.addInitScript(()=>{window.MU_API_BASE=location.origin;});
@@ -20,7 +21,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),{registerS
   fs.mkdirSync('.verification/schedule-quick-access',{recursive:true});
   const staff=await pageFor('one');
   await staff.locator('.schedule-quick-access').waitFor({state:'visible'});
-  assert.equal(await staff.locator('.quick-access-actions button').count(),5);
+  assert.equal(await staff.locator('.quick-access-actions button').count(),4);
   await staff.locator('[data-attendance=late]').click();
   const frame=staff.frameLocator('.attendance-quick-dialog iframe');
   await frame.locator('#late-fields').waitFor({state:'visible'});
