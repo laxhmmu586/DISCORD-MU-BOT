@@ -896,10 +896,10 @@ final class NotificationStore: ObservableObject {
         func dates(_ start: String, _ end: String) -> String { start + (end.isEmpty || end == start ? "" : " – " + end) }
         func title(_ type: String) -> String { schedTitles[type] ?? "Schedule request" }
         var items: [Item] = []
-        for request in inbox.requests where request.canApprove || request.canConfirm || request.canDecline {
+        for request in inbox.requests where request.canApprove || request.canDecline {
             items.append(Item(id: request.id, requestId: request.id,
-                              label: title(request.type) + " · " + request.employeeName + (request.canConfirm ? " asks you to agree" : "") + " · "
-                                + dates(request.date, request.endDate) + (request.returnDate.isEmpty ? "" : " ↔ " + request.returnDate)))
+                              label: title(request.type) + " · " + request.employeeName + " · "
+                                + dates(request.date, request.endDate)))
         }
         for notice in inbox.notifications where !notice.seen {
             func value(_ key: String) -> String { notice.raw[key]?.textOrEmpty ?? "" }

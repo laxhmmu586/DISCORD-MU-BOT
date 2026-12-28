@@ -47,7 +47,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Baggage, Broadcast, Notes and Report have the look of the home page.
   - The app has a new icon and a new MUFC logo.
   - Flights: today's flights stay on the page when the connection is slow or the server has a short gap.
-  - Flight Control has a new look. A tile that is not done yet is now red instead of grey. Done stays green, a problem stays yellow.
+  - Flight Control has a new look. A tile that is not done yet is now red instead of grey. Done is blue with a green check, a problem stays yellow.
   - Schedule: Live, History, Req, Rules, View and Edit are now in a row at the top, with their names; the schedule has the whole width.
   - Briefing: the icons at the left are now a row above the flight, with a name under each; the page has the whole width.
   - LBS: the icons at the left are now a row at the top too: Open, Rush, Add Bag, Miss Bag, Shipment, Email, Chart and Close. The row stays while a case is open.
@@ -64,7 +64,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - LBS：点 Delivery Information 上的 Edit，可以改取件方式（寄送或机场自取）和地址。
   - LBS：Rush Bag 打开就是案件列表。点 New 新建案件，表格在单独的页面，Update 也一样。
   - LBS：点左上角的 LAKE，回到 Open Case，所有案件收起。
-  - Flight Control 换了新样子，还没完成的按钮改成红色，不再是灰色。完成是绿色，有问题是黄色。
+  - Flight Control 换了新样子，还没完成的按钮改成红色，不再是灰色。完成是蓝色带绿勾，有问题是黄色。
   - Schedule：Live、History、Req、Rules、View、Edit 移到最上面横着一排，下面写了名字，班表占满整个宽度。
   - Briefing：左侧的图标移到航班卡片上面横着一排，每个下面写了名字，内容占满整个宽度。
   - LBS：左侧的图标也移到最上面一排，下面写了名字：Open、Rush、Add Bag、Miss Bag、Shipment、Email、Chart、Close。打开案件时也一直在。
