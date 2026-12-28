@@ -15,11 +15,11 @@ struct CapacitorApp: App {
         WindowGroup {
             if let shot = ProcessInfo.processInfo.environment["MUFC_SHOT"] {
                 ZStack(alignment: .bottom) {
-                    if shot.hasPrefix("fc") { NativeDashboardView(nav: nav) } else if shot.hasPrefix("login") { NativeLoginView(kind: .mufc, nav: nav) } else if shot == "lock" { AppLockView(lock: appLock).onAppear { appLock.isLocked = true } } else if shot == "forms" { NativeFormsView(nav: nav) } else if shot == "schedule" { NativeScheduleView(nav: nav) } else { NativeFlightsView(nav: nav) }
+                    if shot == "lbs" { NativeLBSView(nav: nav) } else if shot == "briefing" { NativeBriefingView(nav: nav) } else if shot.hasPrefix("fc") { NativeDashboardView(nav: nav) } else if shot.hasPrefix("login") { NativeLoginView(kind: .mufc, nav: nav) } else if shot == "lock" { AppLockView(lock: appLock).onAppear { appLock.isLocked = true } } else if shot == "forms" { NativeFormsView(nav: nav) } else if shot == "schedule" { NativeScheduleView(nav: nav) } else { NativeFlightsView(nav: nav) }
                     if shot != "lock", !shot.hasPrefix("login") { MUFCTabBar(nav: nav).padding(.horizontal, 12).padding(.bottom, 6) }
                 }
-                .onAppear { nav.previewPath(shot == "schedule" ? "/schedule.html" : "/flights.html") }
-                .preferredColorScheme(shot == "schedule" ? .light : .dark)
+                .onAppear { nav.previewPath(shot == "schedule" ? "/schedule.html" : shot == "lbs" ? "/cbs.html" : shot == "briefing" ? "/briefing.html" : "/flights.html") }
+                .preferredColorScheme(["schedule", "lbs", "briefing"].contains(shot) ? .light : .dark)
             } else {
             ZStack {
                 ZStack(alignment: .bottom) {
