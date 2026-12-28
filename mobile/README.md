@@ -44,12 +44,14 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - LBS: tap LAKE at the top left to go back to Open Case with all cases closed.
   - New home page: tap a flight number at the top (or swipe) to change the flight, SY is next to it, and FC Dashboard opens Flight Control of that flight. Jet Bridge, Baggage, Broadcast, Notes, Report and Form are the cards below.
   - The login page and the Face ID page have a new look.
+  - The app has a new icon and a new MUFC logo.
   - Flights: today's flights stay on the page when the connection is slow or the server has a short gap.
   - Flight Control has a new look. A tile that is not done yet is now red instead of grey. Done stays green, a problem stays yellow.
   - Schedule: new Switch Shift button at the top to trade a shift with a colleague: choose the date and the colleague. The buttons at the left now have names under them.
 - 中文：
   - 首页换了新样子：点最上面的航班号（或左右滑）切换航班，旁边是 SY，FC Dashboard 打开这班的 Flight Control。下面的卡片是 Jet Bridge、Baggage、Broadcast、Notes、Report 和 Form。
   - 登录页和 Face ID 解锁页换了新样子。
+  - app 图标和 MUFC logo 换成新的。
   - Flights：网络慢或服务器短暂没有数据时，今天的航班会一直留在页面上。
   - LBS：可以给案件添加照片。打开案件，点 Records 右上角的照片按钮，拍照或从相册选。点照片可以放大或删除。Records 在案件的最下面。
   - LBS：Case Progress 改成案件右侧的一排彩色圆点。点一下展开全部步骤，Email 标签里是发过的邮件，点 × 收起。

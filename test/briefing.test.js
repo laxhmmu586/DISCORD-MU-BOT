@@ -9,7 +9,7 @@ async function fixture(t,options={}){
  const employees={...createEmployeeStore(db,{seed:rows}),db},profiles={linked:user=>employees.get().employees.find(e=>e.id===user.uid)},app=express();app.use(express.json());
  db.prepare('INSERT INTO staff_schedule_days VALUES(?,0,?)').run(DATE,JSON.stringify({assignments:{agent:{code:'A'},peer:{code:'C'},rest:{code:'X'},other:{code:'D'}}}));
  const etab=createBriefingEtab({db});etab.accept({date:DATE,arrival:{flight:'MU583',reg:'B-7369',eta:'1217L',gate:'154',pax:'306/01',crew:'4/17'}},{discordMessageId:'fixture-delivery',receivedAt:DATE+'T16:00:00Z'});
- registerBriefing(app,{...options,employees,profiles,etab,now:()=>new Date(DATE+'T18:00:00Z'),authenticate:async req=>{if(!req.headers.authorization)throw Error();return {uid:req.headers.authorization};}});
+ registerBriefing(app,{...options,employees,profiles,etab,now:()=>new Date(DATE+'T18:00:00Z'),authenticate:async req=>{if(!req.headers.authorization)throw Error();return {uid:req.headers.authorization,email:options.emails?.[req.headers.authorization]||''};}});
  const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));t.after(()=>{server.closeAllConnections();server.close();db.close();});
  const request=async(user,path='',body)=>{const response=await fetch('http://127.0.0.1:'+server.address().port+'/briefing-api'+path,{method:body?'POST':'GET',headers:{...(user?{Authorization:user}:{}),'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});return {status:response.status,data:response.headers.get('content-type')?.includes('json')?await response.json():Buffer.from(await response.arrayBuffer())};};
  return {db,request,etab,employees,profiles};
@@ -358,4 +358,28 @@ test('Boarding Time derives from effective ETD, ignores legacy defaults and free
 test('Boarding Time parses local ETD and wraps midnight without inventing invalid times',()=>{
  const {boardingTime}=require('../has/public/briefing-fields');
  for(const [etd,expected] of [['1130L','1045L'],['1130','1045L'],['11:30L','1045L'],[' 11:30 l ','1045L'],['1230L','1145L'],['0015','2330L'],['0000','2315L'],['0045','0000L'],['9:05','0820L'],['2400',''],['1260',''],['TBA',''],['',''],[null,'']])assert.equal(boardingTime(etd),expected,String(etd));
+});
+test('every @mu.com login reads the briefing sheet and changes nothing; other addresses do not',async t=>{
+ const {request}=await fixture(t,{emails:{viewer:'ops@mu.com',other:'New@MU.com',lead:'lead@mu.com',unlinkedLake:'lake@mu.com',lookalike:'someone@mu.com.example.test',outsider:'someone@example.test'}});
+ const query='?date='+DATE;
+ // An account without an employee record, and one linked to another team's record.
+ for(const uid of ['viewer','other']){
+  const {status,data}=await request(uid,query);assert.equal(status,200,uid);assert.equal(data.viewOnly,true);assert.equal(data.etab.pax,'306/01');
+  for(const right of ['canEditBriefing','canEditContacts','canClear','canEditDepartureDefaults','canEditConfig','canEditGateControl','canPreviewEmployee'])assert.equal(data[right],false,right);
+  assert.deepEqual(data.quickPermissions,{arrival:false,gate:false});
+  for(const flight of ['MU583','MU586']){const sheet=await request(uid,'/employee-sheet'+query+'&flight='+flight);assert.equal(sheet.status,200,flight);assert.match(sheet.data.html,/</);}
+  assert.equal((await request(uid,'/reference')).data.canEdit,false);assert.deepEqual((await request(uid,'/quick-tasks')).data.tasks,[]);
+  for(const path of ['/express','/express/version','/EXPRESS','/roster'])assert.equal((await request(uid,path+query)).status,403,path);
+  for(const path of ['','/assign','/clear','/finish','/finish/cancel','/contacts','/reference','/reports','/express','/charge-form'])assert.equal((await request(uid,path,{date:DATE,flight:'MU583',field:'notes',value:'x'})).status,403,'POST '+path);
+ }
+ // A linked LAX / MU employee keeps their own rights.
+ const lead=await request('lead',query);assert.equal(lead.data.viewOnly,false);assert.equal(lead.data.canEditBriefing,true);
+ for(const uid of ['unlinkedLake','lookalike','outsider'])for(const path of ['','/employee-sheet','/quick-tasks'])assert.equal((await request(uid,path+query)).status,403,uid+path);
+});
+test('a viewer keeps receiving live briefing updates',async t=>{
+ const {db,employees,profiles}=await fixture(t),app=express();
+ registerBriefing(app,{employees,profiles,now:()=>new Date(DATE+'T18:00:00Z'),authenticate:async()=>({uid:'viewer',email:'ops@mu.com'})});
+ const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));t.after(()=>{server.closeAllConnections();server.close();});
+ const abort=new AbortController(),response=await fetch('http://127.0.0.1:'+server.address().port+'/briefing-api/stream?date='+DATE,{signal:abort.signal});
+ assert.equal(response.status,200);const {value}=await response.body.getReader().read();assert.match(Buffer.from(value).toString(),/"viewOnly":true/);abort.abort();
 });

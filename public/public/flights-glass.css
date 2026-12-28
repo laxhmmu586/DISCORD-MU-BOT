@@ -4,7 +4,7 @@ body.flight-glass-page::before,body.flight-glass-page::after{content:none!import
 .flight-glass-scene{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
 .flight-glass-scene svg,.flight-glass-horizon{display:none}
 .flight-glass-page .flight-topbar{position:relative;z-index:5;width:calc(100% - 120px);height:60px;margin:auto;padding:0 6px;gap:38px;background:transparent;border-bottom:1px solid #b2d5ff2e}
-.flight-glass-page .flight-brand{font-size:25px;font-weight:700;letter-spacing:5px;line-height:1.3;text-shadow:0 0 14px #cae9ff25}
+.flight-glass-page .flight-brand{font-size:25px;font-weight:700;letter-spacing:5px;line-height:1.3;text-shadow:0 0 14px #cae9ff25}.flight-glass-page .flight-brand img{display:block;width:102px;height:40px}
 .flight-glass-page .flight-topbar nav{gap:14px;font-size:11px;color:#d8e7fa;letter-spacing:1.7px}
 .flight-glass-page main{position:relative;z-index:1;max-width:1280px;min-height:calc(100svh - 60px);margin:auto;padding:76px 30px 25px;align-items:center}
 .flight-glass-page .flight-welcome p{font-size:12px;font-weight:500;letter-spacing:5px;color:#cee1fb;margin:0 0 16px}
