@@ -548,17 +548,15 @@ private final class BaggageModel: ObservableObject {
 // MARK: - Look
 
 private enum BagStyle {
-    static let muted = Color.css(0x9eb2d1)
-    static let label = Color.css(0xb5c5df)
+    static let muted = Color.css(0xabb9e2)
+    static let label = Color.css(0xbccaf0)
     static let white = Color.css(0xeff5ff)
-    /// The chosen part and the main button.
-    static let active = LinearGradient(colors: [.css(0x1668c4), .css(0x0b3f8c)], startPoint: .top, endPoint: .bottom)
 
     /// mufc-svc inputs and selects inside the card.
     static func inputBox(radius: CGFloat = 16) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        return shape.fill(Color.css(0x061325, bagAlpha(0x99)))
-            .overlay(shape.strokeBorder(Color.css(0x9fc6ff, bagAlpha(0x33)), lineWidth: 1))
+        return shape.fill(Color.css(0x050c33, bagAlpha(0x99)))
+            .overlay(shape.strokeBorder(Color.css(0xa9c2ff, bagAlpha(0x33)), lineWidth: 1))
     }
 }
 
@@ -576,8 +574,8 @@ private struct BagDarkButton: View {
                 .padding(.horizontal, 18)
                 .padding(.vertical, 12)
                 .frame(minHeight: 40)
-                .background(shape.fill(Color.css(0x1a2d4c)))
-                .overlay(shape.strokeBorder(Color.css(0x6685b1, bagAlpha(0x66)), lineWidth: 1))
+                .background(shape.fill(Color.css(0x1c2c62)))
+                .overlay(shape.strokeBorder(Color.css(0x7a95de, bagAlpha(0x66)), lineWidth: 1))
                 .contentShape(shape)
         }
         .buttonStyle(.plain)
@@ -597,15 +595,6 @@ struct NativeBaggageView: View {
     @State private var picker: BagPicker?
     @State private var typeTab = "zipped"
 
-    private static let background: UIImage? = {
-        let css = AppStyle.css
-        guard let anchor = css.range(of: "html.mufc-svc body.service-page"),
-              let start = css.range(of: "data:image/webp;base64,", range: anchor.upperBound..<css.endIndex),
-              let end = css.range(of: "'", range: start.upperBound..<css.endIndex),
-              let data = Data(base64Encoded: String(css[start.upperBound..<end.lowerBound])) else { return nil }
-        return UIImage(data: data)
-    }()
-
     var body: some View {
         ZStack(alignment: .top) {
             VStack(spacing: 0) {
@@ -615,26 +604,10 @@ struct NativeBaggageView: View {
             }
             if let picker = picker { pickerSheet(picker) }
         }
-        .background(backdrop.ignoresSafeArea())
+        .background(IndigoBackdrop().ignoresSafeArea())
         .environment(\.colorScheme, .dark)
         .onAppear { model.start() }
         .onDisappear { if picker != nil { nav.setPageHidesTabs(false) } }
-    }
-
-    /// Behind the page, so that its size never changes how far the page scrolls.
-    private var backdrop: some View {
-        GeometryReader { proxy in
-            ZStack {
-                Color.css(0x0a2233)
-                if let image = Self.background {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
-                        .clipped()
-                }
-            }
-        }
     }
 
     private var channels: [Channel] {
@@ -692,14 +665,12 @@ struct NativeBaggageView: View {
             }
             Button(action: action.run) {
                 HStack(spacing: 8) {
-                    if action.busy { ProgressView().tint(.white) }
+                    if action.busy { ProgressView().tint(IndigoButtonGlass.ink) }
                     Text(action.title).font(.system(size: 17, weight: .bold))
                 }
-                .foregroundColor(.white)
+                .foregroundColor(IndigoButtonGlass.ink)
                 .frame(maxWidth: .infinity, minHeight: 50)
-                .background(shape.fill(BagStyle.active))
-                .overlay(shape.strokeBorder(Color.css(0x6fc0ff), lineWidth: 1.2))
-                .shadow(color: .css(0x3d9bff, 0.4), radius: 7)
+                .background(IndigoButtonGlass(radius: 16))
                 .contentShape(shape)
             }
             .buttonStyle(.plain)
@@ -714,9 +685,9 @@ struct NativeBaggageView: View {
         HStack(spacing: 14) {
             Button { nav.load(path: "/flights.html") } label: {
                 Text("MUFC")
-                    .font(bagArial(21, bold: true))
-                    .tracking(5)
-                    .foregroundColor(.css(0xeff5ff))
+                    .font(.system(size: 19, weight: .semibold))
+                    .tracking(5.5)
+                    .foregroundColor(.css(0xf6f8ff))
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Open Flights")
@@ -743,7 +714,7 @@ struct NativeBaggageView: View {
 
     private var avatar: some View {
         ZStack {
-            Circle().fill(Color.css(0x254965))
+            Circle().fill(Color.css(0x2a3f85))
             if let link = model.accountAvatar, let url = URL(string: link) {
                 AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
             } else {
@@ -754,7 +725,7 @@ struct NativeBaggageView: View {
         }
         .frame(width: 32, height: 32)
         .clipShape(Circle())
-        .overlay(Circle().strokeBorder(Color.css(0x84b1d4), lineWidth: 1))
+        .overlay(Circle().strokeBorder(Color.css(0x9db6f2), lineWidth: 1))
     }
 
     // MARK: Title
@@ -773,14 +744,10 @@ struct NativeBaggageView: View {
     // MARK: Cards
 
     private func glassCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        return VStack(alignment: .leading, spacing: 0, content: content)
+        VStack(alignment: .leading, spacing: 0, content: content)
             .padding(18)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(shape.fill(LinearGradient(colors: [.css(0x14304f, bagAlpha(0xb8)), .css(0x081a30, bagAlpha(0xcc))],
-                                                  startPoint: UnitPoint(x: 0.33, y: 0), endPoint: UnitPoint(x: 0.67, y: 1))))
-            .overlay(shape.strokeBorder(Color.css(0x9fc6ff, bagAlpha(0x2e)), lineWidth: 1))
-            .overlay(shape.inset(by: 1).stroke(LinearGradient(colors: [Color.white.opacity(bagAlpha(0x14)), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.04)), lineWidth: 1))
+            .background(HomeGlass(radius: 22))
             .shadow(color: .black.opacity(0.25), radius: 6, y: 5)
     }
 
@@ -794,13 +761,10 @@ struct NativeBaggageView: View {
     // MARK: .test-report-card
 
     private func reportCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        return VStack(alignment: .leading, spacing: 0, content: content)
+        VStack(alignment: .leading, spacing: 0, content: content)
             .padding(18)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(shape.fill(LinearGradient(colors: [.css(0x0c2442, bagAlpha(0xaa)), .css(0x06132d, bagAlpha(0xb8))],
-                                                  startPoint: UnitPoint(x: 0.2, y: 0), endPoint: UnitPoint(x: 0.8, y: 1))))
-            .overlay(shape.strokeBorder(Color.css(0x8eb9e7, bagAlpha(0x4d)), lineWidth: 1))
+            .background(HomeGlass(radius: 22))
             .shadow(color: .black.opacity(0.25), radius: 6, y: 5)
     }
 
@@ -871,7 +835,7 @@ struct NativeBaggageView: View {
                 } label: {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(.css(0x9fc6ff))
+                        .foregroundColor(.css(0xa9c2ff))
                         .frame(width: 30, height: 40)
                         .contentShape(Rectangle())
                 }
@@ -899,7 +863,7 @@ struct NativeBaggageView: View {
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(.css(0x9fc6ff))
+                    .foregroundColor(.css(0xa9c2ff))
             }
             .padding(.horizontal, 13)
             .frame(maxWidth: .infinity, minHeight: 44)
@@ -1010,8 +974,8 @@ struct NativeBaggageView: View {
                 .font(bagArial(24, bold: true))
                 .foregroundColor(.white)
                 .frame(width: 40, height: 40)
-                .background(shape.fill(Color.css(0x1a2d4c)))
-                .overlay(shape.strokeBorder(Color.css(0x6685b1, bagAlpha(0x66)), lineWidth: 1))
+                .background(shape.fill(Color.css(0x1c2c62)))
+                .overlay(shape.strokeBorder(Color.css(0x7a95de, bagAlpha(0x66)), lineWidth: 1))
                 .contentShape(shape)
         }
         .buttonStyle(.plain)
@@ -1033,8 +997,8 @@ struct NativeBaggageView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .background(shape.fill(Color.css(0x1a2d4c)))
-                    .overlay(shape.strokeBorder(Color.css(0x6685b1, bagAlpha(0x66)), lineWidth: 1))
+                    .background(shape.fill(Color.css(0x1c2c62)))
+                    .overlay(shape.strokeBorder(Color.css(0x7a95de, bagAlpha(0x66)), lineWidth: 1))
                     .contentShape(shape)
             }
             .buttonStyle(.plain)
@@ -1089,9 +1053,8 @@ struct NativeBaggageView: View {
     private func pickerSheet(_ picker: BagPicker) -> some View {
         let kind = picker.kind
         let selected = pickerValues(kind)
-        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
         return ZStack {
-            Color.css(0x17325a, bagAlpha(0x70))
+            Color.css(0x01062a, 0.55)
                 .background(.ultraThinMaterial)
                 .ignoresSafeArea()
                 .onTapGesture { closePicker() }
@@ -1102,9 +1065,9 @@ struct NativeBaggageView: View {
                         Button { closePicker() } label: {
                             Text("×")
                                 .font(.system(size: 22))
-                                .foregroundColor(.css(0x4875aa))
+                                .foregroundColor(.css(0xc9d6ff))
                                 .frame(width: 42, height: 42)
-                                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.css(0xeef5ff)))
+                                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.css(0x2a3c7c)))
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Close")
@@ -1124,11 +1087,11 @@ struct NativeBaggageView: View {
                     default:
                         Text("Select up to 3 elements")
                             .font(.system(size: 16))
-                            .foregroundColor(.css(0x154581))
+                            .foregroundColor(.css(0xeaf0ff))
                         ForEach([("material", "Material"), ("basic", "Basic"), ("external", "External")], id: \.0) { group in
                             Text(group.1)
                                 .font(.system(size: 16, weight: .bold))
-                                .foregroundColor(.css(0x154581))
+                                .foregroundColor(.css(0xeaf0ff))
                                 .padding(.top, 18)
                                 .padding(.bottom, 12)
                             grid(BaggageGuide.descriptors.filter { $0.group == group.0 }, photoKind: "descriptor", kind: kind, selected: selected)
@@ -1136,11 +1099,10 @@ struct NativeBaggageView: View {
                         Button { closePicker() } label: {
                             Text("Done")
                                 .font(.system(size: 16))
-                                .foregroundColor(.white)
+                                .foregroundColor(IndigoButtonGlass.ink)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 12)
-                                .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(LinearGradient(colors: [.css(0x00bfdf), .css(0x0088ff)], startPoint: .leading, endPoint: .trailing)))
+                                .background(IndigoButtonGlass(radius: 12))
                         }
                         .buttonStyle(.plain)
                         .padding(.top, 16)
@@ -1150,12 +1112,11 @@ struct NativeBaggageView: View {
             }
             .frame(maxHeight: UIScreen.main.bounds.height * 0.85)
             .fixedSize(horizontal: false, vertical: true)
-            .background(shape.fill(Color.white))
-            .overlay(shape.strokeBorder(Color.css(0xdbe7ff), lineWidth: 1))
-            .shadow(color: .css(0x071b39, bagAlpha(0x40)), radius: 32, y: 20)
+            .background(HomeGlass(radius: 24))
+            .shadow(color: .css(0x000318, bagAlpha(0x40)), radius: 32, y: 20)
             .padding(.horizontal, 14)
         }
-        .environment(\.colorScheme, .light)
+        .environment(\.colorScheme, .dark)
         .accessibilityAddTraits(.isModal)
     }
 
@@ -1164,15 +1125,15 @@ struct NativeBaggageView: View {
         return Button(action: action) {
             Text(title)
                 .font(.system(size: 11))
-                .foregroundColor(active ? .white : .css(0x154581))
+                .foregroundColor(active ? .white : .css(0xeaf0ff))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 10)
                 .padding(.horizontal, 4)
                 .background(Group {
-                    if active { shape.fill(LinearGradient(colors: [.css(0x00bfdf), .css(0x0088ff)], startPoint: .leading, endPoint: .trailing)) }
-                    else { shape.fill(Color.css(0xedf4ff)) }
+                    if active { shape.fill(LinearGradient(colors: [.css(0x5f88f4), .css(0x3a5cdc)], startPoint: .leading, endPoint: .trailing)) }
+                    else { shape.fill(Color.css(0x1c2c62)) }
                 })
         }
         .buttonStyle(.plain)
@@ -1192,6 +1153,8 @@ struct NativeBaggageView: View {
                             Color.clear
                         }
                         .frame(width: 64, height: 64)
+                        .padding(4)
+                        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white))
                         Text(item.short)
                             .font(.system(size: 16, weight: .bold))
                         Text(item.en)
@@ -1199,13 +1162,13 @@ struct NativeBaggageView: View {
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    .foregroundColor(.css(0x154581))
+                    .foregroundColor(.css(0xeaf0ff))
                     .padding(.horizontal, 5)
                     .padding(.vertical, 10)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .background(shape.fill(on ? Color.css(0xeef8ff) : Color.css(0xf9fcff)))
-                    .overlay(shape.strokeBorder(on ? Color.css(0x009aff) : Color.css(0xdbe7ff), lineWidth: on ? 2 : 1))
-                    .shadow(color: .css(0x123d70, bagAlpha(0x10)), radius: 4, y: 3)
+                    .background(shape.fill(on ? Color.css(0x2b4391) : Color.css(0x152152)))
+                    .overlay(shape.strokeBorder(on ? Color.css(0x8fb4ff) : Color.css(0x4a62ad), lineWidth: on ? 2 : 1))
+                    .shadow(color: .css(0x000318, bagAlpha(0x10)), radius: 4, y: 3)
                     .contentShape(shape)
                 }
                 .buttonStyle(.plain)
@@ -1281,16 +1244,16 @@ struct NativeBaggageView: View {
                 }
                 .disabled(model.rushSaving)
                 .padding(10)
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.css(0x061325, bagAlpha(0x55))))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.css(0x9fc6ff, bagAlpha(0x33)), lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.css(0x050c33, bagAlpha(0x55))))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.css(0xa9c2ff, bagAlpha(0x33)), lineWidth: 1))
             }
             Button { model.addRushFlight() } label: {
                 Text("+ Add Flight")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundColor(BagStyle.white)
                     .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(Capsule().fill(Color.css(0x1a2d4c)))
-                    .overlay(Capsule().strokeBorder(Color.css(0x6fc0ff, 0.6), lineWidth: 1))
+                    .background(Capsule().fill(Color.css(0x1c2c62)))
+                    .overlay(Capsule().strokeBorder(Color.css(0x8fb4ff, 0.6), lineWidth: 1))
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)

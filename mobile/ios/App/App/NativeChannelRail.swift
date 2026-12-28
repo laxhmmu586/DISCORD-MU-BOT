@@ -25,7 +25,7 @@ struct ChannelTheme {
 
     static let light = ChannelTheme(edge: Color.white.opacity(0.9), accent: .css(0x2f79e6), ink: .css(0x10264a), muted: .css(0x56688a))
     /// The dark pages: Report and Baggage.
-    static let dark = ChannelTheme(edge: .css(0x9fc6ff, 0.18), accent: .css(0x6fc0ff), ink: .css(0xf2f6ff), muted: .css(0x9eb2d1), isDark: true)
+    static let dark = ChannelTheme(edge: .css(0xa9c2ff, 0.2), accent: .css(0x8fb4ff), ink: .css(0xf5f8ff), muted: .css(0xb7c5ee), isDark: true)
 }
 
 // MARK: - Water drop (the chosen icon)
@@ -44,7 +44,7 @@ struct WaterDrop: View {
 
     var body: some View {
         let shape = Circle()
-        let tint = Color.css(dark ? 0x4fb0ff : 0x5aa8f8)
+        let tint = Color.css(dark ? 0x6f97ff : 0x5aa8f8)
         ZStack {
             // Clear in the middle, deeper towards the lower edge.
             shape.fill(RadialGradient(stops: [

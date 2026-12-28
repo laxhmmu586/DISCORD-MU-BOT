@@ -1099,7 +1099,7 @@ private struct ReportTable<Extra: View>: View {
                     }
                     if let extraHeader = extraHeader { head(extraHeader, width: widths[headers.count]) }
                 }
-                .overlay(Rectangle().fill(Color.css(0x6685aa, reportAlpha(0x66))).frame(height: 1), alignment: .bottom)
+                .overlay(Rectangle().fill(Color.css(0x6f86c8, reportAlpha(0x66))).frame(height: 1), alignment: .bottom)
                 ForEach(rows.indices, id: \.self) { index in
                     HStack(alignment: .top, spacing: 0) {
                         ForEach(headers.indices, id: \.self) { column in
@@ -1116,7 +1116,7 @@ private struct ReportTable<Extra: View>: View {
                                 .frame(width: widths[headers.count], alignment: .topLeading)
                         }
                     }
-                    .overlay(Rectangle().fill(Color.css(0x6685aa, reportAlpha(0x22))).frame(height: 1), alignment: .bottom)
+                    .overlay(Rectangle().fill(Color.css(0x6f86c8, reportAlpha(0x22))).frame(height: 1), alignment: .bottom)
                 }
             }
         }
@@ -1126,18 +1126,19 @@ private struct ReportTable<Extra: View>: View {
         Text(title.uppercased())
             .font(reportArial(11, bold: true))
             .tracking(0.8)
-            .foregroundColor(.css(0x9bb3da))
+            .foregroundColor(.css(0xa8b9ea))
             .fixedSize(horizontal: false, vertical: true)
             .padding(10)
             .frame(width: width, alignment: .topLeading)
     }
 }
 
-/// The 52 pt glowing button (.report-run / .report-download in the app).
+/// The 52 pt buttons: ice blue for the search, indigo glass for the downloads.
 private struct ReportGlowButton: View {
     let title: String
     var size: CGFloat = 13
     var disabled = false
+    var primary = false
     let action: () -> Void
 
     var body: some View {
@@ -1145,12 +1146,9 @@ private struct ReportGlowButton: View {
         Button(action: action) {
             Text(title)
                 .font(reportArial(size, bold: true))
-                .foregroundColor(.white)
+                .foregroundColor(primary ? IndigoButtonGlass.ink : .white)
                 .frame(maxWidth: .infinity, minHeight: 52)
-                .background(shape.fill(LinearGradient(colors: [.css(0x183d6a), .css(0x0b2546)], startPoint: .top, endPoint: .bottom)))
-                .overlay(shape.strokeBorder(Color.css(0x6fc0ff), lineWidth: 1.5))
-                .overlay(shape.inset(by: 1.5).stroke(LinearGradient(colors: [Color.white.opacity(0.12), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.1)), lineWidth: 1))
-                .shadow(color: .css(0x3d9bff, reportAlpha(0x59)), radius: 8)
+                .background { if primary { IndigoButtonGlass(radius: 18) } else { HomeGlass(radius: 18) } }
                 .contentShape(shape)
         }
         .buttonStyle(.plain)
@@ -1173,28 +1171,10 @@ struct NativeReportView: View {
     @StateObject private var model = ReportModel()
     @State private var calendar: ReportCalendarState?
 
-    /// The background the app gives service pages (the Flights waves, embedded in AppStyle.css).
-    private static let background: UIImage? = {
-        let css = AppStyle.css
-        guard let anchor = css.range(of: "html.mufc-svc body.service-page"),
-              let start = css.range(of: "data:image/webp;base64,", range: anchor.upperBound..<css.endIndex),
-              let end = css.range(of: "'", range: start.upperBound..<css.endIndex),
-              let data = Data(base64Encoded: String(css[start.upperBound..<end.lowerBound])) else { return nil }
-        return UIImage(data: data)
-    }()
-
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .top) {
-                Color.css(0x0a2233).ignoresSafeArea()
-                if let image = Self.background {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: proxy.size.width, height: proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom, alignment: .top)
-                        .clipped()
-                        .ignoresSafeArea()
-                }
+                IndigoBackdrop().ignoresSafeArea()
                 VStack(spacing: 0) {
                     header
                     ChannelRow(channels: channels, theme: .dark)
@@ -1217,9 +1197,9 @@ struct NativeReportView: View {
         HStack(spacing: 14) {
             Button { nav.load(path: "/flights.html") } label: {
                 Text("MUFC")
-                    .font(reportArial(21, bold: true))
-                    .tracking(5)
-                    .foregroundColor(.css(0xeff5ff))
+                    .font(.system(size: 19, weight: .semibold))
+                    .tracking(5.5)
+                    .foregroundColor(.css(0xf6f8ff))
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Open Flights")
@@ -1246,7 +1226,7 @@ struct NativeReportView: View {
 
     private var avatar: some View {
         ZStack {
-            Circle().fill(Color.css(0x254965))
+            Circle().fill(Color.css(0x2a3f85))
             if let link = model.accountAvatar, let url = URL(string: link) {
                 AsyncImage(url: url) { image in
                     image.resizable().scaledToFill()
@@ -1261,7 +1241,7 @@ struct NativeReportView: View {
         }
         .frame(width: 32, height: 32)
         .clipShape(Circle())
-        .overlay(Circle().strokeBorder(Color.css(0x84b1d4), lineWidth: 1))
+        .overlay(Circle().strokeBorder(Color.css(0x9db6f2), lineWidth: 1))
     }
 
     // MARK: Intro and the report card
@@ -1281,7 +1261,7 @@ struct NativeReportView: View {
             Text("REPORTS")
                 .font(reportArial(10))
                 .tracking(2.5)
-                .foregroundColor(.css(0x94abc9))
+                .foregroundColor(.css(0xa3b3df))
             NativeTitle(nav: nav) {
                 Text("Report Center")
                     .font(reportArial(27, bold: true))
@@ -1295,8 +1275,7 @@ struct NativeReportView: View {
     }
 
     private func reportCard(content: CGFloat) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
-        return VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             Text(model.mode.title)
                 .font(reportArial(20, bold: true))
                 .foregroundColor(.white)
@@ -1310,10 +1289,7 @@ struct NativeReportView: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(shape.fill(LinearGradient(colors: [.css(0x14304f, reportAlpha(0xb8)), .css(0x081a30, reportAlpha(0xcc))],
-                                              startPoint: UnitPoint(x: 0.33, y: 0), endPoint: UnitPoint(x: 0.67, y: 1))))
-        .overlay(shape.strokeBorder(Color.css(0x9fc6ff, reportAlpha(0x2e)), lineWidth: 1))
-        .overlay(shape.inset(by: 1).stroke(LinearGradient(colors: [Color.white.opacity(reportAlpha(0x14)), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.04)), lineWidth: 1))
+        .background(HomeGlass(radius: 28))
         .shadow(color: .black.opacity(reportAlpha(0x59)), radius: 22, y: 22)
     }
 
@@ -1354,15 +1330,15 @@ struct NativeReportView: View {
                 }
             }
             rangeField
-            ReportGlowButton(title: model.runTitle, size: 17) { model.generate() }
+            ReportGlowButton(title: model.runTitle, size: 17, primary: true) { model.generate() }
                 .padding(.top, 4)
         }
     }
 
     private var inputBox: some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        return shape.fill(Color.css(0x061325, reportAlpha(0x99)))
-            .overlay(shape.strokeBorder(Color.css(0x9fc6ff, reportAlpha(0x33)), lineWidth: 1))
+        return shape.fill(Color.css(0x050c33, reportAlpha(0x99)))
+            .overlay(shape.strokeBorder(Color.css(0xa9c2ff, reportAlpha(0x33)), lineWidth: 1))
     }
 
     private func field<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
@@ -1370,7 +1346,7 @@ struct NativeReportView: View {
             Text(label.uppercased())
                 .font(reportArial(11, bold: true))
                 .tracking(1)
-                .foregroundColor(.css(0xb5c5df))
+                .foregroundColor(.css(0xbccaf0))
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1397,28 +1373,26 @@ struct NativeReportView: View {
     }
 
     private var rangeField: some View {
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         return VStack(alignment: .leading, spacing: 6) {
             Text("Date range")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(.css(0xc9d6ee))
+                .foregroundColor(.css(0xbccaf0))
             Button { openCalendar() } label: {
                 HStack(spacing: 10) {
                     Text(model.rangeText)
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(.css(0x123a73))
+                        .foregroundColor(.css(0xf2f6ff))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                     Spacer(minLength: 0)
                     ReportCalendarIcon()
-                        .stroke(Color.css(0x2563c9), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                        .stroke(Color.css(0x8fb4ff), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
                         .frame(width: 20, height: 20)
                 }
                 .padding(.horizontal, 16)
                 .frame(maxWidth: .infinity, minHeight: 52, maxHeight: 52)
-                .background(shape.fill(Color.white))
-                .overlay(shape.strokeBorder(Color.css(0x3b7be0), lineWidth: 1.5))
-                .background(shape.inset(by: -3).fill(Color.css(0x3b7be0, reportAlpha(0x33))))
+                .background(inputBox)
                 .contentShape(shape)
             }
             .buttonStyle(.plain)
@@ -1443,7 +1417,7 @@ struct NativeReportView: View {
         Text(text)
             .font(reportArial(13))
             .lineSpacing(7.8 - 5)
-            .foregroundColor(.css(0x9eb2d1))
+            .foregroundColor(.css(0xabb9e2))
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, 14)
@@ -1507,8 +1481,8 @@ struct NativeReportView: View {
                             .padding(.horizontal, 18)
                             .padding(.vertical, 13)
                             .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-                            .background(shape.fill(Color.css(0x1a2d4c)))
-                            .overlay(shape.strokeBorder(Color.css(0x6685b1, reportAlpha(0x66)), lineWidth: 1))
+                            .background(shape.fill(Color.css(0x1c2c62)))
+                            .overlay(shape.strokeBorder(Color.css(0x7a95de, reportAlpha(0x66)), lineWidth: 1))
                             .contentShape(shape)
                     }
                     .buttonStyle(.plain)
@@ -1554,8 +1528,8 @@ struct NativeReportView: View {
                         .padding(.horizontal, 18)
                         .padding(.vertical, 16)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.css(0x0c1830, 0.62))
-                        .overlay(Rectangle().strokeBorder(Color.css(0x7ea4ff, 0.28), lineWidth: 1))
+                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.css(0x0c1640, 0.62)))
+                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.css(0x8fabff, 0.28), lineWidth: 1))
                         .shadow(color: .black.opacity(0.18), radius: 24, y: 18)
                     }
                 }
@@ -1575,7 +1549,7 @@ struct NativeReportView: View {
                                     .multilineTextAlignment(.trailing)
                             }
                             .padding(.bottom, 12)
-                            .overlay(Rectangle().fill(Color.css(0x7ea4ff, 0.2)).frame(height: 1), alignment: .bottom)
+                            .overlay(Rectangle().fill(Color.css(0x8fabff, 0.2)).frame(height: 1), alignment: .bottom)
                             .padding(.bottom, 12)
                             ReportTable(headers: ["Date", "Flight", "EMD", "Value", "Report Date"],
                                         rows: list.map { row in [reportShow(row, "date"), reportText(row, "flightNo") ?? "Not recorded", reportShow(row, "emd"),
@@ -1584,8 +1558,8 @@ struct NativeReportView: View {
                         }
                         .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.css(0x0c1830, 0.62))
-                        .overlay(Rectangle().strokeBorder(Color.css(0x7ea4ff, 0.28), lineWidth: 1))
+                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.css(0x0c1640, 0.62)))
+                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.css(0x8fabff, 0.28), lineWidth: 1))
                         .shadow(color: .black.opacity(0.18), radius: 24, y: 18)
                     }
                 }
@@ -1635,8 +1609,8 @@ struct NativeReportView: View {
             .padding(.horizontal, 13)
             .padding(.vertical, 10)
             .frame(minHeight: 44)
-            .background(shape.fill(Color.css(0x061325, reportAlpha(0x99))))
-            .overlay(shape.strokeBorder(Color.css(0x9fc6ff, reportAlpha(0x33)), lineWidth: 1))
+            .background(shape.fill(Color.css(0x050c33, reportAlpha(0x99))))
+            .overlay(shape.strokeBorder(Color.css(0xa9c2ff, reportAlpha(0x33)), lineWidth: 1))
             .opacity(model.remarkSaving.contains(id) ? 0.65 : 1)
             .accessibilityLabel("Remark for \(passenger)")
     }
@@ -1666,7 +1640,7 @@ struct NativeReportView: View {
                 Spacer(minLength: 0)
                 Text(plain("date"))
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(.css(0x9fc6ff))
+                    .foregroundColor(.css(0xa9c2ff))
                     .lineLimit(1)
                     .fixedSize()
             }
@@ -1681,23 +1655,23 @@ struct NativeReportView: View {
                 Text("REMARK")
                     .font(.system(size: 11, weight: .semibold))
                     .tracking(0.66)
-                    .foregroundColor(.css(0x8fa6c8))
+                    .foregroundColor(.css(0x9dafdc))
                 TextField("Add a remark", text: Binding(get: { model.remarkText[id] ?? "" }, set: { model.editRemark(id, $0) }),
                           onEditingChanged: { editing in if !editing { model.leaveRemark(id) } })
                     .font(.system(size: 16, weight: .medium))
                     .foregroundColor(.css(0xf2f6ff))
                     .padding(.horizontal, 12)
                     .frame(height: 44)
-                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.css(0x061325, reportAlpha(0x99))))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.css(0x9fc6ff, reportAlpha(0x33)), lineWidth: 1))
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.css(0x050c33, reportAlpha(0x99))))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.css(0xa9c2ff, reportAlpha(0x33)), lineWidth: 1))
             }
             .padding(.top, 10)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(shape.fill(Color.css(0x061325, reportAlpha(0x99))))
-        .overlay(shape.strokeBorder(Color.css(0x9fc6ff, reportAlpha(0x2e)), lineWidth: 1))
+        .background(shape.fill(Color.css(0x050c33, reportAlpha(0x99))))
+        .overlay(shape.strokeBorder(Color.css(0xa9c2ff, reportAlpha(0x2e)), lineWidth: 1))
     }
 
     private func reissueFact(_ label: String, _ value: String) -> some View {
@@ -1705,7 +1679,7 @@ struct NativeReportView: View {
             Text(label.uppercased())
                 .font(.system(size: 11, weight: .semibold))
                 .tracking(0.66)
-                .foregroundColor(.css(0x8fa6c8))
+                .foregroundColor(.css(0x9dafdc))
             Text(value)
                 .font(.system(size: 15, weight: .bold))
                 .foregroundColor(.css(0xf2f6ff))
@@ -1731,7 +1705,7 @@ struct NativeReportView: View {
 
     private var calendarSheet: some View {
         ZStack(alignment: .bottom) {
-            Color.css(0x0a1428, reportAlpha(0x66))
+            Color.css(0x01062a, 0.55)
                 .ignoresSafeArea()
                 .onTapGesture { closeCalendar() }
             if let state = calendar {
@@ -1740,7 +1714,7 @@ struct NativeReportView: View {
                     .transition(.move(edge: .bottom))
             }
         }
-        .environment(\.colorScheme, .light)
+        .environment(\.colorScheme, .dark)
     }
 
     private func calendarPanel(_ state: ReportCalendarState) -> some View {
@@ -1752,13 +1726,13 @@ struct NativeReportView: View {
                 Spacer()
                 Text("\(year) / \(ReportDates.months[month - 1])")
                     .font(.system(size: 20, weight: .heavy))
-                    .foregroundColor(.css(0x1d5fb4))
+                    .foregroundColor(.css(0x9dbbff))
                 Spacer()
                 calendarNav("›", 1, "Next month")
             }
             .padding(.horizontal, 4)
             .padding(.bottom, 12)
-            .overlay(Rectangle().fill(Color.css(0xe8edf5)).frame(height: 1), alignment: .bottom)
+            .overlay(Rectangle().fill(Color.css(0xa9c2ff, 0.2)).frame(height: 1), alignment: .bottom)
             calendarGrid(state)
                 .padding(.top, 12)
                 .padding(.bottom, 8)
@@ -1771,15 +1745,15 @@ struct NativeReportView: View {
             .padding(.horizontal, 4)
             .padding(.top, 8)
             .padding(.bottom, 14)
-            .overlay(Rectangle().fill(Color.css(0xe8edf5)).frame(height: 1), alignment: .top)
+            .overlay(Rectangle().fill(Color.css(0xa9c2ff, 0.2)).frame(height: 1), alignment: .top)
             HStack(spacing: 12) {
                 Button { closeCalendar() } label: {
                     Text("Cancel")
                         .font(.system(size: 17, weight: .semibold))
-                        .foregroundColor(.css(0x2b3950))
+                        .foregroundColor(.css(0xeaf0ff))
                         .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.css(0xf2f4f8)))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.css(0xd9dfe9), lineWidth: 1))
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.css(0x24356f)))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.css(0x5670bd), lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 Button {
@@ -1788,9 +1762,9 @@ struct NativeReportView: View {
                 } label: {
                     Text("Confirm")
                         .font(.system(size: 17, weight: .semibold))
-                        .foregroundColor(.white)
+                        .foregroundColor(IndigoButtonGlass.ink)
                         .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.css(0x1d5fb4)))
+                        .background(IndigoButtonGlass(radius: 12))
                 }
                 .buttonStyle(.plain)
             }
@@ -1800,8 +1774,8 @@ struct NativeReportView: View {
         .padding(.bottom, 18)
         .background(
             UnevenTopRoundedRectangle(radius: 24)
-                .fill(Color.white)
-                .shadow(color: .css(0x0a1428, reportAlpha(0x4d)), radius: 20, y: -10)
+                .fill(LinearGradient(colors: [.css(0x1d2c62), .css(0x0b1340)], startPoint: .top, endPoint: .bottom))
+                .shadow(color: .css(0x000318, reportAlpha(0x4d)), radius: 20, y: -10)
                 .ignoresSafeArea(edges: .bottom)
         )
         .accessibilityLabel("Choose dates")
@@ -1815,7 +1789,7 @@ struct NativeReportView: View {
         } label: {
             Text(symbol)
                 .font(.system(size: 26))
-                .foregroundColor(.css(0x5a6b86))
+                .foregroundColor(.css(0xb7c5ee))
                 .frame(width: 40, height: 40)
                 .contentShape(Rectangle())
         }
@@ -1839,7 +1813,7 @@ struct NativeReportView: View {
         } label: {
             Text(title)
                 .font(.system(size: 16, weight: .medium))
-                .foregroundColor(.css(0x1d5fb4))
+                .foregroundColor(.css(0x9dbbff))
                 .padding(.vertical, 6)
         }
         .buttonStyle(.plain)
@@ -1857,7 +1831,7 @@ struct NativeReportView: View {
             ForEach(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], id: \.self) { name in
                 Text(name)
                     .font(.system(size: 13))
-                    .foregroundColor(.css(0x8692a6))
+                    .foregroundColor(.css(0x9dafdc))
                     .padding(.bottom, 6)
             }
             ForEach(cells.indices, id: \.self) { index in
@@ -1873,7 +1847,7 @@ struct NativeReportView: View {
     private func calendarDay(_ key: String, start: String, end: String, today: String) -> some View {
         let isStart = key == start, isEnd = key == end
         let inRange = key > start && key < end
-        let band = Color.css(0xe5efff)
+        let band = Color.css(0x2a3f85)
         let day = Int(key.suffix(2)) ?? 0
         return Button {
             guard var state = calendar, let date = ReportDates.parse(key) else { return }
@@ -1896,14 +1870,14 @@ struct NativeReportView: View {
                     HStack(spacing: 0) { band; Color.clear }
                 }
                 Circle()
-                    .fill(isStart || isEnd ? Color.css(0x1d5fb4) : Color.clear)
+                    .fill(isStart || isEnd ? Color.css(0x4a70ea) : Color.clear)
                     .frame(width: 40, height: 40)
                 Text("\(day)")
                     .font(.system(size: 17, weight: isStart || isEnd ? .heavy : .medium))
-                    .foregroundColor(isStart || isEnd ? .white : (inRange ? .css(0x1d5fb4) : .css(0x1b2a44)))
+                    .foregroundColor(isStart || isEnd ? .white : (inRange ? .css(0x9dbbff) : .css(0xeaf0ff)))
                 if key == today {
                     Circle()
-                        .fill(isStart || isEnd ? Color.white : (inRange ? Color.css(0x1d5fb4) : Color.css(0x1b2a44)))
+                        .fill(isStart || isEnd ? Color.white : (inRange ? Color.css(0x9dbbff) : Color.css(0xeaf0ff)))
                         .frame(width: 4, height: 4)
                         .offset(y: 14)
                 }
