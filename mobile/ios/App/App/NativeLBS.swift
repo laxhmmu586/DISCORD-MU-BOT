@@ -2586,16 +2586,17 @@ private struct LBSChannel: Identifiable {
     var tool: LBSTool?
     var id: String { title }
 
-    /// In the order, and with the names, that the row shows.
+    /// In the order, and with the names, that the row shows: the first four, the others behind the grid.
+    static let shown = 4
     static let all = [
         LBSChannel(title: "Open Case", short: "Open", art: "open-cases-tab"),
         LBSChannel(title: "Rush Bag", short: "Rush", art: "worldtracer-tab", tool: .rush),
+        LBSChannel(title: "Shipment", short: "Shipment", art: "shipment-tab", tool: .shipment),
+        LBSChannel(title: "Closed Case", short: "Close", art: "closed-cases-tab", section: .closed),
         LBSChannel(title: "Add Baggage", short: "Add Bag", art: "add-baggage-tab", tool: .add),
         LBSChannel(title: "Missing Bag Report", short: "Miss Bag", art: "missing-report-alert", tool: .missing),
-        LBSChannel(title: "Shipment", short: "Shipment", art: "shipment-tab", tool: .shipment),
         LBSChannel(title: "Email", short: "Email", art: "email-tab", tool: .email),
-        LBSChannel(title: "Baggage Chart", short: "Chart", art: "baggage-chart-tab", tool: .chart),
-        LBSChannel(title: "Closed Case", short: "Close", art: "closed-cases-tab", section: .closed)
+        LBSChannel(title: "Baggage Chart", short: "Chart", art: "baggage-chart-tab", tool: .chart)
     ]
 }
 
@@ -2627,7 +2628,7 @@ struct NativeLBSView: View {
                 LinearGradient(colors: [Color.css(0xeef4ff), Color.css(0xe3ecfb)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
                 VStack(alignment: .leading, spacing: 0) {
                     header
-                    ChannelRow(channels: channels, theme: .light)
+                    ChannelRow(channels: channels, theme: .light, first: LBSChannel.shown)
                     let open = model.openCase
                     let progress = open.map { model.progress($0) }
                     ZStack(alignment: .topLeading) {

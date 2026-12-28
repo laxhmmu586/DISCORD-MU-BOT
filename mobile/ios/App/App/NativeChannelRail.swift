@@ -120,13 +120,13 @@ private struct ChannelIcon: View {
 struct ChannelRow: View {
     let channels: [Channel]
     let theme: ChannelTheme
-    /// Briefing: only so many icons, then the grid that opens and closes the rest.
+    /// Briefing and LBS: only so many icons, then the grid that opens and closes the rest.
     var first: Int?
     @State private var unfolded = false
     @Namespace private var drops
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// LBS has eight: smaller icons, so that every name still fits.
+    /// Smaller icons, so that every name still fits.
     private var many: Bool { first == nil && channels.count > 7 }
 
     /// Behind the grid. A single icon takes the place of the grid instead.
@@ -159,8 +159,9 @@ struct ChannelRow: View {
         .overlay(Rectangle().fill(theme.edge).frame(height: 1), alignment: .bottom)
     }
 
+    /// Closed, it carries the drop for an icon that is behind it.
     private var grid: Channel {
-        Channel(title: "More icons", symbol: "square.grid.3x3.fill", color: 0x2b4a86, shortTitle: "More", action: fold)
+        Channel(title: "More icons", symbol: "square.grid.3x3.fill", color: 0x2b4a86, selected: !unfolded && rest.contains { $0.selected }, shortTitle: "More", action: fold)
     }
 
     private func fold() {
