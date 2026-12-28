@@ -165,7 +165,7 @@ struct NativeLoginView: View {
 // MARK: - MUFC login (login.html)
 
 /// The MUFC sign-in page over a sea of clouds: the MUFC logo with its swoosh, glass fields,
-/// a light-blue Login button and a glass Face ID button.
+/// an ice-blue Login button and a glass Face ID button, in the indigo of the home page.
 private struct MUFCLoginScreen: View {
     @ObservedObject var model: NativeLoginModel
     @FocusState private var focus: Int?
@@ -174,14 +174,14 @@ private struct MUFCLoginScreen: View {
 
     var body: some View {
         GeometryReader { geo in
-            // The design is 851 × 1848: sizes follow the width of the screen, and the logo starts
+            // The design is 899 × 1750: sizes follow the width of the screen, and the logo starts
             // at the same part of its height.
-            let scale = min(geo.size.width, 460) / 851
+            let scale = min(geo.size.width, 460) / 899
             ScrollView {
                 form(scale)
-                    .frame(width: 741 * scale)
+                    .frame(width: 763 * scale)
                     .frame(maxWidth: .infinity)
-                    .padding(.top, max(20, screen.height * 438 / 1848 - geo.safeAreaInsets.top))
+                    .padding(.top, max(20, screen.height * 401 / 1750 - geo.safeAreaInsets.top))
                     .padding(.bottom, 24)
             }
             .scrollDismissesKeyboard(.interactively)
@@ -198,26 +198,27 @@ private struct MUFCLoginScreen: View {
     }
 
     private func form(_ scale: CGFloat) -> some View {
-        let height = max(48, 105 * scale)
+        let height = max(48, 102 * scale)
         return VStack(spacing: 0) {
             Image("LoginLogo")
                 .resizable()
-                .frame(width: 344 * scale, height: 142 * scale)
+                .frame(width: 339 * scale, height: 140 * scale)
+                .padding(.trailing, 34 * scale)
                 .accessibilityLabel("MUFC")
             Text("Internal Access Only")
-                .font(.system(size: 31 * scale, weight: .medium))
-                .tracking(5 * scale)
-                .foregroundColor(.css(0xa0c8ef))
+                .font(.system(size: 32 * scale))
+                .tracking(5.7 * scale)
+                .foregroundColor(.css(0xa9bffb))
                 .lineLimit(1)
                 .frame(height: 40 * scale)
-                .padding(.top, 43 * scale)
-                .padding(.bottom, 87 * scale)
+                .padding(.top, 26 * scale)
+                .padding(.bottom, 73 * scale)
             field("Email", text: $model.email, secure: false, tag: 0, scale: scale)
                 .textContentType(.username)
                 .keyboardType(.emailAddress)
                 .frame(height: height)
                 .background(LoginPlate(picture: "LoginField", focused: focus == 0))
-                .padding(.bottom, 31 * scale)
+                .padding(.bottom, 27 * scale)
             ZStack(alignment: .trailing) {
                 field("Password", text: $model.password, secure: !model.showsPassword, tag: 1, scale: scale)
                     .textContentType(.password)
@@ -225,7 +226,7 @@ private struct MUFCLoginScreen: View {
                     Image(model.showsPassword ? "LoginEyeClosed" : "LoginEye")
                         .resizable()
                         .frame(width: 48 * scale, height: 48 * scale)
-                        .frame(width: 108 * scale, height: height)
+                        .frame(width: 111 * scale, height: height)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -233,59 +234,59 @@ private struct MUFCLoginScreen: View {
             }
             .frame(height: height)
             .background(LoginPlate(picture: "LoginField", focused: focus == 1))
-            .padding(.bottom, 41 * scale)
+            .padding(.bottom, 35 * scale)
             Button(action: { focus = nil; model.submit() }) {
                 ZStack {
-                    if model.busy { ProgressView().tint(.css(0x061a3a)) } else { Text("Login") }
+                    if model.busy { ProgressView().tint(.css(0x0a0f45)) } else { Text("Login") }
                     Image("LoginArrow")
                         .resizable()
-                        .frame(width: 48 * scale, height: 48 * scale)
+                        .frame(width: 46 * scale, height: 46 * scale)
                         .frame(maxWidth: .infinity, alignment: .trailing)
-                        .padding(.trailing, 43 * scale)
+                        .padding(.trailing, 44 * scale)
                         .accessibilityHidden(true)
                 }
-                .font(.system(size: 37 * scale, weight: .bold))
-                .foregroundColor(.css(0x061a3a))
+                .font(.system(size: 37 * scale, weight: .semibold))
+                .foregroundColor(.css(0x0a0f45))
                 .frame(maxWidth: .infinity)
                 .frame(height: height)
-                .background(LoginPlate(picture: "LoginButton").shadow(color: .css(0x4fa9e0, 0.35), radius: 10))
+                .background(LoginPlate(picture: "LoginButton").shadow(color: .css(0x3f6bf0, 0.55), radius: 10))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(model.busy)
             if let name = model.faceIDName {
                 Button(action: { focus = nil; model.faceID() }) {
-                    HStack(spacing: 38 * scale) {
+                    HStack(spacing: 43 * scale) {
                         if name == "Touch ID" {
                             Image(systemName: "touchid").font(.system(size: 45 * scale, weight: .medium))
                         } else {
                             Image("LoginFaceID").resizable().frame(width: 52 * scale, height: 52 * scale).accessibilityHidden(true)
                         }
                         Text(name == "Touch ID" ? "Sign in with Touch ID" : "Sign in with Face ID")
-                            .font(.system(size: 35 * scale, weight: .bold))
+                            .font(.system(size: 36 * scale, weight: .semibold))
                     }
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
                     .frame(height: height)
-                    .background(LoginPlate(picture: "LoginFaceButton"))
+                    .background(LoginPlate(picture: "LoginField"))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(model.busy)
-                .padding(.top, 31 * scale)
+                .padding(.top, 32 * scale)
             }
             Text(model.status)
-                .font(.system(size: max(14, 29 * scale)))
-                .foregroundColor(model.statusIsError ? .css(0xff9a9a) : .css(0xb9d0e6))
+                .font(.system(size: max(14, 31 * scale)))
+                .foregroundColor(model.statusIsError ? .css(0xff9a9a) : .css(0xa3b8f7))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 45 * scale)
+                .padding(.top, 30 * scale)
         }
     }
 
     @ViewBuilder
     private func field(_ placeholder: String, text: Binding<String>, secure: Bool, tag: Int, scale: CGFloat) -> some View {
-        let prompt = Text(placeholder).foregroundColor(.css(0xb4cfe6))
+        let prompt = Text(placeholder).foregroundColor(.css(0xc6d8fc))
         Group {
             if secure {
                 SecureField("", text: text, prompt: prompt)
@@ -298,15 +299,15 @@ private struct MUFCLoginScreen: View {
         .onSubmit { if tag == 0 { focus = 1 } else { focus = nil; model.submit() } }
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
-        .font(.system(size: max(16, 32 * scale), weight: .medium))
+        .font(.system(size: max(16, 32.5 * scale)))
         .foregroundColor(.white)
-        .padding(.leading, 39 * scale)
-        .padding(.trailing, tag == 1 ? 108 * scale : 39 * scale)
+        .padding(.leading, 42 * scale)
+        .padding(.trailing, tag == 1 ? 111 * scale : 42 * scale)
         .frame(maxHeight: .infinity)
     }
 }
 
-/// A glass plate of the design, 742 × 105, with a bright rim while its field is being typed in.
+/// A glass plate of the design, 763 × 102, with a bright rim while its field is being typed in.
 private struct LoginPlate: View {
     let picture: String
     var focused = false
@@ -317,8 +318,8 @@ private struct LoginPlate: View {
                 .resizable()
                 .frame(width: g.size.width, height: g.size.height)
                 .overlay(
-                    RoundedRectangle(cornerRadius: g.size.height * 0.28)
-                        .strokeBorder(Color.css(0xc6e8fb, focused ? 0.95 : 0), lineWidth: 1.4)
+                    RoundedRectangle(cornerRadius: g.size.height * 0.29)
+                        .strokeBorder(Color.css(0xc8d6ff, focused ? 0.95 : 0), lineWidth: 1.4)
                 )
         }
         .allowsHitTesting(false)
@@ -331,7 +332,7 @@ private struct MUFCLoginBackground: View {
     var body: some View {
         GeometryReader { g in
             ZStack {
-                Color.css(0x001d3a)
+                Color.css(0x00062c)
                 Image("LoginBackground")
                     .resizable()
                     .scaledToFill()
