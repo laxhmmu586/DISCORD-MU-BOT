@@ -120,39 +120,78 @@ private struct ChannelIcon: View {
 struct ChannelRow: View {
     let channels: [Channel]
     let theme: ChannelTheme
+    /// Briefing: only so many icons, and an arrow below them that opens and closes the rest.
+    var first: Int?
+    @State private var unfolded = false
     @Namespace private var drops
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Briefing has up to nine and LBS eight: smaller icons, so that every name still fits.
-    private var many: Bool { channels.count > 7 }
+    /// LBS has eight: smaller icons, so that every name still fits.
+    private var many: Bool { first == nil && channels.count > 7 }
 
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(channels) { channel in
-                Button(action: channel.action) {
-                    VStack(spacing: 1) {
-                        Group {
-                            if let art = channel.art { LBSArt(name: art, size: 34) } else { ChannelIcon(channel: channel, size: many ? 28 : 34) }
-                        }
-                            .frame(width: many ? 38 : 52, height: many ? 42 : 52)
-                            .background { if channel.selected { WaterDrop(dark: theme.isDark).placed(in: drops).scaleEffect(many ? 0.8 : 1) } }
-                        Text(channel.shortTitle)
-                            .font(.system(size: many ? 10 : 11, weight: channel.selected ? .bold : .medium))
-                            .foregroundColor(channel.selected ? theme.ink : theme.muted)
-                            .lineLimit(1).minimumScaleFactor(0.75)
-                            .padding(.horizontal, 1.5)
+        VStack(spacing: 0) {
+            if let first = first, channels.count > first {
+                row(Array(channels.prefix(first)), columns: first)
+                if unfolded {
+                    ForEach(Array(stride(from: first, to: channels.count, by: first)), id: \.self) { start in
+                        row(Array(channels[start..<min(start + first, channels.count)]), columns: first)
                     }
-                    .frame(maxWidth: .infinity)
-                    .contentShape(Rectangle())
+                    .padding(.top, 4)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
                 }
-                .buttonStyle(WaterPress(tint: theme.accent))
-                .accessibilityLabel(channel.title)
-                .accessibilityAddTraits(channel.selected ? .isSelected : [])
+                arrow
+            } else {
+                row(channels, columns: channels.count)
             }
         }
         .animation(reduceMotion ? nil : WaterDrop.glide, value: channels.first { $0.selected }?.id)
         .padding(.horizontal, many ? 6 : 8)
-        .padding(.vertical, 6)
+        .padding(.top, 6)
+        .padding(.bottom, channels.count > first ?? .max ? 0 : 6)
+        .clipped()
         .overlay(Rectangle().fill(theme.edge).frame(height: 1), alignment: .bottom)
+    }
+
+    private var arrow: some View {
+        Button { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { unfolded.toggle() } } label: {
+            Image(systemName: "chevron.down")
+                .font(.system(size: 14, weight: .bold)).foregroundColor(theme.accent)
+                .rotationEffect(.degrees(unfolded ? 180 : 0))
+                .frame(maxWidth: .infinity).frame(height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(unfolded ? "Fewer icons" : "More icons")
+    }
+
+    /// The icons keep their column when the row has fewer than `columns`.
+    private func row(_ shown: [Channel], columns: Int) -> some View {
+        HStack(spacing: 0) {
+            ForEach(shown) { button($0) }
+            ForEach(shown.count..<max(columns, shown.count), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
+        }
+    }
+
+    private func button(_ channel: Channel) -> some View {
+        Button(action: channel.action) {
+            VStack(spacing: 1) {
+                Group {
+                    if let art = channel.art { LBSArt(name: art, size: 34) } else { ChannelIcon(channel: channel, size: many ? 28 : 34) }
+                }
+                    .frame(width: many ? 38 : 52, height: many ? 42 : 52)
+                    .background { if channel.selected { WaterDrop(dark: theme.isDark).placed(in: drops).scaleEffect(many ? 0.8 : 1) } }
+                Text(channel.shortTitle)
+                    .font(.system(size: many ? 10 : 11, weight: channel.selected ? .bold : .medium))
+                    .foregroundColor(channel.selected ? theme.ink : theme.muted)
+                    .lineLimit(1).minimumScaleFactor(0.75)
+                    .padding(.horizontal, 1.5)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(WaterPress(tint: theme.accent))
+        .accessibilityLabel(channel.title)
+        .accessibilityAddTraits(channel.selected ? .isSelected : [])
     }
 }
