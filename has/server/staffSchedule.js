@@ -9,19 +9,16 @@ const excluded=row=>[row?.name,row?.nickname].some(value=>['DEMOHAS','HASOPSRAMP
 const allowed=row=>Boolean(row&&!row.mergedInto&&(row.isServerOwner||require('./serverOwners').isOwner(row.loginId)||!excluded(row)&&groups.belongs(row,{station:'LAX',account:'MU'})&&!groups.isHeadquarter(row)));
 // @mu.com logins other than lake@mu.com see Schedule read-only: they are not people on it
 // (no own row, Quick Access or requests) and get no Schedule announcements or Short notices.
+// The address is enough: self sign-up is closed in Firebase, so only an administrator creates accounts.
 const externalEmail=value=>{const email=String(value||'').trim().toLowerCase();return /^[^@\s]+@mu\.com$/.test(email)&&email!=='lake@mu.com';};
 const externalMu=user=>externalEmail(user?.email);
 // The employee row an @mu.com login is linked to: its sign-in ID, or an unnamed row (not on the roster) found by email.
 const externalRow=row=>Boolean(row)&&(externalEmail(row.loginId)||!row.name&&externalEmail(row.email));
 const canEdit=(user,row)=>require('../public/employee-permissions').allowed(row,'schedule.edit');
 function date(value){if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value)||!Number.isFinite(Date.parse(value))||new Date(value).toISOString().slice(0,10)!==value)fail('Choose a valid date.');return value;}
-function registerStaffSchedule(app,{employees,profiles,authenticate=require('./pbbAuth').authenticate,sync:provided,env=process.env,now=()=>new Date()}){
+function registerStaffSchedule(app,{employees,profiles,authenticate=require('./pbbAuth').authenticate,sync:provided,now=()=>new Date()}){
  const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'}).format(now());
  const db=employees.db;
- // @mu.com logins without an employee record that may view the Schedule, by sign-in uid. The
- // address alone is not enough.
- const viewers=new Set(String(env.SCHEDULE_VIEWER_UIDS||'').split(',').map(uid=>uid.trim()).filter(Boolean));
- const listedViewer=user=>externalMu(user)&&viewers.has(user.uid)&&!profiles.linked(user);
  db.exec('CREATE TABLE IF NOT EXISTS staff_schedule_days(date TEXT PRIMARY KEY,revision INTEGER NOT NULL,data TEXT NOT NULL)');
  require('./scheduleGateCode').migrateGateCode(db);
  let notices;
@@ -42,7 +39,7 @@ function registerStaffSchedule(app,{employees,profiles,authenticate=require('./p
  const decorated=day=>({...calculated(day),period:period(summary.periodStart(day.date))});
  const requireManager=req=>{if(!req.scheduleAccess.canEdit)fail('Only Supervisor and higher can edit schedules and settings.',403);};
  const handler=fn=>async(req,res)=>{try{res.json(await sync.run(()=>fn(req)));}catch(error){res.status(error.status||400).json({error:error.message});}};
- app.use('/staff-schedule-api',async(req,res,next)=>{res.set('Cache-Control','private, no-store');let user;try{user=await authenticate(req);}catch{return res.status(401).json({error:'Sign in required.'});}const viewOnly=externalMu(user);if(viewOnly&&req.method!=='GET')return res.status(403).json({error:'This account can only view the Schedule.'});if(viewOnly&&listedViewer(user)){req.scheduleAccess={user,employeeId:'',canEdit:false,viewOnly};return next();}let row;try{row=require('./workspaceScope').scopeOperationsEmployee(profiles.linked(user),req.get('X-Workspace-Account'));}catch(error){return res.status(error.status||403).json({error:error.message});}if(!allowed(row)&&!(isTestRosterAccount(row)&&groups.same(row,{station:'LAX',account:'MU'})&&!groups.isHeadquarter(row)))return res.status(403).json({error:'Schedule is available only for eligible LAX / MU employees.'});req.scheduleAccess={user,employeeId:row.id,canEdit:!viewOnly&&canEdit(user,row),viewOnly};next();});
+ app.use('/staff-schedule-api',async(req,res,next)=>{res.set('Cache-Control','private, no-store');let user;try{user=await authenticate(req);}catch{return res.status(401).json({error:'Sign in required.'});}const viewOnly=externalMu(user);if(viewOnly&&req.method!=='GET')return res.status(403).json({error:'This account can only view the Schedule.'});if(viewOnly){req.scheduleAccess={user,employeeId:'',canEdit:false,viewOnly};return next();}let row;try{row=require('./workspaceScope').scopeOperationsEmployee(profiles.linked(user),req.get('X-Workspace-Account'));}catch(error){return res.status(error.status||403).json({error:error.message});}if(!allowed(row)&&!(isTestRosterAccount(row)&&groups.same(row,{station:'LAX',account:'MU'})&&!groups.isHeadquarter(row)))return res.status(403).json({error:'Schedule is available only for eligible LAX / MU employees.'});req.scheduleAccess={user,employeeId:row.id,canEdit:canEdit(user,row),viewOnly};next();});
  require('./scheduleRules').register(app,{db,profiles,now});
  const liveConnections=new Set();let sharedRevisionAt=-1,sharedRevision='';
  const hash=value=>require('node:crypto').createHash('sha256').update(JSON.stringify(value)).digest('hex');
