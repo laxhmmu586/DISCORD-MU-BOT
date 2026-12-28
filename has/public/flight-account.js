@@ -41,14 +41,17 @@
   function pbbDestination(scope){if(pbbAccountLink){pbbAccountLink.href=scope?.station==='LAX'&&scope?.account==='MU'?'/flights.html':'/home';pbbAccountLink.setAttribute('aria-label',scope?.station==='LAX'&&scope?.account==='MU'?'Open Flights':'Open Home');}}
   window.addEventListener('has-pbb-scope',event=>{pbbAccountScope=event.detail;pbbDestination(pbbAccountScope);});
   style.textContent+='.flight-user-avatar{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:50%;background:#254965;color:#fff;font-size:13px;font-weight:700;border:1px solid #84b1d4;overflow:hidden}.flight-user-avatar img{width:100%;height:100%;object-fit:cover}';
-  // An @mu.com login without an employee record: the server says whether it may view the Schedule.
-  let scheduleViewer='';
+  // An @mu.com login without an employee record: the server says whether it may view the Schedule and the Briefing.
+  let scheduleViewer='',briefingViewer='';
   async function checkScheduleViewer(user,generation){
     if(!/^[^@\s]+@mu\.com$/i.test(user.email||'')||String(user.email).toLowerCase()==='lake@mu.com')return;
-    try{const response=await fetch((window.MU_API_BASE||'https://api.mufcapp.net').replace(/\/$/,'')+'/staff-schedule-api/revision',{cache:'no-store',headers:{Authorization:'Bearer '+await user.getIdToken()}});if(!response.ok||generation!==profileGeneration)return;scheduleViewer=user.uid;if(!window.workspaceProfile?.profile)renderProfile(null,user);}catch{}
+    const allowed=async path=>{try{return (await fetch((window.MU_API_BASE||'https://api.mufcapp.net').replace(/\/$/,'')+path,{cache:'no-store',headers:{Authorization:'Bearer '+await user.getIdToken()}})).ok;}catch{return false;}};
+    const [schedule,briefing]=await Promise.all(['/staff-schedule-api/revision','/briefing-api/quick-tasks'].map(allowed));
+    if(generation!==profileGeneration)return;if(schedule)scheduleViewer=user.uid;if(briefing)briefingViewer=user.uid;
+    if((schedule||briefing)&&!window.workspaceProfile?.profile)renderProfile(null,user);
   }
   function renderProfile(profile,user=auth?.currentUser){
-    const viewsSchedule=Boolean(user&&scheduleViewer===user.uid);
+    const viewsSchedule=Boolean(user&&scheduleViewer===user.uid),viewsBriefing=Boolean(user&&briefingViewer===user.uid);
     pbbDestination(pbbAccountScope||profile);
     const glassNavigation=document.body.classList.contains("workspace-glass")||document.body.classList.contains("home-page");
     const externalMu=/^[^@\s]+@mu\.com$/i.test(String(user?.email||'').trim())&&!['lax@mu.com','lake@mu.com'].includes(String(user?.email||'').trim().toLowerCase());document.body.classList.toggle('mu-external-services',externalMu);
@@ -56,12 +59,12 @@
       let schedule=nav.querySelector('[data-schedule-nav]');
       if(!schedule){const profileLink=nav.querySelector('a[href="/profile"]');if(profileLink){schedule=document.createElement('a');schedule.href='/schedule';schedule.dataset.scheduleNav='';schedule.innerHTML=glassNavigation?'<span class="art-icon icon-schedule" aria-hidden="true"></span><span>Schedule</span>':'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 11h18M7 15h2m4 0h2"/></svg><span>Schedule</span>';profileLink.after(schedule);}}
       const profileLink=nav.querySelector('a[href="/profile"],a[data-briefing-nav]');
-      if(profileLink){profileLink.href='/briefing';profileLink.dataset.briefingNav='';profileLink.innerHTML=glassNavigation?'<span class="art-icon icon-briefing" aria-hidden="true"></span><span>Briefing</span>':'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18H6zM9 8h6m-6 4h6m-6 4h4"/></svg><span>Briefing</span>';profileLink.classList.remove('is-active');profileLink.removeAttribute('aria-current');profileLink.hidden=!(profile?.canViewOperations??(profile?.station==='LAX'&&profile?.account==='MU'));if(location.pathname==='/briefing'){profileLink.classList.add('is-active');profileLink.setAttribute('aria-current','page');}}
+      if(profileLink){profileLink.href='/briefing';profileLink.dataset.briefingNav='';profileLink.innerHTML=glassNavigation?'<span class="art-icon icon-briefing" aria-hidden="true"></span><span>Briefing</span>':'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18H6zM9 8h6m-6 4h6m-6 4h4"/></svg><span>Briefing</span>';profileLink.classList.remove('is-active');profileLink.removeAttribute('aria-current');profileLink.hidden=!viewsBriefing&&!(profile?.canViewOperations??(profile?.station==='LAX'&&profile?.account==='MU'));if(location.pathname==='/briefing'){profileLink.classList.add('is-active');profileLink.setAttribute('aria-current','page');}}
       if(schedule){const testAccount=[profile?.loginId,profile?.email,profile?.companyEmail,user?.email].some(v=>String(v||'').trim().toLowerCase()==='test@hm.com');const excluded=!testAccount&&[profile?.name,profile?.nickname].some(value=>['DEMOHAS','HASOPSRAMP'].includes(String(value||'').toUpperCase().replace(/[^A-Z0-9]/g,'')));schedule.hidden=excluded||!viewsSchedule&&!(profile?.canViewOperations??(profile?.station==='LAX'&&profile?.account==='MU'));if(location.pathname==='/schedule'){schedule.classList.add('is-active');schedule.setAttribute('aria-current','page');}}
     }
-    // The @mu.com layout hides the phone-only links; this one is their way to the Schedule.
-    if(viewsSchedule)document.querySelector('.flight-services a[href="/schedule"]')?.classList.remove('flight-service-mobile');
-    for(const link of document.querySelectorAll('[data-flight-workspace-service]'))link.hidden=(externalMu||!(profile?.station==='LAX'&&profile?.account==='MU'))&&!(viewsSchedule&&link.getAttribute('href')==='/schedule');
+    // The @mu.com layout hides the phone-only links; these are their way to the Briefing and the Schedule.
+    for(const [views,path] of [[viewsBriefing,'/briefing'],[viewsSchedule,'/schedule']])if(views)document.querySelector('.flight-services a[href="'+path+'"]')?.classList.remove('flight-service-mobile');
+    for(const link of document.querySelectorAll('[data-flight-workspace-service]'))link.hidden=(externalMu||!(profile?.station==='LAX'&&profile?.account==='MU'))&&!(viewsSchedule&&link.getAttribute('href')==='/schedule'||viewsBriefing&&link.getAttribute('href')==='/briefing');
     for(const link of document.querySelectorAll('a[href="/has-form"]'))link.hidden=!profile?.canViewForm;
     window.workspaceProfile={profile,user};window.dispatchEvent(new CustomEvent('workspace-profile',{detail:{profile,user}}));
     const label=profile?.nickname||profile?.name||user?.displayName||'Account';host.querySelector('#current-user').textContent=label;host.querySelector('.flight-account-name').textContent=label;
