@@ -36,9 +36,9 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 #### 下一版（1.1.0）
 - English:
   - LBS: add photos to a case. Open the case and tap the photo button at the top right of Records, then take a photo or choose some from your library. Tap a photo to enlarge or delete it. Records is at the bottom of the case.
-  - LBS: Case Progress is now a bar of coloured dots at the left of an open case. Tap it to see all steps and, under Email, the emails that were sent; tap × to close.
-  - LBS: Comments are now a chat. Open a case and tap the blue chat button at the bottom: your own comments are at the right in blue, everyone else's at the left, and the newest is last. Send with the blue key of the keyboard. Tap the four squares to send pictures. Hold a comment to copy or delete it.
-  - LBS: tap the four squares at the bottom of a case or in the chat to choose what to update: WorldTracer, Rush, Shipping, Email and the others.
+  - LBS: Case Progress is now a bar of coloured dots at the left of an open case. Swipe it to the right, or tap it, to see all steps and, under Email, the emails that were sent; swipe to the left or tap × to close.
+  - LBS: Comments are now a chat. Open a case and tap the blue chat button at the left, under the dots: your own comments are at the right in blue, everyone else's at the left, and the newest is last. Send with the blue key of the keyboard. Tap the four squares to send pictures. Hold a comment to copy or delete it.
+  - LBS: tap the four squares at the left of a case, or in the chat, to choose what to update: WorldTracer, Rush, Shipping, Email and the others.
   - LBS: tap Edit on Delivery Information to change how the passenger gets the bag (delivery or airport pickup) and the address.
   - LBS: Rush Bag opens on the list of cases. Tap New for a new case; the form has its own page, also for Update.
   - LBS: tap LAKE at the top left to go back to Open Case with all cases closed.
@@ -49,8 +49,8 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Flights: today's flights stay on the page when the connection is slow or the server has a short gap.
   - Flight Control has a new look. A tile that is not done yet is now red instead of grey. Done is blue with a green check, a problem stays yellow.
   - Schedule: Live, History, Req, Rules, View and Edit are now in a row at the top, with their names; the schedule has the whole width.
-  - Briefing: the icons at the left are now a row above the flight, with a name under each; the page has the whole width.
-  - LBS: the icons at the left are now a row at the top too: Open, Rush, Add Bag, Miss Bag, Shipment, Email, Chart and Close. The row stays while a case is open.
+  - Briefing: the icons at the left are now a row above the flight, with a name under each; the page has the whole width. The first three show; tap More for the others, and More again or the arrow to close. The team list is now in Duty: tap Team above Team Assignment to open it.
+  - LBS: the icons at the left are now a row at the top too: Open, Rush, Shipment and Close. Tap More for Add Bag, Miss Bag, Email and Chart. The row stays while a case is open.
 - 中文：
   - 首页换了新样子：点最上面的航班号（或左右滑）切换航班，旁边是 SY，FC Dashboard 打开这班的 Flight Control。下面的卡片是 Jet Bridge、Baggage、Broadcast、Notes、Report 和 Form。
   - 登录页和 Face ID 解锁页换了新样子。
@@ -58,16 +58,16 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - app 图标和 MUFC logo 换成新的。
   - Flights：网络慢或服务器短暂没有数据时，今天的航班会一直留在页面上。
   - LBS：可以给案件添加照片。打开案件，点 Records 右上角的照片按钮，拍照或从相册选。点照片可以放大或删除。Records 在案件的最下面。
-  - LBS：Case Progress 改成案件左侧的一排彩色圆点。点一下展开全部步骤，Email 标签里是发过的邮件，点 × 收起。
-  - LBS：Comments 改成聊天的样子。打开案件，点底部的蓝色聊天按钮：自己的在右边（蓝色），别人的在左边，最新的在最下面。写好后按键盘右下角的蓝色键发送。点四宫格可以发图片。长按一条可以复制或删除。
-  - LBS：点案件底部或聊天页的四宫格按钮，选择要更新的内容：WorldTracer、Rush、Shipping、Email 等。
+  - LBS：Case Progress 改成案件左侧的一排彩色圆点。向右滑或点一下展开全部步骤，Email 标签里是发过的邮件，向左滑或点 × 收起。
+  - LBS：Comments 改成聊天的样子。打开案件，点左侧圆点下面的蓝色聊天按钮：自己的在右边（蓝色），别人的在左边，最新的在最下面。写好后按键盘右下角的蓝色键发送。点四宫格可以发图片。长按一条可以复制或删除。
+  - LBS：点案件左侧或聊天页的四宫格按钮，选择要更新的内容：WorldTracer、Rush、Shipping、Email 等。
   - LBS：点 Delivery Information 上的 Edit，可以改取件方式（寄送或机场自取）和地址。
   - LBS：Rush Bag 打开就是案件列表。点 New 新建案件，表格在单独的页面，Update 也一样。
   - LBS：点左上角的 LAKE，回到 Open Case，所有案件收起。
   - Flight Control 换了新样子，还没完成的按钮改成红色，不再是灰色。完成是蓝色带绿勾，有问题是黄色。
   - Schedule：Live、History、Req、Rules、View、Edit 移到最上面横着一排，下面写了名字，班表占满整个宽度。
-  - Briefing：左侧的图标移到航班卡片上面横着一排，每个下面写了名字，内容占满整个宽度。
-  - LBS：左侧的图标也移到最上面一排，下面写了名字：Open、Rush、Add Bag、Miss Bag、Shipment、Email、Chart、Close。打开案件时也一直在。
+  - Briefing：左侧的图标移到航班卡片上面横着一排，每个下面写了名字，内容占满整个宽度。只显示前三个，点 More（九宫格）展开其余的，再点 More 或下面的箭头收起。排班名单放进 Duty 里：点 Team Assignment 上面的 Team 打开。
+  - LBS：左侧的图标也移到最上面一排，下面写了名字：Open、Rush、Shipment、Close。点 More（九宫格）展开 Add Bag、Miss Bag、Email、Chart。打开案件时也一直在。
 
 #### 1.0.2
 - English:
@@ -104,7 +104,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - **Baggage、Report、Notes、Broadcast（1.1.0，用户说这四个里面的风格没变）**：和首页同一张靛蓝背景（`IndigoBackdrop`，压暗以便看清字）、同一种玻璃卡片（`HomeGlass`），主按钮是登录页的冰蓝色（`IndigoButtonGlass`）。选行李类型的窗口和 Report 的日历也是深靛蓝。
 - **LBS 案件的照片和进度条（1.1.0，用户要求）**：
   - 照片（`LBSRecordsCard`、`LBSPhotoCase`，服务器 `cbsCasePhotos.js`）：`/cbs-case-photos` 读、加、删，图片在服务器的 `data/cbs-photos`，清单在 `cbs.db` 的 `cbs_case_photos` 表，不写进案件本身，所以网页和客户端现在看不到。每个案件最多 20 张；app 先压到 680 KB 以下，因为 nginx 对这个地址只收 1 MB。审核账号看不到照片。**先部署服务器，再发 app。**
-  - 案件页（用户选定的样子）：一次只打开一个案件。左侧是进度条（用户 2026-12-27 从右边改过来的；`LBSProgressBar`，圆点用线连起来，不要九宫格），点开 `LBSProgressPanel`，里面有 Progress 和 Email 两个标签。底部不显示导航栏（`pageHidesTabs`），换成 `LBSCaseBar`：Comments 大按钮（只有用户给的聊天气泡矢量图 `CaseChat`，不要文字、小字和未读数字）和四宫格图标的 Update 按钮（也没有文字）。只要有案件打开就是这样；案件都收起时才显示导航栏。
+  - 案件页（用户选定的样子）：一次只打开一个案件。左侧是进度条（用户 2026-12-27 从右边改过来的；`LBSProgressBar`，圆点用线连起来，不要九宫格），向右滑或点开 `LBSProgressPanel`，向左滑或点 × 关闭（用户 2026-12-28 要求），里面有 Progress 和 Email 两个标签。圆点下面是蓝色的 Comments 按钮（只有用户给的聊天气泡矢量图 `CaseChat`，不要文字、小字和未读数字）和四宫格图标的 Update 按钮（也没有文字），底部一直显示导航栏（用户 2026-12-28 要求，以前这两个按钮在底部、代替导航栏）。圆点按剩下的高度收紧（`sideRoom`），小屏幕上按钮也不会被导航栏挡住。点四宫格时 `LBSCaseBar` 从底部升起，这时和在聊天页里才不显示导航栏（`pageHidesTabs`）。
   - 案件里卡片的顺序（用户选定）：Delivery Information、Passenger information、Baggage information，Records 在最下面。
   - 修改 Delivery Information（用户要求，客户端也有）：`LBSDeliverySheet`，选项和 PIR 表格一样，发 `POST /cbs-cases/:row/update`，`type: "delivery"`。DPR 案件没有这一项。**先部署服务器，再发 app。**
   - 聊天页 `LBSChatPage`：盖在 LBS 页面上，不用 fullScreenCover（App Lock 盖不住 cover，alert 也弹不出来）。聊天里发的图片只在聊天里，Records 的图片只从 Records 上传（用户要求），用 `cbs_case_photos` 的 `place`（`chat` 或 `record`）区分。图片先显示再上传（`LBSPhotoDraft`），失败的留着，点一下可以重发或去掉。+ 里只有一组图标：Album、Camera 在最前面，后面是全部更新选项（用户不要 Location、Others、Pick up at LAX，也不要 Update 标题）。
@@ -124,10 +124,10 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - **Baggage（1.0.2，用户要求只做添加）**：最上面一排 `ChannelRow` 是 Inbound、Outbound、No Tag、Departure Rush Bag，一打开就是 Inbound 的表格。没有查询页、行李记录页、Update 和 Exchange，这些都在 LBS 里，不要加回来（用户说多余）。标签号填满 8 位就查 `GET /test-baggage/:tag`，提交前再查一次；已经有的不存，直接打开 `/cbs.html?bag=标签`，由 `LBSModel.openBag` 找到案件（先开着的，再 Rush Bag，再已关闭的）。Outbound 一次填几件时，其他标签留到下次打开 Baggage。Departure Rush Bag 不跳转，因为这种行李通常已经有了，由服务器更新案件。提交按钮是卡片里的最后一项（`submitButton`）；页面底部留 `tabBar + 20` 的空位，不要做成悬浮在底部栏上面的按钮（用户说很奇怪）。
   - `POST /test-baggage` 存 Outbound rush 时，服务器会自动建 LBS Rush Bag 案件并发 Discord（`linkOutboundRushBag`，网页、LBS Add Baggage 和旧版 app 也一样）；已有的案件不会被改。行程只有这班航班，目的地不是三个字母时写 PVG。
 - **Briefing、Schedule、LBS、Report、Baggage 的图标横排在上面**：共用 `ChannelRow`（`NativeChannelRail.swift`），图标下面写简称，超过 7 个时图标小一号。没有左侧栏，也不能左右滑切换（用户 2026-12-27 要求去掉左侧栏）。
-  - Briefing：一排在日期和 Arrival / Departure 下面、航班卡片上面。Team（打开名单时切到 Duty）、Flight、Duty、Time（出港是 Lead，即 Gate Lead）、资料弹窗、Default / Express / Clear。打开名单或在 Duty 里输入人名时这一排收起，做完再出现。
+  - Briefing：一排在日期和 Arrival / Departure 下面、航班卡片上面。Flight、Duty、Time（出港是 Lead，即 Gate Lead）、资料弹窗、Default / Express / Clear。只显示前三个和九宫格（More），点九宫格展开其余的，再点九宫格或下面朝上的箭头收起（`ChannelRow(first: 3)`，用户 2026-12-28 要求）。Team 不在这一排，在 Duty 里 Team Assignment 上面的横条（`BriefingTeamBar`，人数、头像和右边的箭头，用户 2026-12-28 要求），点开就是底部的 Today's Team。打开名单或在 Duty 里输入人名时这一排收起，做完再出现。
   - Schedule：六个图标在最上面，下面是四个快捷按钮。
   - Report（1.0.2 用户要求改成上面一排）：不用侧栏，六种报表的图标横排在顶部栏下面（`ChannelRow`），没有返回箭头（用户去掉了；点 MUFC 或底部栏回 Flights），页面用满宽度。标题下面不放说明文字（用户划掉了）。
-  - LBS：图标是图片（`Channel.art`），顺序和名字是用户给的：Open、Rush、Add Bag、Miss Bag、Shipment、Email、Chart、Close（`LBSChannel.all`）。打开案件时这一排也在；再点一次当前的图标会收起打开的案件。
+  - LBS：图标是图片（`Channel.art`），名字是用户给的。上面显示 Open、Rush、Shipment、Close 和九宫格，Add Bag、Miss Bag、Email、Chart 在九宫格里（`LBSChannel.all`、`shown`，用户 2026-12-28 要求），开合和 Briefing 一样。收起时如果当前页在九宫格里，水滴在九宫格上。打开案件时这一排也在；再点一次当前的图标会收起打开的案件。
 - **FedEx 账单和 Schedule 日期（2026-12-24 用户要求，还没在真机上试过）**：
   - LBS Shipment：FedEx 不再有 BDO。电脑上展开一条 FedEx 寄送，在「FedEx Invoice」框里填或改 Invoice # 和 Price（美元），已关闭的案件也能改；列表的 Shipment Details 显示 Invoice #，多一列 Price。App 只显示：卡片上方是日期（不带时间、不写寄送方式）和 Invoice #，原来 AHL 的位置是价格（没填显示「—」）。ADC / MBI 卡片上方也只有日期和 BDO。
   - 保存走 `POST /cbs-cases/:row/update`，`type: shipping_invoice`（`updateCbsShippingInvoice`）：只改 Shipping 事件里的 Invoice Number / Price，不发旅客邮件，不改寄送日期和案件状态。旧记录里的 BDO（如 0000）还存着，只是不显示。
@@ -347,7 +347,7 @@ TestFlight → Internal Testing → 建组、加自己 → iPhone 装 TestFlight
    - Face ID 解锁和 Face ID 登录（账号密码只存在 iPhone 钥匙串，必须通过 Face ID 才能读取）；
    - 原生推送通知（APNs / Firebase），首次登录时询问是否打开；
    - LBS 和 Report 页面打包在 App 里，用 iPhone 自己的设备密钥签名请求（和桌面版同一套保护）；
-   - Briefing 点上面一排的第一个图标（Team）打开 Today's Team，长按拖人到排班；
+   - Briefing 点 Duty，再点 Team Assignment 上面的 Team，长按拖人到排班；
    - Report 的 Sales Report 用 iOS 分享菜单下载；
    - 断网页、原生启动页，禁止页面缩放。
    以后的方向：把最常用的页面（Flights、登机扫描/BAB、240、Miss FLT、CBS Form）逐个改成原生 SwiftUI 界面，剩下的再一页页替换。审核备注里要把这些原生功能写清楚（下面英文说明已经写好）。
@@ -369,7 +369,7 @@ Native features beyond the website:
 - Face ID sign-in: after the first email/password sign-in the user can enable Face ID login; credentials are stored only in the iOS Keychain with biometric access control.
 - Native push notifications (APNs) for schedule approvals and new Read & Sign memos; after sign-in the app explains what they are for, then iOS asks for permission.
 - Baggage (LBS) and Report screens are bundled in the app and authenticate with a per-device key held in the iOS Keychain.
-- Briefing: open Today's Team from the first icon of the row at the top and long-press to drag staff onto assignments.
+- Briefing: open Duty, tap Team above Team Assignment and long-press to drag staff onto assignments.
 - Sales reports are exported through the iOS share sheet.
 - Native account menu (profile, change password, notification settings, sign out), native Read & Sign memo composer with file attachments, and native Briefing express / PDF preview with the iOS share sheet.
 - Native offline screen with automatic reconnect; external links open in Safari.

@@ -1671,7 +1671,7 @@ private struct BriefingMainPage: View {
                 BriefingHeading(model: model, nav: nav)
                     .padding(.horizontal, 14)
                     .padding(.top, 12)
-                if !assigning { ChannelRow(channels: channels, theme: .light).transition(.opacity) }
+                if !assigning { ChannelRow(channels: channels, theme: .light, first: 3).transition(.opacity) }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         if let error = model.loadError, !model.loaded {
@@ -1710,7 +1710,7 @@ private struct BriefingMainPage: View {
         }
     }
 
-    /// Today's Team, the pages of the briefing, the information windows of the direction, then
+    /// The pages of the briefing, the information windows of the direction, then
     /// Default / Express / Clear.
     private var channels: [Channel] {
         let departure = model.direction == "departure"
@@ -1724,12 +1724,6 @@ private struct BriefingMainPage: View {
         }
         let ready = model.loaded && model.contentVisible
         var pages: [Channel] = []
-        if ready && model.canEditBriefing {
-            pages.append(Channel(title: "Team", symbol: "person.3.fill", color: 0x204da7, shortTitle: "Team") {
-                model.tab = "duty" // where people are assigned
-                if !model.rosterOpen { model.toggleTeam() }
-            })
-        }
         pages += [tab("flight", "Flight", "airplane", 0x2f79e6), tab("duty", "Duty", "person.crop.circle.badge.checkmark", 0x2e9a5e)]
         if !departure { pages.append(tab("time", "Time", "clock.fill", 0x7a5af0)) }
         guard ready else { return pages }
@@ -1922,7 +1916,9 @@ private struct BriefingSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             switch model.tab {
-            case "duty": BriefingDutyPanel(model: model, drag: drag, focus: focus)
+            case "duty":
+                if model.canEditBriefing { BriefingTeamBar(model: model) }
+                BriefingDutyPanel(model: model, drag: drag, focus: focus)
             case "time" where model.direction == "arrival": BriefingTimePanel(model: model, focus: focus)
             default: BriefingFlightPanel(model: model, focus: focus)
             }
@@ -2421,6 +2417,40 @@ private struct BriefingLoadRing: View {
 }
 
 // MARK: - Duty panel
+
+/// Above Team Assignment: Team (13), the first faces and an arrow. Opens the sheet of Today's Team.
+private struct BriefingTeamBar: View {
+    @ObservedObject var model: BriefingModel
+
+    var body: some View {
+        Button { model.toggleTeam() } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "person.2.fill").font(.system(size: 17, weight: .semibold)).foregroundColor(BriefingStyle.accent)
+                Text("Team (\(model.people.count))").font(BriefingStyle.system(16, .bold)).foregroundColor(BriefingStyle.ink)
+                Spacer(minLength: 8)
+                HStack(spacing: -9) {
+                    ForEach(model.people.prefix(4)) { person in
+                        BriefingAvatar(person: person, size: 30).overlay(Circle().strokeBorder(Color.white, lineWidth: 1.5))
+                    }
+                }
+                Image(systemName: "chevron.down").font(.system(size: 13, weight: .bold)).foregroundColor(BriefingStyle.ink)
+                    .rotationEffect(.degrees(model.rosterOpen ? 180 : 0))
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(Color.css(0xf0f4fb)))
+                    .overlay(Circle().strokeBorder(Color.css(0xdfe7f2)))
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 46)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white)
+                .shadow(color: Color.css(0x1d3c6a, 0.07), radius: 6, x: 0, y: 3))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(BriefingStyle.cardBorder))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Team, \(model.people.count) people")
+        .accessibilityValue(model.rosterOpen ? "Expanded" : "Collapsed")
+    }
+}
 
 private struct BriefingDutyPanel: View {
     @ObservedObject var model: BriefingModel

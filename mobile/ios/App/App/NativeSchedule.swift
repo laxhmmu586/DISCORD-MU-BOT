@@ -2012,7 +2012,7 @@ final class ScheduleModel: ObservableObject {
                 let type = record["type"] as? String ?? attendance.type
                 var fields: [(String, String)] = [
                     ("Reference", record["reference"] as? String ?? ""),
-                    ("Type", type == "late" ? "Coming Late" : "Call Off / Sick"),
+                    ("Type", type == "late" ? "Coming Late" : "Call Off"),
                     ("Employee", record["employeeName"] as? String ?? ""),
                     ("Date", SchedDates.long(record["date"] as? String ?? "")),
                 ]
@@ -2353,7 +2353,7 @@ struct SchedQuickAccess: View {
     var body: some View {
         HStack(spacing: 6) {
             tile("Come Late", "/assets/attendance/coming-late.png") { model.showAttendance("late") }
-            tile("Call Off / Sick", "/assets/attendance/call-off-sick.png") { model.showAttendance("sick") }
+            tile("Call Off", "/assets/attendance/call-off-sick.png") { model.showAttendance("sick") }
             tile("Report Time", "/assets/report-timesheet-person-v3.png") { model.showTimesheet() }
             tile("Request Off", "/assets/request-off-calendar-v1.png") { model.showRequestOff() }
         }
@@ -3881,7 +3881,7 @@ struct SchedAttendanceDialog: View {
     var body: some View {
         let a = model.attendance
         VStack(alignment: .leading, spacing: 0) {
-            SchedDialogTitle(title: a.type == "late" ? "Coming Late" : "Call Off / Sick") { model.closeAttendance() }
+            SchedDialogTitle(title: a.type == "late" ? "Coming Late" : "Call Off") { model.closeAttendance() }
             if a.screen == "review" {
                 SchedFieldLabel(text: "Please confirm your information before submitting.")
                 fields(model.attendanceReview)
@@ -3917,7 +3917,7 @@ struct SchedAttendanceDialog: View {
                 .foregroundColor(accent)
                 .frame(width: 56, height: 56)
                 .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(accent.opacity(0.13)))
-            Text(late ? "Coming Late" : "Call Off / Sick").font(SchedStyle.font(22, .heavy)).foregroundColor(SchedStyle.heading)
+            Text(late ? "Coming Late" : "Call Off").font(SchedStyle.font(22, .heavy)).foregroundColor(SchedStyle.heading)
             Spacer(minLength: 0)
         }
         .padding(.top, 16)
