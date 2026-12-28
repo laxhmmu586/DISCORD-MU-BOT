@@ -140,6 +140,7 @@ struct ChannelRow: View {
                             .font(.system(size: many ? 10 : 11, weight: channel.selected ? .bold : .medium))
                             .foregroundColor(channel.selected ? theme.ink : theme.muted)
                             .lineLimit(1).minimumScaleFactor(0.75)
+                            .padding(.horizontal, 1.5)
                     }
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
