@@ -573,7 +573,11 @@ private final class BriefingModel: ObservableObject {
                    "canEditBriefing": true, "canClear": true, "canEditContacts": true, "canEditDepartureDefaults": true, "canEditGateControl": true, "canEditConfig": true,
                    "fields": ["boardingTime": "1045L", "etd": "1130L", "sta": "0900L", "eta": "0855L", "gate": "154", "registration": "B-0000", "aircraftType": "777-300",
                               "configF": "6", "bookingF": "3", "infantF": "1", "configJ": "52", "bookingJ": "52", "infantJ": "1", "configY": "258", "bookingY": "251", "infantY": "2"]])
-            if shot == "briefduty" { tab = "duty" }
+            if shot.hasPrefix("briefd") { tab = "duty" }
+            people = zip(["Alex", "Blair", "Casey", "Drew", "Emery", "Finley", "Gray", "Harper"], ["K", "D", "F", "C", "B", "CL", "A", "C"]).map {
+                BriefingPerson(raw: ["id": $0.0, "name": $0.0, "nickname": $0.0, "shift": $0.1, "shiftColor": "#a4c2f4"])
+            }
+            if shot == "briefdteam" { rosterOpen = true }
             return
         }
         if ticker == nil {
