@@ -1243,8 +1243,50 @@ struct NativeFlightsView: View {
     }
 }
 
+/// The sky of the home page behind Baggage, Report, Notes and Broadcast. It is dimmed below the header, where
+/// their text and forms are, and stays in place on the screen whatever part of it a view covers.
+struct IndigoBackdrop: View {
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .top) {
+                Color.css(0x01062a)
+                Image("HomeBackground")
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: proxy.size.width, height: UIScreen.main.bounds.height, alignment: .top)
+                    .clipped()
+                    .overlay(LinearGradient(stops: [
+                        .init(color: .css(0x01062a, 0.2), location: 0), .init(color: .css(0x01062a, 0.4), location: 0.1),
+                        .init(color: .css(0x01062a, 0.7), location: 0.26), .init(color: .css(0x01062a, 0.8), location: 1)
+                    ], startPoint: .top, endPoint: .bottom))
+                    .offset(y: -proxy.frame(in: .global).minY)
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
+            .clipped()
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The ice-blue glass of a page's main button, as Login has it. Its text is `ink`.
+struct IndigoButtonGlass: View {
+    static let ink = Color.css(0x0a0f45)
+    var radius: CGFloat = 16
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        shape.fill(LinearGradient(stops: [
+            .init(color: .css(0xd3e6ff), location: 0), .init(color: .css(0xa9c6fd), location: 0.35),
+            .init(color: .css(0x809ff1), location: 0.7), .init(color: .css(0xb9d3fd), location: 1)
+        ], startPoint: .topLeading, endPoint: .bottomTrailing))
+            .overlay(shape.strokeBorder(Color.css(0xf0f7ff, 0.9), lineWidth: 1))
+            .shadow(color: .css(0x3f6bf0, 0.45), radius: 8)
+    }
+}
+
 /// The indigo glass of the home page's cards; `arc` adds the light arc of FC Dashboard.
-private struct HomeGlass: View {
+struct HomeGlass: View {
     let radius: CGFloat
     var arc = false
 

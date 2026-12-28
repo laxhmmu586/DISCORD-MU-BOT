@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320" role="img" aria-labelledby="title desc">
+  <title id="title">MUFC E — Red Glass Warning</title>
+  <desc id="desc">A circular luminous red glass warning indicator, with white warning triangle, warning label and downward chevron on a transparent background.</desc>
+  <defs>
+    <radialGradient id="outerGlass" cx=".28" cy=".18" r=".92">
+      <stop offset="0" stop-color="#ffadb0"/>
+      <stop offset=".14" stop-color="#fb333d"/>
+      <stop offset=".34" stop-color="#7d050c"/>
+      <stop offset=".56" stop-color="#380005"/>
+      <stop offset=".8" stop-color="#980009"/>
+      <stop offset=".94" stop-color="#ff353b"/>
+      <stop offset="1" stop-color="#500006"/>
+    </radialGradient>
+    <linearGradient id="bevel" x1=".14" y1="0" x2=".8" y2="1">
+      <stop offset="0" stop-color="#fff0ed"/>
+      <stop offset=".09" stop-color="#ff989c"/>
+      <stop offset=".22" stop-color="#bd101d"/>
+      <stop offset=".40" stop-color="#5e020a"/>
+      <stop offset=".66" stop-color="#8d060a"/>
+      <stop offset=".88" stop-color="#ff343c"/>
+      <stop offset=".96" stop-color="#ffbcb3"/>
+      <stop offset="1" stop-color="#e91826"/>
+    </linearGradient>
+    <radialGradient id="lens" cx=".48" cy=".43" r=".69">
+      <stop offset="0" stop-color="#aa080c"/>
+      <stop offset=".29" stop-color="#a8050a"/>
+      <stop offset=".60" stop-color="#700009"/>
+      <stop offset=".79" stop-color="#460005"/>
+      <stop offset=".91" stop-color="#870007"/>
+      <stop offset="1" stop-color="#fb1726"/>
+    </radialGradient>
+    <linearGradient id="innerRim" x1=".18" y1="0" x2=".83" y2="1">
+      <stop offset="0" stop-color="#ffefed"/>
+      <stop offset=".20" stop-color="#ff7378"/>
+      <stop offset=".43" stop-color="#d71923" stop-opacity=".32"/>
+      <stop offset=".67" stop-color="#b90813" stop-opacity=".15"/>
+      <stop offset=".86" stop-color="#ff4549"/>
+      <stop offset="1" stop-color="#ffb5a6"/>
+    </linearGradient>
+    <linearGradient id="upperReflection" x1="0" y1="0" x2=".9" y2=".9">
+      <stop offset="0" stop-color="#fff5f2" stop-opacity=".76"/>
+      <stop offset=".18" stop-color="#ff8080" stop-opacity=".40"/>
+      <stop offset=".49" stop-color="#ff2835" stop-opacity=".15"/>
+      <stop offset="1" stop-color="#ff3945" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="topFlare">
+      <stop offset="0" stop-color="#fff" stop-opacity=".98"/>
+      <stop offset=".13" stop-color="#fff4ef" stop-opacity=".95"/>
+      <stop offset=".27" stop-color="#ff7779" stop-opacity=".79"/>
+      <stop offset=".54" stop-color="#ff303e" stop-opacity=".31"/>
+      <stop offset="1" stop-color="#ff142a" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="ambient">
+      <stop offset=".62" stop-color="#ff1424" stop-opacity="0"/>
+      <stop offset=".81" stop-color="#f90015" stop-opacity=".28"/>
+      <stop offset=".92" stop-color="#fa0921" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#f90924" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bottomGlow" cx=".5" cy=".98" r=".72">
+      <stop offset="0" stop-color="#ff6561" stop-opacity=".68"/>
+      <stop offset=".22" stop-color="#ff141d" stop-opacity=".37"/>
+      <stop offset=".64" stop-color="#ff051b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="textWhite" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#ffe3e4"/>
+    </linearGradient>
+    <filter id="shadow" x="-25%" y="-25%" width="150%" height="160%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="4"/>
+      <feOffset dy="5"/>
+      <feFlood flood-color="#200006" flood-opacity=".72"/>
+      <feComposite in2="SourceGraphic" operator="in" result="unused"/>
+      <feMerge><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="redGlow" x="-35%" y="-35%" width="170%" height="170%">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
+    <filter id="smallGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="1.5"/>
+    </filter>
+    <clipPath id="lensClip"><circle cx="160" cy="160" r="126"/></clipPath>
+  </defs>
+  <g id="glass-background">
+    <circle cx="160" cy="160" r="156" fill="url(#ambient)"/>
+    <circle cx="160" cy="162" r="145" fill="#370006" opacity=".5" filter="url(#redGlow)"/>
+    <circle cx="160" cy="160" r="143" fill="none" stroke="#ff1926" stroke-width="5" opacity=".72" filter="url(#redGlow)"/>
+    <circle cx="160" cy="160" r="142" fill="url(#outerGlass)" stroke="url(#bevel)" stroke-width="2.4"/>
+    <circle cx="160" cy="160" r="136.5" fill="none" stroke="#ff6368" opacity=".63" stroke-width="1.1"/>
+    <circle cx="160" cy="160" r="131.5" fill="none" stroke="#410005" stroke-width="3.5" opacity=".72"/>
+    <circle cx="160" cy="160" r="128.5" fill="url(#lens)" stroke="url(#innerRim)" stroke-width="2.3"/>
+    <g clip-path="url(#lensClip)">
+      <circle cx="160" cy="160" r="127" fill="url(#bottomGlow)"/>
+      <path d="M37 122 C53 62 102 31 160 32 C202 32 236 50 260 76 C190 44 111 67 48 141 Z" fill="url(#upperReflection)"/>
+      <path d="M39 198 A127 127 0 0 0 280 201" fill="none" stroke="#ff1a22" opacity=".83" stroke-width="7" filter="url(#redGlow)"/>
+      <path d="M44 211 A127 127 0 0 0 274 215" fill="none" stroke="#ff9b91" opacity=".74" stroke-width="1.5"/>
+    </g>
+    <path d="M43 105 A137 137 0 0 1 178 24" fill="none" stroke="#ffaaac" stroke-width="2.1" stroke-linecap="round" opacity=".85"/>
+    <path d="M61 255 A137 137 0 0 0 272 238" fill="none" stroke="#ff6059" stroke-width="2.3" stroke-linecap="round"/>
+    <path d="M115 290 A137 137 0 0 0 240 271" fill="none" stroke="#fff0d9" stroke-width="1.4" stroke-linecap="round" opacity=".8"/>
+    <ellipse cx="67" cy="66" rx="58" ry="36" transform="rotate(-43 67 66)" fill="url(#topFlare)"/>
+    <path d="M48 81 Q66 58 91 46" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" opacity=".93"/>
+  </g>
+  <g id="warning-content" fill="url(#textWhite)">
+    <g id="warning-icon" stroke="#ff6c73" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity=".65" filter="url(#smallGlow)">
+      <path d="M157 55 Q160 49 163 55 L196 112 Q198 116 193 116 H127 Q122 116 124 112 Z"/>
+      <path d="M160 72 V92"/><circle cx="160" cy="104" r="2.7" fill="#ff6c73" stroke="none"/>
+    </g>
+    <g stroke="#fff7f4" stroke-width="5.4" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M157 55 Q160 49 163 55 L196 112 Q198 116 193 116 H127 Q122 116 124 112 Z"/>
+      <path d="M160 72 V92"/><circle cx="160" cy="104" r="3" fill="#fff9f5" stroke="none"/>
+    </g>
+    <text id="warning-label" x="160" y="155" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="28" text-anchor="middle" letter-spacing=".5">WARNING</text>
+    <path id="expand-chevron" d="M147 241 L160 255 L173 241" stroke="#fff5f3" fill="none" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

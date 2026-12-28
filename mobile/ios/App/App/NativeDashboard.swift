@@ -383,15 +383,15 @@ private enum DashStyle {
     static let done = Color.css(0x56f5a0)
     static let issue = Color.css(0xffdc24)
     static let fail = Color.css(0xff6474)
-    static let cyan = Color.css(0x7fe3f5)
-    static let muted = Color.css(0xa9c3d8)
+    static let cyan = Color.css(0x8fb8ff)
+    static let muted = Color.css(0xaebde3)
 
     static func tone(_ name: String?) -> Color {
         switch name {
         case "ok": return done
         case "warn": return issue
         case "fail": return fail
-        default: return .css(0xd8e8f5)
+        default: return .css(0xdbe5ff)
         }
     }
 
@@ -400,7 +400,7 @@ private enum DashStyle {
         switch tile.status {
         case "done": return done
         case "issue": return issue
-        default: return tile.value == "SENDING" ? .css(0x729bbd) : .css(0xfe6683)
+        default: return tile.value == "SENDING" ? .css(0x7d96d6) : .css(0xfe6683)
         }
     }
 
@@ -427,7 +427,7 @@ struct NativeDashboardView: View {
     var body: some View {
         GeometryReader { proxy in
             ZStack {
-                Color.css(0x000618).ignoresSafeArea()
+                Color.css(0x000429).ignoresSafeArea()
                 Image("DashboardBackground")
                     .resizable()
                     .scaledToFill()
@@ -458,7 +458,7 @@ struct NativeDashboardView: View {
         HStack(spacing: 8) {
             Image("LoginLogo")
                 .resizable()
-                .aspectRatio(344.0 / 142.0, contentMode: .fit)
+                .aspectRatio(339.0 / 140.0, contentMode: .fit)
                 .frame(width: 75)
                 .accessibilityLabel("MUFC")
             Text("/ Flight Control")
@@ -527,7 +527,7 @@ struct NativeDashboardView: View {
                 Text(view.kicker ?? "")
                     .font(.system(size: 13, weight: .semibold))
                     .tracking(0.6)
-                    .foregroundColor(.css(0xd3e2ee))
+                    .foregroundColor(.css(0xd6e0fa))
                     .padding(.leading, 29)
                 HStack(spacing: 7) {
                     Image(systemName: "arrow.up.arrow.down")
@@ -636,7 +636,7 @@ struct DashGlassHeader: View {
                 .frame(width: width * unit)
                 .position(x: x * unit, y: value.1 * unit)
         }
-        .foregroundColor(.css(0xf3faff))
+        .foregroundColor(.css(0xf5f8ff))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(name) \(text)")
     }
@@ -722,11 +722,11 @@ private struct DashGlass {
     let edge: [Color]
     let shine: Color, glow: Color
 
-    static let sapphire = DashGlass(corner: .css(0x2e597b), middle: .css(0x09223d), end: .css(0x174260),
-                                    edge: [.css(0xbdddf5), .css(0x5483ba)], shine: .css(0xb3e2ff), glow: .css(0x709ebd))
-    static let amber = DashGlass(corner: .css(0x665b33), middle: .css(0x1d201c), end: .css(0x3d351d),
+    static let sapphire = DashGlass(corner: .css(0x2f4788), middle: .css(0x0c1743), end: .css(0x1d2f6e),
+                                    edge: [.css(0xb4c9f6), .css(0x4c69b4)], shine: .css(0xa9c4ff), glow: .css(0x6384e2))
+    static let amber = DashGlass(corner: .css(0x665b33), middle: .css(0x1e1b27), end: .css(0x3f3424),
                                  edge: [.css(0xf9dc8a), .css(0xb38a25)], shine: .css(0xffde81), glow: .css(0xa89547))
-    static let red = DashGlass(corner: .css(0x613246), middle: .css(0x29131f), end: .css(0x4d1c32),
+    static let red = DashGlass(corner: .css(0x64304e), middle: .css(0x2a1128), end: .css(0x501a3a),
                                edge: [.css(0xf89fac), .css(0xb52a55)], shine: .css(0xff8ba0), glow: .css(0xbc6d81))
 }
 
@@ -813,7 +813,7 @@ private struct DashPanelView: View {
                 .padding(.bottom, 30)
             }
         }
-        .background(LinearGradient(colors: [.css(0x0b2438), .css(0x020b18)], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
+        .background(LinearGradient(colors: [.css(0x101f52), .css(0x030822)], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
         .environment(\.colorScheme, .dark)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
@@ -831,7 +831,7 @@ private struct DashPanelView: View {
                 .font(.system(size: 16, weight: .bold))
                 .foregroundColor(.white)
                 .frame(maxWidth: .infinity, minHeight: 48)
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.css(0x1d6fc4)))
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.css(0x3560d8)))
         }
         .buttonStyle(.plain)
         .disabled(model.sending)
@@ -851,7 +851,7 @@ private struct DashPanelView: View {
         default:
             Text(block.text ?? "")
                 .font(.system(size: 14))
-                .foregroundColor(.css(0xc9dbea))
+                .foregroundColor(.css(0xccd8f6))
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
         }
@@ -916,8 +916,8 @@ private struct DashPanelView: View {
                 .foregroundColor(own ? DashStyle.done : .white)
                 .padding(.horizontal, 14)
                 .frame(minHeight: 36)
-                .background(Capsule().fill(own ? DashStyle.done.opacity(0.12) : Color.css(0x1d6fc4)))
-                .overlay(Capsule().strokeBorder(own ? DashStyle.done.opacity(0.5) : Color.css(0x7fc4ff, 0.7), lineWidth: 1))
+                .background(Capsule().fill(own ? DashStyle.done.opacity(0.12) : Color.css(0x3560d8)))
+                .overlay(Capsule().strokeBorder(own ? DashStyle.done.opacity(0.5) : Color.css(0x8fb0ff, 0.7), lineWidth: 1))
         }
         .buttonStyle(.plain)
         .disabled(own || saving)
@@ -948,7 +948,7 @@ private struct DashPanelView: View {
                             Text(item.seat ?? "").font(.system(size: 12, weight: .semibold)).foregroundColor(DashStyle.muted)
                         }
                         Text(item.badge ?? "").font(.system(size: 11, weight: .heavy)).foregroundColor(DashStyle.issue)
-                        Text((item.lines ?? []).joined(separator: "\n")).font(.system(size: 14)).foregroundColor(.css(0xd3e2ee))
+                        Text((item.lines ?? []).joined(separator: "\n")).font(.system(size: 14)).foregroundColor(.css(0xd6e0fa))
                             .fixedSize(horizontal: false, vertical: true)
                         acknowledgeButton(item.key ?? "", item.button ?? "Acknowledge", item.own == true)
                         Text(item.note ?? "").font(.system(size: 12)).foregroundColor(DashStyle.muted)
@@ -1034,7 +1034,7 @@ private struct DashPanelView: View {
 private extension View {
     func dashCard() -> some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        return background(shape.fill(LinearGradient(colors: [.css(0x8bbbdc, 0.14), .css(0x03112a, 0.4)], startPoint: .topLeading, endPoint: .bottomTrailing)))
-            .overlay(shape.strokeBorder(Color.css(0xa9d7f5, 0.22), lineWidth: 1))
+        return background(shape.fill(LinearGradient(colors: [.css(0x8ba6ec, 0.14), .css(0x040c33, 0.4)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+            .overlay(shape.strokeBorder(Color.css(0xa9c2ff, 0.22), lineWidth: 1))
     }
 }
