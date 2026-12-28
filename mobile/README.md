@@ -49,7 +49,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Flights: today's flights stay on the page when the connection is slow or the server has a short gap.
   - Flight Control has a new look. A tile that is not done yet is now red instead of grey. Done is blue with a green check, a problem stays yellow.
   - Schedule: Live, History, Req, Rules, View and Edit are now in a row at the top, with their names; the schedule has the whole width.
-  - Briefing: the icons at the left are now a row above the flight, with a name under each; the page has the whole width. The team list is now in Duty: tap Team above Team Assignment to open it.
+  - Briefing: the icons at the left are now a row above the flight, with a name under each; the page has the whole width. The first four show; tap the arrow below them for the others, and again to close. The team list is now in Duty: tap Team above Team Assignment to open it.
   - LBS: the icons at the left are now a row at the top too: Open, Rush, Add Bag, Miss Bag, Shipment, Email, Chart and Close. The row stays while a case is open.
 - 中文：
   - 首页换了新样子：点最上面的航班号（或左右滑）切换航班，旁边是 SY，FC Dashboard 打开这班的 Flight Control。下面的卡片是 Jet Bridge、Baggage、Broadcast、Notes、Report 和 Form。
@@ -66,7 +66,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - LBS：点左上角的 LAKE，回到 Open Case，所有案件收起。
   - Flight Control 换了新样子，还没完成的按钮改成红色，不再是灰色。完成是蓝色带绿勾，有问题是黄色。
   - Schedule：Live、History、Req、Rules、View、Edit 移到最上面横着一排，下面写了名字，班表占满整个宽度。
-  - Briefing：左侧的图标移到航班卡片上面横着一排，每个下面写了名字，内容占满整个宽度。排班名单放进 Duty 里：点 Team Assignment 上面的 Team 打开。
+  - Briefing：左侧的图标移到航班卡片上面横着一排，每个下面写了名字，内容占满整个宽度。只显示前四个，点下面的箭头展开其余的，再点一下收起。排班名单放进 Duty 里：点 Team Assignment 上面的 Team 打开。
   - LBS：左侧的图标也移到最上面一排，下面写了名字：Open、Rush、Add Bag、Miss Bag、Shipment、Email、Chart、Close。打开案件时也一直在。
 
 #### 1.0.2
@@ -124,7 +124,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - **Baggage（1.0.2，用户要求只做添加）**：最上面一排 `ChannelRow` 是 Inbound、Outbound、No Tag、Departure Rush Bag，一打开就是 Inbound 的表格。没有查询页、行李记录页、Update 和 Exchange，这些都在 LBS 里，不要加回来（用户说多余）。标签号填满 8 位就查 `GET /test-baggage/:tag`，提交前再查一次；已经有的不存，直接打开 `/cbs.html?bag=标签`，由 `LBSModel.openBag` 找到案件（先开着的，再 Rush Bag，再已关闭的）。Outbound 一次填几件时，其他标签留到下次打开 Baggage。Departure Rush Bag 不跳转，因为这种行李通常已经有了，由服务器更新案件。提交按钮是卡片里的最后一项（`submitButton`）；页面底部留 `tabBar + 20` 的空位，不要做成悬浮在底部栏上面的按钮（用户说很奇怪）。
   - `POST /test-baggage` 存 Outbound rush 时，服务器会自动建 LBS Rush Bag 案件并发 Discord（`linkOutboundRushBag`，网页、LBS Add Baggage 和旧版 app 也一样）；已有的案件不会被改。行程只有这班航班，目的地不是三个字母时写 PVG。
 - **Briefing、Schedule、LBS、Report、Baggage 的图标横排在上面**：共用 `ChannelRow`（`NativeChannelRail.swift`），图标下面写简称，超过 7 个时图标小一号。没有左侧栏，也不能左右滑切换（用户 2026-12-27 要求去掉左侧栏）。
-  - Briefing：一排在日期和 Arrival / Departure 下面、航班卡片上面。Flight、Duty、Time（出港是 Lead，即 Gate Lead）、资料弹窗、Default / Express / Clear。Team 不在这一排，在 Duty 里 Team Assignment 上面的横条（`BriefingTeamBar`，人数、头像和右边的箭头，用户 2026-12-28 要求），点开就是底部的 Today's Team。打开名单或在 Duty 里输入人名时这一排收起，做完再出现。
+  - Briefing：一排在日期和 Arrival / Departure 下面、航班卡片上面。Flight、Duty、Time（出港是 Lead，即 Gate Lead）、资料弹窗、Default / Express / Clear。只显示前四个，其余的点中间的箭头展开（`ChannelRow(first: 4)`，用户 2026-12-28 要求）。Team 不在这一排，在 Duty 里 Team Assignment 上面的横条（`BriefingTeamBar`，人数、头像和右边的箭头，用户 2026-12-28 要求），点开就是底部的 Today's Team。打开名单或在 Duty 里输入人名时这一排收起，做完再出现。
   - Schedule：六个图标在最上面，下面是四个快捷按钮。
   - Report（1.0.2 用户要求改成上面一排）：不用侧栏，六种报表的图标横排在顶部栏下面（`ChannelRow`），没有返回箭头（用户去掉了；点 MUFC 或底部栏回 Flights），页面用满宽度。标题下面不放说明文字（用户划掉了）。
   - LBS：图标是图片（`Channel.art`），顺序和名字是用户给的：Open、Rush、Add Bag、Miss Bag、Shipment、Email、Chart、Close（`LBSChannel.all`）。打开案件时这一排也在；再点一次当前的图标会收起打开的案件。
