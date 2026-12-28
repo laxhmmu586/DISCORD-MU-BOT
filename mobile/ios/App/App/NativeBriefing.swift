@@ -468,6 +468,8 @@ private final class BriefingModel: ObservableObject {
     @Published var revision = 0
     @Published var drafts: [String: String] = [:]
     @Published var invalid: Set<String> = []
+    /// An @mu.com account reads the sheet only: no time or note entry, Finish or Express.
+    @Published var viewOnly = false
     @Published var canEditBriefing = false
     @Published var canClear = false
     @Published var canEditContacts = false
@@ -739,6 +741,7 @@ private final class BriefingModel: ObservableObject {
     }
 
     private func applyPermissions(_ result: [String: Any]) {
+        viewOnly = BriefingJSON.bool(result["viewOnly"])
         canEditBriefing = BriefingJSON.bool(result["canEditBriefing"])
         canClear = BriefingJSON.bool(result["canClear"])
         canEditContacts = BriefingJSON.bool(result["canEditContacts"])
@@ -828,7 +831,7 @@ private final class BriefingModel: ObservableObject {
     }
 
     func isReadOnly(_ field: String) -> Bool {
-        if field == "boardingTime" { return true }
+        if viewOnly || field == "boardingTime" { return true }
         if BriefingFields.gateControlFields.contains(field) { return !canEditGateControl }
         if ["configF", "configJ", "configY"].contains(field) { return !canEditConfig }
         return !canEditBriefing && !BriefingFields.employeeEditable.contains(field)
@@ -1740,7 +1743,7 @@ private struct BriefingMainPage: View {
                 if !model.defaultsBusy { Task { await model.openDefaults() } }
             })
         }
-        if !departure {
+        if !departure && !model.viewOnly {
             pages.append(Channel(title: "Express", symbol: "bolt.fill", color: 0xe08a1e, shortTitle: "Express") { model.openDialog("express") })
         }
         if model.canClear {
@@ -2747,8 +2750,7 @@ private struct BriefingTimePanel: View {
                 BriefingNotepaper(model: model, field: "notes", focus: focus, placeholder: "Enter arrival notes…")
             }
             .briefingCard()
-            BriefingFinishBar(model: model)
-                .padding(.top, 16)
+            if !model.viewOnly { BriefingFinishBar(model: model).padding(.top, 16) }
         }
     }
 }
@@ -3072,7 +3074,7 @@ private struct BriefingEmployeeSheet: View {
                             .padding(.bottom, 20)
                         heading("NOTES")
                         BriefingNotepaper(model: model, field: "notes", focus: focus, placeholder: "Enter arrival notes…")
-                        BriefingFinishBar(model: model).padding(.top, 16)
+                        if !model.viewOnly { BriefingFinishBar(model: model).padding(.top, 16) }
                     }
                     .padding(16)
                     .background(Color.white)
