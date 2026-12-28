@@ -61,13 +61,13 @@ module.exports = [
   // Delivery Information stands right under Passenger information, above the chat.
   ['${passengerInfoTop(detailHtml)}<div class="case-detail-layout">', '${passengerInfoTop(detailHtml)}${deliveryCardHtml(row)}<div class="case-detail-layout">'],
   ['<h3>Records</h3>${passengerRecords}</section>', "<h3>Records</h3>${passengerRecords}${LbsChat.recordPhotos(row.source === 'wrongBaggage' ? 'wrong' : 'passenger', row.rowNumber)}</section>"],
-  // On-hand and Bag Room case: the same chat, with its resolutions behind +.
+  // On-hand and Bag Room case: the same chat, with its resolutions behind the four squares.
   ["        const activityHtml = caseActivityHtml(onHandActivityItems(row, allUpdateEvents, active), { kind:'onhand', id:active?.rowNumber || '', canComment:Boolean(active) });\n", ''],
   ['<h3>Records</h3>${recordTabs}</section>', "<h3>Records</h3>${recordTabs}${LbsChat.recordPhotos('onhand', (active || row).rowNumber)}</section>"],
   ['        const progressRow = active || row;', `        const activityHtml = LbsChat.html(onHandActivityItems(row, allUpdateEvents, active), { kind:'onhand', id:active?.rowNumber || '', photoRow:(active || row).rowNumber, photoRows:row.history.map((item) => item.rowNumber), canComment:Boolean(active), form:formHtml });
         const progressRow = active || row;`],
   ['${row.bagIdentifications?.length ? BaggageGuide.cards(row.bagIdentifications, document.documentElement.lang) : ""}${formHtml}${activityHtml}', '${activityHtml}${row.bagIdentifications?.length ? BaggageGuide.cards(row.bagIdentifications, document.documentElement.lang) : ""}'],
-  // The result of an Upcoming Rush update stands in the chat: its form is behind + again by then.
+  // The result of an Upcoming Rush update stands in the chat: its form is behind the four squares again by then.
   ['            form.append(status);\n          }\n          return;', "            (form.closest('.case-chat')?.querySelector('.chat-notice') || form).append(status);\n          }\n          return;"],
   ["if (window.cbsBagTagEditing || document.activeElement?.closest('form')", "if (window.cbsBagTagEditing || LbsChat.busy() || document.activeElement?.closest('form')"],
   // The button is called Update, as in the app.
