@@ -2632,12 +2632,12 @@ struct NativeLBSView: View {
                     let progress = open.map { model.progress($0) }
                     ZStack(alignment: .topLeading) {
                         HStack(alignment: .top, spacing: 0) {
-                            page(inCase: open != nil)
                             if let progress = progress {
                                 LBSProgressBar(progress: progress) { showProgress(true) }
-                                    .padding(EdgeInsets(top: 12, leading: 0, bottom: 0, trailing: 8))
-                                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                                    .padding(EdgeInsets(top: 12, leading: 8, bottom: 0, trailing: 0))
+                                    .transition(.move(edge: .leading).combined(with: .opacity))
                             }
+                            page(inCase: open != nil)
                         }
                         .accessibilityHidden(progress != nil && model.progressOpen)
                         if let open = open, let progress = progress, model.progressOpen {
@@ -2647,7 +2647,7 @@ struct NativeLBSView: View {
                                 .transition(.opacity)
                             LBSProgressPanel(model: model, open: open, progress: progress) { showProgress(false) }
                                 .padding(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
-                                .transition(.move(edge: .trailing).combined(with: .opacity))
+                                .transition(.move(edge: .leading).combined(with: .opacity))
                         }
                     }
                     // Above the keyboard the progress bar is longer than the room: it goes on behind the
@@ -2705,14 +2705,14 @@ struct NativeLBSView: View {
 
     private var hidesTabs: Bool { model.openCase != nil }
 
-    /// To the right: closes the chat (from the left edge) or the progress of the case.
+    /// Back to where they came from: the chat to the right (from the left edge), the progress of the case to the left.
     private var swipe: some Gesture {
         DragGesture(minimumDistance: 30).onEnded { value in
             let dx = value.translation.width, dy = value.translation.height
-            guard dx >= 60, abs(dy) <= dx * 0.6 else { return }
+            guard abs(dx) >= 60, abs(dy) <= abs(dx) * 0.6 else { return }
             if model.chatCase != nil {
-                if value.startLocation.x < 40 { showChat(nil) }
-            } else if model.progressOpen, model.openCase != nil {
+                if dx > 0, value.startLocation.x < 40 { showChat(nil) }
+            } else if dx < 0, model.progressOpen, model.openCase != nil {
                 showProgress(false)
             }
         }
@@ -2760,7 +2760,7 @@ struct NativeLBSView: View {
         }
     }
 
-    /// `inCase`: a case is open, with its progress at the right and its bar in place of the tab bar.
+    /// `inCase`: a case is open, with its progress at the left and its bar in place of the tab bar.
     private func page(inCase: Bool) -> some View {
         ScrollViewReader { reader in
             scroll(inCase: inCase).onChange(of: scrollTo) { key in
@@ -2780,8 +2780,8 @@ struct NativeLBSView: View {
                 if !model.notice.isEmpty { noticeBar }
                 if let tool = model.tool { LBSToolCard(model: model, tool: tool) } else { card(narrow: inCase) }
             }
-            .padding(.leading, inCase ? 10 : 12)
-            .padding(.trailing, inCase ? 6 : 12)
+            .padding(.leading, inCase ? 6 : 12)
+            .padding(.trailing, inCase ? 10 : 12)
             .padding(.bottom, inCase ? 24 : 110)
         }
         .scrollDismissesKeyboard(.interactively)
@@ -3441,7 +3441,7 @@ private struct LBSOpenProgress {
     let chips: [LBSChip]
 }
 
-/// The bar at the right of an open case: one dot for each step, in the order of the panel.
+/// The bar at the left of an open case: one dot for each step, in the order of the panel.
 private struct LBSProgressBar: View {
     let progress: LBSOpenProgress
     let open: () -> Void
