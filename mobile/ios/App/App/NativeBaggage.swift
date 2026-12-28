@@ -606,7 +606,7 @@ struct NativeBaggageView: View {
         }
         .background(IndigoBackdrop().ignoresSafeArea())
         .environment(\.colorScheme, .dark)
-        .onAppear { if ProcessInfo.processInfo.environment["MUFC_SHOT"] == "baggage-rush" { model.open(.rush); return }; if ProcessInfo.processInfo.environment["MUFC_SHOT"] == "baggage-pick" { openPicker("type"); return }; if ProcessInfo.processInfo.environment["MUFC_SHOT"] != nil { return }; model.start() }
+        .onAppear { if ProcessInfo.processInfo.environment["MUFC_SHOT"] == "baggage-out" { model.open(.outbound); model.setOutboundStatus("Outbound rush"); return }; if ProcessInfo.processInfo.environment["MUFC_SHOT"] == "baggage-rush" { model.open(.rush); return }; if ProcessInfo.processInfo.environment["MUFC_SHOT"] == "baggage-pick" { openPicker("type"); return }; if ProcessInfo.processInfo.environment["MUFC_SHOT"] != nil { return }; model.start() }
         .onDisappear { if picker != nil { nav.setPageHidesTabs(false) } }
     }
 
