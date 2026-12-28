@@ -2353,7 +2353,7 @@ struct SchedQuickAccess: View {
     var body: some View {
         HStack(spacing: 6) {
             tile("Come Late", "/assets/attendance/coming-late.png") { model.showAttendance("late") }
-            tile("Call Off / Sick", "/assets/attendance/call-off-sick.png") { model.showAttendance("sick") }
+            tile("Call Off", "/assets/attendance/call-off-sick.png") { model.showAttendance("sick") }
             tile("Report Time", "/assets/report-timesheet-person-v3.png") { model.showTimesheet() }
             tile("Request Off", "/assets/request-off-calendar-v1.png") { model.showRequestOff() }
         }
