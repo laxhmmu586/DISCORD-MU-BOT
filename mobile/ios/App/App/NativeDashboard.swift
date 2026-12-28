@@ -465,9 +465,9 @@ struct NativeDashboardView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Image("LoginLogo")
+            Image("DashboardLogo")
                 .resizable()
-                .aspectRatio(344.0 / 148.0, contentMode: .fit)
+                .aspectRatio(344.0 / 142.0, contentMode: .fit)
                 .frame(width: 75)
                 .accessibilityLabel("MUFC")
             Text("/ Flight Control")
