@@ -635,6 +635,14 @@ private final class ReportModel: ObservableObject {
     private var cache: [String: Cached] = [:]
 
     func start(mode query: String?) {
+        if let shot = ProcessInfo.processInfo.environment["MUFC_SHOT"] {
+            if shot == "report-vip" {
+                mode = .vip
+                func row(_ n: String, _ b: String, _ s: String) -> ReportJSON { .object([ReportPair(key: "displayDate", value: .string("27DEC26")), ReportPair(key: "flightNo", value: .string("MU586")), ReportPair(key: "passenger", value: .string(n)), ReportPair(key: "bn", value: .string(b)), ReportPair(key: "seat", value: .string(s)), ReportPair(key: "bags", value: .string("2"))]) }
+                setOutput(.vip([row("SAMPLE/ONE", "001", "6A"), row("SAMPLE/TWO", "002", "6C"), row("SAMPLE/THREE", "014", "7K")]))
+            }
+            return
+        }
         guard !started else { return }
         started = true
         let initial = Mode(rawValue: query ?? "").flatMap { [.vip, .psm, .inad, .salesDetails].contains($0) ? $0 : nil } ?? .sales
@@ -1184,7 +1192,7 @@ struct NativeReportView: View {
             }
         }
         .environment(\.colorScheme, .dark)
-        .onAppear { model.start(mode: nav.nativeQuery["mode"]) }
+        .onAppear { model.start(mode: nav.nativeQuery["mode"]); if ProcessInfo.processInfo.environment["MUFC_SHOT"] == "report-cal" { openCalendar() } }
         .onDisappear { if calendar != nil { nav.setPageHidesTabs(false) } }
         .alert(item: $model.alert) { alert in
             Alert(title: Text(alert.message))
