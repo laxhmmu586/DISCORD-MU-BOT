@@ -5,7 +5,7 @@
  const tellParent=message=>{if(embedded)window.parent.postMessage(message,location.origin);};
  const base=(window.MU_API_BASE||(['localhost','127.0.0.1'].includes(location.hostname)?location.origin:'https://api.mufcapp.net')).replace(/\/$/,'');
  let screen='choose',type='',employees=[],requestId=crypto.randomUUID(),busy=false,pendingPayload=null;
- const label=t=>t==='late'?'Coming Late':'Call Off / Sick';
+ const label=t=>t==='late'?'Coming Late':'Call Off';
  const dateLabel=d=>new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric',year:'numeric'});
  const timeLabel=t=>new Date('2000-01-01T'+t+':00Z').toLocaleTimeString('en-US',{timeZone:'UTC',hour:'numeric',minute:'2-digit'});
  function historyState(next){return{attendanceRequest:requestId,screen:next};}
