@@ -1,0 +1,12 @@
+{
+  "images": [
+    {
+      "filename": "mufc-login-logo.png",
+      "idiom": "universal"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

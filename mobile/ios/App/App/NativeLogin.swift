@@ -200,28 +200,31 @@ private struct MUFCLoginScreen: View {
     private func form(_ scale: CGFloat) -> some View {
         let height = max(48, 105 * scale)
         return VStack(spacing: 0) {
-            MUFCLoginLogo(scale: scale)
+            Image("LoginLogo")
+                .resizable()
+                .frame(width: 344 * scale, height: 142 * scale)
+                .accessibilityLabel("MUFC")
             Text("Internal Access Only")
                 .font(.system(size: 31 * scale, weight: .medium))
                 .tracking(5 * scale)
                 .foregroundColor(.css(0xa0c8ef))
                 .lineLimit(1)
                 .frame(height: 40 * scale)
-                .padding(.top, 48 * scale)
+                .padding(.top, 43 * scale)
                 .padding(.bottom, 87 * scale)
             field("Email", text: $model.email, secure: false, tag: 0, scale: scale)
                 .textContentType(.username)
                 .keyboardType(.emailAddress)
                 .frame(height: height)
-                .background(LoginGlass(sweepTop: 0.93, sweepBottom: 0.66, focused: focus == 0))
+                .background(LoginPlate(picture: "LoginField", focused: focus == 0))
                 .padding(.bottom, 31 * scale)
             ZStack(alignment: .trailing) {
                 field("Password", text: $model.password, secure: !model.showsPassword, tag: 1, scale: scale)
                     .textContentType(.password)
                 Button { model.showsPassword.toggle() } label: {
-                    Image(systemName: model.showsPassword ? "eye.slash" : "eye")
-                        .font(.system(size: 35 * scale, weight: .semibold))
-                        .foregroundColor(.css(0xf3f9ff))
+                    Image(model.showsPassword ? "LoginEyeClosed" : "LoginEye")
+                        .resizable()
+                        .frame(width: 48 * scale, height: 48 * scale)
                         .frame(width: 108 * scale, height: height)
                         .contentShape(Rectangle())
                 }
@@ -229,21 +232,23 @@ private struct MUFCLoginScreen: View {
                 .accessibilityLabel(model.showsPassword ? "Hide password" : "Show password")
             }
             .frame(height: height)
-            .background(LoginGlass(sweepTop: 0.885, sweepBottom: 0.62, focused: focus == 1))
+            .background(LoginPlate(picture: "LoginField", focused: focus == 1))
             .padding(.bottom, 41 * scale)
             Button(action: { focus = nil; model.submit() }) {
                 ZStack {
                     if model.busy { ProgressView().tint(.css(0x061a3a)) } else { Text("Login") }
-                    Image(systemName: "arrow.right")
-                        .font(.system(size: 37 * scale, weight: .semibold))
+                    Image("LoginArrow")
+                        .resizable()
+                        .frame(width: 48 * scale, height: 48 * scale)
                         .frame(maxWidth: .infinity, alignment: .trailing)
-                        .padding(.trailing, 47 * scale)
+                        .padding(.trailing, 43 * scale)
+                        .accessibilityHidden(true)
                 }
                 .font(.system(size: 37 * scale, weight: .bold))
                 .foregroundColor(.css(0x061a3a))
                 .frame(maxWidth: .infinity)
                 .frame(height: height)
-                .background(LoginButtonGlass())
+                .background(LoginPlate(picture: "LoginButton").shadow(color: .css(0x4fa9e0, 0.35), radius: 10))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -251,15 +256,18 @@ private struct MUFCLoginScreen: View {
             if let name = model.faceIDName {
                 Button(action: { focus = nil; model.faceID() }) {
                     HStack(spacing: 38 * scale) {
-                        Image(systemName: name == "Touch ID" ? "touchid" : "faceid")
-                            .font(.system(size: 45 * scale, weight: .medium))
+                        if name == "Touch ID" {
+                            Image(systemName: "touchid").font(.system(size: 45 * scale, weight: .medium))
+                        } else {
+                            Image("LoginFaceID").resizable().frame(width: 52 * scale, height: 52 * scale).accessibilityHidden(true)
+                        }
                         Text(name == "Touch ID" ? "Sign in with Touch ID" : "Sign in with Face ID")
                             .font(.system(size: 35 * scale, weight: .bold))
                     }
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
                     .frame(height: height)
-                    .background(LoginGlass(sweepTop: 1.04, sweepBottom: 0.72, focused: false))
+                    .background(LoginPlate(picture: "LoginFaceButton"))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -298,113 +306,23 @@ private struct MUFCLoginScreen: View {
     }
 }
 
-/// The part of a glass plate left of a light sweep, which runs from the top edge at `top` down
-/// and to the left to the bottom edge at `bottom` (parts of the width).
-private struct LoginSweep: Shape {
-    let top: CGFloat
-    let bottom: CGFloat
-
-    func path(in r: CGRect) -> Path {
-        var path = Path()
-        path.move(to: .zero)
-        path.addLine(to: CGPoint(x: top * r.width, y: 0))
-        path.addCurve(to: CGPoint(x: bottom * r.width, y: r.height),
-                      control1: CGPoint(x: (top - 0.07) * r.width, y: r.height * 0.42),
-                      control2: CGPoint(x: (bottom + 0.1) * r.width, y: r.height * 0.7))
-        path.addLine(to: CGPoint(x: 0, y: r.height))
-        path.closeSubpath()
-        return path
-    }
-}
-
-/// The dark glass of the fields and the Face ID button. The clouds show through it.
-private struct LoginGlass: View {
-    let sweepTop: CGFloat
-    let sweepBottom: CGFloat
-    let focused: Bool
+/// A glass plate of the design, 742 × 105, with a bright rim while its field is being typed in.
+private struct LoginPlate: View {
+    let picture: String
+    var focused = false
 
     var body: some View {
         GeometryReader { g in
-            let shape = RoundedRectangle(cornerRadius: g.size.height * 0.31, style: .continuous)
-            ZStack {
-                LinearGradient(stops: [
-                    .init(color: .css(0x8fc0e0, 0.24), location: 0), .init(color: .css(0x6da3c8, 0.15), location: 0.3),
-                    .init(color: .css(0x6da3c8, 0.14), location: 0.7), .init(color: .css(0x86b8da, 0.2), location: 1)
-                ], startPoint: .top, endPoint: .bottom)
-                // Light in the top left corner.
-                RadialGradient(colors: [.css(0xc4e2f5, 0.22), .css(0xc4e2f5, 0)], center: .topLeading,
-                               startRadius: 0, endRadius: g.size.height * 1.3)
-                LoginSweep(top: sweepTop, bottom: sweepBottom)
-                    .fill(RadialGradient(stops: [
-                        .init(color: .css(0xc9e8fa, 0.42), location: 0), .init(color: .css(0x9fd0ee, 0.2), location: 0.4),
-                        .init(color: .css(0x9fd0ee, 0), location: 1)
-                    ], center: UnitPoint(x: min(sweepTop, 0.98), y: 0), startRadius: 0, endRadius: g.size.width * 0.5))
-            }
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(LinearGradient(stops: [
-                .init(color: .css(0xc6e2f3, focused ? 1 : 0.62), location: 0), .init(color: .css(0x9cc4de, focused ? 0.95 : 0.36), location: 0.5),
-                .init(color: .css(0xa9d0ea, focused ? 1 : 0.46), location: 1)
-            ], startPoint: .top, endPoint: .bottom), lineWidth: focused ? 1.4 : 1))
-        }
-        .allowsHitTesting(false)
-    }
-}
-
-/// The light-blue glass of the Login button, with its glow.
-private struct LoginButtonGlass: View {
-    var body: some View {
-        GeometryReader { g in
-            let shape = RoundedRectangle(cornerRadius: g.size.height * 0.31, style: .continuous)
-            ZStack {
-                LinearGradient(stops: [
-                    .init(color: .css(0xb8e8fd), location: 0), .init(color: .css(0x98d2f2), location: 0.3),
-                    .init(color: .css(0x7dbfe8), location: 0.65), .init(color: .css(0x74b8e4), location: 1)
-                ], startPoint: .top, endPoint: .bottom)
-                // The sheen over the left end.
-                Path { path in
-                    path.move(to: .zero)
-                    path.addLine(to: CGPoint(x: g.size.width * 0.36, y: 0))
-                    path.addCurve(to: CGPoint(x: 0, y: g.size.height * 0.78),
-                                  control1: CGPoint(x: g.size.width * 0.24, y: g.size.height * 0.26),
-                                  control2: CGPoint(x: g.size.width * 0.08, y: g.size.height * 0.44))
-                    path.closeSubpath()
-                }
-                .fill(LinearGradient(colors: [.css(0xe4ffff, 0.62), .css(0xc4eeff, 0.2)], startPoint: .top, endPoint: .bottom))
-                RadialGradient(colors: [.css(0xf0ffff, 0.85), .css(0xd8faff, 0)], center: UnitPoint(x: 0.86, y: 0),
-                               startRadius: 0, endRadius: g.size.width * 0.24)
-            }
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(LinearGradient(colors: [.css(0xeafcff), .css(0xb4e6fc, 0.9)],
-                                                       startPoint: .top, endPoint: .bottom), lineWidth: 1))
-            .shadow(color: .css(0x4fa9e0, 0.45), radius: 12)
-        }
-        .allowsHitTesting(false)
-    }
-}
-
-/// The italic MUFC word mark with the blue swoosh over it.
-private struct MUFCLoginLogo: View {
-    let scale: CGFloat
-
-    var body: some View {
-        ZStack(alignment: .top) {
-            Image("LoginSwoosh")
+            Image(picture)
                 .resizable()
-                .aspectRatio(1626.0 / 221.0, contentMode: .fit)
-                .frame(width: 278 * scale)
-                .offset(x: 31 * scale)
-            Text("MUFC")
-                .font(.system(size: 109 * scale, weight: .black))
-                .italic()
-                .foregroundColor(.white)
-                .fixedSize()
-                .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
-                .frame(height: 77 * scale)
-                .offset(y: 60 * scale)
+                .frame(width: g.size.width, height: g.size.height)
+                .overlay(
+                    RoundedRectangle(cornerRadius: g.size.height * 0.28)
+                        .strokeBorder(Color.css(0xc6e8fb, focused ? 0.95 : 0), lineWidth: 1.4)
+                )
         }
-        .frame(height: 137 * scale, alignment: .top)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("MUFC")
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
