@@ -467,7 +467,7 @@ struct NativeDashboardView: View {
         HStack(spacing: 8) {
             Image("LoginLogo")
                 .resizable()
-                .aspectRatio(344.0 / 142.0, contentMode: .fit)
+                .aspectRatio(344.0 / 148.0, contentMode: .fit)
                 .frame(width: 75)
                 .accessibilityLabel("MUFC")
             Text("/ Flight Control")
