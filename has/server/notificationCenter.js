@@ -2,7 +2,7 @@ const crypto=require('node:crypto');
 const groups=require('../public/employee-account-groups'),positions=require('../public/employee-positions');
 const accessPolicy=require('./notificationAccess'),scheduleTime=require('./notificationSchedule');
 const catalog=[
- {key:'schedule_approval',label:'Schedule approvals',description:'Request Off, I Can Work and Trade Shift approvals'},
+ {key:'schedule_approval',label:'Schedule approvals',description:'Request Off and I Can Work approvals'},
  {key:'report_time',label:'Report Time approvals',description:'Time and punch correction approvals'},
  {key:'schedule_announcement',label:'Schedule announcements',description:'New announcements published in Schedule'},
  {key:'position_reminder',label:'Position reminder',description:'Daily at 10:00 AM: Gate Bag, Spotter and Jet-Bridge of the departure briefing'},
@@ -60,12 +60,11 @@ function createNotificationCenter({db,employees,profiles,push,now=()=>new Date()
  });
  const toggle=db.transaction((user,id,body)=>{const r=read(id);requireScope(user,r.scope);if(r.revision!==body.revision)fail('Reminder changed. Reload before saving.',409);if(typeof body.enabled!=='boolean')fail('Choose On or Off.');const next=body.enabled?scheduleTime.nextOccurrence(r.schedule,now()):null;if(body.enabled&&!next)fail('Choose a new future date before enabling this reminder.');db.prepare('UPDATE hr_notification_reminders SET enabled=?,revision=revision+1,next_at=? WHERE id=?').run(Number(body.enabled),next,id);audit(user,'toggle',{id,enabled:body.enabled});return read(id);});
  const remove=db.transaction((user,id,body)=>{const r=read(id);requireScope(user,r.scope);if(r.revision!==body.revision)fail('Reminder changed. Reload before deleting.',409);db.prepare('DELETE FROM hr_notification_reminders WHERE id=?').run(id);audit(user,'delete',{id});return {deleted:true};});
- // The positions say who gets approvals; a request to one colleague (Trade Shift) goes to that colleague whatever their position.
  function policyAllows(uid,payload){
   const employee=profiles.linked({uid,email:'',provider:db.prepare('SELECT provider FROM employee_accounts WHERE uid=?').get(uid)?.provider});if(!employee)return false;
   const key=payload.notificationKey||(payload.source==='schedule_announcement'?'schedule_announcement':payload.source==='schedule'?'schedule_approval':payload.source==='read_sign'?'read_sign':payload.source==='hr_reminder'?'reminder':'has_approval');
   const scope=payload.station&&payload.account?{type:'account',station:payload.station,account:payload.account}:payload.station?{type:'station',station:payload.station}:{type:'account',...groups.scope(employee)};
-  return scopesFor(scope).every(s=>{const setting=getPolicy(s).settings[key];return !setting||setting.enabled&&(payload.colleague==='1'||!setting.positions.length||setting.positions.includes(positions.normalize(employee.position)));});
+  return scopesFor(scope).every(s=>{const setting=getPolicy(s).settings[key];return !setting||setting.enabled&&(!setting.positions.length||setting.positions.includes(positions.normalize(employee.position)));});
  }
  const resolve=(uid,jobId)=>{const [id,due]=jobId.split('|');let r;try{r=read(id);}catch{return null;}const run=db.prepare('SELECT created_at FROM hr_notification_runs WHERE reminder_id=? AND due_at=?').get(id,due);if(!r.enabled||!run||+now()-Date.parse(run.created_at)>86400000)return null;const employee=profiles.linked({uid,email:'',provider:db.prepare('SELECT provider FROM employee_accounts WHERE uid=?').get(uid)?.provider});return eligible(employee,r)?{stage:r.revision+':'+due}:null;};
  function messages(user){const employee=profiles.linked(user);return {messages:db.prepare('SELECT id,reminder_id,title,body,at,read_at AS readAt FROM hr_notification_messages WHERE uid=? AND at>=? ORDER BY at DESC LIMIT 100').all(user.uid,new Date(+now()-30*86400000).toISOString()).filter(row=>{try{return eligible(employee,read(row.reminder_id));}catch{return false;}}).map(({reminder_id,...row})=>({...row,url:'/home'}))};}
