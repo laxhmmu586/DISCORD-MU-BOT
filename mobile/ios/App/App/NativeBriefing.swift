@@ -1671,7 +1671,7 @@ private struct BriefingMainPage: View {
                 BriefingHeading(model: model, nav: nav)
                     .padding(.horizontal, 14)
                     .padding(.top, 12)
-                if !assigning { ChannelRow(channels: channels, theme: .light).transition(.opacity) }
+                if !assigning { ChannelRow(channels: channels, theme: .light, first: 3).transition(.opacity) }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         if let error = model.loadError, !model.loaded {
