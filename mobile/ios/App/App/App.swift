@@ -15,7 +15,7 @@ struct CapacitorApp: App {
         WindowGroup {
             if ProcessInfo.processInfo.environment["MUFC_SHOT"] != nil {
                 ZStack(alignment: .bottom) {
-                    NativeScheduleView(nav: nav)
+                    if ProcessInfo.processInfo.environment["MUFC_SHOT"]!.hasPrefix("brief") { NativeBriefingView(nav: nav) } else { NativeScheduleView(nav: nav) }
                     if !nav.pageHidesTabs { MUFCTabBar(nav: nav).padding(.horizontal, 12).padding(.bottom, 6) }
                 }
                 .preferredColorScheme(.light)
