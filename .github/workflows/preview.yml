@@ -23,15 +23,17 @@ jobs:
           B() { xcodebuild build -project ios/App/App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO MARKETING_VERSION=1.0.3 > x.log && r=0 || r=1; grep -E "error:|BUILD" x.log | head -20; return $r; }
           APP="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app"
           B; mkdir -p shots
-          ID=$(xcrun simctl list devices available -j | python3 -c "import json,re,sys;d=json.load(sys.stdin)['devices'];l=[x for k in sorted(d) for x in d[k] if re.fullmatch(r'iPhone \d+( Pro)?',x['name'])];print(l[-1]['name'],file=sys.stderr);print(l[-1]['udid'])")
-          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" -b
-          xcrun simctl status_bar "$ID" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4
-          for d in com.apple.keyboard.preferences com.apple.Preferences; do xcrun simctl spawn "$ID" defaults write $d DidShowContinuousPathIntroduction -bool true; done
-          xcrun simctl spawn "$ID" notifyutil -s com.apple.BiometricKit.enrollmentChanged 1 || true; xcrun simctl spawn "$ID" notifyutil -p com.apple.BiometricKit.enrollmentChanged || true
-          xcrun simctl install "$ID" "$APP"
-          for s in lock; do
-            SIMCTL_CHILD_MUFC_SHOT=$s xcrun simctl launch --terminate-running-process "$ID" net.mufcapp.app
-            sleep 14; xcrun simctl io "$ID" screenshot shots/$s.png
+          pick() { xcrun simctl list devices available -j | python3 -c "import json,re,sys;d=json.load(sys.stdin)['devices'];l=[x for k in sorted(d) for x in d[k] if re.fullmatch(r'iPhone \d+ $1',x['name'])];print(l[-1]['name'],file=sys.stderr);print(l[-1]['udid'])"; }
+          for m in "Pro Max:one two tasks" "Pro:one tasks"; do
+            ID=$(pick "${m%%:*}")
+            xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" -b
+            xcrun simctl status_bar "$ID" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4
+            xcrun simctl install "$ID" "$APP"
+            for s in ${m#*:}; do
+              SIMCTL_CHILD_MUFC_SHOT=$s xcrun simctl launch --terminate-running-process "$ID" net.mufcapp.app
+              sleep 14; n="${m%%:*}"; xcrun simctl io "$ID" screenshot "shots/${n// /}-$s.png"
+            done
+            xcrun simctl shutdown "$ID"
           done
       - if: always()
         run: |
