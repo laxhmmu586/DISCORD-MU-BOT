@@ -120,7 +120,7 @@ private struct ChannelIcon: View {
 struct ChannelRow: View {
     let channels: [Channel]
     let theme: ChannelTheme
-    /// Briefing: only so many icons, and an arrow below them that opens and closes the rest.
+    /// Briefing: only so many icons, then the grid that opens and closes the rest.
     var first: Int?
     @State private var unfolded = ProcessInfo.processInfo.environment["MUFC_SHOT"]?.hasSuffix("open") ?? false
     @Namespace private var drops
@@ -129,40 +129,53 @@ struct ChannelRow: View {
     /// LBS has eight: smaller icons, so that every name still fits.
     private var many: Bool { first == nil && channels.count > 7 }
 
+    /// Behind the grid. A single icon takes the place of the grid instead.
+    private var rest: [Channel] {
+        guard let first = first, channels.count > first + 1 else { return [] }
+        return Array(channels.dropFirst(first))
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            if let first = first, channels.count > first {
-                row(Array(channels.prefix(first)), columns: first)
+            if rest.isEmpty {
+                row(channels, columns: channels.count)
+            } else {
+                row(channels.dropLast(rest.count) + [grid], columns: channels.count - rest.count + 1)
                 if unfolded {
-                    ForEach(Array(stride(from: first, to: channels.count, by: first)), id: \.self) { start in
-                        row(Array(channels[start..<min(start + first, channels.count)]), columns: first)
+                    VStack(spacing: 0) {
+                        row(rest, columns: channels.count - rest.count + 1)
+                        arrow
                     }
                     .padding(.top, 4)
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
-                arrow
-            } else {
-                row(channels, columns: channels.count)
             }
         }
         .animation(reduceMotion ? nil : WaterDrop.glide, value: channels.first { $0.selected }?.id)
         .padding(.horizontal, many ? 6 : 8)
         .padding(.top, 6)
-        .padding(.bottom, channels.count > first ?? .max ? 0 : 6)
+        .padding(.bottom, unfolded && !rest.isEmpty ? 0 : 6)
         .clipped()
         .overlay(Rectangle().fill(theme.edge).frame(height: 1), alignment: .bottom)
     }
 
+    private var grid: Channel {
+        Channel(title: "More icons", symbol: "square.grid.3x3.fill", color: 0x2b4a86, shortTitle: "More", action: fold)
+    }
+
+    private func fold() {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { unfolded.toggle() }
+    }
+
     private var arrow: some View {
-        Button { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { unfolded.toggle() } } label: {
-            Image(systemName: "chevron.down")
+        Button(action: fold) {
+            Image(systemName: "chevron.up")
                 .font(.system(size: 14, weight: .bold)).foregroundColor(theme.accent)
-                .rotationEffect(.degrees(unfolded ? 180 : 0))
                 .frame(maxWidth: .infinity).frame(height: 28)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(unfolded ? "Fewer icons" : "More icons")
+        .accessibilityLabel("Fewer icons")
     }
 
     /// The icons keep their column when the row has fewer than `columns`.
