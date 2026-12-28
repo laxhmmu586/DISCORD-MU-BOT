@@ -23,17 +23,17 @@ function createScheduleRequests({db,employees,roster,read,put,roles,colors,getCo
  const audit=(r,actor,action,data)=>db.prepare('INSERT INTO schedule_request_audit(request_id,actor_id,action,data,at) VALUES(?,?,?,?,?)').run(r?.id||null,actor,action,JSON.stringify(data),now().toISOString());
  const save=r=>db.prepare('UPDATE schedule_requests SET data=? WHERE id=?').run(JSON.stringify(r),r.id);
  const get=id=>{const row=db.prepare('SELECT data FROM schedule_requests WHERE id=?').get(id);if(!row)fail('Request not found.',404);return JSON.parse(row.data);};
- const qualification=(id,a)=>!working(a)||(settings().people[id]?.capabilities||[]).includes(shiftKey(a));
  function week(id,date,changes=[]){
-  const start=summary.periodStart(date),p=person(id),config=settings().people[id]||{},catalogByKey=new Map(catalog().map(s=>[s.key,s]));let hours=0,days=0;
-  for(let i=0;i<7;i++){const d=summary.addDays(start,i),change=changes.find(c=>c.employeeId===id&&c.date===d),a=change?change.assignment:read(d).assignments[id];if(working(a)){days++;const value=catalogByKey.get(shiftKey(a))?.hours;if(value==null)fail('Set working hours for '+a.code+' ('+a.color+') before processing this request.');hours+=value;}}
+  const start=summary.periodStart(date),p=person(id),config=settings().people[id]||{},catalogByKey=new Map(catalog().map(s=>[s.key,s]));let hours=0,days=0;const unknown=[];
+  for(let i=0;i<7;i++){const d=summary.addDays(start,i),change=changes.find(c=>c.employeeId===id&&c.date===d),a=change?change.assignment:read(d).assignments[id];if(working(a)){days++;const value=catalogByKey.get(shiftKey(a))?.hours;if(value==null)unknown.push('No working hours are set for '+a.code+'.');else hours+=value;}}
   const secondary=groups.memberships(p).some(a=>!groups.same(a,{station:'LAX',account:'MU'}));
-  const external=config.secondaryWeeklyHours??config.secondaryHours?.[start];if(secondary&&external===undefined)fail('A supervisor must enter second-account hours for '+(p.nickname||p.name)+' for the week starting '+start+'.');
-  return {employeeId:id,start,end:summary.addDays(start,6),days,scheduleHours:hours,secondAccountHours:external||0,hours:hours+(external||0)};
+  const external=config.secondaryWeeklyHours??config.secondaryHours?.[start];if(secondary&&external===undefined)unknown.push('No second-account hours are entered for '+(p.nickname||p.name)+'.');
+  return {employeeId:id,start,end:summary.addDays(start,6),days,scheduleHours:hours,secondAccountHours:external||0,hours:hours+(external||0),unknown:[...new Set(unknown)]};
  }
  function validateChanges(changes){
-  const weeks=[];for(const change of changes){person(change.employeeId);if(!qualification(change.employeeId,change.assignment))fail('The receiving employee is not qualified for '+change.assignment.code+'.');const result=week(change.employeeId,change.date,changes);if(result.days>=7)fail('A Friday–Thursday week cannot contain seven working days.');weeks.push(result);}
-  return {weeks,needsApproval:weeks.some(w=>w.days>=6||w.hours>40)};
+  // Hours that nobody entered cannot be checked against 40, so a Supervisor decides.
+  const weeks=[];for(const change of changes){person(change.employeeId);const result=week(change.employeeId,change.date,changes);if(result.days>=7)fail('A Friday–Thursday week cannot contain seven working days.');weeks.push(result);}
+  return {weeks,needsApproval:weeks.some(w=>w.days>=6||w.hours>40||w.unknown.length)};
  }
  // A colleague who works that day exchanges duties; one who is off takes the shift, and the requester leaves the day.
  function checkTrade(before,partnerBefore){if(!working(before))fail('Trade Shift requires a scheduled working shift on that date.');if(!working(partnerBefore)&&!free(partnerBefore))fail('Your colleague is not available on that date.');if(same(before,partnerBefore))fail('Both employees already have the same assignment.');}
@@ -96,23 +96,24 @@ function createScheduleRequests({db,employees,roster,read,put,roles,colors,getCo
    // An app that does not know Swap Shifts would confirm without having shown the second date.
    if(r.returnDate&&body.returnDate!==r.returnDate)fail('This request swaps two dates. Update the MUFC app or use the website to confirm it.',409);
    const evaluation=validateChanges(changesFor(r));r.confirmedAt=now().toISOString();r.confirmedBy=access.employeeId;
-   const arrivalTrade=[r.before,r.partnerBefore,r.partnerReturnBefore].some(a=>a?.code==='A');if(evaluation.needsApproval||arrivalTrade){r.status='awaiting_supervisor';r.approvalReasons=[...(arrivalTrade?['Arrival (A) trade requires approval by any Supervisor or above.']:[]),...evaluation.weeks.filter(w=>w.days>=6||w.hours>40).map(w=>`${w.days} working days / ${w.hours} hours in ${w.start} – ${w.end}`)];}else return view(apply(r,access.employeeId,undefined,true),access);
+   const arrivalTrade=[r.before,r.partnerBefore,r.partnerReturnBefore].some(a=>a?.code==='A');if(evaluation.needsApproval||arrivalTrade){r.status='awaiting_supervisor';r.approvalReasons=[...(arrivalTrade?['Arrival (A) trade requires approval by any Supervisor or above.']:[]),...evaluation.weeks.filter(w=>w.days>=6||w.hours>40).map(w=>`${w.days} working days / ${w.hours} hours in ${w.start} – ${w.end}`),...new Set(evaluation.weeks.flatMap(w=>w.unknown))];}else return view(apply(r,access.employeeId,undefined,true),access);
   }else if(body.action==='approve'&&r.status==='awaiting_supervisor'&&canReview(r,access)){if(r.type==='trade'&&!r.confirmedAt)fail('The other employee must confirm first.',409);return view(apply(r,access.employeeId,r.type==='off'?body.days:body.shift),access);}
   else fail('You cannot perform this action.',403);
   r.updatedAt=now().toISOString();save(r);if(r.status==='declined')notify(r,'declined');audit(r,access.employeeId,body.action,r);return view(r,access);
  });
- // mode "cover": colleagues who are off that day and can take the shift. "swap": colleagues to exchange with; the
- // dates come from swapOptions. Without a mode (older apps): colleagues who work that day.
+ // Every colleague is listed; one who cannot take part has a reason, and unavailable is its short form for a menu.
+ // mode "cover": one who is off takes the shift, one who works that day exchanges duties. "swap": the dates come
+ // from swapOptions. Without a mode (older apps): only colleagues who work that day can be chosen.
  function tradeOptions(date,access,mode=''){
   validDate(date);const day=read(date),own=day.assignments[access.employeeId]||null;
   return {employees:roster().filter(p=>p.id!==access.employeeId).map(p=>{
    const theirs=day.assignments[p.id]||null;let reason='',requiresSupervisorApproval=false;
    try{
-    if(mode==='cover'?working(theirs):mode!=='swap'&&!working(theirs))fail(mode==='cover'?'Your colleague works that day.':'Trade Shift requires both employees to have a scheduled working shift.');
-    if(mode==='swap'){if(!working(own))fail('Trade Shift requires a scheduled working shift on that date.');if(!working(theirs)&&!free(theirs))fail('Your colleague is not available on that date.');if(!qualification(p.id,own))fail('The receiving employee is not qualified for '+own.code+'.');}
+    if(!['cover','swap'].includes(mode)&&!working(theirs))fail('Trade Shift requires both employees to have a scheduled working shift.');
+    if(mode==='swap'){if(!working(own))fail('Trade Shift requires a scheduled working shift on that date.');if(!working(theirs)&&!free(theirs))fail('Your colleague is not available on that date.');}
     else{checkTrade(own,theirs);const evaluation=validateChanges(tradeChanges(access.employeeId,own,p.id,theirs,date));requiresSupervisorApproval=evaluation.needsApproval||[own,theirs].some(a=>a?.code==='A');}
    }catch(error){reason=error.message;}
-   return {id:p.id,name:p.nickname||p.name,assignment:theirs?{code:theirs.code,color:theirs.color}:null,off:!working(theirs),eligible:!reason,requiresSupervisorApproval,reason};
+   return {id:p.id,name:p.nickname||p.name,assignment:theirs?{code:theirs.code,color:theirs.color}:null,off:!working(theirs),eligible:!reason,requiresSupervisorApproval,reason,unavailable:!reason?'':!working(theirs)&&!free(theirs)?'on leave':same(own,theirs)?'same shift':/seven working days/.test(reason)?'7 working days':'not available'};
   })};
  }
  // The colleague's working days from today on, and whether each can be taken in exchange for the own shift on date.
@@ -129,15 +130,16 @@ function createScheduleRequests({db,employees,roster,read,put,roles,colors,getCo
   }
   return {days};
  }
- function config(access,period){if(!access.canEdit)fail('Only Supervisor and above can configure shift eligibility.',403);if(period)validDate(period);const start=summary.periodStart(period||today());return {...settings(),period:start,shifts:catalog(),employees:roster().map(p=>({id:p.id,name:p.nickname||p.name,accounts:groups.memberships(p)}))};}
+ function config(access,period){if(!access.canEdit)fail('Only Supervisor and above can view weekly hours.',403);if(period)validDate(period);const start=summary.periodStart(period||today());return {...settings(),period:start,shifts:catalog(),employees:roster().map(p=>({id:p.id,name:p.nickname||p.name,accounts:groups.memberships(p)}))};}
+ // Skills are no longer used. Saved ones stay stored, and are still accepted from older apps.
  const saveConfig=db.transaction((body,access)=>{
-  if(!access.canEdit)fail('Only Supervisor and above can edit skills or weekly hours.',403);person(body.employeeId);const current=settings();if(current.revision!==body.revision)fail('Settings changed. Reload before saving.',409);const available=new Set(catalog().map(s=>s.key)),previous=current.people[body.employeeId]||{},updated={...previous};
+  if(!access.canEdit)fail('Only Supervisor and above can edit weekly hours.',403);person(body.employeeId);const current=settings();if(current.revision!==body.revision)fail('Settings changed. Reload before saving.',409);const available=new Set(catalog().map(s=>s.key)),previous=current.people[body.employeeId]||{},updated={...previous};
   if(body.capabilities!==undefined){if(!Array.isArray(body.capabilities))fail('Choose valid duty skills.');const codes=body.capabilities.map(key=>typeof key==='string'?key.split('|')[0]:'');if(codes.some(code=>!available.has(code)))fail('Choose valid duty skills.');updated.capabilities=[...new Set(codes)];}
   let start;
   if(body.secondaryWeeklyHours!==undefined){if(typeof body.secondaryWeeklyHours!=='number'||!Number.isFinite(body.secondaryWeeklyHours)||body.secondaryWeeklyHours<0||body.secondaryWeeklyHours>168)fail('Enter second-account hours from 0 to 168.');updated.secondaryWeeklyHours=body.secondaryWeeklyHours;}
   if(body.secondaryHours!==undefined){start=summary.periodStart(validDate(body.period));if(typeof body.secondaryHours!=='number'||!Number.isFinite(body.secondaryHours)||body.secondaryHours<0||body.secondaryHours>168)fail('Enter second-account hours from 0 to 168.');updated.secondaryHours={...previous.secondaryHours,[start]:body.secondaryHours};}
   if(body.shiftHours!==undefined){if(!body.shiftHours||Array.isArray(body.shiftHours)||typeof body.shiftHours!=='object')fail('Invalid duty hours.');for(const [key,hours] of Object.entries(body.shiftHours)){const code=key.split('|')[0];if(!available.has(code)||typeof hours!=='number'||!Number.isFinite(hours)||hours<0||hours>24)fail('Enter duty hours from 0 to 24.');current.hours[code]=hours;}}
-  if(body.capabilities===undefined&&body.secondaryHours===undefined&&body.secondaryWeeklyHours===undefined&&body.shiftHours===undefined)fail('Choose skills or weekly hours to save.');current.people[body.employeeId]=updated;db.prepare('UPDATE schedule_request_settings SET revision=revision+1,data=? WHERE id=1').run(JSON.stringify({version:2,people:current.people,hours:current.hours}));audit(null,access.employeeId,'settings',{employeeId:body.employeeId,period:start,settings:updated,hours:current.hours});return config(access,start);
+  if(body.capabilities===undefined&&body.secondaryHours===undefined&&body.secondaryWeeklyHours===undefined&&body.shiftHours===undefined)fail('Choose weekly hours to save.');current.people[body.employeeId]=updated;db.prepare('UPDATE schedule_request_settings SET revision=revision+1,data=? WHERE id=1').run(JSON.stringify({version:2,people:current.people,hours:current.hours}));audit(null,access.employeeId,'settings',{employeeId:body.employeeId,period:start,settings:updated,hours:current.hours});return config(access,start);
  });
  const readNotifications=db.transaction((body,access)=>{if(!Array.isArray(body.ids)||body.ids.length>100||body.ids.some(id=>typeof id!=='string'))fail('Choose valid notifications.');for(const id of body.ids)db.prepare('UPDATE schedule_request_notifications SET seen_at=? WHERE id=? AND employee_id=?').run(now().toISOString(),id,access.employeeId);return list(access);});
  return {list,create,act,tradeOptions,swapOptions,config,saveConfig,week,catalog,readNotifications};

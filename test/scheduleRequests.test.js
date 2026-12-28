@@ -51,17 +51,30 @@ test('six working days requires partner confirmation followed by supervisor appr
 test('seven working days are rejected even for a supervisor',async t=>{
  const f=await fixture(t);for(let i=0;i<6;i++)f.seed(add(DATE,i),{one:C});const date=add(DATE,6);f.seed(date,{one:C,two:F});const r=await f.submit('one','trade',{date});assert.equal(r.status,400);assert.match(r.data.error,/seven working days/);assert.equal(f.read(date).assignments.one.code,'C');
 });
-test('second-account hours count toward the 40-hour approval threshold, and missing hours block a trade',async t=>{
+test('second-account hours count toward the 40-hour approval threshold, and missing hours need a Supervisor',async t=>{
  const f=await fixture(t);const raw=JSON.parse(f.db.prepare('SELECT data FROM pbb_employees').get().data);raw.employees[0].additionalAccounts=[{station:'LAX',account:'CX'}];f.db.prepare('UPDATE pbb_employees SET data=?').run(JSON.stringify(raw));
  for(let i=1;i<5;i++)f.seed(add(DATE,i),{one:D});f.seed(DATE,{one:C,two:{code:'FL',color:'#3333ff'}});
  // A new week with no external-hour declaration must not be treated as zero.
  const config=(await f.request('sup','/requests/settings?period='+DATE)).data;delete config.people.one.secondaryHours[DATE];f.db.prepare('UPDATE schedule_request_settings SET data=?').run(JSON.stringify({people:config.people,hours:config.hours}));
- assert.match((await f.submit('one')).data.error,/second-account hours/);await f.configure('one',undefined,4);const r=(await f.submit('one')).data;
+ const open=(await f.submit('one')).data,asked=(await f.request('two','/requests/'+open.id,{action:'confirm'})).data;assert.equal(asked.status,'awaiting_supervisor');assert.match(asked.approvalReasons.join(' '),/No second-account hours are entered for Alice/);await f.request('one','/requests/'+open.id,{action:'cancel'});await f.configure('one',undefined,4);const r=(await f.submit('one')).data;
  const result=await f.request('two','/requests/'+r.id,{action:'confirm'});assert.equal(result.data.status,'awaiting_supervisor');assert.match(result.data.approvalReasons[0],/44 hours/);
 });
-test('Arrival has one skill for all colors and eligibility is checked again at confirmation',async t=>{
- const f=await fixture(t);f.seed(DATE,{one:C,two:redA});await f.configure('one',['C']);assert.match((await f.submit('one')).data.error,/not qualified/);
- await f.configure('one',['C','A']);assert.equal((await f.request('sup','/requests/settings')).data.shifts.filter(s=>s.code==='A').length,1);const r=(await f.submit('one')).data;await f.configure('one',['C|#99ff00']);assert.equal((await f.request('two','/requests/'+r.id,{action:'confirm'})).status,400);assert.equal(f.read(DATE).assignments.one.code,'C');
+test('skills do not limit a trade, and duties without hours need a Supervisor',async t=>{
+ const f=await fixture(t),K={code:'K',color:'#ffff00'};for(const id of ['one','two'])await f.configure(id,[]);f.seed(DATE,{one:C,two:F});
+ let r=(await f.submit('one')).data;assert.equal((await f.request('two','/requests/'+r.id,{action:'confirm'})).data.status,'approved');
+ // Nobody entered hours for this duty.
+ const row=JSON.parse(f.db.prepare('SELECT data FROM schedule_request_settings').get().data);delete row.hours.K;f.db.prepare('UPDATE schedule_request_settings SET data=?').run(JSON.stringify(row));
+ const next=add(DATE,1);f.seed(next,{one:K});assert.equal((await f.request('one','/requests/trade-options?mode=cover&date='+next)).data.employees.find(p=>p.id==='two').requiresSupervisorApproval,true);
+ r=(await f.submit('one','trade',{date:next})).data;const asked=(await f.request('two','/requests/'+r.id,{action:'confirm'})).data;assert.equal(asked.status,'awaiting_supervisor');assert.match(asked.approvalReasons.join(' '),/No working hours are set for K/);
+ assert.equal((await f.request('sup','/requests/'+r.id,{action:'approve'})).data.status,'approved');assert.deepEqual(f.read(next).assignments,{two:K});
+});
+test('Cover Shift lists every colleague, and says why one cannot be chosen',async t=>{
+ const f=await fixture(t);f.seed(DATE,{one:C,two:F,three:{code:'VAC',color:'#ffffff'},sup:C});
+ const pick=Object.fromEntries((await f.request('one','/requests/trade-options?mode=cover&date='+DATE)).data.employees.map(p=>[p.id,p]));
+ assert.deepEqual(Object.keys(pick).sort(),['sup','test','three','two']);assert.deepEqual(['two','test','three','sup'].map(id=>[pick[id].eligible,pick[id].unavailable]),[[true,''],[true,''],[false,'on leave'],[false,'same shift']]);
+ for(let i=1;i<7;i++)f.seed(add(DATE,i),{test:F});assert.equal((await f.request('one','/requests/trade-options?mode=cover&date='+DATE)).data.employees.find(p=>p.id==='test').unavailable,'7 working days');
+ // One who works that day exchanges duties.
+ const r=(await f.submit('one')).data;await f.request('two','/requests/'+r.id,{action:'confirm'});assert.deepEqual([f.read(DATE).assignments.one,f.read(DATE).assignments.two],[F,C]);
 });
 test('stale schedules prevent both cells from changing and preserve the request for cancellation',async t=>{
  const f=await fixture(t);f.seed(DATE,{one:C,two:F});const r=(await f.submit('one')).data;f.seed(DATE,{one:D,two:F});assert.equal((await f.request('two','/requests/'+r.id,{action:'confirm'})).status,409);assert.deepEqual(f.read(DATE).assignments,{one:D,two:F});assert.equal((await f.request('one','/requests/'+r.id,{action:'cancel'})).data.status,'cancelled');
@@ -69,8 +82,8 @@ test('stale schedules prevent both cells from changing and preserve the request 
 test('Request Off needs approval and renders an approved red X without altering other dates or employees',async t=>{
  const f=await fixture(t);f.seed(DATE,{one:C,two:F});const r=(await f.submit('one','off')).data;assert.equal((await f.request('two','/requests/'+r.id,{action:'approve'})).status,404);assert.equal((await f.request('sup','/requests/'+r.id,{action:'approve',days:{[DATE]:'X'}})).data.status,'approved');assert.equal(f.read(DATE).assignments.one.approvedOff,true);assert.equal(f.read(DATE).assignments.one.code,'X');assert.deepEqual(f.read(DATE).assignments.two,F);
 });
-test('I Can Work requires a qualified supervisor-selected shift; approval cannot create seven working days',async t=>{
- const f=await fixture(t);f.seed(DATE,{one:X});const r=(await f.submit('one','work')).data;assert.equal((await f.request('sup','/requests/'+r.id,{action:'approve'})).status,400);await f.configure('one',['F|#9999ff']);assert.equal((await f.request('sup','/requests/'+r.id,{action:'approve',shift:'C|#99ff00'})).status,400);
+test('I Can Work requires a supervisor-selected shift; approval cannot create seven working days',async t=>{
+ const f=await fixture(t);f.seed(DATE,{one:X});const r=(await f.submit('one','work')).data;assert.equal((await f.request('sup','/requests/'+r.id,{action:'approve'})).status,400);await f.configure('one',[]);
  for(let i=1;i<=6;i++)f.seed(add(DATE,i),{one:F});assert.equal((await f.request('sup','/requests/'+r.id,{action:'approve',shift:'F|#9999ff'})).status,400);f.seed(add(DATE,6),{one:X});assert.equal((await f.request('sup','/requests/'+r.id,{action:'approve',shift:'F|#9999ff'})).data.status,'approved');
 });
 test('submission retries are idempotent, dates and partner restrictions are enforced, and declines do not change shifts',async t=>{
@@ -164,8 +177,8 @@ test('a colleague who is off takes the shift after confirming, and the requester
   assert.equal((await f.request('two','/requests/'+r.data.id,{action:'confirm'})).data.status,'approved');assert.deepEqual(f.read(date).assignments,{three:F,two:C});
  }
 });
-test('taking a shift still needs the skill, and a sixth working day needs a Supervisor',async t=>{
- const f=await fixture(t);f.seed(DATE,{one:C});await f.configure('two',[]);assert.match((await f.submit('one')).data.error,/not qualified/);await f.configure('two');
+test('taking a shift needs no skill, and a sixth working day needs a Supervisor',async t=>{
+ const f=await fixture(t);f.seed(DATE,{one:C});await f.configure('two',[]);
  for(let i=1;i<6;i++)f.seed(add(DATE,i),{two:C});const r=(await f.submit('one')).data;
  assert.equal((await f.request('two','/requests/'+r.id,{action:'confirm'})).data.status,'awaiting_supervisor');assert.deepEqual(f.read(DATE).assignments,{one:C});
  assert.equal((await f.request('sup','/requests/'+r.id,{action:'approve'})).data.status,'approved');assert.deepEqual(f.read(DATE).assignments,{two:C});
@@ -190,7 +203,7 @@ test('Swap Shifts refuses days that either colleague already works or has off, a
  f.seed(DATE,{one:C,two:D});f.seed(back,{two:F});assert.match((await submit(back)).data.error,/already has a duty or leave/);
  f.seed(DATE,{one:C});for(const mine of [D,{code:'VAC',color:'#ffffff'}]){f.seed(back,{one:mine,two:F});assert.match((await submit(back)).data.error,/You already have a duty or leave/);assert.equal((await f.request('one','/requests/trade-options?date='+DATE+'&partnerId=two')).data.days[0].eligible,false);}
  f.seed(back,{});assert.match((await submit(back)).data.error,/no working shift/);assert.match((await submit(DATE)).data.error,/two different dates/);assert.equal((await submit('2026-10-28')).status,400);
- f.seed(back,{two:F});await f.configure('one',['C']);assert.match((await submit(back)).data.error,/not qualified for F/);await f.configure('one');
+ f.seed(back,{two:F});
  const r=(await submit(back)).data;assert.equal((await f.submit('one','off',{date:back,days:{[back]:'X'}})).status,400);
  f.seed(back,{two:D});assert.equal((await f.request('two','/requests/'+r.id,{action:'confirm',returnDate:back})).status,409);assert.deepEqual(f.read(DATE).assignments,{one:C});
 });
@@ -223,8 +236,8 @@ test('C and Q exchange based on incoming duty skills, independent of their curre
 test('C and either color A need peer confirmation then one Supervisor approval',async t=>{
  const f=await fixture(t);await f.configure('one',['A']);await f.configure('two',['C']);for(const [i,color] of ['#ff0000','#274e13'].entries()){const date=add(DATE,i),A={code:'A',color};f.seed(date,{one:C,two:A});const option=(await f.request('one','/requests/trade-options?date='+date)).data.employees.find(p=>p.id==='two');assert.equal(option.eligible,true);assert.equal(option.requiresSupervisorApproval,true);const r=await f.submit('one','trade',{date});assert.equal(r.status,200);assert.equal((await f.request('sup','/requests/'+r.data.id,{action:'approve'})).status,403);const peer=await f.request('two','/requests/'+r.data.id,{action:'confirm'});assert.equal(peer.data.status,'awaiting_supervisor');assert.match(peer.data.approvalReasons.join(' '),/Arrival/);assert.deepEqual(f.read(date).assignments,{one:C,two:A});assert.equal((await f.request('three','/requests/'+r.data.id,{action:'approve'})).status,404);const approved=await f.request('sup','/requests/'+r.data.id,{action:'approve'});assert.equal(approved.data.status,'approved');assert.deepEqual(f.read(date).assignments,{one:A,two:C});assert.equal((await f.request('sup','/requests/'+r.data.id,{action:'approve'})).status,409);}
 });
-test('A trade approval rechecks both qualifications and any Supervisor can finish it once',async t=>{
- const f=await fixture(t);f.seed(DATE,{one:redA,two:C});await f.configure('one',['C']);await f.configure('two',['A']);const r=(await f.submit('one')).data;assert.equal((await f.request('two','/requests/'+r.id,{action:'confirm'})).data.status,'awaiting_supervisor');await f.configure('two',[]);assert.equal((await f.request('sup','/requests/'+r.id,{action:'approve'})).status,400);assert.deepEqual(f.read(DATE).assignments,{one:redA,two:C});await f.configure('two',['A']);const data=JSON.parse(f.db.prepare('SELECT data FROM pbb_employees').get().data);data.employees.find(p=>p.id==='three').position='Supervisor';f.db.prepare('UPDATE pbb_employees SET data=?').run(JSON.stringify(data));assert.equal((await f.request('three','/requests/'+r.id,{action:'approve'})).data.status,'approved');assert.equal(f.read(DATE).assignments.two.code,'A');assert.equal(f.db.prepare("SELECT COUNT(*) AS n FROM schedule_request_audit WHERE request_id=? AND action='applied'").get(r.id).n,1);
+test('A trade approval needs no skills and any Supervisor can finish it once',async t=>{
+ const f=await fixture(t);f.seed(DATE,{one:redA,two:C});await f.configure('one',['C']);await f.configure('two',['A']);const r=(await f.submit('one')).data;assert.equal((await f.request('two','/requests/'+r.id,{action:'confirm'})).data.status,'awaiting_supervisor');assert.deepEqual(f.read(DATE).assignments,{one:redA,two:C});await f.configure('two',[]);const data=JSON.parse(f.db.prepare('SELECT data FROM pbb_employees').get().data);data.employees.find(p=>p.id==='three').position='Supervisor';f.db.prepare('UPDATE pbb_employees SET data=?').run(JSON.stringify(data));assert.equal((await f.request('three','/requests/'+r.id,{action:'approve'})).data.status,'approved');assert.equal(f.read(DATE).assignments.two.code,'A');assert.equal(f.db.prepare("SELECT COUNT(*) AS n FROM schedule_request_audit WHERE request_id=? AND action='applied'").get(r.id).n,1);
 });
 
 test('trade options omit identical no-op shifts but retain qualified different duties',async t=>{
