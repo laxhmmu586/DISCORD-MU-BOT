@@ -1732,7 +1732,7 @@ struct NativeReportView: View {
             HStack {
                 calendarNav("‹", -1, "Previous month")
                 Spacer()
-                Text("\(year) / \(ReportDates.months[month - 1])")
+                Text(verbatim: "\(year) / \(ReportDates.months[month - 1])")
                     .font(.system(size: 20, weight: .heavy))
                     .foregroundColor(.css(0x9dbbff))
                 Spacer()
