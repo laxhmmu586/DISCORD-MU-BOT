@@ -380,8 +380,8 @@ private final class DashboardModel: ObservableObject {
 // MARK: - Page
 
 private enum DashStyle {
-    static let done = Color.css(0x6ff09a)
-    static let issue = Color.css(0xffd81f)
+    static let done = Color.css(0x56f5a0)
+    static let issue = Color.css(0xffdc24)
     static let fail = Color.css(0xff6474)
     static let cyan = Color.css(0x7fe3f5)
     static let muted = Color.css(0xa9c3d8)
@@ -398,9 +398,9 @@ private enum DashStyle {
     /// Not done yet is red, like the desktop client; grey is left for NEXTDAY INFO while it is being sent.
     static func tile(_ tile: DashTile) -> Color {
         switch tile.status {
-        case "done": return .css(0x4be3a5)
+        case "done": return done
         case "issue": return issue
-        default: return tile.value == "SENDING" ? .css(0x7d9ab2) : .css(0xff4d6d)
+        default: return tile.value == "SENDING" ? .css(0x729bbd) : .css(0xfe6683)
         }
     }
 
@@ -456,19 +456,11 @@ struct NativeDashboardView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            ZStack(alignment: .top) {
-                Image("LoginSwoosh")
-                    .resizable()
-                    .aspectRatio(1626.0 / 221.0, contentMode: .fit)
-                    .frame(width: 62)
-                    .offset(x: 6)
-                Text("MUFC")
-                    .font(.system(size: 24, weight: .black))
-                    .italic()
-                    .foregroundColor(.white)
-                    .fixedSize()
-                    .padding(.top, 5)
-            }
+            Image("LoginLogo")
+                .resizable()
+                .aspectRatio(344.0 / 142.0, contentMode: .fit)
+                .frame(width: 75)
+                .accessibilityLabel("MUFC")
             Text("/ Flight Control")
                 .font(.system(size: 17, weight: .medium))
                 .foregroundColor(.white)
@@ -556,16 +548,15 @@ struct NativeDashboardView: View {
     }
 
     /// The page's WARNING button, beside the page title: shown while this person has warnings to
-    /// acknowledge. The badge and its symbol are the user's MUFC-Warning-Red-Glass.svg (224 x 116
-    /// with its glow, the glass itself 188 x 80); only the count is drawn here.
+    /// acknowledge. The pill (150 x 64) and its triangle are pictures of the design; only the
+    /// count is drawn here.
     private func warning(_ count: Int) -> some View {
-        let unit: CGFloat = 76.0 / 188.0
+        let unit: CGFloat = 76.0 / 150.0
         return Button { model.show("WARNING") } label: {
-            HStack(spacing: 5.5) {
+            HStack(spacing: 7) {
                 Image("DashboardWarningIcon")
                     .resizable()
-                    .frame(width: 54 * unit, height: 51 * unit)
-                    .padding(-6 * unit)
+                    .frame(width: 36 * unit, height: 36 * unit)
                 Text("\(count)")
                     .font(.system(size: 17.5, weight: .bold))
                     .tracking(-0.4)
@@ -574,8 +565,8 @@ struct NativeDashboardView: View {
                     .minimumScaleFactor(0.6)
             }
             .padding(.horizontal, 7)
-            .frame(width: 188 * unit, height: 80 * unit)
-            .background(Image("DashboardWarningBadge").resizable().frame(width: 224 * unit, height: 116 * unit))
+            .frame(width: 150 * unit, height: 64 * unit)
+            .background(Image("DashboardWarningBadge").resizable())
             // The glass is 32 points high; the touch area is the full 44.
             .frame(height: 44)
             .contentShape(Rectangle())
@@ -589,7 +580,7 @@ struct NativeDashboardView: View {
     private func grid(_ tiles: [DashTile], _ size: CGSize) -> some View {
         let gap: CGFloat = 7
         // Title row, flight line and ribbon above; tab bar (83), SCAN's raised part (18) and air below.
-        let above = 64 + 50 + size.width * 220 / 700 - (size.width < 370 ? 0 : 14) + 8
+        let above = 64 + 50 + size.width * 260 / 862 - (size.width < 370 ? 0 : 14) + 8
         let room = size.height - above - 107
         let height = min(max((room - gap * 4) / 5, 74), 122)
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: 4), spacing: gap) {
@@ -607,8 +598,8 @@ struct NativeDashboardView: View {
     }
 }
 
-/// The ribbon and sapphire GATE lens. The picture is the 700 x 220 design without its labels
-/// (MUFC-K-Glass-Header-Background.svg); the labels sit at the design's own coordinates.
+/// The ribbon of light and the sapphire GATE lens. The picture is the 862 x 260 design without its
+/// labels; the labels sit at the design's own coordinates.
 struct DashGlassHeader: View {
     let gate: String?
     let bdt: String?
@@ -617,13 +608,13 @@ struct DashGlassHeader: View {
     var body: some View {
         Image("DashboardGlassHeader")
             .resizable()
-            .aspectRatio(700.0 / 220.0, contentMode: .fit)
+            .aspectRatio(862.0 / 260.0, contentMode: .fit)
             .overlay(GeometryReader { proxy in
-                let unit = proxy.size.width / 700
+                let unit = proxy.size.width / 862
                 ZStack {
-                    label("BDT", bdt ?? "----", x: 143, title: (21, 93.5), value: (43, 125.5), width: 200, unit)
-                    label("ETD", etd ?? "----", x: 377, title: (21, 93.5), value: (43, 125.5), width: 200, unit)
-                    label("GATE", gate ?? "---", x: 580, title: (24, 85.5), value: (60, 125.5), width: 150, unit)
+                    label("BDT", bdt ?? "----", x: 183, title: (27, 105), value: (52, 146), width: 240, unit)
+                    label("ETD", etd ?? "----", x: 449, title: (27, 105), value: (52, 146), width: 240, unit)
+                    label("GATE", gate ?? "---", x: 686, title: (30, 95), value: (74, 147), width: 186, unit)
                 }
             })
             .frame(maxWidth: 700)
@@ -661,14 +652,9 @@ private struct DashTileView: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         let color = DashStyle.tile(tile)
-        let issue = tile.status == "issue"
         let sending = tile.value == "SENDING"
-        let open = !issue && !sending && tile.status != "done"
-        let glass: [Color] = issue ? [.css(0x4b4220, 0.88), .css(0x171507, 0.92)]
-            : open ? [.css(0x4a1f2e, 0.88), .css(0x19070e, 0.92)] : [.css(0x1d3f50, 0.82), .css(0x03121f, 0.9)]
-        let rim: Color = issue ? .css(0xffe98a, 0.75) : open ? .css(0xffa3b3, 0.75) : .css(0x9fdcea, 0.7)
+        let glass: DashGlass = tile.status == "issue" ? .amber : tile.status == "done" || sending ? .sapphire : .red
         VStack(spacing: 0) {
             Image(systemName: DashStyle.symbol(tile.key))
                 .font(.system(size: fit(17, 21), weight: .regular))
@@ -688,22 +674,13 @@ private struct DashTileView: View {
         }
         .foregroundColor(.white)
         .frame(height: height)
-        .background(
-            ZStack {
-                shape.fill(LinearGradient(colors: glass, startPoint: .top, endPoint: .bottom))
-                shape.fill(LinearGradient(colors: [Color.white.opacity(0.16), .clear], startPoint: .topLeading, endPoint: .center))
-                shape.fill(EllipticalGradient(colors: [color.opacity(sending ? 0.12 : 0.42), .clear],
-                                              center: UnitPoint(x: 0.5, y: 1.05), startRadiusFraction: 0, endRadiusFraction: 0.5))
-            }
-        )
-        .overlay(shape.strokeBorder(LinearGradient(colors: [rim, color.opacity(0.55)],
-                                                   startPoint: .top, endPoint: .bottom), lineWidth: 1))
+        .background(DashCardGlass(glass: glass))
         .overlay(alignment: .bottom) {
-            Capsule().fill(color).frame(height: 2).padding(.horizontal, 15).padding(.bottom, fit(3.5, 5))
-                .shadow(color: color, radius: 4)
-                .opacity(sending ? 0.35 : 1)
+            Capsule().fill(color).frame(height: 2).padding(.horizontal, 17).padding(.bottom, fit(3.5, 5))
+                .shadow(color: color.opacity(0.7), radius: 3)
+                .opacity(sending ? 0.5 : 1)
         }
-        .contentShape(shape)
+        .contentShape(Rectangle())
     }
 
     @ViewBuilder private func mark(_ color: Color) -> some View {
@@ -712,10 +689,10 @@ private struct DashTileView: View {
         } else if tile.status == "done" && !tile.count.isEmpty {
             number(DashStyle.done)
         } else if tile.status == "done" {
-            badge("checkmark", DashStyle.done)
+            badge("DashboardDone", DashStyle.done)
         } else if tile.status == "issue" {
             if tile.count.isEmpty {
-                badge("exclamationmark", DashStyle.issue)
+                badge("DashboardIssue", DashStyle.issue)
             } else {
                 number(DashStyle.issue)
             }
@@ -731,13 +708,57 @@ private struct DashTileView: View {
             .shadow(color: color.opacity(0.6), radius: 5)
     }
 
-    private func badge(_ name: String, _ color: Color) -> some View {
-        Image(systemName: name)
-            .font(.system(size: 11, weight: .heavy))
-            .foregroundColor(.css(0x04210f))
-            .frame(width: 22, height: 22)
-            .background(Circle().fill(color))
-            .shadow(color: color.opacity(0.7), radius: 5)
+    private func badge(_ picture: String, _ color: Color) -> some View {
+        Image(picture)
+            .resizable()
+            .frame(width: 24, height: 24)
+            .shadow(color: color.opacity(0.45), radius: 4)
+    }
+}
+
+/// The colours of a tile's glass: done (blue), a problem (amber), not done yet (red).
+private struct DashGlass {
+    let corner: Color, middle: Color, end: Color
+    let edge: [Color]
+    let shine: Color, glow: Color
+
+    static let sapphire = DashGlass(corner: .css(0x2e597b), middle: .css(0x09223d), end: .css(0x174260),
+                                    edge: [.css(0xbdddf5), .css(0x5483ba)], shine: .css(0xb3e2ff), glow: .css(0x709ebd))
+    static let amber = DashGlass(corner: .css(0x665b33), middle: .css(0x1d201c), end: .css(0x3d351d),
+                                 edge: [.css(0xf9dc8a), .css(0xb38a25)], shine: .css(0xffde81), glow: .css(0xa89547))
+    static let red = DashGlass(corner: .css(0x613246), middle: .css(0x29131f), end: .css(0x4d1c32),
+                               edge: [.css(0xf89fac), .css(0xb52a55)], shine: .css(0xff8ba0), glow: .css(0xbc6d81))
+}
+
+/// The glass of a tile, drawn as in the design's 200 x 180 cards so that it keeps its corners at any size.
+private struct DashCardGlass: View {
+    let glass: DashGlass
+
+    var body: some View {
+        GeometryReader { proxy in
+            let w = proxy.size.width, h = proxy.size.height
+            let shape = RoundedRectangle(cornerRadius: w * 0.13, style: .continuous)
+            ZStack {
+                LinearGradient(stops: [
+                    .init(color: glass.corner, location: 0), .init(color: glass.middle, location: 0.32),
+                    .init(color: glass.middle, location: 0.68), .init(color: glass.end, location: 1)
+                ], startPoint: UnitPoint(x: 0.08, y: 0), endPoint: .bottomTrailing)
+                Path { path in
+                    path.move(to: .zero)
+                    path.addLine(to: CGPoint(x: w * 0.69, y: 0))
+                    path.addQuadCurve(to: CGPoint(x: 0, y: h * 0.52), control: CGPoint(x: w * 0.395, y: h * 0.1))
+                    path.closeSubpath()
+                }
+                .fill(LinearGradient(stops: [
+                    .init(color: glass.shine.opacity(0.24), location: 0), .init(color: glass.shine.opacity(0.05), location: 0.5),
+                    .init(color: glass.shine.opacity(0), location: 1)
+                ], startPoint: .topLeading, endPoint: .bottomTrailing))
+                RadialGradient(colors: [glass.glow.opacity(0.22), glass.glow.opacity(0)], center: UnitPoint(x: 0.86, y: 0.97),
+                               startRadius: 0, endRadius: w * 0.69)
+            }
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(LinearGradient(colors: glass.edge, startPoint: .leading, endPoint: .trailing), lineWidth: 0.9))
+        }
     }
 }
 
