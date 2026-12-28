@@ -20,7 +20,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),{registerS
   fs.mkdirSync('.verification/schedule-quick-access',{recursive:true});
   const staff=await pageFor('one');
   await staff.locator('.schedule-quick-access').waitFor({state:'visible'});
-  assert.equal(await staff.locator('.quick-access-actions button').count(),4);
+  assert.equal(await staff.locator('.quick-access-actions button').count(),5);
   await staff.locator('[data-attendance=late]').click();
   const frame=staff.frameLocator('.attendance-quick-dialog iframe');
   await frame.locator('#late-fields').waitFor({state:'visible'});
