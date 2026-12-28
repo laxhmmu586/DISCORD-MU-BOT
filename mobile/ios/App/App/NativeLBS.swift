@@ -15,8 +15,7 @@ import UniformTypeIdentifiers
 // /cbs-email-preview, /test-baggage/:tag and the POST writes listed in each action. The look
 // is cbs.html's CSS + cbs-report.css at 390 px with the app's mufc-lbs overrides
 // (CapacitorView.swift AppStyle): case cards with a bag icon and a blue bag tag number.
-// The sections are an icon rail on the left; swipe right for the grouped list with names, swipe
-// left (or open a case) to put the rail away. Without the rail a menu button and the path show.
+// The sections are a row of icons with names below the header, also while a case is open.
 // Shipment, Rush Bag, Add Baggage, Missing Bag Report, Email and Baggage Chart open the web
 // version (long press the title also does).
 
@@ -1612,6 +1611,7 @@ private final class LBSModel: ObservableObject {
     }
 
     private func load(force: Bool, silent: Bool) async {
+        if ProcessInfo.processInfo.environment["MUFC_SHOT"] != nil { return }
         if tool != nil { await loadTool(force: force, silent: silent); return }
         if group == .passenger { await loadCases(force: force, silent: silent) } else { await loadUnresolved(force: force, silent: silent) }
     }
@@ -1954,6 +1954,52 @@ private final class LBSModel: ObservableObject {
         }
     }
 
+    func sample(_ shot: String) {
+        func event(_ key: String, _ title: String, _ at: String, _ fields: [[String]] = []) -> LBSRow { ["key": key, "title": title, "at": at, "by": "Lake", "fields": fields] }
+        func said(_ who: String, _ at: String, _ text: String) -> LBSRow { ["key": "comment", "title": "Comment", "at": at, "by": who, "fields": [["Comment", text]]] }
+        let pnr = " PR: MU583/24JAN27VQ8,8PD\n  1. PAX001/TESTPNR    BN125  32A\n\n ASVC- C/0AA/PDBG/1PC  23KG\n CTC-/CTCE  DEMOAIR/0515//GMAIL\n PAXLST   :PAX001/TESTPNR/\n DEST ADDR:LOSANGELES/LAX\n BAGTAG/3124501098/LAX"
+        let events: [LBSRow] = [event("record-pnr", "Record - PNR", "2026-12-23T21:38:22.000Z", [["Record - PNR", pnr]]), event("worldtracer", "WorldTracer", "2026-12-24T18:00:00.000Z", [["WorldTracer", "LAXMU12345"]]),
+            event("email", "Sent authorization form to passenger", "2026-12-25T23:26:00.000Z", [["Email To", "Passenger email on file"]]),
+            event("email", "Pick-up Bags - available", "2026-12-26T19:58:00.000Z", [["Email To", "Passenger email on file"]]),
+            said("Alex", "2026-12-25T18:40:00.000Z", "Passenger called, asked when the bag arrives."), said("Lake", "2026-12-25T18:42:00.000Z", "Told them the bag comes on MU583 tomorrow."),
+            said("Alex", "2026-12-26T20:10:00.000Z", "Bag is in the office now"), said("Lake", "2026-12-26T21:05:00.000Z", "OK"), said("Lake", "2026-12-26T21:06:00.000Z", "Passenger request Pick up at LAX")]
+        me = "Lake"
+        if shot == "lbsonhand" {
+            group = .onHand
+            unresolvedRows = [["rowNumber": "9", "bagTag": "DL123456", "flightNumber": "MU583", "flightDate": "2026-12-25", "bagType": "Passenger bag", "location": "Office", "createdAt": "2026-12-25T19:56:02.140Z", "createdBy": "Lake", "updateEvents": Array(events.prefix(1))]]
+            unresolvedLoaded = true; unresolvedLoad = .ready
+        } else {
+            passengerRows = [["rowNumber": "9", "caseType": "AHL", "bagTag": "MU123456", "status": "Open", "worldTracerFileNumber": "LAXMU12345", "submittedAt": "2026-12-23T20:00:00.000Z", "submittedBy": "Lake", "passengerName": "TEST PASSENGER", "email": "passenger@example.com", "phone": "+13105550100", "formVersion": "3", "deliveryPreference": "pickup", "updateEvents": events]]
+            passengerLoad = .ready
+        }
+        if shot.hasPrefix("rush") {
+            tool = .rush; rushLoad = .ready
+            rushRows = [["createdAt": "3", "worldTracerFileNumber": "LAXMU12347", "originalTagNumber": "MU123458", "rushTagNumber": "MU123459", "flightRows": [["flightDate": "2026-12-26", "flightNumber": "MU586", "from": "LAX", "to": "PVG"]]],
+                ["createdAt": "2", "worldTracerFileNumber": "LAXMU12346", "originalTagNumber": "DL123456", "rushTagNumber": "DL123456", "flightRows": [["flightDate": "2026-12-25", "flightNumber": "MU586", "from": "LAX", "to": "PVG"], ["flightDate": "2026-12-26", "flightNumber": "MU283", "from": "PVG", "to": "VTE"]]],
+                ["createdAt": "1", "worldTracerFileNumber": "LAXMU12345", "originalTagNumber": "UA123456", "rushTagNumber": "MU123457", "flightRows": [["flightDate": "2026-12-24", "flightNumber": "MU586", "from": "LAX", "to": "PVG"]]]]
+            if shot == "rushform" { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.newRush() } }
+            return
+        }
+        let key = shot == "lbsonhand" ? onHandCases(.onHand)[0].key : "row-9"
+        photos[key] = (0..<3).map { LBSPhoto(id: "p\($0)", at: "2026-12-26T19:00:00.000Z", by: "Lake") }
+        for index in 0..<3 { photoThumbs["p\(index)"] = UIImage(named: "Shot\(index)"); photoFiles.setObject(UIImage(named: "Shot\(index)")!.jpegData(compressionQuality: 0.9)! as NSData, forKey: "p\(index)" as NSString) }
+        photos[key + "#chat"] = [LBSPhoto(id: "c0", at: "2026-12-26T19:00:00.000Z", by: "Lake")]
+        photoThumbs["c0"] = UIImage(named: "Shot1")
+        if shot == "chatsend" {
+            var going = LBSPhotoDraft(), lost = LBSPhotoDraft()
+            going.thumb = UIImage(named: "Shot1"); lost.thumb = UIImage(named: "Shot0"); lost.failed = true
+            photoDrafts[key + "#chat"] = [lost, going]
+        }
+        if shot == "list" {
+            for (row, tag, kind, count) in [("10", "MU123457", "AHL", 0), ("11", "DL123458", "DPR", 1), ("12", "MU123459", "AHL", 0), ("13", "UA123460", "AHL", 2)] {
+                passengerRows.append(["rowNumber": row, "caseType": kind, "bagTag": tag, "status": "Open", "submittedAt": "2026-12-22T20:00:00.000Z", "submittedBy": "Lake", "updateEvents": Array((0..<count).map { said("Alex", "2026-12-26T2\($0):00:00.000Z", "Hello") })])
+            }
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.expanded.insert(key) }
+        if ["lbsopen", "mails"].contains(shot) { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.progressOpen = true } }
+    }
+
     /// The same rules as onHandCases: these rows are under Closed Case …
     private static func archived(_ row: LBSRow) -> Bool {
         lbsHas(row["resolvedAt"]) && archivedResolutions.contains(lbsText(row["resolution"]).lowercased())
@@ -2031,6 +2077,7 @@ private final class LBSModel: ObservableObject {
     // MARK: Photos of a case (cbsCasePhotos.js)
 
     func loadPhotos(_ place: LBSPhotoCase) async {
+        if ProcessInfo.processInfo.environment["MUFC_SHOT"] != nil { return }
         do {
             let rows = place.rows.map { lbsEncode($0) }.joined(separator: ",")
             let response = try await NativeAPI.request("/cbs-case-photos?kind=\(place.kind)&rows=\(rows)").check("Photos could not load.")
@@ -2273,6 +2320,12 @@ private final class LBSModel: ObservableObject {
         composers[key] = composer
         Task {
             defer { composers[key]?.busy = false }
+            if ProcessInfo.processInfo.environment["MUFC_SHOT"] != nil {
+                var events = passengerRows[0]["updateEvents"] as? [LBSRow] ?? []
+                events.append(["key": "comment", "title": "Comment", "at": "2026-12-26T21:07:00.000Z", "by": "Lake", "fields": [["Comment", text]]])
+                passengerRows[0]["updateEvents"] = events
+                sent(); return
+            }
             let updatedBy = await lbsCurrentUpdater()
             guard !updatedBy.isEmpty else {
                 alert = LBSAlert(message: "Your signed-in account could not be identified. Refresh the page and try again.")
@@ -2468,12 +2521,12 @@ private enum LBSStyle {
     static func icon(_ name: String) -> URL? { URL(string: AppScope.site + "/assets/cbs-icons/" + name + ".webp") }
 }
 
-private struct LBSArt: View {
+struct LBSArt: View {
     let name: String
     var size: CGFloat
 
     var body: some View {
-        // Cached (SchedImages), so the icons are already there while the menu slides in.
+        // Cached (SchedImages), so the icons of the row are there at once.
         SchedImage(url: LBSStyle.icon(name))
             .frame(width: size, height: size)
             .accessibilityHidden(true)
@@ -2578,35 +2631,29 @@ private struct LBSFlow: Layout {
 
 // MARK: - Page
 
-/// How much of the section menu shows: the icon rail, the rail with the list of names, or nothing.
-private enum LBSMenu {
-    case rail, browser, hidden
-}
-
-/// One place in the section menu.
+/// One place in the row of sections.
 private struct LBSChannel: Identifiable {
     let title: String
+    let short: String
     let art: String
     var section: LBSSection = .open
     var tool: LBSTool?
     var id: String { title }
 
-    static let open = LBSChannel(title: "Open Case", art: "open-cases-tab")
-    static let closed = LBSChannel(title: "Closed Case", art: "closed-cases-tab", section: .closed)
-    static let rush = LBSChannel(title: "Rush Bag", art: "worldtracer-tab", tool: .rush)
-    static let add = LBSChannel(title: "Add Baggage", art: "add-baggage-tab", tool: .add)
-    static let missing = LBSChannel(title: "Missing Bag Report", art: "missing-report-alert", tool: .missing)
-    static let email = LBSChannel(title: "Email", art: "email-tab", tool: .email)
-    static let chart = LBSChannel(title: "Baggage Chart", art: "baggage-chart-tab", tool: .chart)
-    static let shipment = LBSChannel(title: "Shipment", art: "shipment-tab", tool: .shipment)
-
-    static let rail = [open, rush, add, missing, email, chart, shipment, closed]
-    static let groups: [(title: String, channels: [LBSChannel])] = [
-        ("CASE MANAGEMENT", [open, closed]), ("BAG OPERATIONS", [rush, add, missing, shipment]), ("TOOLS", [email, chart])
+    /// In the order, and with the names, that the row shows.
+    static let all = [
+        LBSChannel(title: "Open Case", short: "Open", art: "open-cases-tab"),
+        LBSChannel(title: "Rush Bag", short: "Rush", art: "worldtracer-tab", tool: .rush),
+        LBSChannel(title: "Add Baggage", short: "Add Bag", art: "add-baggage-tab", tool: .add),
+        LBSChannel(title: "Missing Bag Report", short: "Miss Bag", art: "missing-report-alert", tool: .missing),
+        LBSChannel(title: "Shipment", short: "Shipment", art: "shipment-tab", tool: .shipment),
+        LBSChannel(title: "Email", short: "Email", art: "email-tab", tool: .email),
+        LBSChannel(title: "Baggage Chart", short: "Chart", art: "baggage-chart-tab", tool: .chart),
+        LBSChannel(title: "Closed Case", short: "Close", art: "closed-cases-tab", section: .closed)
     ]
 }
 
-/// True beside the icon rail, where the cards are narrower.
+/// True beside the progress bar of a case, where the cards are narrower.
 private struct LBSCompactKey: EnvironmentKey { static let defaultValue = false }
 private extension EnvironmentValues {
     var lbsCompact: Bool {
@@ -2619,12 +2666,9 @@ private extension EnvironmentValues {
 struct NativeLBSView: View {
     @ObservedObject var nav: WebNavigator
     @StateObject private var model = LBSModel()
-    @State private var menu = LBSMenu.rail
-    @Namespace private var drops
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The cases that were open at the last change, and whether opening one put the rail away.
+    /// The cases that were open at the last change.
     @State private var openCases = Set<String>()
-    @State private var hidForCase = false
     /// The case just opened while another one above it closed.
     @State private var scrollTo: String?
     @State private var openedBag = false
@@ -2635,22 +2679,14 @@ struct NativeLBSView: View {
         GeometryReader { proxy in
             ZStack(alignment: .topLeading) {
                 LinearGradient(colors: [Color.css(0xeef4ff), Color.css(0xe3ecfb)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
-                // Below the page, so that an open panel of the case bar covers it.
-                if menu != .hidden { rail.transition(.move(edge: .leading).combined(with: .opacity)) }
                 VStack(alignment: .leading, spacing: 0) {
                     header
-                    if menu == .hidden { path }
+                    ChannelRow(channels: channels, theme: .light)
                     let open = model.openCase
-                    let progress = menu == .hidden ? open.map { model.progress($0) } : nil
+                    let progress = open.map { model.progress($0) }
                     ZStack(alignment: .topLeading) {
                         HStack(alignment: .top, spacing: 0) {
-                            ZStack(alignment: .top) {
-                                // Stays in place under the list of names, so nothing typed is lost.
-                                page(beside: menu != .hidden ? .leading : progress != nil ? .trailing : nil, bar: open != nil).opacity(menu == .browser ? 0 : 1)
-                                    .allowsHitTesting(menu != .browser)
-                                    .accessibilityHidden(menu == .browser)
-                                if menu == .browser { browser.transition(.move(edge: .leading).combined(with: .opacity)) }
-                            }
+                            page(inCase: open != nil)
                             if let progress = progress {
                                 LBSProgressBar(progress: progress) { showProgress(true) }
                                     .padding(EdgeInsets(top: 12, leading: 0, bottom: 0, trailing: 8))
@@ -2668,8 +2704,6 @@ struct NativeLBSView: View {
                                 .transition(.move(edge: .trailing).combined(with: .opacity))
                         }
                     }
-                    .padding(.leading, menu == .hidden ? 0 : Self.railWidth + 8)
-                    .padding(.top, menu == .hidden ? 12 : 0) // the page scrolls away below the path, not against it
                     // Above the keyboard the progress bar is longer than the room: it goes on behind the
                     // bar of the case, and does not push that (or the chat's) under the keys.
                     .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
@@ -2688,11 +2722,21 @@ struct NativeLBSView: View {
                 }
                 if model.writing > 0 { submitting }
             }
-            .simultaneousGesture(swipe(proxy.size.width))
+            .simultaneousGesture(swipe)
         }
         .environment(\.colorScheme, .light)
         .onAppear {
             model.onSignedOut = { nav.nativeSignedOutLocally() }
+            if let shot = ProcessInfo.processInfo.environment["MUFC_SHOT"] { model.sample(shot)
+                if shot == "home" { DispatchQueue.main.asyncAfter(deadline: .now() + 6) { goHome() } }
+                
+                if shot.hasPrefix("delivery") { DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                    model.editDelivery(model.passengerRows[0])
+                    if shot == "deliverytemp" { model.deliveryEdit?.method = "temporary"; model.deliveryEdit?.temporaryAddress = "1 Example Street, Los Angeles, CA 90001"; model.deliveryEdit?.validUntil = "2027-01-05" }
+                } }
+                if shot == "paxedit" { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { model.editPassenger(model.passengerRows[0]) } }
+                if shot == "records" { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { scrollTo = "shot" } }
+                return }
             model.start()
             // Flight Control's MISSING BAG tile opens the report (cbs.html?section=missing).
             if nav.nativeQuery["section"] == "missing" { model.openTool(.missing) }
@@ -2706,7 +2750,7 @@ struct NativeLBSView: View {
             model.stop()
             if hidesTabs { nav.pageHidesTabs = false }
         }
-        // While a case is open its own bar stands at the bottom, also beside the icon rail; closing the case brings the tabs back.
+        // While a case is open its own bar stands at the bottom; closing the case brings the tabs back.
         .onChange(of: hidesTabs) { nav.pageHidesTabs = $0 }
         .onChange(of: scenePhase) { phase in
             if phase == .active { Task { await model.checkRevision(announce: true) } }
@@ -2725,44 +2769,28 @@ struct NativeLBSView: View {
 
     private var hidesTabs: Bool { model.openCase != nil }
 
-    /// Right: rail, then the list of names. Left: back to the rail, then no rail. It starts on the
-    /// left half (from the list of names anywhere) and never goes back a page.
-    private func swipe(_ width: CGFloat) -> some Gesture {
+    /// To the right: closes the chat (from the left edge) or the progress of the case.
+    private var swipe: some Gesture {
         DragGesture(minimumDistance: 30).onEnded { value in
             let dx = value.translation.width, dy = value.translation.height
-            guard abs(dx) >= 60, abs(dy) <= abs(dx) * 0.6 else { return }
+            guard dx >= 60, abs(dy) <= dx * 0.6 else { return }
             if model.chatCase != nil {
-                if dx > 0, value.startLocation.x < 40 { showChat(nil) }
-                return
-            }
-            if menu == .hidden, model.progressOpen, model.openCase != nil {
-                if dx > 0 { showProgress(false) }
-                return
-            }
-            guard menu == .browser || value.startLocation.x < width / 2 else { return }
-            switch menu {
-            case .rail: setMenu(dx > 0 ? .browser : .hidden)
-            case .browser: if dx < 0 { setMenu(.rail) }
-            case .hidden: if dx > 0 { setMenu(.rail) }
+                if value.startLocation.x < 40 { showChat(nil) }
+            } else if model.progressOpen, model.openCase != nil {
+                showProgress(false)
             }
         }
     }
 
-    private func setMenu(_ next: LBSMenu) {
-        searchFocused = false
-        hidForCase = false
-        model.progressOpen = false
-        withAnimation(.easeOut(duration: 0.25)) { menu = next }
-    }
-
-    /// LAKE at the top left: the first page of LBS, with every case closed and the icon rail in sight.
+    /// LAKE at the top left: the first page of LBS, with every case closed.
     private func goHome() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         model.expanded = []
         model.search = ""
         model.pages = [:]
         model.group = .passenger
-        setMenu(.rail)
+        searchFocused = false
+        model.progressOpen = false
         model.show(.open)
         scrollTo = "top"
     }
@@ -2780,8 +2808,7 @@ struct NativeLBSView: View {
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { model.progressOpen = open }
     }
 
-    /// Opening a case gives it the whole width; the rail returns when it is closed. One case is open
-    /// at a time, so that the bars at the side and at the bottom are always those of the case in sight.
+    /// One case is open at a time, so that the bars at the side and at the bottom are always those of the case in sight.
     private func casesChanged(_ cases: Set<String>) {
         let new = cases.subtracting(openCases)
         if let latest = new.sorted().last, cases.count > 1 {
@@ -2789,47 +2816,41 @@ struct NativeLBSView: View {
             scrollTo = latest
             return
         }
-        let opened = !new.isEmpty
         openCases = cases
-        model.openOrder = model.openOrder.filter { cases.contains($0) && !new.contains($0) } + new.sorted()
-        model.progressOpen = false
-        model.chatKey = nil
-        if opened, menu != .hidden {
-            setMenu(.hidden)
-            hidForCase = true
-        } else if cases.isEmpty, hidForCase, menu == .hidden {
-            setMenu(.rail)
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
+            model.openOrder = model.openOrder.filter { cases.contains($0) && !new.contains($0) } + new.sorted()
+            model.progressOpen = false
+            model.chatKey = nil
         }
     }
 
-    /// `beside`: the side where the icon rail or the progress bar is. `bar`: above the bar of a case, with no tab bar over the page.
-    private func page(beside: HorizontalEdge?, bar: Bool) -> some View {
+    /// `inCase`: a case is open, with its progress at the right and its bar in place of the tab bar.
+    private func page(inCase: Bool) -> some View {
         ScrollViewReader { reader in
-            scroll(beside: beside, bar: bar).onChange(of: scrollTo) { key in
+            scroll(inCase: inCase).onChange(of: scrollTo) { key in
                 guard let key = key else { return }
                 scrollTo = nil
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { reader.scrollTo("case-" + key, anchor: .top) }
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { reader.scrollTo("case-" + key, anchor: key == "shot" ? .bottom : .top) }
                 }
             }
         }
     }
 
-    private func scroll(beside: HorizontalEdge?, bar: Bool) -> some View {
-        let narrow = beside != nil
-        return ScrollView(showsIndicators: false) {
+    private func scroll(inCase: Bool) -> some View {
+        ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
                 Color.clear.frame(height: 0).id("case-top")
                 if !model.notice.isEmpty { noticeBar }
-                if let tool = model.tool { LBSToolCard(model: model, tool: tool) } else { card(narrow: narrow) }
+                if let tool = model.tool { LBSToolCard(model: model, tool: tool) } else { card(narrow: inCase) }
             }
-            .padding(.leading, beside == .leading ? 6 : beside == .trailing ? 10 : 12)
-            .padding(.trailing, beside == .leading ? 10 : beside == .trailing ? 6 : 12)
-            .padding(.bottom, bar ? 24 : 110)
+            .padding(.leading, inCase ? 10 : 12)
+            .padding(.trailing, inCase ? 6 : 12)
+            .padding(.bottom, inCase ? 24 : 110)
         }
         .scrollDismissesKeyboard(.interactively)
         .pullToRefresh { await model.refresh() }
-        .environment(\.lbsCompact, narrow)
+        .environment(\.lbsCompact, inCase)
     }
 
     private var noticeBar: some View {
@@ -2853,21 +2874,13 @@ struct NativeLBSView: View {
     private var header: some View {
         HStack(spacing: 4) {
             Button(action: goHome) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("LAKE").font(LBSStyle.font(menu == .browser ? 24 : 18, .black)).tracking(1.5).foregroundColor(.css(0x123662))
-                    if menu == .browser {
-                        Text("BAGGAGE OPERATIONS").font(LBSStyle.font(11, .heavy)).tracking(2).foregroundColor(.css(0x56688a))
-                            .lineLimit(1).fixedSize()
-                    }
-                }
-                .frame(minWidth: 44, minHeight: 52, alignment: .leading)
-                .contentShape(Rectangle())
+                Text("LAKE").font(LBSStyle.font(18, .black)).tracking(1.5).foregroundColor(.css(0x123662))
+                    .frame(minWidth: 44, minHeight: 52, alignment: .leading)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("LAKE, back to Open Case")
-            if menu != .browser {
-                liveStatus.padding(.leading, 22)
-            }
+            liveStatus.padding(.leading, 22)
             Spacer(minLength: 4)
             headerButton("arrow.triangle.2.circlepath", "Refresh") { Task { await model.refresh() } }
                 .disabled(model.refreshing)
@@ -2876,7 +2889,7 @@ struct NativeLBSView: View {
                 .padding(.leading, 6)
                 .padding(.trailing, 2)
         }
-        .padding(.leading, menu == .browser ? Self.railWidth + 8 : 4)
+        .padding(.leading, 4)
         .frame(height: 60)
         .padding(.top, 4)
         .padding(.horizontal, 12)
@@ -3103,118 +3116,29 @@ struct NativeLBSView: View {
 
     private func dash(_ text: String) -> String { text.isEmpty ? "-" : text }
 
-    // MARK: Section menu
-
-    private static let railWidth: CGFloat = 62
+    // MARK: Sections
 
     private func isCurrent(_ channel: LBSChannel) -> Bool {
         model.tool == channel.tool && (channel.tool != nil || model.section == channel.section)
     }
 
+    /// The section that shows already: closes its open case.
     private func go(_ channel: LBSChannel) {
-        setMenu(.rail)
-        if let tool = channel.tool { model.openTool(tool) } else { model.show(channel.section) }
-    }
-
-    /// The icons stay where they are while the page scrolls or the keyboard is up. On a small
-    /// iPhone they move closer together.
-    private var rail: some View {
-        VStack(spacing: 0) {
-            ForEach(LBSChannel.rail) { channel in
-                let on = isCurrent(channel)
-                Button { go(channel) } label: {
-                    LBSArt(name: channel.art, size: 36)
-                        .frame(maxWidth: .infinity, maxHeight: 66)
-                        .background { if on { WaterDrop().placed(in: drops) } }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(WaterPress(tint: .css(0x2f79e6)))
-                .accessibilityLabel(channel.title)
-                .accessibilityAddTraits(on ? .isSelected : [])
-            }
-        }
-        .animation(reduceMotion ? nil : WaterDrop.glide, value: LBSChannel.rail.first(where: isCurrent)?.id)
-        .padding(4)
-        .frame(width: Self.railWidth)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous)
-            .fill(LinearGradient(colors: [Color.css(0xf8fbff), Color.css(0xeaf2fd)], startPoint: .top, endPoint: .bottom))
-            .shadow(color: Color.css(0x3a5a9a, 0.12), radius: 10, x: 0, y: 6))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.9)))
-        .padding(.leading, 8)
-        // Below the header, above the tab bar.
-        .padding(.top, 76)
-        .padding(.bottom, 100)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .ignoresSafeArea(.keyboard, edges: .bottom)
-        .accessibilityElement(children: .contain)
-        .accessibilityAction(named: "Show section names") { setMenu(.browser) }
-        .accessibilityAction(named: "Hide sections") { setMenu(.hidden) }
-    }
-
-    /// The sections by group, with their names.
-    private var browser: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(LBSChannel.groups, id: \.title) { group in
-                    Text(group.title).font(LBSStyle.font(12, .heavy)).tracking(2).foregroundColor(.css(0x3c5075))
-                        .padding(.leading, 6).padding(.top, 12).padding(.bottom, 2)
-                        .accessibilityAddTraits(.isHeader)
-                    ForEach(group.channels) { channel in browserRow(channel) }
-                }
-            }
-            .padding(EdgeInsets(top: 6, leading: 10, bottom: 18, trailing: 10))
-            .background(RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(LinearGradient(colors: [Color.white.opacity(0.88), Color.css(0xf3f7fe, 0.88)], startPoint: .top, endPoint: .bottom))
-                .shadow(color: Color.css(0x3a5a9a, 0.11), radius: 13, x: 0, y: 10))
-            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.white.opacity(0.9)))
-            .padding(EdgeInsets(top: 12, leading: 6, bottom: 110, trailing: 10))
+        searchFocused = false
+        model.progressOpen = false
+        if isCurrent(channel), model.openCase != nil {
+            model.expanded = []
+        } else if let tool = channel.tool {
+            model.openTool(tool)
+        } else {
+            model.show(channel.section)
         }
     }
 
-    private func browserRow(_ channel: LBSChannel) -> some View {
-        let on = isCurrent(channel)
-        return Button { go(channel) } label: {
-            HStack(spacing: 14) {
-                LBSArt(name: channel.art, size: 32)
-                Text(channel.title).font(LBSStyle.font(16, .bold)).foregroundColor(on ? LBSStyle.blue : LBSStyle.ink)
-                    .lineLimit(1).minimumScaleFactor(0.8)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 14).frame(height: 50)
-            .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(on ? Color.css(0xeaf3ff) : Color.white)
-                .shadow(color: Color.css(0x3a5a9a, 0.08), radius: 5, x: 0, y: 3))
-            .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous)
-                .strokeBorder(on ? Color.css(0x2f79e6) : Color.css(0xe6ecf7), lineWidth: on ? 1.5 : 1))
-            .contentShape(Rectangle())
+    private var channels: [Channel] {
+        LBSChannel.all.map { channel in
+            Channel(title: channel.title, symbol: "", color: 0x2f79e6, selected: isCurrent(channel), shortTitle: channel.short, art: channel.art) { go(channel) }
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-
-    /// Without the rail: the button that brings it back, and where you are.
-    private var path: some View {
-        HStack(spacing: 10) {
-            Button { setMenu(.rail) } label: {
-                Image(systemName: "line.3.horizontal").font(.system(size: 18, weight: .semibold)).foregroundColor(LBSStyle.blue)
-                    .frame(width: 44, height: 40)
-                    .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.css(0xdbe8fc)))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Show sections")
-            HStack(spacing: 6) {
-                Text("Baggage /").font(LBSStyle.font(15)).foregroundColor(LBSStyle.muted)
-                Text(LBSChannel.rail.first(where: isCurrent)?.title ?? "").font(LBSStyle.font(15, .bold)).foregroundColor(LBSStyle.blue)
-                    .lineLimit(1).minimumScaleFactor(0.8)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 14).frame(height: 40)
-            .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.white.opacity(0.6)))
-            .accessibilityElement(children: .combine)
-        }
-        .padding(.horizontal, 12)
-        .padding(.top, 2)
-        .transition(.opacity)
     }
 
     private var submitting: some View {
@@ -3408,7 +3332,7 @@ private struct LBSPassengerCard: View {
             }
         }
         LBSRecordsCard(model: model, key: key, events: lbsDicts(row["updateEvents"]),
-                       photos: LBSOpenCase.passenger(row).photos)
+                       photos: LBSOpenCase.passenger(row).photos).id("case-shot")
     }
 
     private func sectionTitle(_ title: String, edit: @escaping () -> Void) -> some View {
@@ -3641,7 +3565,7 @@ private struct LBSProgressPanel: View {
         let line: Color
     }
 
-    @State private var emails = false
+    @State private var emails = ProcessInfo.processInfo.environment["MUFC_SHOT"] == "mails"
 
     private var chips: [LBSChip] { progress.chips }
 
@@ -4197,6 +4121,30 @@ private struct LBSCaseBar: View {
         }
         .background(Color.css(0xf3f7fd).ignoresSafeArea(edges: .bottom))
         .modifier(LBSPhotoAdder(model: model, place: open.chatPhotos, showCamera: $showCamera, showLibrary: $showLibrary))
+        .onAppear {
+            let shot = ProcessInfo.processInfo.environment["MUFC_SHOT"] ?? ""
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                if shot == "tiles" && !chat { show(.tiles) }
+                if shot == "railtiles" && !chat { DispatchQueue.main.asyncAfter(deadline: .now() + 5) { show(.tiles) } }
+                if shot.hasPrefix("form") && !chat { openForm("worldtracer") }
+                if shot == "formkeys" && !chat {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                        func find(_ view: UIView) -> UITextField? { (view as? UITextField) ?? view.subviews.lazy.compactMap(find).first(where: { $0.placeholder == "Enter file number" }) }
+                        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
+                        windows.lazy.compactMap(find).first?.becomeFirstResponder()
+                    }
+                }
+                if ["chat", "chatsend"].contains(shot) && !chat { openChat() }
+                if shot == "chattiles" { if chat { show(.tiles) } else { openChat() } }
+                if shot.hasPrefix("press") { if chat { writing = true
+                    func first(_ view: UIView) -> UITextView? { view.isFirstResponder ? view as? UITextView : view.subviews.lazy.compactMap(first).first }
+                    func type(_ text: String) { UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }.lazy.compactMap(first).first?.insertText(text) }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { type("Passenger will call back") }
+                    if shot == "presssend" { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { type("\n") }; DispatchQueue.main.asyncAfter(deadline: .now() + 4) { type("Next") } }
+                } else { openChat() } }
+                if shot == "keys" { if chat { edit { $0.text = "Passenger will call back" }; writing = true } else { openChat() } }
+            }
+        }
         .onChange(of: writing) { on in
             guard on else { return }
             show(.none)
@@ -4340,7 +4288,7 @@ private struct LBSCaseBar: View {
         var list: [Tile] = []
         if open.chatPhotos != nil {
             list.append(Tile(id: "album", title: "Album", icon: "photo.fill") { show(.none); showLibrary = true })
-            if UIImagePickerController.isSourceTypeAvailable(.camera) {
+            if UIImagePickerController.isSourceTypeAvailable(.camera) || ProcessInfo.processInfo.environment["MUFC_SHOT"] != nil {
                 list.append(Tile(id: "camera", title: "Camera", icon: "camera.fill") { show(.none); showCamera = true })
             }
         }
@@ -4907,6 +4855,7 @@ private struct LBSRecordsCard: View {
             if let place = photos { gallery(place) }
             if let record = result.records.first(where: { $0.type == active }) { panel(record).padding(.top, 12) }
         }
+        .onAppear { if ProcessInfo.processInfo.environment["MUFC_SHOT"] == "lbsview" { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { viewing = model.photos[key]?.first } } }
         .task(id: Load(place: photos, round: model.photoRound)) {
             if let place = photos { await model.loadPhotos(place) }
         }
