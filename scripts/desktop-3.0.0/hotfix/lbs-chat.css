@@ -1,13 +1,14 @@
-/* LBS case page: chat, panel behind +, Delivery Information. Loaded after the styles of cbs.html. */
+/* LBS case page: chat, panel behind the four squares, Delivery Information. Loaded after the styles of cbs.html. */
 .case-chat { gap:0; padding:0; overflow:hidden; border-color:#cddcef; background:#f3f7fd; box-shadow:0 10px 26px rgba(28,94,175,.08); }
 .case-chat button { min-height:0; box-shadow:none; font-family:inherit; }
-.case-chat :is(.chat-send,.chat-plus,.chat-tile,.chat-form-head) svg { width:24px; height:24px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
-.chat-tabs { display:flex; justify-content:center; gap:28px; border-bottom:1px solid #d3deee; }
+.case-chat :is(.chat-send,.chat-tile,.chat-form-head) svg { width:24px; height:24px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.chat-top { position:relative; border-bottom:1px solid #d3deee; }
+.chat-tabs { display:flex; justify-content:center; gap:28px; }
 .chat-tabs button { padding:12px 6px 10px; border-radius:0; border-bottom:3px solid transparent; background:transparent; color:#526e93; font-size:15px; font-weight:700; }
 .chat-tabs button svg { display:block; width:34px; height:24px; margin:-2px auto -3px; }
 .chat-tabs button.is-active { border-bottom-color:#1d5fb4; color:#0f1f44; }
 .chat-tabs button.is-active:has(svg) { color:#1d5fb4; }
-.case-chat:not([data-activity-filter-value="email"]) .case-activity-list,.case-chat[data-activity-filter-value="email"] :is(.chat-scroll,.chat-bar,.chat-panel) { display:none; }
+.case-chat:not([data-activity-filter-value="email"]) .case-activity-list,.case-chat[data-activity-filter-value="email"] :is(.chat-scroll,.chat-bar) { display:none; }
 .case-chat .case-activity-list { padding:12px 18px; background:#fff; }
 /* column-reverse keeps the newest message in view; a short chat still starts at the top. */
 .chat-scroll { display:flex; flex-direction:column-reverse; height:clamp(300px,61vh,680px); overflow-y:auto; overscroll-behavior:contain; background:#e9edf4; scrollbar-width:thin; scrollbar-color:#c3cede transparent; }
@@ -46,12 +47,14 @@
 .case-chat .chat-send { display:none; place-items:center; width:50px; height:42px; padding:0; border-radius:10px; background:#1d5fb4; color:#fff; }
 .chat-bar.has-text .chat-send { display:grid; }
 .chat-send svg { width:20px; height:20px; }
-.case-chat .chat-plus { display:grid; place-items:center; width:42px; height:42px; padding:0; border-radius:50%; background:transparent; color:#0f1f44; }
-.chat-plus svg { width:30px; height:30px; stroke-width:1.5; transition:transform .18s; }
-.chat-plus.is-open svg { transform:rotate(45deg); }
+.case-chat .chat-more { position:absolute; top:50%; right:12px; display:grid; place-items:center; width:38px; height:38px; padding:0; border-radius:10px; background:transparent; color:#1d5fb4; transform:translateY(-50%); }
+.case-chat .chat-more:hover { background:#e2ecf9; }
+.chat-more svg { width:24px; height:24px; fill:none; stroke:currentColor; stroke-width:2.4; stroke-linecap:round; }
+.chat-more .chat-squares { stroke:none; }
+.chat-more:not(.is-open) svg:not(.chat-squares),.chat-more.is-open .chat-squares { display:none; }
 .case-chat .chat-reopen,.chat-closed { flex:1; height:42px; border-radius:10px; background:#fff; color:#1d5fb4; font-size:15px; font-weight:700; }
 .chat-closed { display:grid; place-items:center; color:#526e93; }
-.chat-panel { padding:16px 18px 18px; border-top:1px solid #d3deee; background:#f3f7fd; }
+.chat-panel { padding:16px 18px 18px; border-bottom:1px solid #d3deee; background:#f3f7fd; }
 /* The messages make room for an open panel, so that it stays in the window. */
 .case-chat:has(.chat-panel:not([hidden])) .chat-scroll { height:clamp(240px,38vh,480px); }
 .chat-panel[hidden] { display:none; }

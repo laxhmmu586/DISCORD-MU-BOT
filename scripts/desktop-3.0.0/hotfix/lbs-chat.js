@@ -6,6 +6,7 @@ window.LbsChat = (() => {
   'use strict';
   // The supplied vector (HAS-Aviation-Chat): two bubbles, a wing cut out of the front one, in the tab's colour.
   const COMMENTS_ICON = '<svg viewBox="0 32 614 438" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M454 165 H532 C565 165 591 191 591 224 V349 C591 373 578 391 559 402 L605 462 L489 415 H268 C236 415 211 388 211 355 V311 H354 C409 311 454 278 454 219 Z M337 394 C395 380 454 371 488 350 C511 336 532 310 548 309 H570 C553 331 545 354 527 368 C507 383 422 388 337 394 Z"/><path fill="currentColor" fill-rule="evenodd" d="M141 41 H389 C418 41 440 64 440 94 V218 C440 260 410 295 365 295 H122 L8 336 L68 267 V117 C68 75 99 41 141 41 Z M111 272 C174 252 231 243 266 233 C312 220 345 181 372 155 C379 149 388 150 404 150 L362 225 C350 239 334 243 308 247 C251 254 190 263 111 272 Z"/></svg>';
+  const MORE_ICON = '<svg class="chat-squares" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4.3 2h4.4a2.3 2.3 0 0 1 2.3 2.3v4.4a2.3 2.3 0 0 1-2.3 2.3h-4.4a2.3 2.3 0 0 1-2.3-2.3v-4.4a2.3 2.3 0 0 1 2.3-2.3zM15.3 2h4.4a2.3 2.3 0 0 1 2.3 2.3v4.4a2.3 2.3 0 0 1-2.3 2.3h-4.4a2.3 2.3 0 0 1-2.3-2.3v-4.4a2.3 2.3 0 0 1 2.3-2.3zM4.3 13h4.4a2.3 2.3 0 0 1 2.3 2.3v4.4a2.3 2.3 0 0 1-2.3 2.3h-4.4a2.3 2.3 0 0 1-2.3-2.3v-4.4a2.3 2.3 0 0 1 2.3-2.3zM15.3 13h4.4a2.3 2.3 0 0 1 2.3 2.3v4.4a2.3 2.3 0 0 1-2.3 2.3h-4.4a2.3 2.3 0 0 1-2.3-2.3v-4.4a2.3 2.3 0 0 1 2.3-2.3z"/></svg>';
   const send = window.fetch.bind(window);
   const PHOTO_BYTES = 700 * 1024; // The server takes requests up to 1 MB, and base64 adds a third.
   const chats = new Map();   // key -> the case as last rendered
@@ -35,7 +36,6 @@ window.LbsChat = (() => {
     unlock:'<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 7.7-1.5"/>',
     office:'<path d="M5 21V4.5h9V21M14 9.5h5V21M3 21h18M8 8.5h3M8 12.5h3M8 16.5h3"/>',
     swap:'<path d="M4 8h15l-3.5-3.5M20 16H5l3.5 3.5"/>',
-    plus:'<circle cx="12" cy="12" r="9.5"/><path d="M12 7.5v9M7.5 12h9"/>',
     plane:'<path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/>',
     back:'<path d="m15 5-7 7 7 7"/>',
     close:'<path d="M6 6l12 12M18 6 6 18"/>'
@@ -254,21 +254,25 @@ window.LbsChat = (() => {
     const box = canComment
       ? `<textarea name="comment" rows="1" maxlength="480" placeholder="${label('Write a comment...', '写备注……')}" aria-label="${label('Write a comment', '写备注')}">${escapeHtml(texts.get(key) || '')}</textarea><button class="chat-send" type="submit" aria-label="${label('Send', '发送')}" title="${label('Send', '发送')}">${svg(ICONS.plane)}</button>`
       : reopen ? `<button class="chat-reopen" type="button" data-chat-stage="reopen" data-title="${reopen.text}">${reopen.text}</button>` : `<span class="chat-closed">${label('This case is closed.', '案件已关闭。')}</span>`;
-    const bar = canComment || stages.length || hasPhotos ? `<form class="chat-bar">${box}${stages.length || hasPhotos ? `<button class="chat-plus" type="button" data-chat-plus aria-expanded="false" aria-label="${label('Photos and updates', '照片和更新')}">${svg(ICONS.plus)}</button>` : ''}</form>` : '';
+    const bar = canComment || stages.length || hasPhotos ? `<form class="chat-bar">${box}</form>` : '';
+    // The four squares of the app, at the right of the tabs; a cross while the panel is open.
+    const more = stages.length || hasPhotos ? `<button class="chat-more" type="button" data-chat-more aria-expanded="false" title="${label('Photos and updates', '照片和更新')}" aria-label="${label('Photos and updates', '照片和更新')}">${MORE_ICON}${svg(ICONS.close)}</button>` : '';
     const photoTile = hasPhotos ? `<button type="button" class="chat-tile" data-chat-album><span>${svg(ICONS.photo)}</span>${label('Photo', '照片')}</button><input type="file" accept="image/*" multiple hidden data-chat-files>` : '';
-    return `<section class="case-activity case-chat" data-chat="${escapeHtml(key)}" data-activity-filter-value="${filter}" data-case-kind="${escapeHtml(kind)}" data-case-id="${escapeHtml(id)}"><div class="chat-tabs" role="tablist">${tabs}</div>
-      <div class="chat-scroll" tabindex="0"><div class="chat-list">${messagesHtml(chats.get(key))}</div></div><div class="case-activity-list">${emailHtml}</div><div class="chat-notice"></div>${bar}
+    return `<section class="case-activity case-chat" data-chat="${escapeHtml(key)}" data-activity-filter-value="${filter}" data-case-kind="${escapeHtml(kind)}" data-case-id="${escapeHtml(id)}"><div class="chat-top"><div class="chat-tabs" role="tablist">${tabs}</div>${more}</div>
       <div class="chat-panel chat-tiles" hidden>${photoTile}${stages.map(tileHtml).join('')}</div>
-      <div class="chat-panel chat-form" hidden><div class="chat-form-head"><button type="button" data-chat-back aria-label="${label('Back', '返回')}">${svg(ICONS.back)}</button><strong></strong><button type="button" data-chat-close aria-label="${label('Close', '关闭')}">${svg(ICONS.close)}</button></div>${form}</div></section>`;
+      <div class="chat-panel chat-form" hidden><div class="chat-form-head"><button type="button" data-chat-back aria-label="${label('Back', '返回')}">${svg(ICONS.back)}</button><strong></strong></div>${form}</div>
+      <div class="chat-scroll" tabindex="0"><div class="chat-list">${messagesHtml(chats.get(key))}</div></div><div class="case-activity-list">${emailHtml}</div><div class="chat-notice"></div>${bar}</section>`;
   }
   function show(box, name) {
     touched = Date.now();
     box.querySelector('.chat-tiles').hidden = name !== 'tiles';
     box.querySelector('.chat-form').hidden = name !== 'form';
-    const plus = box.querySelector('[data-chat-plus]');
-    plus?.classList.toggle('is-open', name === 'tiles');
-    plus?.setAttribute('aria-expanded', String(name === 'tiles'));
+    const more = box.querySelector('[data-chat-more]');
+    more?.classList.toggle('is-open', Boolean(name));
+    more?.setAttribute('aria-expanded', String(Boolean(name)));
     syncCaseProgressHeights();
+    // Reopen stands at the bottom of a chat, its form at the top.
+    if (name) box.querySelector('.chat-top').scrollIntoView({ block:'nearest' });
   }
   function grow(area) {
     area.style.height = 'auto';
@@ -315,9 +319,8 @@ window.LbsChat = (() => {
       window._caseActivityFilter = box.dataset.activityFilterValue = tab.dataset.chatTab;
       box.querySelectorAll('[data-chat-tab]').forEach((item) => { item.classList.toggle('is-active', item === tab); item.setAttribute('aria-selected', String(item === tab)); });
       syncCaseProgressHeights();
-    } else if (hit('data-chat-plus')) show(box, box.querySelector('.chat-tiles').hidden ? 'tiles' : '');
+    } else if (hit('data-chat-more')) show(box, box.querySelector('.chat-panel:not([hidden])') ? '' : 'tiles');
     else if (hit('data-chat-back')) show(box, 'tiles');
-    else if (hit('data-chat-close')) show(box, '');
     else if (hit('data-chat-album')) box.querySelector('[data-chat-files]').click();
     else if (stage) {
       const select = box.querySelector('[data-cbs-stage-select],[data-unresolved-action]');
@@ -333,6 +336,7 @@ window.LbsChat = (() => {
     addFiles(box.dataset.chat, event.target.files);
     event.target.value = '';
     show(box, '');
+    box.querySelector('[data-chat-tab="comment"]').click(); // where the pictures appear
   });
   document.addEventListener('input', (event) => {
     if (!event.target.matches?.('.chat-bar textarea')) return;
