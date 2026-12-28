@@ -55,8 +55,8 @@ struct CapacitorApp: App {
                 .background(
                     VStack(spacing: 0) { nav.topColor; nav.bottomColor }.ignoresSafeArea()
                 )
-                // The lock page is dark, whatever page is under it.
-                .preferredColorScheme(appLock.isCovered ? .dark : nav.nativePage.map { $0.isLight ? .light : .dark } ?? (nav.topIsLight ? .light : .dark))
+                // The lock page and the MUFC login are dark, whatever page is under them.
+                .preferredColorScheme(appLock.isCovered || (nav.nativePage == nil && nav.loginKind == .mufc) ? .dark : nav.nativePage.map { $0.isLight ? .light : .dark } ?? (nav.topIsLight ? .light : .dark))
 
                 if appLock.isCovered {
                     AppLockView(lock: appLock)
