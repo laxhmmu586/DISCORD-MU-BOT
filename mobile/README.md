@@ -50,7 +50,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Flight Control has a new look. A tile that is not done yet is now red instead of grey. Done is blue with a green check, a problem stays yellow.
   - Schedule: Live, History, Req, Rules, View and Edit are now in a row at the top, with their names; the schedule has the whole width.
   - Briefing: the icons at the left are now a row above the flight, with a name under each; the page has the whole width. The first three show; tap More for the others, and More again or the arrow to close. The team list is now in Duty: tap Team above Team Assignment to open it.
-  - LBS: the icons at the left are now a row at the top too: Open, Rush, Add Bag, Miss Bag, Shipment, Email, Chart and Close. The row stays while a case is open.
+  - LBS: the icons at the left are now a row at the top too: Open, Rush, Shipment and Close. Tap More for Add Bag, Miss Bag, Email and Chart. The row stays while a case is open.
 - 中文：
   - 首页换了新样子：点最上面的航班号（或左右滑）切换航班，旁边是 SY，FC Dashboard 打开这班的 Flight Control。下面的卡片是 Jet Bridge、Baggage、Broadcast、Notes、Report 和 Form。
   - 登录页和 Face ID 解锁页换了新样子。
@@ -67,7 +67,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Flight Control 换了新样子，还没完成的按钮改成红色，不再是灰色。完成是蓝色带绿勾，有问题是黄色。
   - Schedule：Live、History、Req、Rules、View、Edit 移到最上面横着一排，下面写了名字，班表占满整个宽度。
   - Briefing：左侧的图标移到航班卡片上面横着一排，每个下面写了名字，内容占满整个宽度。只显示前三个，点 More（九宫格）展开其余的，再点 More 或下面的箭头收起。排班名单放进 Duty 里：点 Team Assignment 上面的 Team 打开。
-  - LBS：左侧的图标也移到最上面一排，下面写了名字：Open、Rush、Add Bag、Miss Bag、Shipment、Email、Chart、Close。打开案件时也一直在。
+  - LBS：左侧的图标也移到最上面一排，下面写了名字：Open、Rush、Shipment、Close。点 More（九宫格）展开 Add Bag、Miss Bag、Email、Chart。打开案件时也一直在。
 
 #### 1.0.2
 - English:
@@ -127,7 +127,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Briefing：一排在日期和 Arrival / Departure 下面、航班卡片上面。Flight、Duty、Time（出港是 Lead，即 Gate Lead）、资料弹窗、Default / Express / Clear。只显示前三个和九宫格（More），点九宫格展开其余的，再点九宫格或下面朝上的箭头收起（`ChannelRow(first: 3)`，用户 2026-12-28 要求）。Team 不在这一排，在 Duty 里 Team Assignment 上面的横条（`BriefingTeamBar`，人数、头像和右边的箭头，用户 2026-12-28 要求），点开就是底部的 Today's Team。打开名单或在 Duty 里输入人名时这一排收起，做完再出现。
   - Schedule：六个图标在最上面，下面是四个快捷按钮。
   - Report（1.0.2 用户要求改成上面一排）：不用侧栏，六种报表的图标横排在顶部栏下面（`ChannelRow`），没有返回箭头（用户去掉了；点 MUFC 或底部栏回 Flights），页面用满宽度。标题下面不放说明文字（用户划掉了）。
-  - LBS：图标是图片（`Channel.art`），顺序和名字是用户给的：Open、Rush、Add Bag、Miss Bag、Shipment、Email、Chart、Close（`LBSChannel.all`）。打开案件时这一排也在；再点一次当前的图标会收起打开的案件。
+  - LBS：图标是图片（`Channel.art`），名字是用户给的。上面显示 Open、Rush、Shipment、Close 和九宫格，Add Bag、Miss Bag、Email、Chart 在九宫格里（`LBSChannel.all`、`shown`，用户 2026-12-28 要求），开合和 Briefing 一样。收起时如果当前页在九宫格里，水滴在九宫格上。打开案件时这一排也在；再点一次当前的图标会收起打开的案件。
 - **FedEx 账单和 Schedule 日期（2026-12-24 用户要求，还没在真机上试过）**：
   - LBS Shipment：FedEx 不再有 BDO。电脑上展开一条 FedEx 寄送，在「FedEx Invoice」框里填或改 Invoice # 和 Price（美元），已关闭的案件也能改；列表的 Shipment Details 显示 Invoice #，多一列 Price。App 只显示：卡片上方是日期（不带时间、不写寄送方式）和 Invoice #，原来 AHL 的位置是价格（没填显示「—」）。ADC / MBI 卡片上方也只有日期和 BDO。
   - 保存走 `POST /cbs-cases/:row/update`，`type: shipping_invoice`（`updateCbsShippingInvoice`）：只改 Shipping 事件里的 Invoice Number / Price，不发旅客邮件，不改寄送日期和案件状态。旧记录里的 BDO（如 0000）还存着，只是不显示。
