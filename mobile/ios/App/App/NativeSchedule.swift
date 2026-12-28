@@ -2517,7 +2517,7 @@ struct SchedQuickAccess: View {
             tile("Call Off / Sick", "/assets/attendance/call-off-sick.png") { model.showAttendance("sick") }
             tile("Report Time", "/assets/report-timesheet-person-v3.png") { model.showTimesheet() }
             tile("Request Off", "/assets/request-off-calendar-v1.png") { model.showRequestOff() }
-            tile("Switch Shift", nil) { model.showSwitchShift() }
+            tile("Trade Shift", nil) { model.showSwitchShift() }
         }
         .padding(8)
         .schedGlass(radius: 22)
