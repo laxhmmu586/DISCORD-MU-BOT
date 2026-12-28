@@ -122,7 +122,7 @@ struct ChannelRow: View {
     let theme: ChannelTheme
     /// Briefing and LBS: only so many icons, then the grid that opens and closes the rest.
     var first: Int?
-    @State private var unfolded = ProcessInfo.processInfo.environment["MUFC_SHOT"]?.hasSuffix("open") ?? false
+    @State private var unfolded = ProcessInfo.processInfo.environment["MUFC_SHOT"].map { $0.hasSuffix("open") && $0 != "lbsopen" } ?? false
     @Namespace private var drops
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

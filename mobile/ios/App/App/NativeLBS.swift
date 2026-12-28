@@ -2734,6 +2734,7 @@ struct NativeLBSView: View {
         .onAppear {
             model.onSignedOut = { nav.nativeSignedOutLocally() }
             if let shot = ProcessInfo.processInfo.environment["MUFC_SHOT"] { model.sample(shot)
+                if shot == "tiles" || shot.hasPrefix("form") { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { showUpdate(true) } }
                 if shot == "home" { DispatchQueue.main.asyncAfter(deadline: .now() + 6) { goHome() } }
                 
                 if shot.hasPrefix("delivery") { DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
@@ -4208,15 +4209,15 @@ private struct LBSCaseBar: View {
                         windows.lazy.compactMap(find).first?.becomeFirstResponder()
                     }
                 }
-                if ["chat", "chatsend"].contains(shot) && !chat { openChat() }
-                if shot == "chattiles" { if chat { show(.tiles) } else { openChat() } }
+                if ["chat", "chatsend"].contains(shot) && !chat { close() }
+                if shot == "chattiles" { if chat { show(.tiles) } else { close() } }
                 if shot.hasPrefix("press") { if chat { writing = true
                     func first(_ view: UIView) -> UITextView? { view.isFirstResponder ? view as? UITextView : view.subviews.lazy.compactMap(first).first }
                     func type(_ text: String) { UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }.lazy.compactMap(first).first?.insertText(text) }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1) { type("Passenger will call back") }
                     if shot == "presssend" { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { type("\n") }; DispatchQueue.main.asyncAfter(deadline: .now() + 4) { type("Next") } }
-                } else { openChat() } }
-                if shot == "keys" { if chat { edit { $0.text = "Passenger will call back" }; writing = true } else { openChat() } }
+                } else { close() } }
+                if shot == "keys" { if chat { edit { $0.text = "Passenger will call back" }; writing = true } else { close() } }
             }
         }
         .onChange(of: writing) { on in
