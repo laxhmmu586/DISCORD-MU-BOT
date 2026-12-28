@@ -895,6 +895,9 @@ struct SchedTradePick: Identifiable {
     let name: String
     let assignment: SchedAssignment?
     let off: Bool
+    let eligible: Bool
+    /// Why this colleague cannot be chosen, such as "on leave".
+    let unavailable: String
     let requiresSupervisor: Bool
 
     init(_ json: ReportJSON) {
@@ -902,7 +905,14 @@ struct SchedTradePick: Identifiable {
         name = json["name"]?.textOrEmpty ?? ""
         if let a = json["assignment"], a != .null { assignment = SchedAssignment(a) } else { assignment = nil }
         off = json["off"]?.truthy ?? false
+        eligible = json["eligible"]?.truthy ?? false
+        unavailable = json["unavailable"]?.textOrEmpty ?? ""
         requiresSupervisor = json["requiresSupervisorApproval"]?.truthy ?? false
+    }
+
+    var menuTitle: String {
+        let shift = off ? "" : assignment.map { " · " + $0.code } ?? ""
+        return name + shift + (eligible ? (requiresSupervisor ? " · Supervisor approval" : "") : " · " + (unavailable.isEmpty ? "not available" : unavailable))
     }
 }
 
@@ -1036,7 +1046,7 @@ enum SchedSummary {
 
 enum SchedDialog: Equatable {
     case requests, compose, requestOff, timesheet, attendance, rejection, offApproval, remark, rules, announcement, noticeEdit, reminder
-    case addEdit, addMonth, duty, dateEdit, codeEdit, skills, announce
+    case addEdit, addMonth, duty, dateEdit, codeEdit, hours, announce
 }
 
 struct SchedDutyChoice: Hashable {
@@ -1143,11 +1153,9 @@ final class ScheduleModel: ObservableObject {
     @Published var dateReady = false
     @Published var codeEmployee = ""
     @Published var codeText = ""
-    @Published var skillsLoading = false
-    @Published var skillEmployee = ""
-    @Published var skills: Set<String> = []
-    @Published var skillHours = ""
-    var skillHoursSaved = ""
+    @Published var hoursLoading = false
+    @Published var hoursEmployee = ""
+    @Published var accountHours = ""
     @Published var announceDate = SchedDates.today
     @Published var announceExpires = SchedDates.today
     @Published var announceTitle = ""
@@ -1748,10 +1756,8 @@ final class ScheduleModel: ObservableObject {
 
     func shiftOptions(for request: SchedRequest) -> [(String, String)] {
         guard let config = config else { return [] }
-        let capabilities = (config["people"]?[request.employeeId]?["capabilities"]?.list ?? []).map { $0.textOrEmpty }
-        return (config["shifts"]?.list ?? []).compactMap { shift -> (String, String)? in
+        return (config["shifts"]?.list ?? []).map { shift -> (String, String) in
             let key = shift["key"]?.textOrEmpty ?? ""
-            guard capabilities.contains(key) else { return nil }
             let hoursValue = shift["hours"] ?? .null
             let hours = hoursValue == .null ? "?" : hoursValue.textOrEmpty
             return (key, (shift["code"]?.textOrEmpty ?? "") + " · " + (shift["label"]?.textOrEmpty ?? "") + " · " + hours + " h")
@@ -1817,9 +1823,9 @@ final class ScheduleModel: ObservableObject {
             do {
                 let result = try await requestsAPI("/trade-options?mode=" + (mode == .cover ? "cover" : "swap") + "&date=" + date)
                 guard run == partnerRun, type == composeType else { return }
-                tradeOptions = (result["employees"]?.list ?? []).filter { $0["eligible"]?.truthy ?? false }.map(SchedTradePick.init)
+                tradeOptions = (result["employees"]?.list ?? []).map(SchedTradePick.init)
                 tradeLoading = false
-                if tradeOptions.contains(where: { $0.id == before }) { choosePartner(before) } else { updateTradeHint() }
+                if tradeOptions.contains(where: { $0.id == before && $0.eligible }) { choosePartner(before) } else { updateTradeHint() }
             } catch {
                 guard run == partnerRun else { return }
                 tradeLoading = false
@@ -1875,7 +1881,7 @@ final class ScheduleModel: ObservableObject {
 
     func updateTradeHint() {
         let name = tradePick?.name ?? "your colleague"
-        if tradeOptions.isEmpty {
+        if !tradeOptions.contains(where: { $0.eligible }) {
             tradeNote = tradeMode == .cover ? "Nobody can cover this shift. Try another date or Swap Shifts." : "No colleague can swap this shift. Try another date."
         } else if tradeMode == .swap, tradePick != nil, !swapLoading, !swapDays.contains(where: { $0.eligible }) {
             tradeNote = name + " has no shift that you can take in return."
@@ -3385,7 +3391,7 @@ struct SchedDialogHost: View {
         case .duty: SchedDutyDialog(model: model)
         case .dateEdit: SchedDateDialog(model: model)
         case .codeEdit: SchedCodeDialog(model: model)
-        case .skills: SchedSkillsDialog(model: model)
+        case .hours: SchedHoursDialog(model: model)
         case .announce: SchedAnnounceDialog(model: model)
         case .reminder:
             SchedDialogTitle(title: "Requests waiting") { model.dialog = nil }
@@ -3790,7 +3796,7 @@ struct SchedRequestCard: View {
                             Button(shift.1) { model.act(request, "approve", shift: shift.0) }
                         }
                     } label: {
-                        Text(shifts.isEmpty ? "Set skills first" : "Approve shift…").schedPill(height: 36)
+                        Text("Approve shift…").schedPill(height: 36)
                     }
                     .disabled(shifts.isEmpty || busy)
                 } else if request.canApprove {
@@ -4002,7 +4008,7 @@ private struct SchedShiftCalendar: View {
     }
 }
 
-/// Trade Shift, a page of its own: Cover Shift (a colleague works your day) or Swap Shifts (you work one
+/// Trade Shift, a page of its own: Cover Shift (a colleague works your day; one who works too gives you theirs) or Swap Shifts (you work one
 /// of theirs in return). The shifts fill in from the schedule.
 private struct SchedTradePage: View {
     private enum Field { case mine, theirs }
@@ -4163,13 +4169,14 @@ private struct SchedTradePage: View {
     private var colleague: some View {
         Menu {
             ForEach(model.tradeOptions) { pick in
-                let title = pick.name + (pick.requiresSupervisor ? " · Supervisor approval" : "")
+                let title = pick.menuTitle
                 Button {
                     calendar = nil
                     model.choosePartner(pick.id)
                 } label: {
                     if pick.id == model.tradePartner { Label(title, systemImage: "checkmark") } else { Text(title) }
                 }
+                .disabled(!pick.eligible)
             }
         } label: {
             HStack(spacing: 10) {
@@ -4190,7 +4197,8 @@ private struct SchedTradePage: View {
         guard let pick = model.tradePick, let mine = mine else { return [] }
         let you = model.accountName + " (You)"
         if model.tradeMode == .cover {
-            return SchedTradeRow.rows(date: model.composeDate, name: you, shift: mine, partner: pick.name, sameDay: nil, returnDate: "", returnShift: nil)
+            return SchedTradeRow.rows(date: model.composeDate, name: you, shift: mine, partner: pick.name,
+                                      sameDay: pick.off ? nil : pick.assignment, returnDate: "", returnShift: nil)
         }
         guard let back = model.swapDay else { return [] }
         let same = back.date == model.composeDate
@@ -5037,53 +5045,45 @@ extension ScheduleModel {
         }
     }
 
-    // MARK: Skills and second-account hours (schedule-settings-dialog, schedule-hours-dialog)
+    // MARK: Second-account hours (schedule-hours-dialog)
 
-    func openSkills() {
+    func openHours() {
         guard data?.canEdit == true else { return }
-        showEditor(.skills)
-        skillsLoading = true
+        showEditor(.hours)
+        hoursLoading = true
         Task {
-            defer { skillsLoading = false }
+            defer { hoursLoading = false }
             do {
                 let result = try await requestsAPI("/settings")
                 config = result
                 let ids = (result["employees"]?.list ?? []).map { $0["id"]?.textOrEmpty ?? "" }
-                setSkillEmployee(ids.contains(skillEmployee) ? skillEmployee : ids.first ?? "")
+                setHoursEmployee(ids.contains(hoursEmployee) ? hoursEmployee : ids.first ?? "")
             } catch {
                 if !signedOut(error) { editError = error.localizedDescription }
             }
         }
     }
 
-    func setSkillEmployee(_ id: String) {
+    func setHoursEmployee(_ id: String) {
         editError = ""
         editNote = ""
-        skillEmployee = id
+        hoursEmployee = id
         let person = config?["people"]?[id]
-        skills = Set((person?["capabilities"]?.list ?? []).map { $0.textOrEmpty })
         let period = config?["period"]?.textOrEmpty ?? ""
         let weekly = person?["secondaryWeeklyHours"]?.number ?? person?["secondaryHours"]?[period]?.number
-        skillHours = weekly.map(schedNumber) ?? ""
-        skillHoursSaved = skillHours
+        accountHours = weekly.map(schedNumber) ?? ""
     }
 
-    func saveSkills() {
-        guard let config = config, !skillEmployee.isEmpty else { return }
-        let known = Set((config["shifts"]?.list ?? []).map { $0["key"]?.textOrEmpty ?? "" })
-        var body: [String: Any] = ["revision": config["revision"]?.int ?? 0, "employeeId": skillEmployee,
-                                   "capabilities": skills.intersection(known).sorted()]
-        if skillHours != skillHoursSaved {
-            guard let hours = schedTyped(skillHours), hours >= 0, hours <= 168 else {
-                editError = "Enter second-account hours from 0 to 168."
-                return
-            }
-            body["secondaryWeeklyHours"] = hours
+    func saveHours() {
+        guard let config = config, !hoursEmployee.isEmpty else { return }
+        guard let hours = schedTyped(accountHours), hours >= 0, hours <= 168 else {
+            editError = "Enter second-account hours from 0 to 168."
+            return
         }
-        let sent = body
+        let sent: [String: Any] = ["revision": config["revision"]?.int ?? 0, "employeeId": hoursEmployee, "secondaryWeeklyHours": hours]
         runEdit {
             self.config = try await self.requestsAPI("/settings", body: sent)
-            self.setSkillEmployee(self.skillEmployee)
+            self.setHoursEmployee(self.hoursEmployee)
             self.editNote = "Saved."
         }
     }
@@ -5168,7 +5168,7 @@ struct SchedAddEditDialog: View {
             row("Announcement", "megaphone") { model.openAnnounce() }
             row("Date labels & budget", "calendar") { model.openDate() }
             row("Employee code", "number") { model.openCode() }
-            row("Edit Skill", "checklist") { model.openSkills() }
+            row("Second-account hours", "clock") { model.openHours() }
         }
     }
 
@@ -5409,24 +5409,23 @@ struct SchedCodeDialog: View {
     }
 }
 
-struct SchedSkillsDialog: View {
+struct SchedHoursDialog: View {
     @ObservedObject var model: ScheduleModel
 
     private var people: [(String, String)] {
         (model.config?["employees"]?.list ?? []).map { ($0["id"]?.textOrEmpty ?? "", $0["name"]?.textOrEmpty ?? "") }
     }
-    private var shifts: [ReportJSON] { model.config?["shifts"]?.list ?? [] }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SchedDialogTitle(title: "Edit Skill") { if !model.busy { model.dialog = nil } }
-            if model.skillsLoading {
+            SchedDialogTitle(title: "Second-account hours") { if !model.busy { model.dialog = nil } }
+            if model.hoursLoading {
                 HStack(spacing: 8) {
                     ProgressView()
                     Text("Loading…").font(SchedStyle.font(14)).foregroundColor(SchedStyle.muted)
                 }
                 .padding(.vertical, 24)
-            } else if !model.skillEmployee.isEmpty {
+            } else if !model.hoursEmployee.isEmpty {
                 fields
             }
             SchedError(text: model.editError)
@@ -5434,45 +5433,20 @@ struct SchedSkillsDialog: View {
                 Text(model.editNote).font(SchedStyle.font(13, .semibold)).foregroundColor(.css(0x176b42)).padding(.top, 12)
             }
             SchedButtons(secondary: "Close", secondaryAction: { model.dialog = nil }, primary: "Save", busy: model.busy,
-                         disabled: model.skillsLoading || model.skillEmployee.isEmpty) { model.saveSkills() }
+                         disabled: model.hoursLoading || model.hoursEmployee.isEmpty) { model.saveHours() }
         }
     }
 
     private var fields: some View {
         VStack(alignment: .leading, spacing: 0) {
             SchedFieldLabel(text: "Employee")
-            SchedPersonPicker(people: people, selected: model.skillEmployee) { model.setSkillEmployee($0) }
-            SchedFieldLabel(text: "Duties this employee can work")
-            VStack(spacing: 6) {
-                ForEach(shifts.indices, id: \.self) { index in skill(shifts[index]) }
-            }
-            SchedFieldLabel(text: "Second-account hours per week")
-            SchedTextField(placeholder: "0", text: $model.skillHours, keyboard: .decimalPad)
+            SchedPersonPicker(people: people, selected: model.hoursEmployee) { model.setHoursEmployee($0) }
+            SchedFieldLabel(text: "Hours per week")
+            SchedTextField(placeholder: "0", text: $model.accountHours, keyboard: .decimalPad)
             Text("Total across the employee's other accounts, every week. Enter 0 when none.")
                 .font(SchedStyle.font(12)).foregroundColor(SchedStyle.muted)
                 .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
         }
-    }
-
-    private func skill(_ shift: ReportJSON) -> some View {
-        let key = shift["key"]?.textOrEmpty ?? "", on = model.skills.contains(key)
-        return Button {
-            if on { model.skills.remove(key) } else { model.skills.insert(key) }
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(size: 20))
-                    .foregroundColor(on ? SchedStyle.blue : .css(0xa9b5c8))
-                SchedChip(assignment: SchedAssignment(code: shift["code"]?.textOrEmpty ?? "", color: shift["color"]?.textOrEmpty ?? ""))
-                    .frame(width: 37)
-                Text(shift["label"]?.textOrEmpty ?? "").font(SchedStyle.font(14)).foregroundColor(SchedStyle.text)
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-            }
-            .schedInput(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
