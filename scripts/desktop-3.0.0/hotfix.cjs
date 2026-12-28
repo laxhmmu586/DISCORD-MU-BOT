@@ -3,7 +3,7 @@
 // the 3.0.0 hotfix changes, for publish.cjs (hotfix.root = OUTPUT/web). Keep every earlier
 // edit here: a hotfix is always applied to the bundled 3.0.0 web, not to the previous hotfix.
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
-const ID = '3.0.0-30-new-logo';
+const ID = '3.0.0-31-warning-glass';
 const SOURCE = path.join(__dirname, 'hotfix');
 // WCH: a permanent fourth card above the rail (placed by a1-glass-header.css). It counts like the
 // iOS app's WCH tile: passengers with a boarding number and WCHR, WCHS or WCHC in their record.
@@ -148,7 +148,7 @@ const EDITS = {
 const SETTINGS_PAGES = ['404', 'admin', 'attendance-request', 'attendance', 'baggage', 'briefing', 'cbs-form', 'flights', 'has-form', 'has-pbb-dashboard', 'has-pbb', 'has-report-dashboard', 'has-report', 'index', 'info', 'irr', 'login', 'lounge', 'mu-report', 'notes', 'pir-form', 'profile', 'read-sign', 'report', 'request', 'schedule', 'ticket-exchange-report', 'uniform'];
 for (const page of SETTINGS_PAGES) (EDITS[page + '.html'] ||= []).push(['</body>', '<link rel="stylesheet" href="/a1-settings-icon.css"></body>']);
 // New files. Clients refuse a hotfix with a file named desktop-*, flight-session.js or assets/firebase/*.
-const ADD = ['a1-glass-header.css', 'a1-glass-header.svg', 'a1-app-icons.js', 'a1-sapphire-login.css', 'a1-sapphire-login.svg', 'a1-sapphire-flight.css', 'a1-sapphire-button.css', 'a1-settings-icon.css', 'lbs-chat.js', 'lbs-chat.css'];
+const ADD = ['a1-glass-header.css', 'a1-glass-header.svg', 'a1-warning-glass.svg', 'a1-app-icons.js', 'a1-sapphire-login.css', 'a1-sapphire-login.svg', 'a1-sapphire-flight.css', 'a1-sapphire-button.css', 'a1-settings-icon.css', 'lbs-chat.js', 'lbs-chat.css'];
 // Bundled 3.0.0 files replaced whole. desktop-a1.css (not changeable by a hotfix) shows this picture on
 // the login, Select Your Flight and Flight Control pages: the blue clouds instead of the lake.
 // mufc-logo-light.png is the wordmark in the window bar, the top bars and the login card.
