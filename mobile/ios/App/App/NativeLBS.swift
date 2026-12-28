@@ -15,8 +15,7 @@ import UniformTypeIdentifiers
 // /cbs-email-preview, /test-baggage/:tag and the POST writes listed in each action. The look
 // is cbs.html's CSS + cbs-report.css at 390 px with the app's mufc-lbs overrides
 // (CapacitorView.swift AppStyle): case cards with a bag icon and a blue bag tag number.
-// The sections are an icon rail on the left; swipe right for the grouped list with names, swipe
-// left (or open a case) to put the rail away. Without the rail a menu button and the path show.
+// The sections are a row of icons with names below the header, also while a case is open.
 // Shipment, Rush Bag, Add Baggage, Missing Bag Report, Email and Baggage Chart open the web
 // version (long press the title also does).
 
@@ -2468,12 +2467,12 @@ private enum LBSStyle {
     static func icon(_ name: String) -> URL? { URL(string: AppScope.site + "/assets/cbs-icons/" + name + ".webp") }
 }
 
-private struct LBSArt: View {
+struct LBSArt: View {
     let name: String
     var size: CGFloat
 
     var body: some View {
-        // Cached (SchedImages), so the icons are already there while the menu slides in.
+        // Cached (SchedImages), so the icons of the row are there at once.
         SchedImage(url: LBSStyle.icon(name))
             .frame(width: size, height: size)
             .accessibilityHidden(true)
@@ -2578,35 +2577,29 @@ private struct LBSFlow: Layout {
 
 // MARK: - Page
 
-/// How much of the section menu shows: the icon rail, the rail with the list of names, or nothing.
-private enum LBSMenu {
-    case rail, browser, hidden
-}
-
-/// One place in the section menu.
+/// One place in the row of sections.
 private struct LBSChannel: Identifiable {
     let title: String
+    let short: String
     let art: String
     var section: LBSSection = .open
     var tool: LBSTool?
     var id: String { title }
 
-    static let open = LBSChannel(title: "Open Case", art: "open-cases-tab")
-    static let closed = LBSChannel(title: "Closed Case", art: "closed-cases-tab", section: .closed)
-    static let rush = LBSChannel(title: "Rush Bag", art: "worldtracer-tab", tool: .rush)
-    static let add = LBSChannel(title: "Add Baggage", art: "add-baggage-tab", tool: .add)
-    static let missing = LBSChannel(title: "Missing Bag Report", art: "missing-report-alert", tool: .missing)
-    static let email = LBSChannel(title: "Email", art: "email-tab", tool: .email)
-    static let chart = LBSChannel(title: "Baggage Chart", art: "baggage-chart-tab", tool: .chart)
-    static let shipment = LBSChannel(title: "Shipment", art: "shipment-tab", tool: .shipment)
-
-    static let rail = [open, rush, add, missing, email, chart, shipment, closed]
-    static let groups: [(title: String, channels: [LBSChannel])] = [
-        ("CASE MANAGEMENT", [open, closed]), ("BAG OPERATIONS", [rush, add, missing, shipment]), ("TOOLS", [email, chart])
+    /// In the order, and with the names, that the row shows.
+    static let all = [
+        LBSChannel(title: "Open Case", short: "Open", art: "open-cases-tab"),
+        LBSChannel(title: "Rush Bag", short: "Rush", art: "worldtracer-tab", tool: .rush),
+        LBSChannel(title: "Add Baggage", short: "Add Bag", art: "add-baggage-tab", tool: .add),
+        LBSChannel(title: "Missing Bag Report", short: "Miss Bag", art: "missing-report-alert", tool: .missing),
+        LBSChannel(title: "Shipment", short: "Shipment", art: "shipment-tab", tool: .shipment),
+        LBSChannel(title: "Email", short: "Email", art: "email-tab", tool: .email),
+        LBSChannel(title: "Baggage Chart", short: "Chart", art: "baggage-chart-tab", tool: .chart),
+        LBSChannel(title: "Closed Case", short: "Close", art: "closed-cases-tab", section: .closed)
     ]
 }
 
-/// True beside the icon rail, where the cards are narrower.
+/// True beside the progress bar of a case, where the cards are narrower.
 private struct LBSCompactKey: EnvironmentKey { static let defaultValue = false }
 private extension EnvironmentValues {
     var lbsCompact: Bool {
@@ -2619,12 +2612,9 @@ private extension EnvironmentValues {
 struct NativeLBSView: View {
     @ObservedObject var nav: WebNavigator
     @StateObject private var model = LBSModel()
-    @State private var menu = LBSMenu.rail
-    @Namespace private var drops
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The cases that were open at the last change, and whether opening one put the rail away.
+    /// The cases that were open at the last change.
     @State private var openCases = Set<String>()
-    @State private var hidForCase = false
     /// The case just opened while another one above it closed.
     @State private var scrollTo: String?
     @State private var openedBag = false
@@ -2635,27 +2625,19 @@ struct NativeLBSView: View {
         GeometryReader { proxy in
             ZStack(alignment: .topLeading) {
                 LinearGradient(colors: [Color.css(0xeef4ff), Color.css(0xe3ecfb)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
-                // Below the page, so that an open panel of the case bar covers it.
-                if menu != .hidden { rail.transition(.move(edge: .leading).combined(with: .opacity)) }
                 VStack(alignment: .leading, spacing: 0) {
                     header
-                    if menu == .hidden { path }
+                    ChannelRow(channels: channels, theme: .light)
                     let open = model.openCase
-                    let progress = menu == .hidden ? open.map { model.progress($0) } : nil
+                    let progress = open.map { model.progress($0) }
                     ZStack(alignment: .topLeading) {
                         HStack(alignment: .top, spacing: 0) {
-                            ZStack(alignment: .top) {
-                                // Stays in place under the list of names, so nothing typed is lost.
-                                page(beside: menu != .hidden ? .leading : progress != nil ? .trailing : nil, bar: open != nil).opacity(menu == .browser ? 0 : 1)
-                                    .allowsHitTesting(menu != .browser)
-                                    .accessibilityHidden(menu == .browser)
-                                if menu == .browser { browser.transition(.move(edge: .leading).combined(with: .opacity)) }
-                            }
                             if let progress = progress {
                                 LBSProgressBar(progress: progress) { showProgress(true) }
-                                    .padding(EdgeInsets(top: 12, leading: 0, bottom: 0, trailing: 8))
-                                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                                    .padding(EdgeInsets(top: 12, leading: 8, bottom: 0, trailing: 0))
+                                    .transition(.move(edge: .leading).combined(with: .opacity))
                             }
+                            page(inCase: open != nil)
                         }
                         .accessibilityHidden(progress != nil && model.progressOpen)
                         if let open = open, let progress = progress, model.progressOpen {
@@ -2665,11 +2647,9 @@ struct NativeLBSView: View {
                                 .transition(.opacity)
                             LBSProgressPanel(model: model, open: open, progress: progress) { showProgress(false) }
                                 .padding(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
-                                .transition(.move(edge: .trailing).combined(with: .opacity))
+                                .transition(.move(edge: .leading).combined(with: .opacity))
                         }
                     }
-                    .padding(.leading, menu == .hidden ? 0 : Self.railWidth + 8)
-                    .padding(.top, menu == .hidden ? 12 : 0) // the page scrolls away below the path, not against it
                     // Above the keyboard the progress bar is longer than the room: it goes on behind the
                     // bar of the case, and does not push that (or the chat's) under the keys.
                     .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
@@ -2688,7 +2668,7 @@ struct NativeLBSView: View {
                 }
                 if model.writing > 0 { submitting }
             }
-            .simultaneousGesture(swipe(proxy.size.width))
+            .simultaneousGesture(swipe)
         }
         .environment(\.colorScheme, .light)
         .onAppear {
@@ -2706,7 +2686,7 @@ struct NativeLBSView: View {
             model.stop()
             if hidesTabs { nav.pageHidesTabs = false }
         }
-        // While a case is open its own bar stands at the bottom, also beside the icon rail; closing the case brings the tabs back.
+        // While a case is open its own bar stands at the bottom; closing the case brings the tabs back.
         .onChange(of: hidesTabs) { nav.pageHidesTabs = $0 }
         .onChange(of: scenePhase) { phase in
             if phase == .active { Task { await model.checkRevision(announce: true) } }
@@ -2725,44 +2705,28 @@ struct NativeLBSView: View {
 
     private var hidesTabs: Bool { model.openCase != nil }
 
-    /// Right: rail, then the list of names. Left: back to the rail, then no rail. It starts on the
-    /// left half (from the list of names anywhere) and never goes back a page.
-    private func swipe(_ width: CGFloat) -> some Gesture {
+    /// Back to where they came from: the chat to the right (from the left edge), the progress of the case to the left.
+    private var swipe: some Gesture {
         DragGesture(minimumDistance: 30).onEnded { value in
             let dx = value.translation.width, dy = value.translation.height
             guard abs(dx) >= 60, abs(dy) <= abs(dx) * 0.6 else { return }
             if model.chatCase != nil {
                 if dx > 0, value.startLocation.x < 40 { showChat(nil) }
-                return
-            }
-            if menu == .hidden, model.progressOpen, model.openCase != nil {
-                if dx > 0 { showProgress(false) }
-                return
-            }
-            guard menu == .browser || value.startLocation.x < width / 2 else { return }
-            switch menu {
-            case .rail: setMenu(dx > 0 ? .browser : .hidden)
-            case .browser: if dx < 0 { setMenu(.rail) }
-            case .hidden: if dx > 0 { setMenu(.rail) }
+            } else if dx < 0, model.progressOpen, model.openCase != nil {
+                showProgress(false)
             }
         }
     }
 
-    private func setMenu(_ next: LBSMenu) {
-        searchFocused = false
-        hidForCase = false
-        model.progressOpen = false
-        withAnimation(.easeOut(duration: 0.25)) { menu = next }
-    }
-
-    /// LAKE at the top left: the first page of LBS, with every case closed and the icon rail in sight.
+    /// LAKE at the top left: the first page of LBS, with every case closed.
     private func goHome() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         model.expanded = []
         model.search = ""
         model.pages = [:]
         model.group = .passenger
-        setMenu(.rail)
+        searchFocused = false
+        model.progressOpen = false
         model.show(.open)
         scrollTo = "top"
     }
@@ -2780,8 +2744,7 @@ struct NativeLBSView: View {
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { model.progressOpen = open }
     }
 
-    /// Opening a case gives it the whole width; the rail returns when it is closed. One case is open
-    /// at a time, so that the bars at the side and at the bottom are always those of the case in sight.
+    /// One case is open at a time, so that the bars at the side and at the bottom are always those of the case in sight.
     private func casesChanged(_ cases: Set<String>) {
         let new = cases.subtracting(openCases)
         if let latest = new.sorted().last, cases.count > 1 {
@@ -2789,23 +2752,18 @@ struct NativeLBSView: View {
             scrollTo = latest
             return
         }
-        let opened = !new.isEmpty
         openCases = cases
-        model.openOrder = model.openOrder.filter { cases.contains($0) && !new.contains($0) } + new.sorted()
-        model.progressOpen = false
-        model.chatKey = nil
-        if opened, menu != .hidden {
-            setMenu(.hidden)
-            hidForCase = true
-        } else if cases.isEmpty, hidForCase, menu == .hidden {
-            setMenu(.rail)
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
+            model.openOrder = model.openOrder.filter { cases.contains($0) && !new.contains($0) } + new.sorted()
+            model.progressOpen = false
+            model.chatKey = nil
         }
     }
 
-    /// `beside`: the side where the icon rail or the progress bar is. `bar`: above the bar of a case, with no tab bar over the page.
-    private func page(beside: HorizontalEdge?, bar: Bool) -> some View {
+    /// `inCase`: a case is open, with its progress at the left and its bar in place of the tab bar.
+    private func page(inCase: Bool) -> some View {
         ScrollViewReader { reader in
-            scroll(beside: beside, bar: bar).onChange(of: scrollTo) { key in
+            scroll(inCase: inCase).onChange(of: scrollTo) { key in
                 guard let key = key else { return }
                 scrollTo = nil
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
@@ -2815,21 +2773,20 @@ struct NativeLBSView: View {
         }
     }
 
-    private func scroll(beside: HorizontalEdge?, bar: Bool) -> some View {
-        let narrow = beside != nil
-        return ScrollView(showsIndicators: false) {
+    private func scroll(inCase: Bool) -> some View {
+        ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
                 Color.clear.frame(height: 0).id("case-top")
                 if !model.notice.isEmpty { noticeBar }
-                if let tool = model.tool { LBSToolCard(model: model, tool: tool) } else { card(narrow: narrow) }
+                if let tool = model.tool { LBSToolCard(model: model, tool: tool) } else { card(narrow: inCase) }
             }
-            .padding(.leading, beside == .leading ? 6 : beside == .trailing ? 10 : 12)
-            .padding(.trailing, beside == .leading ? 10 : beside == .trailing ? 6 : 12)
-            .padding(.bottom, bar ? 24 : 110)
+            .padding(.leading, inCase ? 6 : 12)
+            .padding(.trailing, inCase ? 10 : 12)
+            .padding(.bottom, inCase ? 24 : 110)
         }
         .scrollDismissesKeyboard(.interactively)
         .pullToRefresh { await model.refresh() }
-        .environment(\.lbsCompact, narrow)
+        .environment(\.lbsCompact, inCase)
     }
 
     private var noticeBar: some View {
@@ -2853,21 +2810,13 @@ struct NativeLBSView: View {
     private var header: some View {
         HStack(spacing: 4) {
             Button(action: goHome) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("LAKE").font(LBSStyle.font(menu == .browser ? 24 : 18, .black)).tracking(1.5).foregroundColor(.css(0x123662))
-                    if menu == .browser {
-                        Text("BAGGAGE OPERATIONS").font(LBSStyle.font(11, .heavy)).tracking(2).foregroundColor(.css(0x56688a))
-                            .lineLimit(1).fixedSize()
-                    }
-                }
-                .frame(minWidth: 44, minHeight: 52, alignment: .leading)
-                .contentShape(Rectangle())
+                Text("LAKE").font(LBSStyle.font(18, .black)).tracking(1.5).foregroundColor(.css(0x123662))
+                    .frame(minWidth: 44, minHeight: 52, alignment: .leading)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("LAKE, back to Open Case")
-            if menu != .browser {
-                liveStatus.padding(.leading, 22)
-            }
+            liveStatus.padding(.leading, 22)
             Spacer(minLength: 4)
             headerButton("arrow.triangle.2.circlepath", "Refresh") { Task { await model.refresh() } }
                 .disabled(model.refreshing)
@@ -2876,7 +2825,7 @@ struct NativeLBSView: View {
                 .padding(.leading, 6)
                 .padding(.trailing, 2)
         }
-        .padding(.leading, menu == .browser ? Self.railWidth + 8 : 4)
+        .padding(.leading, 4)
         .frame(height: 60)
         .padding(.top, 4)
         .padding(.horizontal, 12)
@@ -3103,118 +3052,29 @@ struct NativeLBSView: View {
 
     private func dash(_ text: String) -> String { text.isEmpty ? "-" : text }
 
-    // MARK: Section menu
-
-    private static let railWidth: CGFloat = 62
+    // MARK: Sections
 
     private func isCurrent(_ channel: LBSChannel) -> Bool {
         model.tool == channel.tool && (channel.tool != nil || model.section == channel.section)
     }
 
+    /// The section that shows already: closes its open case.
     private func go(_ channel: LBSChannel) {
-        setMenu(.rail)
-        if let tool = channel.tool { model.openTool(tool) } else { model.show(channel.section) }
-    }
-
-    /// The icons stay where they are while the page scrolls or the keyboard is up. On a small
-    /// iPhone they move closer together.
-    private var rail: some View {
-        VStack(spacing: 0) {
-            ForEach(LBSChannel.rail) { channel in
-                let on = isCurrent(channel)
-                Button { go(channel) } label: {
-                    LBSArt(name: channel.art, size: 36)
-                        .frame(maxWidth: .infinity, maxHeight: 66)
-                        .background { if on { WaterDrop().placed(in: drops) } }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(WaterPress(tint: .css(0x2f79e6)))
-                .accessibilityLabel(channel.title)
-                .accessibilityAddTraits(on ? .isSelected : [])
-            }
-        }
-        .animation(reduceMotion ? nil : WaterDrop.glide, value: LBSChannel.rail.first(where: isCurrent)?.id)
-        .padding(4)
-        .frame(width: Self.railWidth)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous)
-            .fill(LinearGradient(colors: [Color.css(0xf8fbff), Color.css(0xeaf2fd)], startPoint: .top, endPoint: .bottom))
-            .shadow(color: Color.css(0x3a5a9a, 0.12), radius: 10, x: 0, y: 6))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.9)))
-        .padding(.leading, 8)
-        // Below the header, above the tab bar.
-        .padding(.top, 76)
-        .padding(.bottom, 100)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .ignoresSafeArea(.keyboard, edges: .bottom)
-        .accessibilityElement(children: .contain)
-        .accessibilityAction(named: "Show section names") { setMenu(.browser) }
-        .accessibilityAction(named: "Hide sections") { setMenu(.hidden) }
-    }
-
-    /// The sections by group, with their names.
-    private var browser: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(LBSChannel.groups, id: \.title) { group in
-                    Text(group.title).font(LBSStyle.font(12, .heavy)).tracking(2).foregroundColor(.css(0x3c5075))
-                        .padding(.leading, 6).padding(.top, 12).padding(.bottom, 2)
-                        .accessibilityAddTraits(.isHeader)
-                    ForEach(group.channels) { channel in browserRow(channel) }
-                }
-            }
-            .padding(EdgeInsets(top: 6, leading: 10, bottom: 18, trailing: 10))
-            .background(RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(LinearGradient(colors: [Color.white.opacity(0.88), Color.css(0xf3f7fe, 0.88)], startPoint: .top, endPoint: .bottom))
-                .shadow(color: Color.css(0x3a5a9a, 0.11), radius: 13, x: 0, y: 10))
-            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.white.opacity(0.9)))
-            .padding(EdgeInsets(top: 12, leading: 6, bottom: 110, trailing: 10))
+        searchFocused = false
+        model.progressOpen = false
+        if isCurrent(channel), model.openCase != nil {
+            model.expanded = []
+        } else if let tool = channel.tool {
+            model.openTool(tool)
+        } else {
+            model.show(channel.section)
         }
     }
 
-    private func browserRow(_ channel: LBSChannel) -> some View {
-        let on = isCurrent(channel)
-        return Button { go(channel) } label: {
-            HStack(spacing: 14) {
-                LBSArt(name: channel.art, size: 32)
-                Text(channel.title).font(LBSStyle.font(16, .bold)).foregroundColor(on ? LBSStyle.blue : LBSStyle.ink)
-                    .lineLimit(1).minimumScaleFactor(0.8)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 14).frame(height: 50)
-            .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(on ? Color.css(0xeaf3ff) : Color.white)
-                .shadow(color: Color.css(0x3a5a9a, 0.08), radius: 5, x: 0, y: 3))
-            .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous)
-                .strokeBorder(on ? Color.css(0x2f79e6) : Color.css(0xe6ecf7), lineWidth: on ? 1.5 : 1))
-            .contentShape(Rectangle())
+    private var channels: [Channel] {
+        LBSChannel.all.map { channel in
+            Channel(title: channel.title, symbol: "", color: 0x2f79e6, selected: isCurrent(channel), shortTitle: channel.short, art: channel.art) { go(channel) }
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-
-    /// Without the rail: the button that brings it back, and where you are.
-    private var path: some View {
-        HStack(spacing: 10) {
-            Button { setMenu(.rail) } label: {
-                Image(systemName: "line.3.horizontal").font(.system(size: 18, weight: .semibold)).foregroundColor(LBSStyle.blue)
-                    .frame(width: 44, height: 40)
-                    .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.css(0xdbe8fc)))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Show sections")
-            HStack(spacing: 6) {
-                Text("Baggage /").font(LBSStyle.font(15)).foregroundColor(LBSStyle.muted)
-                Text(LBSChannel.rail.first(where: isCurrent)?.title ?? "").font(LBSStyle.font(15, .bold)).foregroundColor(LBSStyle.blue)
-                    .lineLimit(1).minimumScaleFactor(0.8)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 14).frame(height: 40)
-            .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.white.opacity(0.6)))
-            .accessibilityElement(children: .combine)
-        }
-        .padding(.horizontal, 12)
-        .padding(.top, 2)
-        .transition(.opacity)
     }
 
     private var submitting: some View {
@@ -3581,7 +3441,7 @@ private struct LBSOpenProgress {
     let chips: [LBSChip]
 }
 
-/// The bar at the right of an open case: one dot for each step, in the order of the panel.
+/// The bar at the left of an open case: one dot for each step, in the order of the panel.
 private struct LBSProgressBar: View {
     let progress: LBSOpenProgress
     let open: () -> Void
