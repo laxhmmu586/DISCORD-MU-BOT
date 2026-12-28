@@ -92,7 +92,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - 两班以上时最上面显示航班号，点或左右滑切换；选中的航班也是 SCAN 用的航班。只有一班时不显示切换和圆点。FC Dashboard 打开选中航班的 Flight Control，没有航班时变灰。
   - 卡片在高的手机上会变高（总高 288 到 410），填掉航班和卡片之间的空白（用户说「这里空太多了」）；两班航班加任务时仍然不用滚动。
   - Arrival Time / Gate Time 不在用户的图里，有任务时才显示在日期下面。
-  - 底部栏（`MUFCTabBar`）改成同样的深靛蓝玻璃，所有页面都一样；图标还是 app 原来的，不要换成素材包里的线条图标（用户以前说很奇怪）。Form 页用同一张背景和卡片。
+  - 底部栏（`MUFCTabBar`）在深色页面是同样的深靛蓝玻璃；在白色页面（Briefing、Schedule、LBS 等，`NativePage.isLight`）用以前的白色玻璃，因为用户说这些页面色调偏白；图标还是 app 原来的，不要换成素材包里的线条图标（用户以前说很奇怪）。Form 页用同一张背景和卡片。
 - **LBS 案件的照片和进度条（1.1.0，用户要求）**：
   - 照片（`LBSRecordsCard`、`LBSPhotoCase`，服务器 `cbsCasePhotos.js`）：`/cbs-case-photos` 读、加、删，图片在服务器的 `data/cbs-photos`，清单在 `cbs.db` 的 `cbs_case_photos` 表，不写进案件本身，所以网页和客户端现在看不到。每个案件最多 20 张；app 先压到 680 KB 以下，因为 nginx 对这个地址只收 1 MB。审核账号看不到照片。**先部署服务器，再发 app。**
   - 案件页（用户选定的样子）：一次只打开一个案件。右侧是进度条（`LBSProgressBar`，圆点用线连起来，不要九宫格），点开 `LBSProgressPanel`，里面有 Progress 和 Email 两个标签。底部不显示导航栏（`pageHidesTabs`），换成 `LBSCaseBar`：Comments 大按钮（只有用户给的聊天气泡矢量图 `CaseChat`，不要文字、小字和未读数字）和四宫格图标的 Update 按钮（也没有文字）。只要有案件打开就是这样，左边图标栏出来时也一样；案件都收起时才显示导航栏。
