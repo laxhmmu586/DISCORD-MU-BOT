@@ -234,12 +234,13 @@ test('@mu.com logins read the Schedule in team order with no own row, requests o
  assert.equal((await request('peer',undefined,undefined,'/announcements')).data.announcements.length,1);assert.deepEqual((await request('agent',undefined,undefined,'/announcements')).data.announcements,[]);
  const lake=await request('lead');assert.equal(lake.data.viewOnly,false);assert.equal(lake.data.employeeId,'lead');
 });
-test('a listed @mu.com login without an employee record reads the Schedule; any other one does not',async t=>{
- const {request,db}=await fixture(t,{env:{SCHEDULE_VIEWER_UIDS:'viewer, outsider'},emails:{viewer:'ops@mu.com',stranger:'fake@mu.com',outsider:'someone@example.test'}});
+test('every @mu.com login reads the Schedule without an employee record; other addresses do not',async t=>{
+ const {request,db}=await fixture(t,{emails:{viewer:'ops@mu.com',newcomer:'New@MU.com',other:'cz@mu.com',lookalike:'someone@mu.com.example.test',unlinkedLake:'lake@mu.com',outsider:'someone@example.test'}});
  const view=await request('viewer');assert.equal(view.status,200);assert.equal(view.data.viewOnly,true);assert.equal(view.data.employeeId,null);assert.equal(view.data.canEdit,false);assert.equal(view.data.canManageProfiles,false);assert.equal(view.data.requestPending,0);
  assert.deepEqual(view.data.employees.map(row=>row.id),(await request('agent')).data.employees.map(row=>row.id));
- // Neither the address nor the list is enough alone.
- for(const uid of ['stranger','outsider'])for(const path of ['','/people/agent','/revision','/today-team'])assert.equal((await request(uid,undefined,undefined,path)).status,403,uid+path);
+ // An account created later needs no setup, and one linked to another team's record is still a viewer.
+ for(const uid of ['newcomer','other']){const same=await request(uid);assert.equal(same.status,200,uid);assert.equal(same.data.viewOnly,true);assert.equal(same.data.canEdit,false);assert.equal(same.data.employeeId,null);}
+ for(const uid of ['lookalike','unlinkedLake','outsider'])for(const path of ['','/people/agent','/revision','/today-team'])assert.equal((await request(uid,undefined,undefined,path)).status,403,uid+path);
  db.prepare('INSERT INTO staff_schedule_announcements(id,date,title,body,author,created_at,expires_at) VALUES(?,?,?,?,?,?,?)').run('n1','2026-10-28','Team update','Hello','regional',new Date().toISOString(),new Date(Date.now()+864e5).toISOString());
  assert.deepEqual((await request('viewer',undefined,undefined,'/announcements')).data.announcements,[]);
  assert.equal((await request('viewer',undefined,undefined,'/requests')).data.requests.length,0);assert.equal((await request('viewer',undefined,undefined,'/rules')).data.canEdit,false);
