@@ -1437,6 +1437,8 @@ private final class LBSModel: ObservableObject {
     /// The open cases, the one opened last at the end: its progress is in the bar at the right.
     @Published var openOrder: [String] = []
     @Published var progressOpen = false
+    /// The choices of Update, from the four squares at the left of a case.
+    @Published var updating = false
     @Published var photos: [String: [LBSPhoto]] = [:]
     @Published var photoFailed = Set<String>()
     @Published var photoDrafts: [String: [LBSPhotoDraft]] = [:]
@@ -2619,6 +2621,8 @@ struct NativeLBSView: View {
     /// The case just opened while another one above it closed.
     @State private var scrollTo: String?
     @State private var openedBag = false
+    /// The height beside an open case, without the keyboard.
+    @State private var sideRoom: CGFloat = 0
     @FocusState private var searchFocused: Bool
     @Environment(\.scenePhase) private var scenePhase
 
@@ -2634,9 +2638,7 @@ struct NativeLBSView: View {
                     ZStack(alignment: .topLeading) {
                         HStack(alignment: .top, spacing: 0) {
                             if let progress = progress {
-                                LBSProgressBar(progress: progress) { showProgress(true) }
-                                    .padding(EdgeInsets(top: 12, leading: 8, bottom: 0, trailing: 0))
-                                    .frame(maxHeight: .infinity, alignment: .top)
+                                side(progress)
                                     .contentShape(Rectangle())
                                     .simultaneousGesture(pullOut)
                                     .transition(.move(edge: .leading).combined(with: .opacity))
@@ -2650,15 +2652,15 @@ struct NativeLBSView: View {
                                 .accessibilityHidden(true)
                                 .transition(.opacity)
                             LBSProgressPanel(model: model, open: open, progress: progress) { showProgress(false) }
-                                .padding(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
+                                .padding(EdgeInsets(top: 12, leading: 12, bottom: Self.tabs, trailing: 12))
                                 .transition(.move(edge: .leading).combined(with: .opacity))
                         }
                     }
-                    // Above the keyboard the progress bar is longer than the room: it goes on behind the
-                    // bar of the case, and does not push that (or the chat's) under the keys.
+                    // Above the keyboard or the update panel the side bar is longer than the room: it goes
+                    // on behind them, and does not push the panel (or the chat's bar) under the keys.
                     .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
-                    if let open = open {
-                        LBSCaseBar(model: model, open: open, chat: false, room: proxy.size.height * 0.6) { showChat(open.key) }
+                    if let open = open, model.updating {
+                        LBSCaseBar(model: model, open: open, chat: false, room: proxy.size.height * 0.6) { showUpdate(false) }
                             .id(open.key)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
@@ -2690,7 +2692,7 @@ struct NativeLBSView: View {
             model.stop()
             if hidesTabs { nav.pageHidesTabs = false }
         }
-        // While a case is open its own bar stands at the bottom; closing the case brings the tabs back.
+        // The chat and the update panel stand at the bottom in place of the tabs.
         .onChange(of: hidesTabs) { nav.pageHidesTabs = $0 }
         .onChange(of: scenePhase) { phase in
             if phase == .active { Task { await model.checkRevision(announce: true) } }
@@ -2707,7 +2709,49 @@ struct NativeLBSView: View {
         .background(EmptyView().sheet(item: $model.rushSheet) { item in LBSRushSheet(model: model, row: item.row) })
     }
 
-    private var hidesTabs: Bool { model.openCase != nil }
+    private var hidesTabs: Bool { model.chatCase != nil || (model.updating && model.openCase != nil) }
+
+    /// The room that the tab bar takes at the bottom.
+    private static let tabs: CGFloat = 104
+
+    /// At the left of an open case: its steps, and below them the chat and the updates.
+    private func side(_ progress: LBSOpenProgress) -> some View {
+        GeometryReader { proxy in
+            let height = sideRoom > 0 ? sideRoom : proxy.size.height
+            VStack(spacing: 10) {
+                LBSProgressBar(progress: progress, room: height - 12 - Self.tabs - 2 * 58) { showProgress(true) }
+                if let open = model.openCase {
+                    Button { showChat(open.key) } label: {
+                        Image("CaseChat").resizable().scaledToFit().foregroundColor(.white).frame(width: 32, height: 24)
+                            .frame(width: 44, height: 48)
+                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(LinearGradient(colors: [Color.css(0x2f74dc), Color.css(0x1a56a6)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Comments")
+                    if !open.stages.isEmpty {
+                        Button { showUpdate(!model.updating) } label: {
+                            Image(systemName: "square.grid.2x2.fill").font(.system(size: 22, weight: .semibold)).foregroundColor(LBSStyle.blue)
+                                .frame(width: 44, height: 48)
+                                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white))
+                                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.css(0xbfd7f6), lineWidth: 1.5))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Update case")
+                    }
+                }
+            }
+            .padding(EdgeInsets(top: 12, leading: 7, bottom: 0, trailing: 0))
+            .onAppear { sideRoom = proxy.size.height }
+            // The keyboard and the update panel cover the lower part; the dots stay where they are.
+            .onChange(of: proxy.size.height) { height in
+                if height > sideRoom || !(model.updating || searchFocused) { sideRoom = height }
+            }
+        }
+        .frame(width: 51)
+    }
 
     /// Back to where they came from: the chat to the right (from the left edge), the progress of the case to the left.
     private var swipe: some Gesture {
@@ -2739,6 +2783,7 @@ struct NativeLBSView: View {
         model.group = .passenger
         searchFocused = false
         model.progressOpen = false
+        model.updating = false
         model.show(.open)
         scrollTo = "top"
     }
@@ -2747,16 +2792,25 @@ struct NativeLBSView: View {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
             model.progressOpen = false
+            model.updating = false
             model.chatKey = key
         }
     }
 
     private func showProgress(_ open: Bool) {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { model.progressOpen = open }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
+            model.progressOpen = open
+            if open { model.updating = false }
+        }
     }
 
-    /// One case is open at a time, so that the bars at the side and at the bottom are always those of the case in sight.
+    private func showUpdate(_ open: Bool) {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { model.updating = open }
+    }
+
+    /// One case is open at a time, so that the bar at the side is always that of the case in sight.
     private func casesChanged(_ cases: Set<String>) {
         let new = cases.subtracting(openCases)
         if let latest = new.sorted().last, cases.count > 1 {
@@ -2768,11 +2822,12 @@ struct NativeLBSView: View {
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
             model.openOrder = model.openOrder.filter { cases.contains($0) && !new.contains($0) } + new.sorted()
             model.progressOpen = false
+            model.updating = false
             model.chatKey = nil
         }
     }
 
-    /// `inCase`: a case is open, with its progress at the left and its bar in place of the tab bar.
+    /// `inCase`: a case is open, with its progress at the left.
     private func page(inCase: Bool) -> some View {
         ScrollViewReader { reader in
             scroll(inCase: inCase).onChange(of: scrollTo) { key in
@@ -2794,7 +2849,7 @@ struct NativeLBSView: View {
             }
             .padding(.leading, inCase ? 6 : 12)
             .padding(.trailing, inCase ? 10 : 12)
-            .padding(.bottom, inCase ? 24 : 110)
+            .padding(.bottom, model.updating ? 24 : 110)
         }
         .scrollDismissesKeyboard(.interactively)
         .pullToRefresh { await model.refresh() }
@@ -3074,6 +3129,7 @@ struct NativeLBSView: View {
     private func go(_ channel: LBSChannel) {
         searchFocused = false
         model.progressOpen = false
+        model.updating = false
         if isCurrent(channel), model.openCase != nil {
             model.expanded = []
         } else if let tool = channel.tool {
@@ -3456,14 +3512,19 @@ private struct LBSOpenProgress {
 /// The bar at the left of an open case: one dot for each step, in the order of the panel.
 private struct LBSProgressBar: View {
     let progress: LBSOpenProgress
+    /// The most it may take, so that the buttons below it stay in sight.
+    let room: CGFloat
     let open: () -> Void
 
     /// More steps move closer together; the panel has them all.
     private static let most = 14
 
     var body: some View {
-        let chips = Array(progress.chips.prefix(Self.most))
-        let gap: CGFloat = chips.count <= 6 ? 30 : chips.count <= 9 ? 18 : 9
+        // A dot is 21 points high, with 16 above the first and below the last.
+        let fits = max(3, Int((room - 32 + 4) / 25))
+        let chips = Array(progress.chips.prefix(min(Self.most, fits)))
+        let wide: CGFloat = chips.count <= 6 ? 30 : chips.count <= 9 ? 18 : 9
+        let gap = min(wide, max(4, (room - 32 - 21 * CGFloat(chips.count)) / CGFloat(max(1, chips.count - 1))))
         Button(action: open) {
             VStack(spacing: 0) {
                 ForEach(chips.indices, id: \.self) { index in
@@ -4018,15 +4079,16 @@ private enum LBSOpenCase {
     }
 }
 
-/// At the bottom of a case: Comments, and Update with every way to update it. In the chat: write a
-/// comment, or + for photos and the same updates.
+/// At the bottom. In a case: every way to update it, from the four squares at the left. In the chat: write a
+/// comment, or the four squares for photos and the same updates.
 private struct LBSCaseBar: View {
     @ObservedObject var model: LBSModel
     let open: LBSOpenCase
     let chat: Bool
     /// The most the panel may take, less while the keyboard is up.
     let room: CGFloat
-    var openChat: () -> Void = {}
+    /// In a case: closes the panel.
+    var close: () -> Void = {}
 
     private enum Panel: Equatable {
         case none, tiles
@@ -4060,9 +4122,9 @@ private struct LBSCaseBar: View {
                 formHead(mode)
                 scroller { form(mode).padding(EdgeInsets(top: 6, leading: 16, bottom: 14, trailing: 16)) }
             } else {
-                if chat { inputRow } else { caseRow }
-                if panel == .tiles {
-                    Color.css(0xdfe7f3).frame(height: 1)
+                if chat { inputRow } else { caseHead }
+                if panel == .tiles || !chat {
+                    if chat { Color.css(0xdfe7f3).frame(height: 1) }
                     scroller { tiles }
                 }
             }
@@ -4080,6 +4142,7 @@ private struct LBSCaseBar: View {
     }
 
     private func show(_ next: Panel) {
+        if !chat, next == .none { close(); return }
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { panel = next }
         if chat { model.chatJump += 1 }
     }
@@ -4098,33 +4161,17 @@ private struct LBSCaseBar: View {
         .frame(height: min(max(panelHeight, 60), room))
     }
 
-    // MARK: Comments and Update, in the case
+    // MARK: Update, in the case
 
-    private var caseRow: some View {
-        HStack(spacing: 10) {
-            Button(action: openChat) {
-                Image("CaseChat").resizable().scaledToFit().foregroundColor(.white).frame(width: 60, height: 42)
-                .frame(maxWidth: .infinity, minHeight: 62)
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(LinearGradient(colors: [Color.css(0x2f74dc), Color.css(0x1a56a6)], startPoint: .topLeading, endPoint: .bottomTrailing)))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Comments")
-            if !open.stages.isEmpty {
-                Button { show(panel == .tiles ? .none : .tiles) } label: {
-                    Image(systemName: panel == .tiles ? "xmark" : "square.grid.2x2.fill").font(.system(size: 28, weight: .semibold))
-                    .foregroundColor(LBSStyle.blue)
-                    .frame(width: 84, height: 62)
-                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.css(0xbfd7f6), lineWidth: 1.5))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(panel == .tiles ? "Close Update" : "Update case")
-            }
+    /// Above the choices. No heading: the four squares at the left say what this is.
+    private var caseHead: some View {
+        HStack(spacing: 0) {
+            Color.clear.frame(width: 44, height: 44)
+            Text(open.type.isEmpty ? open.tag : open.tag + " · " + open.type).font(LBSStyle.font(14, .bold)).foregroundColor(LBSStyle.muted).lineLimit(1)
+                .frame(maxWidth: .infinity)
+            headButton("xmark", "Close", action: close)
         }
-        .padding(EdgeInsets(top: 10, leading: 12, bottom: 8, trailing: 12))
+        .padding(.horizontal, 6).padding(.top, 5)
     }
 
     // MARK: Comment
