@@ -19,7 +19,10 @@ body:has(.timeline) .flight-telex-position{border-inline-start:0!important}
 /* Short windows: keep the background's light wave below the header digits. */
 @media(max-height:820px){body.airport-scene:has(.timeline)::before{background-position:center top!important}}
 /* WARNING: below the Telex card (which scrolls inside, so it never grows down to it). */
-body:has(.timeline) .hero>#warning-action{right:max(44px,16vw)!important;top:clamp(210px,28.8vh,400px)!important}
+body:has(.timeline) .hero>#warning-action{right:max(44px,16vw)!important;top:clamp(210px,28.8vh,400px)!important;z-index:35!important}
+/* In all but tall windows the free space above the rail, part of the timeline (z-index 8), reaches up over
+   WARNING and took its clicks: WARNING is above it, still below the panels (80 and up). The whole ring counts. */
+#warning-action::before{pointer-events:auto!important}
 /* All cards stand in one row, where the bottom row always was, at their usual size (owner's choice): when
    they do not fit the window the row scrolls and can be dragged. The space above the rail stays free. */
 /* Not done yet = red frame and red ring, once flight data is shown (body[data-sy-ready], set in index.html).
