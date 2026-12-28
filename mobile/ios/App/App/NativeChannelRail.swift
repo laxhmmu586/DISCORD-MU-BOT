@@ -122,7 +122,7 @@ struct ChannelRow: View {
     let theme: ChannelTheme
     /// Briefing: only so many icons, and an arrow below them that opens and closes the rest.
     var first: Int?
-    @State private var unfolded = false
+    @State private var unfolded = ProcessInfo.processInfo.environment["MUFC_SHOT"]?.hasSuffix("open") ?? false
     @Namespace private var drops
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

@@ -568,7 +568,7 @@ private final class BriefingModel: ObservableObject {
 
     func start(query: [String: String]) {
         if let shot = ProcessInfo.processInfo.environment["MUFC_SHOT"], shot.hasPrefix("brief") {
-            let out = shot != "briefarr"
+            let out = !shot.hasPrefix("briefarr")
             apply(["date": BriefingDates.today(), "flight": out ? "MU586" : "MU583", "direction": out ? "departure" : "arrival", "revision": 1,
                    "canEditBriefing": true, "canClear": true, "canEditContacts": true, "canEditDepartureDefaults": true, "canEditGateControl": true, "canEditConfig": true,
                    "fields": ["boardingTime": "1045L", "etd": "1130L", "sta": "0900L", "eta": "0855L", "gate": "154", "registration": "B-0000", "aircraftType": "777-300",
