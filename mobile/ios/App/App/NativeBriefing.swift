@@ -1710,7 +1710,7 @@ private struct BriefingMainPage: View {
         }
     }
 
-    /// Today's Team, the pages of the briefing, the information windows of the direction, then
+    /// The pages of the briefing, the information windows of the direction, then
     /// Default / Express / Clear.
     private var channels: [Channel] {
         let departure = model.direction == "departure"
@@ -1724,12 +1724,6 @@ private struct BriefingMainPage: View {
         }
         let ready = model.loaded && model.contentVisible
         var pages: [Channel] = []
-        if ready && model.canEditBriefing {
-            pages.append(Channel(title: "Team", symbol: "person.3.fill", color: 0x204da7, shortTitle: "Team") {
-                model.tab = "duty" // where people are assigned
-                if !model.rosterOpen { model.toggleTeam() }
-            })
-        }
         pages += [tab("flight", "Flight", "airplane", 0x2f79e6), tab("duty", "Duty", "person.crop.circle.badge.checkmark", 0x2e9a5e)]
         if !departure { pages.append(tab("time", "Time", "clock.fill", 0x7a5af0)) }
         guard ready else { return pages }
@@ -1922,7 +1916,9 @@ private struct BriefingSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             switch model.tab {
-            case "duty": BriefingDutyPanel(model: model, drag: drag, focus: focus)
+            case "duty":
+                if model.canEditBriefing { BriefingTeamBar(model: model) }
+                BriefingDutyPanel(model: model, drag: drag, focus: focus)
             case "time" where model.direction == "arrival": BriefingTimePanel(model: model, focus: focus)
             default: BriefingFlightPanel(model: model, focus: focus)
             }
@@ -2422,6 +2418,33 @@ private struct BriefingLoadRing: View {
 
 // MARK: - Duty panel
 
+/// Above Team Assignment: opens Today's Team, the sheet from the bottom, and closes it.
+private struct BriefingTeamBar: View {
+    @ObservedObject var model: BriefingModel
+
+    var body: some View {
+        Button { model.toggleTeam() } label: {
+            HStack(spacing: 9) {
+                Image(systemName: "person.3.fill")
+                    .font(.system(size: 13, weight: .semibold)).foregroundColor(.white)
+                    .frame(width: 32, height: 32)
+                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.css(0x204da7)))
+                Text(model.teamTitle)
+                    .font(BriefingStyle.arial(16, bold: true)).foregroundColor(BriefingStyle.cardTitle)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.up")
+                    .font(.system(size: 14, weight: .bold)).foregroundColor(BriefingStyle.accent)
+                    .rotationEffect(.degrees(model.rosterOpen ? 180 : 0))
+                    .padding(.trailing, 4)
+            }
+            .contentShape(Rectangle())
+            .briefingCard(padding: EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10))
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(model.rosterOpen ? "Open" : "Closed")
+    }
+}
+
 private struct BriefingDutyPanel: View {
     @ObservedObject var model: BriefingModel
     let drag: BriefingDrag
@@ -2847,6 +2870,8 @@ private struct BriefingFinishBar: View {
 // MARK: - Today's Team (the sheet from the bottom)
 
 private extension BriefingModel {
+    var teamTitle: String { (recordDate == BriefingDates.today() ? "Today’s Team" : "Working Team") + " (\(people.count))" }
+
     func toggleTeam() { withAnimation(.easeOut(duration: 0.25)) { rosterOpen.toggle() } }
 }
 
@@ -2887,7 +2912,7 @@ private struct BriefingTeamSheet: View {
                 Capsule().fill(Color.css(0x9fb0cc)).frame(width: 44, height: 5).padding(.top, 8).padding(.bottom, 6)
                 HStack(spacing: 9) {
                     Image(systemName: "person.2.fill").font(.system(size: 17, weight: .semibold)).foregroundColor(BriefingStyle.accent)
-                    Text((today ? "Today’s Team" : "Working Team") + " (\(model.people.count))")
+                    Text(model.teamTitle)
                         .font(BriefingStyle.system(17, .bold)).foregroundColor(BriefingStyle.ink)
                     if !today { Text(model.recordDate).font(BriefingStyle.system(12)).foregroundColor(Color.css(0x505f7e)) }
                     Spacer(minLength: 0)
