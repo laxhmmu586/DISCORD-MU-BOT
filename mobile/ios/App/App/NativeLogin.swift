@@ -202,10 +202,11 @@ private struct MUFCLoginScreen: View {
         return VStack(spacing: 0) {
             Image("LoginLogo")
                 .resizable()
-                .frame(width: 344 * scale, height: 142 * scale)
+                .frame(width: 344 * scale, height: 148 * scale)
+                .padding(.top, -6 * scale)
                 .accessibilityLabel("MUFC")
             Text("Internal Access Only")
-                .font(.system(size: 31 * scale, weight: .medium))
+                .font(.system(size: 31.5 * scale, weight: .semibold))
                 .tracking(5 * scale)
                 .foregroundColor(.css(0xa0c8ef))
                 .lineLimit(1)
@@ -216,7 +217,7 @@ private struct MUFCLoginScreen: View {
                 .textContentType(.username)
                 .keyboardType(.emailAddress)
                 .frame(height: height)
-                .background(LoginPlate(picture: "LoginField", focused: focus == 0))
+                .background(LoginPlate(picture: "LoginEmail", focused: focus == 0))
                 .padding(.bottom, 31 * scale)
             ZStack(alignment: .trailing) {
                 field("Password", text: $model.password, secure: !model.showsPassword, tag: 1, scale: scale)
@@ -232,7 +233,7 @@ private struct MUFCLoginScreen: View {
                 .accessibilityLabel(model.showsPassword ? "Hide password" : "Show password")
             }
             .frame(height: height)
-            .background(LoginPlate(picture: "LoginField", focused: focus == 1))
+            .background(LoginPlate(picture: "LoginPassword", focused: focus == 1))
             .padding(.bottom, 41 * scale)
             Button(action: { focus = nil; model.submit() }) {
                 ZStack {
@@ -244,11 +245,11 @@ private struct MUFCLoginScreen: View {
                         .padding(.trailing, 43 * scale)
                         .accessibilityHidden(true)
                 }
-                .font(.system(size: 37 * scale, weight: .bold))
+                .font(.system(size: 39 * scale, weight: .heavy))
                 .foregroundColor(.css(0x061a3a))
                 .frame(maxWidth: .infinity)
                 .frame(height: height)
-                .background(LoginPlate(picture: "LoginButton").shadow(color: .css(0x4fa9e0, 0.35), radius: 10))
+                .background(LoginPlate(picture: "LoginButton").shadow(color: .css(0x3fa3e4, 0.5), radius: 12))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -262,7 +263,7 @@ private struct MUFCLoginScreen: View {
                             Image("LoginFaceID").resizable().frame(width: 52 * scale, height: 52 * scale).accessibilityHidden(true)
                         }
                         Text(name == "Touch ID" ? "Sign in with Touch ID" : "Sign in with Face ID")
-                            .font(.system(size: 35 * scale, weight: .bold))
+                            .font(.system(size: 36.5 * scale, weight: .heavy))
                     }
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
@@ -275,7 +276,7 @@ private struct MUFCLoginScreen: View {
                 .padding(.top, 31 * scale)
             }
             Text(model.status)
-                .font(.system(size: max(14, 29 * scale)))
+                .font(.system(size: max(14, 29.5 * scale), weight: .medium))
                 .foregroundColor(model.statusIsError ? .css(0xff9a9a) : .css(0xb9d0e6))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -285,7 +286,7 @@ private struct MUFCLoginScreen: View {
 
     @ViewBuilder
     private func field(_ placeholder: String, text: Binding<String>, secure: Bool, tag: Int, scale: CGFloat) -> some View {
-        let prompt = Text(placeholder).foregroundColor(.css(0xb4cfe6))
+        let prompt = Text(placeholder).fontWeight(.medium).foregroundColor(.css(0xbdd5ea))
         Group {
             if secure {
                 SecureField("", text: text, prompt: prompt)
