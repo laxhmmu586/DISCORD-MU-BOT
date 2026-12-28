@@ -6,14 +6,13 @@ permissions:
   contents: write
 jobs:
   shots:
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 50
     defaults: {run: {working-directory: mobile}}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: {node-version: 24}
-      - run: sudo xcode-select -s /Applications/Xcode_27.2.app
       - run: |
           mkdir -p www/private
           cp ../public/public/report.html ../public/public/report.js www/private/
