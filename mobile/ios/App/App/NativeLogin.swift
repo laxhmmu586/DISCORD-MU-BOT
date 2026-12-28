@@ -32,7 +32,7 @@ final class NativeLoginModel: ObservableObject {
     @Published var busy = false
     /// The page opened its own dialog (account choice after sign-in): show the web page.
     @Published var webDialogOpen = false
-    let faceIDName: String? = FaceIDLogin.savedEmail != nil ? FaceIDLogin.biometryName : nil
+    let faceIDName: String? = ProcessInfo.processInfo.environment["MUFC_SHOT"] == "login" ? "Face ID" : FaceIDLogin.savedEmail != nil ? FaceIDLogin.biometryName : nil
     private weak var nav: WebNavigator?
     private var watch: Task<Void, Never>?
 
@@ -80,7 +80,7 @@ final class NativeLoginModel: ObservableObject {
 
     /// The automatic Face ID prompt, once per app launch, as the web page used to do.
     func autoPrompt() {
-        guard kind == .mufc, faceIDName != nil, !MUFCAuthPlugin.autoPrompted else { return }
+        guard ProcessInfo.processInfo.environment["MUFC_SHOT"] == nil, kind == .mufc, faceIDName != nil, !MUFCAuthPlugin.autoPrompted else { return }
         MUFCAuthPlugin.autoPrompted = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
             guard let self = self, UIApplication.shared.applicationState == .active else { return }
@@ -189,7 +189,7 @@ private struct MUFCLoginScreen: View {
         .background(
             GeometryReader { g in
                 MUFCLoginBackground()
-                    .onAppear { screen = g.size }
+                    .onAppear { screen = g.size; if ProcessInfo.processInfo.environment["MUFC_SHOT"] == "login-typing" { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { focus = 1 } } }
                     .onChange(of: g.size) { screen = $0 }
             }
             .ignoresSafeArea()
