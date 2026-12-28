@@ -1120,7 +1120,6 @@ private struct ReportTable<Extra: View>: View {
                 }
             }
         }
-        .channelScrollsSideways()
     }
 
     private func head(_ title: String, width: CGFloat) -> some View {

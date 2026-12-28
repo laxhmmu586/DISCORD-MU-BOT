@@ -2837,7 +2837,6 @@ struct SchedTable: View {
             .overlay(alignment: .topLeading) { todayFrame(dates) }
         }
         .coordinateSpace(name: "schedGrid")
-        .channelScrollsSideways()
         .onPreferenceChange(SchedGridOffsetKey.self) { showMonth(at: $0) }
     }
 
