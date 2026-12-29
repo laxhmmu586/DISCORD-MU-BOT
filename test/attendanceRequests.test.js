@@ -12,7 +12,7 @@ test('Call Off updates the Schedule database when requests are stored in a separ
  const scheduleDb=new Database(':memory:');t.after(()=>scheduleDb.close());
  const s=await server(t,{employees:{...employees,db:scheduleDb}});
  const response=await s.post({...body,type:'sick'});assert.equal(response.status,201);
- const day=JSON.parse(scheduleDb.prepare('SELECT data FROM staff_schedule_days WHERE date=?').get(body.date).data);assert.equal(day.assignments['test-one'].code,'CS');
+ const day=JSON.parse(scheduleDb.prepare('SELECT data FROM staff_schedule_days WHERE date=?').get(body.date).data);assert.equal(day.assignments['test-one'].code,'X');
  assert.equal(s.db.prepare("SELECT 1 FROM sqlite_master WHERE name='staff_schedule_days'").get(),undefined);
  await s.post({...body,type:'sick'});assert.equal(scheduleDb.prepare('SELECT revision FROM staff_schedule_days WHERE date=?').get(body.date).revision,1);
 });
@@ -135,6 +135,6 @@ test('fallback contains only the main request and no monthly or policy embeds',(
 test('saved Call Off / Sick requests immediately update Schedule even when Discord delivery fails',async t=>{
  const s=await server(t,{client:{channels:{fetch:async()=>{throw Error('Offline fixture');}}}});
  const response=await s.post({...body,type:'sick'});assert.equal(response.status,201);const result=await response.json();assert.equal(result.notificationPending,true);
- const day=JSON.parse(s.db.prepare('SELECT data FROM staff_schedule_days WHERE date=?').get(body.date).data);assert.equal(day.assignments['test-one'].code,'CS');assert.equal(day.assignments['test-one'].color,'#000000');
+ const day=JSON.parse(s.db.prepare('SELECT data FROM staff_schedule_days WHERE date=?').get(body.date).data);assert.equal(day.assignments['test-one'].code,'X');assert.equal(day.assignments['test-one'].color,'#ff0000');
  const revision=s.db.prepare('SELECT revision FROM staff_schedule_days WHERE date=?').get(body.date).revision;await s.post({...body,type:'sick'});assert.equal(s.db.prepare('SELECT revision FROM staff_schedule_days WHERE date=?').get(body.date).revision,revision);
 });

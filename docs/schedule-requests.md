@@ -25,7 +25,7 @@ Request UUIDs prevent duplicate submissions. Changed assignments return a confli
 
 ## Attendance and date appearance
 
-A successfully saved Call Off / Sick attendance request writes CS to the selected employee/date immediately, independently of Discord delivery. Its reference makes the schedule update idempotent. Coming Late does not change the schedule. N and CS use black backgrounds and red text, including existing assignments and legend entries.
+A successfully saved Call Off / Sick attendance request writes a red X to the selected employee/date immediately, independently of Discord delivery. Its reference makes the schedule update idempotent. Coming Late does not change the schedule. N and CS use black backgrounds and red text, including existing assignments and legend entries.
 
 **Delete date settings** clears a date's custom color, labels and Short-role settings with revision checks. Employee assignments and budgets remain intact. Coverage/employee header cells stay above scrolling dates so date headings cannot overlap the fixed label column.
 
