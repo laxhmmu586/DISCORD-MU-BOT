@@ -884,6 +884,16 @@ private struct LBSActivity {
     var photo: LBSPhoto?
     /// In the chat: a photo that is still on its way to the server.
     var sending: LBSPhotoDraft?
+    /// In the chat: a comment that is still on its way to the server.
+    var draft: LBSCommentDraft?
+}
+
+/// A comment shows in the chat as soon as it is sent. One that fails stays, to be sent again or removed.
+private struct LBSCommentDraft: Identifiable {
+    let id = UUID()
+    let at = ISO8601DateFormatter().string(from: Date())
+    let text: String
+    var failed = false
 }
 
 private let lbsShippingEmailTitles = [
@@ -1067,7 +1077,6 @@ private struct LBSForm {
 
 private struct LBSComposer {
     var text = ""
-    var busy = false
 }
 
 private let lbsTagPatternTitle = "Enter an airline code followed by 6 digits, for example DL123456, B6123456, or 3U515289"
@@ -1443,6 +1452,14 @@ private final class LBSModel: ObservableObject {
     @Published var photoFailed = Set<String>()
     @Published var photoDrafts: [String: [LBSPhotoDraft]] = [:]
     private var photoSending = Set<String>()
+    /// Go up with every photo / comment saved here: a list read before that is read again.
+    private var photoSaves = 0
+    private var commentSaves = 0
+    @Published var commentDrafts: [String: [LBSCommentDraft]] = [:]
+    private var commentSending = Set<String>()
+    private var chatWantsRows = false
+    private var chatWantsPhotos = false
+    private var chatReading = false
     @Published var photoThumbs: [String: UIImage] = [:]
     /// Goes up with every refresh, so that open cases read their photos again.
     @Published var photoRound = 0
@@ -1519,10 +1536,7 @@ private final class LBSModel: ObservableObject {
     func start() {
         guard !started else { return }
         started = true
-        Task {
-            me = await lbsCurrentUpdater()
-            fetchNames()
-        }
+        Task { await identify() }
         Task { await checkRevision(announce: false) }
         loadActive()
         poll = Task { [weak self] in
@@ -1532,6 +1546,13 @@ private final class LBSModel: ObservableObject {
                 await self.checkRevision(announce: true)
             }
         }
+    }
+
+    /// Who is signed in: the chat puts this person's comments at the right.
+    private func identify() async {
+        guard me.isEmpty else { return }
+        me = await lbsCurrentUpdater()
+        fetchNames()
     }
 
     func stop() {
@@ -1635,19 +1656,23 @@ private final class LBSModel: ObservableObject {
         return data
     }
 
-    func loadCases(force: Bool = false, silent: Bool = false) async {
+    /// `records`: also let the server look for new PNR / TKT records.
+    func loadCases(force: Bool = false, silent: Bool = false, records: Bool = true) async {
         if tool == .shipment { await loadShipments(silent: true); return } // a case changed from the Shipment list
         guard group == .passenger else { return }
         let scope = scopeKey
         if !silent && passengerRows.isEmpty { passengerLoad = .loading("Loading cases...") }
         do {
+            let saves = commentSaves
             let data = try await readJSON("/cbs-cases" + params(nil, force: force), fallback: "Case loading failed")
             guard scope == scopeKey else { return }
+            // Read before a comment sent meanwhile was saved: it would vanish from the chat.
+            if saves != commentSaves { await loadCases(force: force, silent: silent, records: records); return }
             if lbsHas(data["month"]) { closedMonth = lbsText(data["month"]); closedMonthChosen = true }
             onHandMatches = (data["onHandMatches"] as? [String: Any] ?? [:]).compactMapValues { $0 as? LBSRow }
             passengerRows = lbsDicts(data["rows"])
             passengerLoad = .ready
-            syncRecords(force: force)
+            if records { syncRecords(force: force) }
             fetchNames()
         } catch NativeAPI.Failure.signedOut {
             onSignedOut?()
@@ -1656,20 +1681,23 @@ private final class LBSModel: ObservableObject {
         }
     }
 
-    func loadUnresolved(force: Bool = false, silent: Bool = false) async {
+    func loadUnresolved(force: Bool = false, silent: Bool = false, records: Bool = true) async {
         guard tool != .shipment, group != .passenger else { return }
         let scope = scopeKey
         if !silent && !unresolvedLoaded { unresolvedLoad = .loading("Loading cases...") }
         do {
+            let saves = commentSaves
             let data = try await readJSON("/cbs-unresolved-baggage" + params(group.rawValue, force: force), fallback: "On-hand baggage lookup failed")
             guard scope == scopeKey else { return }
+            // Read before a comment sent meanwhile was saved: it would vanish from the chat.
+            if saves != commentSaves { await loadUnresolved(force: force, silent: silent, records: records); return }
             if lbsHas(data["month"]) { closedMonth = lbsText(data["month"]); closedMonthChosen = true }
             passengerMatches = (data["passengerMatches"] as? [String: Any] ?? [:]).compactMapValues { $0 as? LBSRow }
             unresolvedRows = lbsDicts(data["rows"])
             if (data["bagRoomUnloadNoticeSent"] as? Bool) == true { bagRoomNoticeSent = true }
             unresolvedLoaded = true
             unresolvedLoad = .ready
-            syncRecords(force: force)
+            if records { syncRecords(force: force) }
             fetchNames()
         } catch NativeAPI.Failure.signedOut {
             onSignedOut?()
@@ -2033,9 +2061,10 @@ private final class LBSModel: ObservableObject {
 
     func loadPhotos(_ place: LBSPhotoCase) async {
         do {
-            let rows = place.rows.map { lbsEncode($0) }.joined(separator: ",")
+            let rows = place.rows.map { lbsEncode($0) }.joined(separator: ","), saves = photoSaves
             let response = try await NativeAPI.request("/cbs-case-photos?kind=\(place.kind)&rows=\(rows)").check("Photos could not load.")
             let list = lbsDicts(response.object["photos"]).filter { (lbsText($0["place"]) == "record") != place.chat }.map { LBSPhoto(id: lbsText($0["id"]), at: lbsText($0["at"]), by: lbsText($0["by"])) }
+            if saves != photoSaves { await loadPhotos(place); return }
             photos[place.key] = list
             photoFailed.remove(place.key)
             for photo in list where photoThumbs[photo.id] == nil {
@@ -2094,7 +2123,10 @@ private final class LBSModel: ObservableObject {
 
     private func sendPhotos(_ place: LBSPhotoCase) async {
         guard photoSending.insert(place.key).inserted else { return }
-        defer { photoSending.remove(place.key) }
+        defer {
+            photoSending.remove(place.key)
+            if place.chat { refreshChat(photos: true) }
+        }
         var failure: Error?
         while let draft = photoDrafts[place.key]?.first(where: { !$0.failed && $0.jpeg != nil }), let jpeg = draft.jpeg {
             do {
@@ -2109,6 +2141,7 @@ private final class LBSModel: ObservableObject {
                 let photo = LBSPhoto(id: lbsText(saved["id"]), at: lbsText(saved["at"]), by: lbsText(saved["by"]))
                 photoFiles.setObject(jpeg as NSData, forKey: photo.id as NSString)
                 photoThumbs[photo.id] = draft.thumb
+                photoSaves += 1
                 if !(photos[place.key] ?? []).contains(where: { $0.id == photo.id }) { photos[place.key, default: []].append(photo) }
                 removeDraft(place, draft.id)
             } catch {
@@ -2257,40 +2290,135 @@ private final class LBSModel: ObservableObject {
         }
     }
 
-    /// Case Activity composer.
+    /// The comment shows in the chat at once and goes to the server behind it, one at a time and in order.
     func addComment(kind: String, id: String) {
         let key = "\(kind):\(id)"
-        var composer = composers[key] ?? LBSComposer()
-        let typed = composer.text, text = lbsTrim(typed)
-        guard !text.isEmpty, !composer.busy else { return }
-        // The keyboard stays up: what is typed while this one is sent stays in the field.
-        func sent() {
-            let now = composers[key]?.text ?? ""
-            composers[key] = LBSComposer()
-            if now.hasPrefix(typed) { composers[key]?.text = String(now.dropFirst(typed.count)) }
-            chatJump += 1
+        let text = lbsTrim(composers[key]?.text ?? "")
+        guard !text.isEmpty else { return }
+        composers[key] = LBSComposer()
+        commentDrafts[key, default: []].append(LBSCommentDraft(text: text))
+        chatJump += 1
+        Task { await sendComments(kind: kind, id: id) }
+    }
+
+    func retryComment(kind: String, id: String, _ draft: UUID) {
+        editComment("\(kind):\(id)", draft) { $0.failed = false }
+        Task { await sendComments(kind: kind, id: id) }
+    }
+
+    func removeComment(kind: String, id: String, _ draft: UUID) { commentDrafts["\(kind):\(id)"]?.removeAll { $0.id == draft } }
+
+    private func editComment(_ key: String, _ id: UUID, _ change: (inout LBSCommentDraft) -> Void) {
+        guard let index = commentDrafts[key]?.firstIndex(where: { $0.id == id }) else { return }
+        change(&commentDrafts[key]![index])
+    }
+
+    private func sendComments(kind: String, id: String) async {
+        let key = "\(kind):\(id)", passenger = kind == "passenger"
+        guard commentSending.insert(key).inserted else { return }
+        defer {
+            commentSending.remove(key)
+            refreshChat(rows: true)
         }
-        composer.busy = true
-        composers[key] = composer
-        Task {
-            defer { composers[key]?.busy = false }
-            let updatedBy = await lbsCurrentUpdater()
-            guard !updatedBy.isEmpty else {
-                alert = LBSAlert(message: "Your signed-in account could not be identified. Refresh the page and try again.")
-                return
-            }
-            if kind == "passenger" {
-                if await updateCase(id, ["type": "comment", "comment": text, "updatedBy": updatedBy]) { sent() }
-                return
-            }
+        while let draft = commentDrafts[key]?.first(where: { !$0.failed }) {
             do {
-                _ = try await post("/cbs-unresolved-baggage/\(lbsEncode(id))/update", ["action": "comment", "comment": text, "updatedBy": updatedBy],
-                                   fallback: "Comment save failed")
-                sent()
-                await loadUnresolved()
-                chatJump += 1
+                let updatedBy = await lbsCurrentUpdater()
+                guard !updatedBy.isEmpty else {
+                    throw NativeAPI.Failure.message("Your signed-in account could not be identified. Refresh the page and try again.")
+                }
+                // Not through post(): that covers the chat with the "Submitting" dialog.
+                let path = (passenger ? "/cbs-cases/" : "/cbs-unresolved-baggage/") + lbsEncode(id) + "/update"
+                let body = [(passenger ? "type" : "action"): "comment", "comment": draft.text, "updatedBy": updatedBy]
+                let response = try await NativeAPI.request(path, method: "POST", json: body).check("Comment save failed")
+                commentSaves += 1
+                if !showSaved(response.object["record"] as? LBSRow, passenger: passenger, id: id) {
+                    if passenger || tool == .shipment { await loadCases(silent: true, records: false) } else { await loadUnresolved(silent: true, records: false) }
+                }
+                removeComment(kind: kind, id: id, draft.id)
             } catch {
+                editComment(key, draft.id) { $0.failed = true }
                 fail(error)
+            }
+        }
+    }
+
+    /// Puts a saved case into the list on screen; false when it is not there.
+    private func showSaved(_ record: LBSRow?, passenger: Bool, id: String) -> Bool {
+        guard let record = record, tool != .shipment else { return false }
+        let same: (LBSRow) -> Bool = { lbsText($0["rowNumber"]) == id && lbsText($0["source"]) != "wrongBaggage" }
+        if passenger {
+            guard let index = passengerRows.firstIndex(where: same) else { return false }
+            passengerRows[index].merge(record) { _, new in new }
+        } else {
+            guard let index = unresolvedRows.firstIndex(where: same) else { return false }
+            unresolvedRows[index].merge(record) { _, new in new }
+        }
+        return true
+    }
+
+    // MARK: Live chat
+
+    /// While the chat is open: /cbs-live-stream names every case that changes, so what others send shows at once.
+    func followChat() async {
+        await identify()
+        while !Task.isCancelled {
+            do {
+                guard let url = URL(string: NativeAPI.host + "/cbs-live-stream") else { return }
+                var headers = ["Accept": "text/event-stream", "Cache-Control": "no-cache",
+                               "Authorization": "Bearer " + (try await NativeAuth.shared.token())]
+                if let scope = NativeAuth.shared.scope { headers["X-Workspace-Account"] = scope }
+                let (stream, response) = try await MUFCDevice.shared.stream(url: url, headers: headers)
+                if response.statusCode == 200 {
+                    refreshChat(rows: true, photos: true) // what came while it was not connected
+                    var event = ""
+                    for try await line in stream.lines {
+                        if Task.isCancelled { return }
+                        if line.hasPrefix("event:") {
+                            event = line.dropFirst(6).trimmingCharacters(in: .whitespaces)
+                        } else if line.hasPrefix("data:"), event == "refresh" {
+                            event = ""
+                            let object = (try? JSONSerialization.jsonObject(with: Data(line.dropFirst(5).utf8))) as? [String: Any]
+                            chatChanged(object?["path"] as? String ?? "")
+                        }
+                    }
+                }
+            } catch {
+                if Task.isCancelled { return }
+            }
+            // No live connection: ask for changes until it is back.
+            await checkRevision(announce: true)
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+        }
+    }
+
+    private func chatChanged(_ path: String) {
+        guard let place = chatCase?.chatPhotos else { return }
+        if path.hasPrefix("/cbs-case-photos") { refreshChat(photos: true); return }
+        let parts = path.split(separator: "/").map(String.init)
+        guard parts.count > 1, ["cbs-cases", "cbs-unresolved-baggage", "wrong-baggage-submissions"].contains(parts[0]),
+              place.rows.contains(parts[1]) else { return }
+        refreshChat(rows: true)
+    }
+
+    /// One read at a time; a change that comes during a read is read after it.
+    private func refreshChat(rows: Bool = false, photos: Bool = false) {
+        guard chatKey != nil else { return }
+        chatWantsRows = chatWantsRows || rows
+        chatWantsPhotos = chatWantsPhotos || photos
+        guard !chatReading else { return }
+        chatReading = true
+        Task {
+            defer { chatReading = false }
+            try? await Task.sleep(nanoseconds: 80_000_000)
+            while chatWantsRows || chatWantsPhotos {
+                let rows = chatWantsRows, photos = chatWantsPhotos
+                chatWantsRows = false
+                chatWantsPhotos = false
+                // While something is being sent it would show twice; the end of sending reads again.
+                if rows, commentSending.isEmpty {
+                    if group == .passenger || tool == .shipment { await loadCases(silent: true, records: false) } else { await loadUnresolved(silent: true, records: false) }
+                }
+                if photos, let place = chatCase?.chatPhotos, !photoSending.contains(place.key) { await loadPhotos(place) }
             }
         }
     }
@@ -4187,7 +4315,6 @@ private struct LBSCaseBar: View {
                     .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white))
                     .contentShape(Rectangle())
                     .onTapGesture { writing = true }
-                if composer.busy { ProgressView().tint(LBSStyle.blue).frame(width: 30, height: 44).accessibilityLabel("Sending") }
             } else if let first = open.stages.first(where: { $0.value == "reopen" }) ?? open.stages.first {
                 Button { openForm(first.value) } label: {
                     Text(first.label + " " + open.tag).font(LBSStyle.font(16, .semibold)).foregroundColor(LBSStyle.blue).lineLimit(1)
@@ -4399,7 +4526,11 @@ private struct LBSChatPage: View {
     let room: CGFloat
     let close: () -> Void
     @State private var viewing: LBSPhoto?
+    /// Whether the newest message is in sight; if not, a new one does not move what is being read.
+    @State private var atEnd = true
+    @State private var unseen = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     /// Comments, and the photos sent in the chat. Those of Records are not here.
     private var items: [LBSActivity] {
@@ -4409,11 +4540,23 @@ private struct LBSChatPage: View {
             let ta = LBSDate.millis(a.element.at), tb = LBSDate.millis(b.element.at)
             return ta == tb ? a.offset < b.offset : ta < tb
         }.map { $0.element }
-        return saved + (model.photoDrafts[place] ?? []).map { LBSActivity(kind: "photo", who: model.me, at: $0.at, sending: $0) }
+        let comments = (open.target.flatMap { model.commentDrafts[$0.kind + ":" + $0.id] } ?? []).map {
+            LBSActivity(kind: "comment", text: $0.text, who: model.me, at: $0.at, draft: $0)
+        }
+        return saved + comments + (model.photoDrafts[place] ?? []).map { LBSActivity(kind: "photo", who: model.me, at: $0.at, sending: $0) }
     }
+
+    /// Tells a new message from a change, and whether it is one's own.
+    private struct Tail: Equatable {
+        let count: Int
+        let mine: Bool
+    }
+
+    private func isMine(_ item: LBSActivity) -> Bool { item.sending != nil || item.draft != nil || model.isMine(item.who) }
 
     var body: some View {
         let list = items
+        let tail = Tail(count: list.count, mine: list.last.map { isMine($0) } ?? false)
         VStack(spacing: 0) {
             head
             ScrollViewReader { reader in
@@ -4429,6 +4572,8 @@ private struct LBSChatPage: View {
                             message(item)
                         }
                         Color.clear.frame(height: 1).id("end")
+                            .onAppear { atEnd = true; unseen = false }
+                            .onDisappear { atEnd = false }
                     }
                     .padding(.horizontal, 12).padding(.top, 16)
                 }
@@ -4436,8 +4581,24 @@ private struct LBSChatPage: View {
                 .onAppear {
                     DispatchQueue.main.async { reader.scrollTo("end", anchor: .bottom) }
                 }
-                .onChange(of: list.count) { _ in
+                // What the action captures is from before the change; `next` is the new value.
+                .onChange(of: tail) { [tail] next in
+                    guard next.count > tail.count else { return }
+                    guard atEnd || next.mine else { unseen = true; return }
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { reader.scrollTo("end", anchor: .bottom) }
+                }
+                .overlay(alignment: .bottom) {
+                    if unseen {
+                        Button {
+                            unseen = false
+                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { reader.scrollTo("end", anchor: .bottom) }
+                        } label: {
+                            Label("New message", systemImage: "arrow.down").font(LBSStyle.font(13, .semibold)).foregroundColor(.white)
+                                .padding(.horizontal, 14).frame(height: 34).background(Capsule().fill(LBSStyle.blue))
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.bottom, 10)
+                    }
                 }
                 .onChange(of: model.chatJump) { _ in
                     // After the bar and the keyboard have moved.
@@ -4450,6 +4611,7 @@ private struct LBSChatPage: View {
         }
         .background(Color.css(0xe9edf4).ignoresSafeArea())
         .task { if let place = open.chatPhotos { await model.loadPhotos(place) } }
+        .task(id: scenePhase == .background) { if scenePhase != .background { await model.followChat() } }
         .fullScreenCover(item: $viewing) { photo in
             if let place = open.chatPhotos { LBSPhotoView(model: model, photo: photo, place: place) }
         }
@@ -4484,14 +4646,35 @@ private struct LBSChatPage: View {
     }
 
     private func message(_ item: LBSActivity) -> some View {
-        let mine = item.sending != nil || model.isMine(item.who)
+        let mine = isMine(item)
         return HStack(alignment: .top, spacing: 12) {
             if mine { Spacer(minLength: 36) } else { face(item.who) }
             VStack(alignment: .leading, spacing: 3) {
                 if !mine { Text(model.name(item.who)).font(LBSStyle.font(12, .semibold)).foregroundColor(.css(0x56637d)) }
-                if let photo = item.photo { picture(photo) } else if let draft = item.sending { picture(draft) } else { bubble(item, mine) }
+                if let photo = item.photo { picture(photo) } else if let draft = item.sending { picture(draft) } else if let draft = item.draft { bubble(item, draft) } else { bubble(item, mine) }
             }
             if mine { face(item.who) } else { Spacer(minLength: 36) }
+        }
+    }
+
+    /// A comment that is on its way, or that was not sent: tap it to try again or to remove it.
+    @ViewBuilder private func bubble(_ item: LBSActivity, _ draft: LBSCommentDraft) -> some View {
+        if draft.failed, let place = open.target {
+            Menu {
+                Button { model.retryComment(kind: place.kind, id: place.id, draft.id) } label: { Label("Send again", systemImage: "arrow.clockwise") }
+                Button(role: .destructive) { model.removeComment(kind: place.kind, id: place.id, draft.id) } label: { Label("Remove", systemImage: "trash") }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.circle.fill").font(.system(size: 22)).foregroundColor(.css(0xe5382c))
+                    bubble(item, true)
+                }
+            }
+            .accessibilityLabel("Comment not sent: " + item.text)
+        } else {
+            HStack(spacing: 8) {
+                ProgressView().accessibilityLabel("Sending")
+                bubble(item, true)
+            }
         }
     }
 
