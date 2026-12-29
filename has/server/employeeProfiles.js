@@ -4,11 +4,18 @@ const normalize=value=>String(value||'').trim().toLowerCase();
 const restricted=user=>/^[^@\s]+@mu\.com$/i.test(normalize(user.email))&&!require('./serverOwners').isOwner(user);
 function requireProfileAccess(user){if(restricted(user))fail('Profile access is unavailable for this account.',403);}
 function fail(message,status=400){throw Object.assign(new Error(message),{status});}
+// Any upload becomes a 256 px square JPEG; '' removes the photo.
+async function avatarData(value){
+ if(value==='')return '';
+ if(typeof value!=='string'||value.length>2800000||!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value))fail('Choose a PNG, JPEG or WebP image up to 2 MB.');
+ try{const bytes=Buffer.from(value.split(',')[1],'base64');if(bytes.length>2*1024*1024)fail('Image is too large.');return 'data:image/jpeg;base64,'+(await sharp(bytes,{limitInputPixels:16000000}).rotate().resize(256,256,{fit:'cover'}).jpeg({quality:85}).toBuffer()).toString('base64');}catch{fail('Choose a valid image up to 2 MB and 16 megapixels.');}
+}
 function createProfileStore(employees){
  const db=employees.db;
  db.exec(`CREATE TABLE IF NOT EXISTS employee_accounts(uid TEXT PRIMARY KEY,employee_id TEXT NOT NULL,provider TEXT NOT NULL,created_at TEXT NOT NULL);
  CREATE UNIQUE INDEX IF NOT EXISTS employee_google_account ON employee_accounts(employee_id) WHERE provider='google.com';
  CREATE TABLE IF NOT EXISTS employee_avatars(employee_id TEXT PRIMARY KEY,data TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS external_avatars(uid TEXT PRIMARY KEY,email TEXT NOT NULL,data TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS employee_link_attempts(uid TEXT PRIMARY KEY,count INTEGER NOT NULL,started INTEGER NOT NULL);`);
  const account=uid=>db.prepare('SELECT * FROM employee_accounts WHERE uid=?').get(uid);
  const linked=user=>{const link=account(user.uid);const row=link&&employees.get().employees.find(row=>row.id===(employees.resolveId?.(link.employee_id)||link.employee_id));return row&&{...row,isServerOwner:require('./serverOwners').isOwner(user)};};
@@ -28,9 +35,11 @@ function createProfileStore(employees){
   }
   return row;
  }
+ // An @mu.com login has no employee profile, only its own photo.
+ const external=user=>{const email=normalize(user.email),local=email.split('@')[0];return {state:'external',account:{name:local.charAt(0).toUpperCase()+local.slice(1),email,avatar:db.prepare('SELECT data FROM external_avatars WHERE uid=?').get(user.uid)?.data||''}};};
  function status(user){
   if(require('./employeeAccountStatus').blocked(db,user))fail('This employee account is disabled.',403);
-  if(restricted(user))return {state:'external'};
+  if(restricted(user))return external(user);
   const row=linked(user);
   if(row)return {state:'ready',profile:profile(row),revision:employees.get().revision};
   const original=employees.get().employees.filter(item=>normalize(item.loginId)&&normalize(item.loginId)===normalize(user.email));
@@ -70,18 +79,19 @@ function createProfileStore(employees){
   employees.save(current,user,{editableLoginIds:new Set([id])});
   db.prepare('INSERT INTO employee_accounts VALUES(?,?,?,?)').run(user.uid,id,user.provider||'password',new Date().toISOString());return status(user);
  });
+ async function updateExternal(user,body){
+  if(require('./employeeAccountStatus').blocked(db,user))fail('This employee account is disabled.',403);
+  if(Object.keys(body).some(key=>key!=='avatar')||body.avatar===undefined)fail('Only the profile photo can be changed.',403);
+  const avatar=await avatarData(body.avatar);
+  if(avatar)db.prepare('INSERT OR REPLACE INTO external_avatars VALUES(?,?,?)').run(user.uid,normalize(user.email),avatar);
+  else db.prepare('DELETE FROM external_avatars WHERE uid=?').run(user.uid);
+  return external(user);
+ }
  async function update(user,body){
-  requireProfileAccess(user);
+  if(restricted(user))return updateExternal(user,body||{});
   const row=linked(user);if(!row)fail('Link your employee account first.',403);
   if(Object.keys(body).some(key=>!['revision','nickname','phone','email','avatar'].includes(key)))fail('Only nickname, phone, email and avatar can be changed.');
-  let avatar;
-  if(body.avatar!==undefined){
-   if(body.avatar==='')avatar='';
-   else{
-    if(typeof body.avatar!=='string'||body.avatar.length>2800000||!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(body.avatar))fail('Choose a PNG, JPEG or WebP image up to 2 MB.');
-    try{const bytes=Buffer.from(body.avatar.split(',')[1],'base64');if(bytes.length>2*1024*1024)fail('Image is too large.');avatar='data:image/jpeg;base64,'+(await sharp(bytes,{limitInputPixels:16000000}).rotate().resize(256,256,{fit:'cover'}).jpeg({quality:85}).toBuffer()).toString('base64');}catch{fail('Choose a valid image up to 2 MB and 16 megapixels.');}
-   }
-  }
+  const avatar=body.avatar===undefined?undefined:await avatarData(body.avatar);
   return db.transaction(()=>{
    const current=employees.get();if(body.revision!==current.revision)fail('Employee details changed. Reload before saving.',409);
    const target=current.employees.find(item=>item.id===row.id);if(!target)fail('Employee record is unavailable.',403);

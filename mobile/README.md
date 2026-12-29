@@ -33,7 +33,13 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 
 1.0.1 已在 2026-12-24 提交审核，说明从 1.0.2 开始写；1.0.2 在 2026-12-26 上传到 TestFlight；1.0.3 只上传过 TestFlight（最后是 build 311）；2026-12-27 用户定下一版叫 1.1.0，之后的 build 都用 1.1.0 上传（`version` 填 1.1.0）。
 
-#### 下一版（1.1.0）
+#### 下一版（1.1.0 build 372 之后，版本号待定）
+- English:
+  - @mu.com accounts can change their photo: tap the photo at the top right, then Profile, then the camera.
+- 中文：
+  - @mu.com 账号可以换头像：点右上角的头像，选 Profile，再点相机。
+
+#### 1.1.0
 - English:
   - LBS: add photos to a case. Open the case and tap the photo button at the top right of Records, then take a photo or choose some from your library. Tap a photo to enlarge or delete it. Records is at the bottom of the case.
   - LBS: Case Progress is now a bar of coloured dots at the left of an open case. Swipe it to the right, or tap it, to see all steps and, under Email, the emails that were sent; swipe to the left or tap × to close.

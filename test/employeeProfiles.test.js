@@ -24,7 +24,7 @@ test('Profile saves a normalized US phone number to the shared employee database
  const {profiles,employees}=fixture(t),ready=confirm(profiles);const saved=await profiles.update(google,{revision:ready.revision,phone:'+1 (626) 889 1216'});assert.equal(saved.profile.phone,'626-889-1216');assert.equal(employees.get().employees[0].phone,'626-889-1216');
 });
 test('@mu.com external employees do not need an employee record or EID confirmation',t=>{
- const {profiles,employees}=fixture(t);for(const provider of ['password','google.com'])assert.deepEqual(profiles.status({...google,uid:'external',email:'External@MU.COM',provider}),{state:'external'});
+ const {profiles,employees}=fixture(t);for(const provider of ['password','google.com'])assert.deepEqual(profiles.status({...google,uid:'external',email:'External@MU.COM',provider}),{state:'external',account:{name:'External',email:'external@mu.com',avatar:''}});
  assert.equal(employees.db.prepare('SELECT COUNT(*) AS count FROM employee_accounts').get().count,0);
  assert.equal(profiles.status({...google,email:'external@mu.com.attacker.example'}).state,'select_account');
 });
@@ -56,6 +56,18 @@ test('avatars are decoded, normalized, persisted separately from admin saves, an
  await assert.rejects(profiles.update(google,{revision:employees.get().revision,avatar:'data:image/svg+xml;base64,AAAA'}),/Choose/);
  await assert.rejects(profiles.update(google,{revision:employees.get().revision,avatar:'data:image/png;base64,AAAA'}),/valid image/);
  ready=await profiles.update(google,{revision:employees.get().revision,avatar:''});assert.equal(ready.profile.avatar,'');
+});
+test('an @mu.com login changes only its own photo, without an employee record',async t=>{
+ const {profiles,employees}=fixture(t),external={uid:'mu-one',email:'Sample@mu.com',provider:'password'},other={uid:'mu-two',email:'other@mu.com',provider:'password'},before=employees.get().revision;
+ const avatar='data:image/png;base64,'+(await sharp({create:{width:400,height:300,channels:3,background:'#2478ab'}}).png().toBuffer()).toString('base64');
+ const saved=await profiles.update(external,{avatar});assert.match(saved.account.avatar,/^data:image\/jpeg;base64,/);assert.equal(saved.profile,undefined);
+ assert.equal(profiles.status(external).account.avatar,saved.account.avatar);assert.equal(profiles.status(other).account.avatar,'');
+ for(const body of [{},{nickname:'X'},{avatar,nickname:'X'}])await assert.rejects(profiles.update(external,body),/Only the profile photo/);
+ await assert.rejects(profiles.update(external,{avatar:'data:image/png;base64,AAAA'}),/valid image/);
+ assert.throws(()=>profiles.selectAccount(external,{revision:before,station:'LAX',account:'MU'}),/unavailable/);
+ const {lookupPeople}=require('../cbsAvatars'),shown=lookupPeople(employees,['sample@mu.com','Sample','other@mu.com']);assert.deepEqual(shown.avatars,{'sample@mu.com':saved.account.avatar,Sample:saved.account.avatar});
+ assert.equal(employees.get().revision,before);assert.equal(employees.db.prepare('SELECT COUNT(*) AS count FROM employee_accounts').get().count,0);
+ assert.equal((await profiles.update(external,{avatar:''})).account.avatar,'');assert.deepEqual(lookupPeople(employees,['sample@mu.com']).avatars,{});
 });
 test('EID enumeration is limited and deleted employee identities fail closed',t=>{
  const {profiles,employees}=fixture(t);for(let i=0;i<5;i++)assert.equal(profiles.preview({...google,email:'unknown@gmail.com'},'999').state,'select_account');assert.throws(()=>profiles.preview({...google,email:'unknown@gmail.com'},'00123'),error=>error.status===429);
