@@ -69,7 +69,18 @@ module.exports = [
   ['${row.bagIdentifications?.length ? BaggageGuide.cards(row.bagIdentifications, document.documentElement.lang) : ""}${formHtml}${activityHtml}', '${activityHtml}${row.bagIdentifications?.length ? BaggageGuide.cards(row.bagIdentifications, document.documentElement.lang) : ""}'],
   // The result of an Upcoming Rush update stands in the chat: its form is behind the four squares again by then.
   ['            form.append(status);\n          }\n          return;', "            (form.closest('.case-chat')?.querySelector('.chat-notice') || form).append(status);\n          }\n          return;"],
-  ["if (window.cbsBagTagEditing || document.activeElement?.closest('form')", "if (window.cbsBagTagEditing || LbsChat.busy() || document.activeElement?.closest('form')"],
+  // The cursor in an empty comment box no longer holds up the refresh of the page (see LbsChat.idle).
+  ["if (window.cbsBagTagEditing || document.activeElement?.closest('form')", "if (window.cbsBagTagEditing || LbsChat.busy() || (document.activeElement?.closest('form') && !LbsChat.idle())"],
+  // Someone who began to write while the list was on its way keeps the box: the refresh comes after that.
+  ['        if (window._silentCbsRefresh && window._cbsRowsSignature === signature) return;', `        if (window._silentCbsRefresh && window._cbsRowsSignature === signature) return;
+        if (window._silentCbsRefresh && LbsChat.typing()) { cbsRefreshQueued = true; clearTimeout(cbsRefreshTimer); cbsRefreshTimer = setTimeout(refreshCbsData, 1000); return; }`],
+  ['        if (!window._silentCbsRefresh || window._unresolvedBaggageSignature !== signature) {', `        if (window._silentCbsRefresh && window._unresolvedBaggageSignature !== signature && LbsChat.typing()) { cbsRefreshQueued = true; clearTimeout(cbsRefreshTimer); cbsRefreshTimer = setTimeout(refreshCbsData, 1000); }
+        else if (!window._silentCbsRefresh || window._unresolvedBaggageSignature !== signature) {`],
+  // Messages and pictures of others appear at once; after a lost connection the chat catches up.
+  ["      stream.addEventListener('connected', () => {", "      stream.addEventListener('connected', () => {\n        LbsChat.sync();"],
+  // A browser gives up on a stream that is answered with an error, as after a network failure: open a new one.
+  ["      stream.onerror = () => {", "      stream.onerror = () => {\n        if (stream.readyState === EventSource.CLOSED) setTimeout(connectCbsLiveSync, 5000);"],
+  ["      stream.addEventListener('refresh', scheduleCbsLiveRefresh);", "      stream.addEventListener('refresh', LbsChat.live);\n      stream.addEventListener('refresh', scheduleCbsLiveRefresh);"],
   // The button is called Update, as in the app.
   ["includes(active) ? label('Send', '发送') : label('Update Tracking', '更新进度')", "includes(active) ? label('Send', '发送') : label('Update', '更新')"],
   ["includes(select.value) ? label('Send', '发送') : label('Update Tracking', '更新进度')", "includes(select.value) ? label('Send', '发送') : label('Update', '更新')"],
