@@ -20,7 +20,30 @@ function externalAvatars(db, employees) {
   return photos;
 }
 
-// Names are the preferred name (nickname), or the full name when none is set.
+// The full name behind each login, email or full name. Nicknames are left out, because two
+// employees can share one; a value that fits two different people gives no full name.
+function fullNamesOf(employees, names) {
+  const index = new Map();
+  for (const employee of employees) {
+    const fullName = String(employee.name || '').trim();
+    if (employee.accountDisabled || !fullName) continue;
+    for (const value of [employee.loginId, employee.companyEmail, employee.email, fullName]) {
+      if (!value) continue;
+      for (const key of [keyOf(value), String(value).includes('@') ? keyOf(String(value).split('@')[0]) : '']) {
+        if (key) index.set(key, (index.get(key) || new Set()).add(fullName));
+      }
+    }
+  }
+  const found = {};
+  for (const name of names) {
+    const matches = index.get(keyOf(name));
+    if (matches?.size === 1) [found[name]] = matches;
+  }
+  return found;
+}
+
+// Names are the preferred name (nickname), or the full name when none is set: for display only.
+// To tell whether two values are the same person, compare fullNames.
 function lookupPeople(employees, names) {
   const db = employees.db;
   const index = new Map();
@@ -58,7 +81,7 @@ function lookupPeople(employees, names) {
       if (linked) avatars[name] = linked;
     }
   }
-  return { avatars, names: displayNames };
+  return { avatars, names: displayNames, fullNames: fullNamesOf(employees.get().employees || [], names) };
 }
 
 function registerCbsAvatars(app, { employees }) {
@@ -66,7 +89,7 @@ function registerCbsAvatars(app, { employees }) {
     res.set('Cache-Control', 'private, no-store');
     const names = [...new Set([].concat(req.query.who || []).map((value) => String(value).trim()).filter((value) => value && value.length <= 254))].slice(0, MAX_NAMES);
     try {
-      res.json(names.length ? lookupPeople(employees, names) : { avatars: {}, names: {} });
+      res.json(names.length ? lookupPeople(employees, names) : { avatars: {}, names: {}, fullNames: {} });
     } catch (error) {
       console.error('CBS avatar lookup failed:', error.message);
       res.status(500).json({ error: 'Avatar lookup failed.' });

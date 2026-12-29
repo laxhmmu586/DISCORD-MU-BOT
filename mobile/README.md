@@ -36,8 +36,12 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 #### 下一版（1.1.1）
 - English:
   - @mu.com accounts can change their photo: tap the photo at the top right, then Profile, then the camera.
+  - LBS: the chat of a case is live. New comments and photos from others appear by themselves, and yours show as soon as you send them. If one could not be sent, tap the red mark to send it again.
+  - Briefing: everyone can now see Special Information (WCHR, WCHC, UM, VIP/CIP, AVIH and the others) at the bottom of the flight page.
 - 中文：
   - @mu.com 账号可以换头像：点右上角的头像，选 Profile，再点相机。
+  - LBS：案件里的聊天变成实时的。别人发的留言和照片会自己出现，自己发的马上显示。没发出去时点红色感叹号可以重发。
+  - Briefing：所有人都能在航班页最下面看到 Special Information（WCHR、WCHC、UM、VIP/CIP、AVIH 等）。
 
 #### 1.1.0
 - English:

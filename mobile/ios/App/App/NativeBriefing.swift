@@ -2174,19 +2174,17 @@ private struct BriefingFlightPanel: View {
         }
     }
 
-    // .passenger-information: Special Information (editors; employees see the summary sheet).
-    @ViewBuilder private var specialCard: some View {
-        if model.canEditBriefing {
-            VStack(alignment: .leading, spacing: 0) {
-                BriefingCardTitle(icon: "figure.roll", title: "Special Information")
-                if model.direction == "departure" {
-                    departureSpecials
-                } else {
-                    arrivalSpecials
-                }
+    // .passenger-information: Special Information. Everyone sees it; isReadOnly locks it for those who cannot edit.
+    private var specialCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            BriefingCardTitle(icon: "figure.roll", title: "Special Information")
+            if model.direction == "departure" {
+                departureSpecials
+            } else {
+                arrivalSpecials
             }
-            .briefingCard()
         }
+        .briefingCard()
     }
 
     private var arrivalSpecials: some View {
