@@ -31,9 +31,9 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - 上传要提交审核的 build 后，把整理好的中英文说明一起发给用户：英文贴 App Store Connect 的「What's New in This Version」，中文发给同事。从 App Store 上现在那一版算起，不是从上一个 build 算起。
 - 上架后把「下一版」改成版本号，上面再开一个新的空「下一版」。版本号每次都要更高（1.0.2、1.0.3……），不然手机上不会出现更新提示。
 
-1.0.1 已在 2026-12-24 提交审核，说明从 1.0.2 开始写；1.0.2 在 2026-12-26 上传到 TestFlight；1.0.3 只上传过 TestFlight（最后是 build 311）；2026-12-27 用户定下一版叫 1.1.0，之后的 build 都用 1.1.0 上传（`version` 填 1.1.0）。
+1.0.1 已在 2026-12-24 提交审核，说明从 1.0.2 开始写；1.0.2 在 2026-12-26 上传到 TestFlight；1.0.3 只上传过 TestFlight（最后是 build 311）；2026-12-27 用户定下一版叫 1.1.0（最后是 build 372）；2026-12-28 用户定再下一版叫 1.1.1，之后的 build 都用 1.1.1 上传（`version` 填 1.1.1）。
 
-#### 下一版（1.1.0 build 372 之后，版本号待定）
+#### 下一版（1.1.1）
 - English:
   - @mu.com accounts can change their photo: tap the photo at the top right, then Profile, then the camera.
 - 中文：
@@ -175,7 +175,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - TestFlight build 132（2026-12-21，main `31a6fc0a`，PR #2046 和 #2049）：Schedule 的修复（下面「build 122 之后」那些）、Come Late / Call Off 新表单、LBS 全部分区原生（只剩 Logout 打开网页版）。这些只通过了云端编译，没有在真机上运行过；先在真机上试 Schedule（只有 lake@mu.com）、Briefing、LBS 和 Flights 的两个新按钮，有问题先修这些。
 - TestFlight build 122（2026-12-20，main `04f4f4da`）：Schedule、Briefing、LBS 第一版原生。
 - 没做：下面「其他还不是原生的页面」。
-- 发版：`gh workflow run ios-app.yml --ref main -f version=1.1.0 -f upload=true`（构建号自动加 1）。
+- 发版：`gh workflow run ios-app.yml --ref main -f version=1.1.1 -f upload=true`（构建号自动加 1）。
 - 网站（`has/public`）的 Schedule 改动已经部署。
 
 ### build 159（2026-12-21，main `cf44b8e2`，PR #2065、#2066）
@@ -232,7 +232,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 ### 发版（TestFlight，不需要 Mac）
 - 发版前在 `WhatsNew.swift` 的 `releases` 加上新版本号的几页（中英文和图片）；没有这个版本号的内容，app 里就不会显示。图片放 `Assets.xcassets/WhatsNew*`，只能用示例内容的截图（仓库是公开的，所有员工也会看到）。
 - 发版前先看上面的「What's New」，上传后把中英文说明发给用户。
-- GitHub → Actions →「iOS app (MUFC)」→ Run workflow，选 main（或分支），填版本号 1.1.0，勾 upload。命令行：`gh workflow run ios-app.yml --ref main -f version=1.1.0 -f upload=true`。build 号自动加一。不要改 bundle id、证书、Firebase 项目名。
+- GitHub → Actions →「iOS app (MUFC)」→ Run workflow，选 main（或分支），填版本号 1.1.1，勾 upload。命令行：`gh workflow run ios-app.yml --ref main -f version=1.1.1 -f upload=true`。build 号自动加一。不要改 bundle id、证书、Firebase 项目名。
 
 ### 部署
 - 网站：`has/public` 是源文件，`public/public/has` 是不进 git 的副本。先复制过去，再用 `diff -rq --strip-trailing-cr has/public public/public/has` 检查（只允许 `.has-generated.json` 不同）。然后 `cd public && npx -y firebase-tools@latest deploy --only hosting --project china-eastern`。改了 css/js 记得改 html 里的 `?v=` 版本号。
