@@ -43,5 +43,23 @@ test('CBS names prefer the preferred name and fall back to the full name', () =>
 
 test('CBS names work before any photo has been uploaded', () => {
   const employees = { db: new DatabaseSync(':memory:'), get: () => ({ employees: [{ id: 'e1', name: 'Full Name', nickname: ' ' }] }) };
-  assert.deepEqual(lookupPeople(employees, ['Full Name']), { avatars: {}, names: { 'Full Name': 'Full Name' } });
+  assert.deepEqual(lookupPeople(employees, ['Full Name']), { avatars: {}, names: { 'Full Name': 'Full Name' }, fullNames: { 'Full Name': 'Full Name' } });
+});
+
+test('CBS full names tell apart two employees with the same nickname', () => {
+  const employees = { db: new DatabaseSync(':memory:'), get: () => ({ employees: [
+    { id: 'e1', name: 'Samuel Lee', nickname: 'Sam', loginId: 'samuel.lee12@example.com' },
+    { id: 'e2', name: 'Samantha Wu', nickname: 'Sam', loginId: 'samantha.wu34@example.com' },
+  ] }) };
+  const { names, fullNames } = lookupPeople(employees, ['Samuel Lee12', 'Samuel Lee', 'Samantha Wu34', 'Sam']);
+  assert.equal(names['Samuel Lee12'], names['Samantha Wu34']);
+  assert.deepEqual(fullNames, { 'Samuel Lee12': 'Samuel Lee', 'Samuel Lee': 'Samuel Lee', 'Samantha Wu34': 'Samantha Wu' });
+});
+
+test('CBS full names leave out a login name that two employees share', () => {
+  const employees = { db: new DatabaseSync(':memory:'), get: () => ({ employees: [
+    { id: 'e1', name: 'Samuel Lee', loginId: 'sam@example.com' },
+    { id: 'e2', name: 'Samantha Wu', loginId: 'sam@example.org' },
+  ] }) };
+  assert.deepEqual(lookupPeople(employees, ['Sam', 'sam@example.org']).fullNames, { 'sam@example.org': 'Samantha Wu' });
 });

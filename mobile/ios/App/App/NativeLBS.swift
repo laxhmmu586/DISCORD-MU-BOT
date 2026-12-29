@@ -1468,7 +1468,10 @@ private final class LBSModel: ObservableObject {
     @Published var forms: [String: LBSForm] = [:]
     @Published var composers: [String: LBSComposer] = [:]
     @Published var recordTabs: [String: String] = [:]
+    /// What to show for a person (nickname, else full name). Two people can share one: compare `fullNames` instead.
     @Published var names: [String: String] = [:]
+    /// The full name behind a "by" value.
+    @Published var fullNames: [String: String] = [:]
     @Published var avatars: [String: UIImage] = [:]
     private var askedNames = Set<String>()
     /// The signed-in user, as comments name their writer.
@@ -1904,6 +1907,7 @@ private final class LBSModel: ObservableObject {
                     names[who] = nick
                     if !nick.isEmpty { names[nick] = nick }
                 }
+                for (who, value) in people["fullNames"] as? LBSRow ?? [:] { fullNames[who] = lbsText(value) }
                 for (who, value) in people["avatars"] as? LBSRow ?? [:] {
                     let photo = lbsText(value)
                     guard lbsMatch(photo, "^data:image/(png|jpeg|webp);base64,", []),
@@ -2423,13 +2427,13 @@ private final class LBSModel: ObservableObject {
         }
     }
 
-    /// Older comments spell the same person differently ("Sam Lee", "sam.lee", "Sam"): the server knows them by one name.
+    /// The same sign-in name, or the same full name when older comments spell the person differently. Never the nickname.
     func isMine(_ who: String) -> Bool {
         guard !me.isEmpty, !who.isEmpty else { return false }
         func plain(_ text: String) -> String { lbsReplace(lbsUpdaterName(text), "[._\\s-]+", " ", []).lowercased() }
         if plain(who) == plain(me) { return true }
-        guard let mine = names[me], !mine.isEmpty else { return false }
-        return (names[who] ?? names[lbsUpdaterName(who)]) == mine
+        guard let mine = fullNames[me], !mine.isEmpty else { return false }
+        return (fullNames[who] ?? fullNames[lbsUpdaterName(who)]) == mine
     }
 
     func deleteComment(_ target: LBSCommentDelete) {
