@@ -4,6 +4,7 @@ import UIKit
 
 // The Profile page (has/public/profile.html, profile.js) as a native page.
 //   GET  /profile-api                  → { state: ready | external | link, profile, revision, accounts }
+//                                        external (an @mu.com login): { state, account: { name, email, avatar } }, only the photo can change
 //   POST /profile-api                  { revision, nickname, avatar? }   (avatar: data URL, or "" to remove)
 //   POST /profile-api/select-account   { revision, station, account }
 // The app shows the hero card (photo, names, affiliation, Edit Profile), like the web page in the app.
@@ -24,6 +25,7 @@ final class ProfileModel: ObservableObject {
     @Published var editStatus = ""
     private var revision: Any = NSNull()
 
+    var external: Bool { state == "external" }
     var name: String { profile["name"] as? String ?? "" }
     var savedNickname: String { profile["nickname"] as? String ?? "" }
     var displayName: String { savedNickname.isEmpty ? name : savedNickname }
@@ -51,7 +53,7 @@ final class ProfileModel: ObservableObject {
     private func apply(_ result: [String: Any]) {
         state = result["state"] as? String ?? ""
         revision = result["revision"] ?? NSNull()
-        profile = result["profile"] as? [String: Any] ?? [:]
+        profile = (result["profile"] ?? result["account"]) as? [String: Any] ?? [:]
         accounts = result["accounts"] as? [[String: Any]] ?? []
         if accounts.isEmpty, let station = profile["station"] as? String, let account = profile["account"] as? String {
             accounts = [["station": station, "account": account]]
@@ -59,7 +61,7 @@ final class ProfileModel: ObservableObject {
         nickname = savedNickname
         newAvatar = nil
         loaded = true
-        status = state == "external" ? "External employee account · No employee ID verification is required." : ""
+        status = external && profile.isEmpty ? "External employee account · No employee ID verification is required." : ""
         NotificationCenter.default.post(name: .profileUpdated, object: nil)
     }
 
@@ -75,7 +77,7 @@ final class ProfileModel: ObservableObject {
     }
 
     func openEditor() {
-        guard state == "ready" else { return }
+        guard state == "ready" || external else { return }
         if newAvatar == nil { nickname = savedNickname; editStatus = "" }
         editing = true
     }
@@ -113,10 +115,11 @@ final class ProfileModel: ObservableObject {
 
     func save() async {
         guard !saving else { return }
+        if external && newAvatar == nil { closeEditor(); return }
         saving = true
         editStatus = "Saving…"
         defer { saving = false }
-        var body: [String: Any] = ["revision": revision, "nickname": nickname]
+        var body: [String: Any] = external ? [:] : ["revision": revision, "nickname": nickname]
         if let newAvatar = newAvatar { body["avatar"] = newAvatar }
         do {
             let response = try await NativeAPI.request("/profile-api", method: "POST", json: body)
@@ -149,7 +152,7 @@ struct NativeProfileView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ProfileHeader(model: model, nav: nav)
                     VStack(alignment: .leading, spacing: 14) {
-                        if model.state == "ready" {
+                        if model.state == "ready" || (model.external && !model.profile.isEmpty) {
                             ProfileHero(model: model)
                         } else if model.loaded && model.state != "external" {
                             ProfileAccountPicker(model: model)
@@ -258,9 +261,11 @@ private struct ProfileHero: View {
                         .foregroundColor(.css(0x14254a))
                         .lineLimit(2)
                         .minimumScaleFactor(0.7)
-                    Text(model.name)
+                    Text(model.external ? model.profile["email"] as? String ?? "" : model.name)
                         .font(.custom("ArialMT", size: 16))
                         .foregroundColor(.css(0x24365c))
+                        .lineLimit(model.external ? 1 : nil)
+                        .minimumScaleFactor(0.7)
                     Text("HMMU · China Eastern")
                         .font(.custom("ArialMT", size: 13))
                         .foregroundColor(.css(0x24365c))
@@ -272,7 +277,7 @@ private struct ProfileHero: View {
                 Button { model.openEditor() } label: {
                     HStack(spacing: 10) {
                         Image(systemName: "pencil.line").font(.system(size: 16))
-                        Text("Edit Profile").font(.custom("ArialMT", size: 16))
+                        Text(model.external ? "Change Photo" : "Edit Profile").font(.custom("ArialMT", size: 16))
                     }
                     .foregroundColor(.white)
                     .padding(.horizontal, 22)
@@ -351,31 +356,33 @@ private struct ProfileEditDialog: View {
                 .onTapGesture { model.closeEditor() }
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
-                    SchedDialogTitle(title: "Edit personal information") { model.closeEditor() }
+                    SchedDialogTitle(title: model.external ? "Profile photo" : "Edit personal information") { model.closeEditor() }
                     HStack {
                         Spacer()
                         ProfileAvatar(model: model, size: 96)
                         Spacer()
                     }
                     .padding(.top, 18)
-                    label("FULL NAME")
-                    Text(model.name)
-                        .font(SchedStyle.font(16))
-                        .foregroundColor(SchedStyle.muted)
-                        .padding(.horizontal, 14)
-                        .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.45)))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.9)))
-                    label("NICKNAME")
-                    TextField("", text: Binding(get: { model.nickname }, set: { model.nickname = String($0.prefix(60)) }))
-                        .font(SchedStyle.font(16))
-                        .foregroundColor(SchedStyle.text)
-                        .textContentType(.nickname)
-                        .focused($focused)
-                        .padding(.horizontal, 14)
-                        .frame(height: 46)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.9)))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.css(0xd5deef)))
+                    if !model.external {
+                        label("FULL NAME")
+                        Text(model.name)
+                            .font(SchedStyle.font(16))
+                            .foregroundColor(SchedStyle.muted)
+                            .padding(.horizontal, 14)
+                            .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.45)))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.9)))
+                        label("NICKNAME")
+                        TextField("", text: Binding(get: { model.nickname }, set: { model.nickname = String($0.prefix(60)) }))
+                            .font(SchedStyle.font(16))
+                            .foregroundColor(SchedStyle.text)
+                            .textContentType(.nickname)
+                            .focused($focused)
+                            .padding(.horizontal, 14)
+                            .frame(height: 46)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.9)))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.css(0xd5deef)))
+                    }
                     Text("Profile photo: PNG, JPEG or WebP · up to 30 MB · crop and compress before saving")
                         .font(SchedStyle.font(12))
                         .foregroundColor(SchedStyle.muted)
@@ -532,8 +539,15 @@ final class AccountAvatarStore: ObservableObject {
 
     func load(force: Bool = false) async {
         if !force, let at = loadedAt, Date().timeIntervalSince(at) < 300 { return }
-        guard let response = try? await NativeAPI.request("/profile-api"), response.ok,
-              let profile = response.object["profile"] as? [String: Any] else { return }
+        guard let response = try? await NativeAPI.request("/profile-api"), response.ok else { return }
+        // An @mu.com login has a photo but no employee name, so Flight Control still can't sign for it.
+        if let account = response.object["account"] as? [String: Any], response.object["profile"] == nil {
+            loadedAt = Date()
+            let picture = account["avatar"] as? String ?? ""
+            avatar = picture.isEmpty ? nil : picture
+            return
+        }
+        guard let profile = response.object["profile"] as? [String: Any] else { return }
         loadedAt = Date()
         let nickname = (profile["nickname"] as? String ?? "").trimmingCharacters(in: .whitespaces)
         let full = profile["name"] as? String ?? ""

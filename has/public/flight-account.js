@@ -15,6 +15,8 @@
     const profileAllowed=Boolean(user)&&(!/^[^@\s]+@mu\.com$/i.test(user.email||'')||['lax@mu.com','lake@mu.com'].includes(String(user.email||'').trim().toLowerCase()));
     for(const link of document.querySelectorAll(brandSelector)){
       const original=rememberBrand(link);
+      // On the Profile page of an @mu.com login the logo is the way back to Flights.
+      if(user&&!profileAllowed&&/^\/profile(\.html)?$/.test(location.pathname)){link.setAttribute('href','/flights.html');link.setAttribute('aria-label','Open Flights');link.hidden=false;continue;}
       if(member){link.setAttribute('href','/flights.html');link.setAttribute('aria-label','Open Flights');link.hidden=false;}
       else{if(original.href===null)link.removeAttribute('href');else link.setAttribute('href',original.href);if(original.label===null)link.removeAttribute('aria-label');else link.setAttribute('aria-label',original.label);link.hidden=original.href==='/profile'?!profileAllowed:original.hidden;}
     }
@@ -42,7 +44,7 @@
   window.addEventListener('has-pbb-scope',event=>{pbbAccountScope=event.detail;pbbDestination(pbbAccountScope);});
   style.textContent+='.flight-user-avatar{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:50%;background:#254965;color:#fff;font-size:13px;font-weight:700;border:1px solid #84b1d4;overflow:hidden}.flight-user-avatar img{width:100%;height:100%;object-fit:cover}';
   // An @mu.com login without an employee record: the server says whether it may view the Schedule and the Briefing.
-  let scheduleViewer='',briefingViewer='';
+  let scheduleViewer='',briefingViewer='',externalAvatar='';
   async function checkScheduleViewer(user,generation){
     if(!/^[^@\s]+@mu\.com$/i.test(user.email||'')||String(user.email).toLowerCase()==='lake@mu.com')return;
     const allowed=async path=>{try{return (await fetch((window.MU_API_BASE||'https://api.mufcapp.net').replace(/\/$/,'')+path,{cache:'no-store',headers:{Authorization:'Bearer '+await user.getIdToken()}})).ok;}catch{return false;}};
@@ -68,22 +70,23 @@
     for(const link of document.querySelectorAll('a[href="/has-form"]'))link.hidden=!profile?.canViewForm;
     window.workspaceProfile={profile,user};window.dispatchEvent(new CustomEvent('workspace-profile',{detail:{profile,user}}));
     const label=profile?.nickname||profile?.name||user?.displayName||'Account';host.querySelector('#current-user').textContent=label;host.querySelector('.flight-account-name').textContent=label;
-    avatar.replaceChildren();if(profile?.avatar){const img=document.createElement('img');img.alt='';img.src=profile.avatar;avatar.append(img);}else avatar.textContent=label.split(/\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase();
+    avatar.replaceChildren();const picture=profile?.avatar||externalAvatar;if(picture){const img=document.createElement('img');img.alt='';img.src=picture;avatar.append(img);}else avatar.textContent=label.split(/\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase();
   }
   const headerScript=document.createElement('script');headerScript.src='/workspace-header.js?v=20261222-mu-schedule';document.head.append(headerScript);
   window.addEventListener('employee-profile-updated',event=>renderProfile(event.detail));
+  window.addEventListener('external-avatar-updated',event=>{externalAvatar=event.detail;renderProfile(null);});
   auth?.onAuthStateChanged(async user=>{
-    const generation=++profileGeneration;activeScope=null;try{if(user)activeScope=JSON.parse(sessionStorage.getItem('workspace-account:'+user.uid)||'null');}catch{}
+    const generation=++profileGeneration;activeScope=null;externalAvatar='';try{if(user)activeScope=JSON.parse(sessionStorage.getItem('workspace-account:'+user.uid)||'null');}catch{}
     const allowed=Boolean(user)&&(!/^[^@\s]+@mu\.com$/i.test(user.email||'')||['lax@mu.com','lake@mu.com'].includes((user.email||'').trim().toLowerCase()));
-    profileButton.hidden=!allowed;
+    profileButton.hidden=!user;
     document.querySelectorAll('a[href="/profile"]').forEach(link=>{link.hidden=!allowed;});
-    if(user&&!allowed&&location.pathname==='/profile'){location.replace('/flights.html');return;}
     renderProfile(null,user);if(!user)return;void checkScheduleViewer(user,generation);
     try{
       const response=await fetch((window.MU_API_BASE||'https://api.mufcapp.net').replace(/\/$/,'')+'/profile-api',{cache:'no-store',headers:{Authorization:'Bearer '+await user.getIdToken()}});const result=await response.json();
       if(generation!==profileGeneration)return;
       if(!response.ok)throw Error(result.error||'Unable to load account.');
       if(result.state==='ready'||(result.profile&&!user.providerData.some(item=>item.providerId==='google.com')))renderProfile(result.profile,user);
+      else if(result.state==='external'){externalAvatar=result.account?.avatar||'';renderProfile(null,user);}
       else if(!/^[^@\s]+@mu\.com$/i.test(user.email||'')&&user.providerData.some(item=>item.providerId==='google.com')&&location.pathname!=='/profile')location.replace('/login.html');
     }catch(error){if(generation===profileGeneration&&!/^[^@\s]+@mu\.com$/i.test(user.email||'')&&user.providerData.some(item=>item.providerId==='google.com')&&location.pathname!=='/profile')location.replace('/login.html');}
   });

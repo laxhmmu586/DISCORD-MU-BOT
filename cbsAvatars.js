@@ -6,6 +6,20 @@
 const MAX_NAMES = 60;
 const keyOf = (value) => String(value || '').trim().toLowerCase().replace(/[._-]+/g, ' ').replace(/\s+/g, ' ');
 
+// Photos of @mu.com logins (they have no employee profile), by email and by its local part.
+function externalAvatars(db, employees) {
+  const photos = new Map();
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='external_avatars'").get()) return photos;
+  const disabled = new Set(employees.filter((row) => row.accountDisabled).flatMap((row) => [row.loginId, row.companyEmail, row.email]).filter(Boolean).map(keyOf));
+  for (const { email, data } of db.prepare('SELECT email, data FROM external_avatars').all()) {
+    if (disabled.has(keyOf(email))) continue;
+    photos.set(keyOf(email), data);
+    const local = keyOf(email.split('@')[0]);
+    if (!photos.has(local)) photos.set(local, data);
+  }
+  return photos;
+}
+
 // Names are the preferred name (nickname), or the full name when none is set.
 function lookupPeople(employees, names) {
   const db = employees.db;
@@ -25,13 +39,24 @@ function lookupPeople(employees, names) {
   const hasAvatars = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='employee_avatars'").get();
   const read = hasAvatars && db.prepare('SELECT data FROM employee_avatars WHERE employee_id=?');
   const avatars = {}, displayNames = {};
+  const external = externalAvatars(db, employees.get().employees || []);
   for (const name of names) {
+    const own = external.get(keyOf(name));
+    if (own && name.includes('@')) avatars[name] = own;
     const employee = index.get(keyOf(name)) || (name.includes('@') ? index.get(keyOf(name.split('@')[0])) : undefined);
-    if (!employee) continue;
+    if (!employee) {
+      if (own) avatars[name] = own;
+      continue;
+    }
     const displayName = String(employee.nickname || '').trim() || String(employee.name || '').trim();
     if (displayName) displayNames[name] = displayName;
     const data = read && read.get(employee.id)?.data;
+    if (avatars[name]) continue;
     if (data && /^data:image\/(png|jpeg|webp);base64,/.test(data)) avatars[name] = data;
+    else {
+      const linked = [employee.loginId, employee.companyEmail, employee.email].map((value) => value && external.get(keyOf(value))).find(Boolean);
+      if (linked) avatars[name] = linked;
+    }
   }
   return { avatars, names: displayNames };
 }

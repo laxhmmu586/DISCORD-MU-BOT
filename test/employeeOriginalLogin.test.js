@@ -29,10 +29,10 @@ test('only the two Lake administrators can change, clear, add or remove original
  }
 });
 
-test('other mu.com accounts cannot read or modify profiles, including existing linked identities',async t=>{
+test('other mu.com accounts cannot read or modify employee profiles, including existing linked identities',async t=>{
  const {employees,profiles}=setup(t);const user={uid:'restricted',email:'OTHER@MU.COM',provider:'password'};
  employees.db.prepare('INSERT INTO employee_accounts VALUES(?,?,?,?)').run(user.uid,'one','password',new Date().toISOString());
- assert.deepEqual(profiles.status(user),{state:'external'});
+ assert.deepEqual(profiles.status(user),{state:'external',account:{name:'Other',email:'other@mu.com',avatar:''}});
  assert.throws(()=>profiles.preview(user,'00123'),error=>error.status===403);
  assert.throws(()=>profiles.link(user,{eid:'00123',revision:employees.get().revision}),error=>error.status===403);
  await assert.rejects(profiles.update(user,{revision:employees.get().revision,nickname:'Blocked'}),error=>error.status===403);

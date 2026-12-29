@@ -249,7 +249,7 @@ private final class BaggageModel: ObservableObject {
     private func loadProfile() async {
         do {
             let response = try await NativeAPI.request("/profile-api")
-            guard response.ok, let result = ReportJSONParser.parse(response.body), let profile = result["profile"], case .object = profile else { return }
+            guard response.ok, let result = ReportJSONParser.parse(response.body), let profile = result["profile"] ?? result["account"], case .object = profile else { return }
             accountName = bagText(profile["nickname"]).isEmpty ? (bagText(profile["name"]).isEmpty ? "Account" : bagText(profile["name"])) : bagText(profile["nickname"])
             accountAvatar = bagText(profile["avatar"]).isEmpty ? nil : bagText(profile["avatar"])
             let email = [bagText(profile["email"]), bagText(profile["companyEmail"]), bagText(profile["loginId"])].first { !$0.isEmpty }?

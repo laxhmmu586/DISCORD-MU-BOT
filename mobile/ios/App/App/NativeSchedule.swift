@@ -1208,7 +1208,7 @@ final class ScheduleModel: ObservableObject {
 
     private func loadProfile() async {
         guard let response = try? await NativeAPI.request("/profile-api"), response.ok,
-              let profile = response.object["profile"] as? [String: Any] else { return }
+              let profile = (response.object["profile"] ?? response.object["account"]) as? [String: Any] else { return }
         let nickname = (profile["nickname"] as? String ?? "").trimmingCharacters(in: .whitespaces)
         let name = profile["name"] as? String ?? ""
         accountName = !nickname.isEmpty ? nickname : (!name.isEmpty ? name : "Account")

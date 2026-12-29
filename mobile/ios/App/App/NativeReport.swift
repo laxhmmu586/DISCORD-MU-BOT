@@ -647,7 +647,7 @@ private final class ReportModel: ObservableObject {
     private func loadProfile() async {
         do {
             let response = try await NativeAPI.request("/profile-api")
-            guard response.ok, let result = ReportJSONParser.parse(response.body), let profile = result["profile"], case .object = profile else { return }
+            guard response.ok, let result = ReportJSONParser.parse(response.body), let profile = result["profile"] ?? result["account"], case .object = profile else { return }
             accountName = reportText(profile, "nickname", "name") ?? "Account"
             accountAvatar = reportText(profile, "avatar")
             let email = (reportText(profile, "email", "companyEmail", "loginId") ?? "").trimmingCharacters(in: .whitespaces).lowercased()

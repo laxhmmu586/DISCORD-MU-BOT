@@ -1808,7 +1808,7 @@ private final class BriefingProfile: ObservableObject {
         loaded = true
         Task {
             guard let response = try? await NativeAPI.request("/profile-api"), response.ok,
-                  let profile = response.object["profile"] as? [String: Any] else { loaded = false; return }
+                  let profile = (response.object["profile"] ?? response.object["account"]) as? [String: Any] else { loaded = false; return }
             let nickname = BriefingJSON.string(profile["nickname"]), full = BriefingJSON.string(profile["name"])
             name = !nickname.isEmpty ? nickname : (!full.isEmpty ? full : "Account")
             avatar = BriefingJSON.string(profile["avatar"])
