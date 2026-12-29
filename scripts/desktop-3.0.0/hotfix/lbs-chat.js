@@ -15,7 +15,10 @@ window.LbsChat = (() => {
   const photos = new Map();  // key -> pictures of the case
   const files = new Map();   // photo id -> promise of an object URL
   const sending = new Set();
-  let nextDraft = 1, touched = 0;
+  const places = new Map();  // key -> how far someone scrolled up, kept when the list is rendered again
+  const runs = new Map();    // key -> number of its last read
+  const lists = new Map();   // kind -> the running read of its case list
+  let nextDraft = 1, touched = 0, sent = 0, composing = false, cursor = null;
 
   const svg = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
   const ICONS = {
@@ -103,8 +106,10 @@ window.LbsChat = (() => {
     const chat = chats.get(key);
     if (!chat) return;
     boxes(key).forEach((box) => {
+      const scroll = box.querySelector('.chat-scroll'), top = scroll.scrollTop, height = scroll.scrollHeight;
       box.querySelector('.chat-list').innerHTML = messagesHtml(chat);
-      if (toEnd) box.querySelector('.chat-scroll').scrollTop = 0; // column-reverse: 0 is the newest message
+      // column-reverse: 0 is the newest message. Someone who reads further up stays where they are.
+      scroll.scrollTop = toEnd || top > -40 ? 0 : top - (scroll.scrollHeight - height);
     });
     document.querySelectorAll('[data-record-photos]').forEach((grid) => { if (grid.dataset.recordPhotos === key) grid.innerHTML = recordPhotosHtml(key); });
     fillPhotos();
@@ -127,11 +132,13 @@ window.LbsChat = (() => {
     });
   }
   async function loadPhotos(key) {
-    const chat = chats.get(key);
-    if (!chat?.photoRow) return;
+    const chat = chats.get(key), before = sent;
+    if (!chat?.photoRow || sending.has(key)) return; // deliver() reads them again when it is done
     try {
       const response = await send(`${apiBase}/cbs-case-photos?kind=${chat.kind}&rows=${chat.photoRows.join(',')}`, { cache:'no-store' });
       const list = response.ok ? (await response.json()).photos || [] : null;
+      if (sending.has(key)) return;
+      if (before !== sent) return void loadPhotos(key);
       if (!list || JSON.stringify(list) === JSON.stringify(photos.get(key) || [])) return;
       photos.set(key, list);
       paint(key);
@@ -210,12 +217,13 @@ window.LbsChat = (() => {
             const { record } = await post(`${passenger ? 'cbs-cases' : 'cbs-unresolved-baggage'}/${encodeURIComponent(id)}/update`, passenger ? { type:'comment', comment:draft.text, updatedBy } : { action:'comment', comment:draft.text, updatedBy });
             saveRecord(key, record, draft);
           }
-          drop(key, draft);
+          drop(key, draft); sent++;
         } catch (error) { draft.failed = true; draft.error = error.message; }
         paint(key);
       }
     } finally { sending.delete(key); }
     void window.cbsDataCache?.check();
+    sync([key]);
   }
   function saveRecord(key, record, draft) {
     const chat = chats.get(key), passenger = chat.kind === 'passenger';
@@ -228,6 +236,64 @@ window.LbsChat = (() => {
     // The list may have been read again meanwhile, with this comment already in it.
     if (chat.comments.some((item) => item.at === at && item.text === text)) return;
     chat.comments.push({ kind:'comment', who:event?.by || draft.who, text, at, deleteAttrs:`${passenger ? 'data-delete-case-comment' : 'data-delete-unresolved-comment'} data-case-id="${escapeHtml(chat.id)}" data-comment-at="${escapeHtml(at)}" data-comment-text="${escapeHtml(text)}"` });
+  }
+
+  // ---- Live: what others send appears by itself, also while someone writes or has the panel open.
+
+  const onScreen = () => [...new Set([...document.querySelectorAll('[data-chat]')].filter((box) => box.getClientRects().length).map((box) => box.dataset.chat))];
+  function readRows(kind) {
+    if (lists.has(kind)) return lists.get(kind);
+    const onhand = kind === 'onhand';
+    const params = cbsListParams(onhand && activeCbsSection !== 'shipment' ? activeCbsGroup : null);
+    const read = send(`${apiBase}/${onhand ? 'cbs-unresolved-baggage' : 'cbs-cases'}${params}`, { cache:'no-store' })
+      .then(async (response) => { if (!response.ok) throw Error('Case list unavailable'); return (await response.json()).rows || []; })
+      .finally(() => { if (lists.get(kind) === read) lists.delete(kind); });
+    lists.set(kind, read);
+    return read;
+  }
+  async function loadComments(key) {
+    const chat = chats.get(key), before = sent;
+    if (!chat || sending.has(key)) return;
+    const onhand = chat.kind === 'onhand';
+    const run = (runs.get(key) || 0) + 1;
+    runs.set(key, run);
+    let rows;
+    try { rows = await readRows(onhand ? 'onhand' : 'passenger'); } catch { return; } // the next refresh of the page brings them
+    if (sending.has(key) || runs.get(key) !== run) return; // a newer read is on its way
+    if (before !== sent) return loadComments(key); // read before the last own message was saved
+    const now = chats.get(key), numbers = now.photoRows.map(String);
+    const mine = rows.filter((row) => numbers.includes(String(row.rowNumber)) && (row.source === 'wrongBaggage') === (now.kind === 'wrong'));
+    if (!mine.length) return;
+    const items = onhand
+      ? onHandActivityItems({ ...mine[0], history:mine }, mine.flatMap((row) => row.updateEvents || []), mine.find((row) => String(row.rowNumber) === String(now.id)) || null)
+      : passengerActivityItems(mine[0]);
+    const comments = items.filter((item) => item.kind === 'comment');
+    if (JSON.stringify(comments) === JSON.stringify(now.comments)) return;
+    now.comments = comments;
+    paint(key);
+  }
+  function sync(keys = onScreen()) {
+    if (document.hidden) return; // read when the window is shown again
+    keys.forEach((key) => { void loadComments(key); void loadPhotos(key); });
+  }
+  let waiting = 0, wanted = new Set();
+  // An event of the server names what changed, not the change: only a chat on screen is read again.
+  function live(event) {
+    let path = '';
+    try { path = JSON.parse(event.data).path || ''; } catch {}
+    const photo = path.startsWith('/cbs-case-photos'), row = path.match(/^\/cbs-(cases|unresolved-baggage)\/(\d+)\//);
+    if (!photo && !row) return;
+    onScreen().forEach((key) => {
+      const chat = chats.get(key);
+      if (photo || (row[1] === 'cases') === (chat.kind !== 'onhand') && chat.photoRows.map(String).includes(row[2])) wanted.add(`${photo ? 'photo' : 'comment'} ${key}`);
+    });
+    if (!wanted.size || document.hidden) return wanted.clear();
+    clearTimeout(waiting);
+    waiting = setTimeout(() => {
+      const list = [...wanted]; wanted = new Set();
+      lists.clear(); // a read that began before this change may miss it
+      list.forEach((item) => { const at = item.indexOf(' '), key = item.slice(at + 1); void (item.startsWith('photo') ? loadPhotos(key) : loadComments(key)); });
+    }, 80);
   }
 
   // ---- The card
@@ -354,6 +420,17 @@ window.LbsChat = (() => {
     event.preventDefault();
     submit(event.target.closest('[data-chat]'));
   });
+  // Where the cursor stands, so that a refresh of the page can put it back in the new input box.
+  const inBox = (node) => Boolean(node?.matches?.('.chat-bar textarea'));
+  const note = (area) => { cursor = { key:area.closest('[data-chat]').dataset.chat, start:area.selectionStart, end:area.selectionEnd }; };
+  document.addEventListener('focusin', (event) => { if (inBox(event.target)) note(event.target); else cursor = null; });
+  document.addEventListener('selectionchange', () => { if (inBox(document.activeElement)) note(document.activeElement); });
+  // A rendering removes the box and may report this too: then the box is gone by the time the page is idle.
+  document.addEventListener('focusout', (event) => { if (inBox(event.target)) setTimeout(() => { if (event.target.isConnected && document.activeElement !== event.target) cursor = null; }); });
+  document.addEventListener('pointerdown', (event) => { if (!event.target.closest?.('.chat-bar')) cursor = null; }, true);
+  document.addEventListener('compositionstart', (event) => { composing = inBox(event.target); });
+  document.addEventListener('compositionend', () => { composing = false; });
+  document.addEventListener('visibilitychange', () => sync());
   document.addEventListener('paste', (event) => {
     const box = event.target.matches?.('.chat-bar textarea') && event.target.closest('[data-chat]');
     if (!box || !chatOf(box)?.photoRow || !event.clipboardData.files.length) return;
@@ -371,7 +448,14 @@ window.LbsChat = (() => {
     fillPhotos();
   }));
   document.addEventListener('DOMContentLoaded', () => {
-    const watch = () => document.querySelectorAll('[data-chat]:not([data-watched])').forEach((box) => { box.dataset.watched = ''; seen.observe(box); });
+    const watch = () => document.querySelectorAll('[data-chat]:not([data-watched])').forEach((box) => {
+      box.dataset.watched = ''; seen.observe(box);
+      const area = cursor?.key === box.dataset.chat && document.activeElement === document.body && box.querySelector('.chat-bar textarea');
+      if (area) { const { start, end } = cursor; area.focus({ preventScroll:true }); area.setSelectionRange(start, end); }
+      const scroll = box.querySelector('.chat-scroll');
+      if (places.get(box.dataset.chat)) scroll.scrollTop = places.get(box.dataset.chat);
+      scroll.addEventListener('scroll', () => { if (scroll.isConnected) places.set(box.dataset.chat, scroll.scrollTop < -40 ? scroll.scrollTop : 0); }, { passive:true });
+    });
     new MutationObserver(watch).observe(document.body, { childList:true, subtree:true });
     watch();
     // The account is known a moment after the page: then own messages move to the right.
@@ -380,6 +464,11 @@ window.LbsChat = (() => {
 
   return {
     html,
+    live,
+    sync:() => sync(),
+    // The cursor may stay in an empty input box while the page is refreshed; words in it wait for that.
+    idle:() => inBox(document.activeElement) && !composing && !document.activeElement.value,
+    typing:() => inBox(document.activeElement) && (composing || Boolean(document.activeElement.value)),
     recordPhotos:(kind, row) => `<div class="record-photos" data-record-photos="${escapeHtml(`${kind}:${row}`)}">${recordPhotosHtml(`${kind}:${row}`)}</div>`,
     // An open panel is not closed by a live refresh while someone works in it.
     busy:() => Date.now() - touched < 120000 && Boolean(document.querySelector('.chat-panel:not([hidden])')),
