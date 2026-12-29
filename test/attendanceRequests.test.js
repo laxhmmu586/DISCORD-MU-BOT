@@ -8,6 +8,14 @@ test('validation uses current employee name and rejects unknown employees, dates
 test('both request types reject absent, blank and whitespace-only reasons',()=>{for(const type of ['late','sick'])for(const reason of [undefined,'','   ','\n\t'])assert.throws(()=>validate({...body,type,reason},employees),/explain why|provide a reason/);assert.equal(validate({...body,reason:'  Traffic  '},employees).reason,'Traffic');});
 test('scheduled start is discarded even when supplied by an older client',()=>{assert.equal(validate(body,employees).scheduledStart,'');assert.equal(validate({...body,scheduledStart:'invalid'},employees).scheduledStart,'');});
 test('sick requests do not retain arrival or scheduled start',()=>{const r=validate({...body,type:'sick'},employees);assert.equal(r.arrivalTime,'');assert.equal(r.scheduledStart,'');});
+test('Call Off updates the Schedule database when requests are stored in a separate one',async t=>{
+ const scheduleDb=new Database(':memory:');t.after(()=>scheduleDb.close());
+ const s=await server(t,{employees:{...employees,db:scheduleDb}});
+ const response=await s.post({...body,type:'sick'});assert.equal(response.status,201);
+ const day=JSON.parse(scheduleDb.prepare('SELECT data FROM staff_schedule_days WHERE date=?').get(body.date).data);assert.equal(day.assignments['test-one'].code,'CS');
+ assert.equal(s.db.prepare("SELECT 1 FROM sqlite_master WHERE name='staff_schedule_days'").get(),undefined);
+ await s.post({...body,type:'sick'});assert.equal(scheduleDb.prepare('SELECT revision FROM staff_schedule_days WHERE date=?').get(body.date).revision,1);
+});
 test('SQLite saves both types, deduplicates retries and isolates employee history',()=>{
  const db=new Database(':memory:');try{
   const store=createSqliteStorage({db}),r=record();assert.equal(store.save(r).duplicate,false);
