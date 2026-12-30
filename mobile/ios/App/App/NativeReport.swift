@@ -517,21 +517,19 @@ private enum ReportAuthorization {
 }
 
 /// The rows of one passenger on one flight, as one card (row indexes, in the order of the report).
+/// The day of a row as the airline writes it: 29DEC26.
+private func reportDay(_ row: ReportJSON) -> String {
+    reportText(row, "flightDate", "date", "displayDate").map(ReportDates.syDate) ?? "-"
+}
+
 private struct ReportPassenger: Identifiable {
     let id: String
     let row: ReportJSON
     var indices: [Int]
 
     var name: String { reportShow(row, "passenger") }
-    /// BN and seat, in the head of the card.
-    var place: [String] {
-        let seat = reportText(row, "seat")
-        return ["BN " + reportShow(row, "bn"), seat ?? "Seat -"]
-    }
-    /// The flight and its date, inside the card.
-    var flight: String {
-        [reportText(row, "flightNo", "flight"), reportText(row, "displayDate", "flightDate", "date")].compactMap { $0 }.joined(separator: "  ·  ")
-    }
+    /// The date and BN, in the head of the card.
+    var facts: [String] { [reportDay(row), "BN " + reportShow(row, "bn")] }
 
     /// `rows` and `indices` belong together; `prefix` keeps the ids of two sections apart.
     static func list(_ rows: [ReportJSON], _ indices: [Int], prefix: String) -> [ReportPassenger] {
@@ -1583,7 +1581,7 @@ struct NativeReportView: View {
             case .sales(let rows):
                 salesOutput(rows, width: width)
             case .salesDetails(let rows):
-                salesDetailsOutput(rows, width: width)
+                salesDetailsOutput(rows)
             case .vip(let rows):
                 if rows.isEmpty { muted("No VIP passengers found.") } else {
                     passengers(rows, prefix: "vip") { row in
@@ -1646,7 +1644,7 @@ struct NativeReportView: View {
         }
     }
 
-    private func salesDetailsOutput(_ rows: [ReportJSON], width: CGFloat) -> some View {
+    private func salesDetailsOutput(_ rows: [ReportJSON]) -> some View {
         var order: [String] = []
         var groups: [String: [ReportJSON]] = [:]
         for row in rows {
@@ -1689,33 +1687,35 @@ struct NativeReportView: View {
                 VStack(spacing: 18) {
                     ForEach(types, id: \.self) { type in
                         let list = groups[type] ?? []
-                        VStack(alignment: .leading, spacing: 0) {
-                            HStack(alignment: .bottom, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(alignment: .firstTextBaseline, spacing: 14) {
                                 Text(type.uppercased())
-                                    .font(reportArial(22, bold: true))
-                                    .foregroundColor(.white)
+                                    .font(reportArial(14, bold: true))
+                                    .tracking(0.4)
+                                    .foregroundColor(.css(0xeff5ff))
                                 Spacer(minLength: 0)
-                                Text("\(items(list.count)) • Total $\(reportMoney(total(type)))")
-                                    .font(reportArial(18, bold: true))
+                                Text("\(items(list.count))  ·  $\(reportMoney(total(type)))")
+                                    .font(.system(size: 13, weight: .semibold))
                                     .foregroundColor(.css(0xb9c8ff))
-                                    .multilineTextAlignment(.trailing)
                             }
-                            .padding(.bottom, 12)
-                            .overlay(Rectangle().fill(Color.css(0x8fabff, 0.2)).frame(height: 1), alignment: .bottom)
-                            .padding(.bottom, 12)
-                            ReportTable(headers: ["Date", "Flight", "EMD", "Value", "Report Date"],
-                                        rows: list.map { row in [reportShow(row, "date"), reportText(row, "flightNo") ?? "Not recorded", reportShow(row, "emd"),
-                                                                 "$" + reportMoney(row["value"]?.amount ?? 0), reportShow(row, "reportDate")] },
-                                        available: width - 34)
+                            LazyVStack(spacing: 8) {
+                                ForEach(list.indices, id: \.self) { index in
+                                    saleCard(list[index], id: "s|\(type)|\(index)")
+                                }
+                            }
                         }
-                        .padding(16)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.css(0x0c1640, 0.62)))
-                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.css(0x8fabff, 0.28), lineWidth: 1))
-                        .shadow(color: .black.opacity(0.18), radius: 24, y: 18)
                     }
                 }
             }
+        }
+    }
+
+    /// A sale has no passenger: the head shows its EMD, date and value.
+    private func saleCard(_ row: ReportJSON, id: String) -> some View {
+        ReportPassengerCard(name: reportShow(row, "emd"), facts: [reportDay(row), "$" + reportMoney(row["value"]?.amount ?? 0)],
+                            isOpen: model.opened.contains(id), toggle: { toggle(id) }) {
+            fact("Flight", reportText(row, "flightNo") ?? "Not recorded")
+            fact("Report", reportText(row, "reportDate").map(ReportDates.syDate) ?? "-")
         }
     }
 
@@ -1734,9 +1734,10 @@ struct NativeReportView: View {
     private func passengers<More: View>(_ rows: [ReportJSON], prefix: String, @ViewBuilder more: @escaping (ReportJSON) -> More) -> some View {
         LazyVStack(spacing: 8) {
             ForEach(ReportPassenger.list(rows, Array(rows.indices), prefix: prefix)) { passenger in
-                ReportPassengerCard(name: passenger.name, facts: passenger.place, isOpen: model.opened.contains(passenger.id),
+                ReportPassengerCard(name: passenger.name, facts: passenger.facts, isOpen: model.opened.contains(passenger.id),
                                     toggle: { toggle(passenger.id) }) {
-                    fact("Flight", passenger.flight)
+                    fact("Flight", reportShow(passenger.row, "flightNo", "flight"))
+                    fact("Seat", reportShow(passenger.row, "seat"))
                     ForEach(passenger.indices, id: \.self) { more(rows[$0]) }
                 }
             }
@@ -1746,7 +1747,7 @@ struct NativeReportView: View {
     /// A record of the Refuse form. It has no BN and seat: the head shows the flight and its date.
     private func refuseCard(_ row: ReportJSON, id: String) -> some View {
         let passenger = ReportPassenger(id: id, row: row, indices: [])
-        return ReportPassengerCard(name: passenger.name, facts: [reportShow(row, "flightNo"), reportShow(row, "date")], isOpen: model.opened.contains(id), toggle: { toggle(id) }) {
+        return ReportPassengerCard(name: passenger.name, facts: [reportShow(row, "flightNo"), reportDay(row)], isOpen: model.opened.contains(id), toggle: { toggle(id) }) {
             fact("Reason", reportShow(row, "reason"))
             Group {
                 fact("Passport", reportShow(row, "passportNumber") + "  ·  " + reportShow(row, "nationality"))
@@ -1798,10 +1799,8 @@ struct NativeReportView: View {
                             .foregroundColor(.css(0xeff5ff))
                         LazyVStack(spacing: 8) {
                             ForEach(ReportPassenger.list(rows, group.indices, prefix: group.label)) { passenger in
-                                let count = passenger.indices.count
-                                ReportPassengerCard(name: passenger.name,
-                                                    facts: passenger.place + [messages ? "\(count) MSG" : count == 1 ? "1 ITEM" : "\(count) ITEMS"],
-                                                    isOpen: model.opened.contains(passenger.id), toggle: { toggle(passenger.id) }) {
+                                ReportPassengerCard(name: passenger.name, facts: passenger.facts, isOpen: model.opened.contains(passenger.id),
+                                                    toggle: { toggle(passenger.id) }) {
                                     authorizationRows(passenger, rows: rows, label: messages ? "MSG" : "Detail")
                                 }
                             }
@@ -1813,7 +1812,8 @@ struct NativeReportView: View {
     }
 
     @ViewBuilder private func authorizationRows(_ passenger: ReportPassenger, rows: [ReportJSON], label: String) -> some View {
-        fact("Flight", passenger.flight)
+        fact("Flight", reportShow(passenger.row, "flightNo", "flight"))
+        fact("Seat", reportShow(passenger.row, "seat"))
         fact("Bags", reportShow(passenger.row, "bags"))
         ForEach(passenger.indices, id: \.self) { index in
             Rectangle().fill(Color.css(0xa9c2ff, 0.2)).frame(height: 1)
@@ -1854,7 +1854,7 @@ struct NativeReportView: View {
 
     /// Reissue records have no BN and seat: the head keeps the date.
     private func reissueCard(_ row: ReportJSON, id: String) -> some View {
-        ReportPassengerCard(name: reportShow(row, "passenger"), facts: [reportShow(row, "date")],
+        ReportPassengerCard(name: reportShow(row, "passenger"), facts: [reportDay(row)],
                             isOpen: model.opened.contains(id), toggle: { toggle(id) }) {
             fact("Old", reportTicket(row["oldTicket"]))
             fact("New", reportTicket(row["newTicket"]))
