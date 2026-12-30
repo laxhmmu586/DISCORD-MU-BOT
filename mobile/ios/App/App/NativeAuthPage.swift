@@ -578,8 +578,11 @@ private struct AuthDeniedCard: View {
         let record = reportText(row, "recordText"), ticket = reportText(row, "ticketText")
         if record != nil || ticket != nil {
             LBSPanel(radius: 12, border: .css(0xdce8f8)) {
-                if let text = record { ReportScreenText(label: "Record", text: text, tint: .css(0x17467c)) }
-                if let text = ticket { ReportScreenText(label: "Ticket", text: text, tint: .css(0x17467c)) }
+                if let record = record, let ticket = ticket {
+                    AuthScreens(record: record, ticket: ticket)
+                } else {
+                    ReportScreenText(label: record == nil ? "Ticket" : "Record", text: record ?? ticket ?? "", tint: .css(0x17467c))
+                }
             }
         }
         let photos = model.photos(row)
@@ -641,6 +644,57 @@ private struct AuthRemarkRow: View {
                 Text(text.isEmpty ? "-" : text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+}
+
+/// Record and Ticket in one box, with a tab at the left and at the right (LAKE).
+private struct AuthScreens: View {
+    let record: String
+    let ticket: String
+    @State private var showsTicket = false
+    @State private var copied = false
+
+    private var text: String { showsTicket ? ticket : record }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 4) {
+                tab("Record", ticket: false)
+                tab("Ticket", ticket: true)
+            }
+            .padding(4)
+            .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.css(0xe6eefa)))
+            // Each text starts at its own left edge.
+            ReportScreen(text: text).id(showsTicket)
+            HStack {
+                Spacer(minLength: 0)
+                Button {
+                    UIPasteboard.general.string = text
+                    copied = true
+                } label: {
+                    Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        .font(LBSStyle.font(13, .semibold)).foregroundColor(.css(0x17467c))
+                        .frame(minHeight: 36).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(showsTicket ? "Copy Ticket text" : "Copy Record text")
+            }
+        }
+    }
+
+    private func tab(_ title: String, ticket: Bool) -> some View {
+        let on = showsTicket == ticket
+        return Button {
+            showsTicket = ticket
+            copied = false
+        } label: {
+            Text(title).font(LBSStyle.font(15, .bold)).foregroundColor(on ? .white : .css(0x17467c))
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(on ? LBSStyle.blue : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 

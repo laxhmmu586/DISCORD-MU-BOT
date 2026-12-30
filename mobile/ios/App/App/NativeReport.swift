@@ -1190,18 +1190,27 @@ struct ReportScreenText: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Copy \(label) text")
             }
-            ScrollView(.horizontal) {
-                Text(text)
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundColor(.css(0x4be36b))
-                    .fixedSize()
-                    .textSelection(.enabled)
-                    .padding(10)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.css(0x10151c))
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            ReportScreen(text: text)
         }
+    }
+}
+
+/// The black screen itself.
+struct ReportScreen: View {
+    let text: String
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            Text(text)
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundColor(.css(0x4be36b))
+                .fixedSize()
+                .textSelection(.enabled)
+                .padding(10)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.css(0x10151c))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 
