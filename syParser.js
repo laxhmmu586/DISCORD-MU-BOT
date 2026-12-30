@@ -4,6 +4,16 @@ const { checkVisa } = require('./visaRuntime');
 const { countryForAirport } = require('./visaDestinations');
 const { dateFromToken: visaDateFromToken } = require('./visaEngine');
 
+// A page (>PN) with a PR header is about one passenger, a page with a PD header is a list.
+// Adding one to the other would give a boarding number to somebody else on the list.
+function isPageOfOtherQuery(cmd, nextLine, content) {
+  if (!/^P[NF]\d*$/.test(cmd)) return false;
+  const kindOf = (text) => String(text || '').match(/^\s*(?:>\s*)?(PR|PD):/im)?.[1]?.toUpperCase();
+  const page = kindOf(nextLine);
+  const query = kindOf(content);
+  return Boolean(page && query && page !== query);
+}
+
 function splitLogicalSections(log) {
   const normalizedLog = String(log || '')
     .replace(/\r\n/g, '\n')
@@ -16,7 +26,7 @@ function splitLogicalSections(log) {
   let current = null;
   let pendingTimestamp = null;
 
-  for (const line of lines) {
+  for (const [index, line] of lines.entries()) {
     if (tsRe.test(line.trim())) {
       pendingTimestamp = line.trim();
       continue;
@@ -28,7 +38,8 @@ function splitLogicalSections(log) {
     // both as continuations merged results for different flights and could make
     // (for example) MU583's CC1816 appear on the MU586 dashboard.
     const isSyResponse = /^>\s*(?:SY|PR)\s*:/i.test(line);
-    const isContinuation = cmd ? (isSyResponse || /^(?:PN\d*|PF\d*|ACCEPTED(?:\/|$))/.test(cmd)) : false;
+    const isContinuation = cmd ? (isSyResponse || /^(?:PN\d*|PF\d*|ACCEPTED(?:\/|$))/.test(cmd))
+      && !isPageOfOtherQuery(cmd, lines[index + 1], current?.content) : false;
 
     if (cmd && !isContinuation) {
       if (current && current.content.trim()) sections.push(current);
