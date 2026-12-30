@@ -516,12 +516,12 @@ private enum ReportAuthorization {
     }
 }
 
-/// The rows of one passenger on one flight, as one card (row indexes, in the order of the report).
 /// The day of a row as the airline writes it: 29DEC26.
 private func reportDay(_ row: ReportJSON) -> String {
     reportText(row, "flightDate", "date", "displayDate").map(ReportDates.syDate) ?? "-"
 }
 
+/// The rows of one passenger on one flight, as one card (row indexes, in the order of the report).
 private struct ReportPassenger: Identifiable {
     let id: String
     let row: ReportJSON
