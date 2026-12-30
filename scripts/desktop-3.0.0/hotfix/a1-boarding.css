@@ -10,22 +10,23 @@ body.is-report-view .a1-boarding,.a1-boarding[hidden]{display:none}
 .a1-boarding.is-live .a1-boarding-light{background:#3dff9a;box-shadow:0 0 6px 1px #3dff9a,0 0 16px 4px #22e58499;animation:a1-boarding-breathe 2.4s ease-in-out infinite}
 @keyframes a1-boarding-breathe{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.3;transform:scale(.8)}}
 /* Each row is a dark glass pill; a number is white with a red bar before it, green once it is marked. */
-.a1-boarding-row{box-sizing:border-box;height:var(--a1-b-row);border:1.5px solid #a9cbe04d;border-radius:calc(var(--a1-b-row) / 2);background:linear-gradient(180deg,#0b2036d9,#0a2a3dd9);box-shadow:inset 0 1px 0 #d9f1ff1f}
-/* Seven rows fit above the rail (owner's wish: 6 or 7 at once), lower ones in lower windows; more scroll. */
-.a1-boarding-rows{display:grid;gap:4px;max-height:max(calc(var(--a1-b-row) * 7 + 24px),calc(100svh - 633px));overflow-y:auto;scrollbar-width:thin;scrollbar-color:#a9cbe080 transparent}
-.a1-boarding-row{display:grid;grid-template-columns:repeat(10,minmax(0,1fr)) 54px;align-items:center;padding:0 14px 0 18px}
-.a1-boarding-row button{height:calc(var(--a1-b-row) * .76);margin:0;border:1px solid transparent;border-radius:10px;background:none;cursor:pointer;box-shadow:none}
-.a1-boarding-row .a1-boarding-bn{display:flex;align-items:center;gap:10px;padding:0 0 0 6px;color:#f4fbff;font:600 min(clamp(16px,1.6vw,26px),calc(var(--a1-b-row) * .62))/1 'Segoe UI',Arial,sans-serif;font-variant-numeric:tabular-nums}
-.a1-boarding-bn::before{content:"";flex:none;width:6px;height:calc(var(--a1-b-row) * .54);border-radius:3px;background:#f2495a;box-shadow:0 0 7px #f2495a80}
+.a1-boarding-row{box-sizing:border-box;height:var(--a1-b-fit,var(--a1-b-row));border:1.5px solid #a9cbe04d;border-radius:calc(var(--a1-b-fit,var(--a1-b-row)) / 2);background:linear-gradient(180deg,#0b2036d9,#0a2a3dd9);box-shadow:inset 0 1px 0 #d9f1ff1f}
+/* All rows show at once (owner's wish: no scrolling). fit() in a1-boarding.js sets the row height, the text
+   size and the number of columns; the rows run down the first column, then the next. */
+.a1-boarding.is-wide{max-width:none}
+.a1-boarding-rows{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px 10px;font-size:var(--a1-b-font,16px)}
+.a1-boarding-row{display:grid;grid-template-columns:repeat(10,minmax(0,1fr)) min(54px,2.1em);align-items:center;padding:0 min(14px,.4em) 0 min(18px,.5em)}
+.a1-boarding-row button{height:calc(var(--a1-b-fit,var(--a1-b-row)) * .76);margin:0;border:1px solid transparent;border-radius:min(10px,.5em);background:none;cursor:pointer;box-shadow:none}
+.a1-boarding-row .a1-boarding-bn{display:flex;align-items:center;gap:min(10px,.26em);padding:0 0 0 .1em;color:#f4fbff;font:600 1em/1 'Segoe UI',Arial,sans-serif;font-variant-numeric:tabular-nums}
+.a1-boarding-bn::before{content:"";flex:none;width:min(6px,.24em);height:calc(var(--a1-b-fit,var(--a1-b-row)) * .54);border-radius:3px;background:#f2495a;box-shadow:0 0 7px #f2495a80}
 .a1-boarding-bn[aria-pressed="true"]::before{background:#43e07f;box-shadow:0 0 7px #43e07f80}
 .a1-boarding-row .a1-boarding-bn:hover{background:#ffffff14}
 .a1-boarding-row .a1-boarding-copy{grid-column:11;display:grid;place-items:center;border-color:#a9cbe033;background:#ffffff14;color:#f4fbff}
 .a1-boarding-row .a1-boarding-copy:hover{background:#ffffff2b}
 .a1-boarding-row .a1-boarding-copy.is-copied{color:#43e07f}
-.a1-boarding-copy svg{width:min(22px,calc(var(--a1-b-row) * .56));height:min(22px,calc(var(--a1-b-row) * .56));fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.a1-boarding-copy svg{width:min(22px,calc(var(--a1-b-fit,var(--a1-b-row)) * .56));height:min(22px,calc(var(--a1-b-fit,var(--a1-b-row)) * .56));fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .a1-boarding-row button:focus-visible{outline:2px solid #9cf5ff;outline-offset:1px}
-/* Lower windows: the timeline moves down over the space of its mirror image, which makes room for the rows;
-   up to 800 px high the header is higher too and six rows fit. */
-@media(max-height:880px){.a1-boarding{--a1-b-row:clamp(28px,calc((100svh - 597px) / 7),58px)}.a1-boarding-rows{max-height:calc(var(--a1-b-row) * 7 + 24px)}body:has(.timeline) .a1-boarding:not([hidden])~.mission-stage{position:relative;top:60px}}
+/* Lower windows: the timeline moves down over the space of its mirror image, which makes room for the rows. */
+@media(max-height:880px){.a1-boarding{--a1-b-row:clamp(28px,calc((100svh - 597px) / 7),58px)}body:has(.timeline) .a1-boarding:not([hidden])~.mission-stage{position:relative;top:60px}}
 @media(max-height:820px){body:has(.timeline) .a1-boarding:not([hidden])~.mission-stage{top:80px}}
-@media(max-height:800px){.a1-boarding{--a1-b-row:clamp(28px,calc((100svh - 553px) / 6),58px)}.a1-boarding-rows{max-height:calc(var(--a1-b-row) * 6 + 20px)}}
+@media(max-height:800px){.a1-boarding{--a1-b-row:clamp(28px,calc((100svh - 553px) / 6),58px)}}

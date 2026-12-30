@@ -1,28 +1,28 @@
 'use strict';
-// BASE_APP(MUFC 3.0.0 or 3.1.0 app dir) OUTPUT(new dir) ASAR_MODULE RCEDIT_MODULE
-// 3.1.1 = 3.0.0 + every page change of hotfix.cjs (Boarding panel included) + the new MUFC icon + the
+// BASE_APP(MUFC 3.0.0, 3.1.0 or 3.1.1 app dir) OUTPUT(new dir) ASAR_MODULE RCEDIT_MODULE
+// 3.1.2 = 3.0.0 + every page change of hotfix.cjs (Boarding panel included) + the new MUFC icon + the
 // parser fix for passengers shown under a wrong boarding number (PR 2184). The parsers are Core files,
-// so a hotfix cannot carry them. From 3.1.0 only the Boarding panel's clicks change. Writes OUTPUT/release-app, OUTPUT/electron-builder.json and
+// so a hotfix cannot carry them. From 3.1.x only the Boarding panel changes. Writes OUTPUT/release-app, OUTPUT/electron-builder.json and
 // OUTPUT/verification.json; docs/desktop-3.0.0.md has the installer command.
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict'), crypto = require('node:crypto');
 const hotfix = require('./desktop-3.0.0/hotfix.cjs');
-const VERSION = '3.1.1', BASE = '3.0.0', PREVIOUS = '3.1.0', PANEL = 'web/a1-boarding.js', REPO = path.join(__dirname, '..'), ART = path.join(__dirname, 'desktop-3.0.0/assets');
+const VERSION = '3.1.2', BASE = '3.0.0', PREVIOUS = ['3.1.0', '3.1.1'], PANEL = ['a1-boarding.css', 'a1-boarding.js'], REPO = path.join(__dirname, '..'), ART = path.join(__dirname, 'desktop-3.0.0/assets');
 const OLD_ICON = 'MUFC-icon-2.0.9.ico', ICON = 'MUFC-icon-3.1.0.ico';
 const COPIES = {
   'src/flight-context.js': path.join(REPO, 'flightContext.js'), 'legacy/syParser.js': path.join(REPO, 'syParser.js'),
   'assets/MUFC.png': path.join(ART, 'MUFC.png'), 'assets/MUFC-clean-v3.ico': path.join(ART, 'MUFC.ico'),
 };
-// Extracted app source of 3.0.0 or 3.1.0 -> VERSION. Returns the files that may differ from it.
+// Extracted app source of 3.0.0 or 3.1.x -> VERSION. Returns the files that may differ from it.
 function apply(source, work) {
   const read = name => fs.readFileSync(path.join(source, name), 'utf8'), pkg = JSON.parse(read('package.json'));
-  assert([BASE, PREVIOUS].includes(pkg.version), `Base must be MUFC ${BASE} or ${PREVIOUS}`);
+  assert([BASE, ...PREVIOUS].includes(pkg.version), 'Base must be MUFC ' + [BASE, ...PREVIOUS].join(', '));
   let web = [], copies = COPIES;
   if (pkg.version === BASE) {
     const pages = path.join(work, 'pages');
     web = hotfix.build(path.join(source, 'web'), pages).files;
     fs.cpSync(path.join(pages, 'web'), path.join(source, 'web'), { recursive: true });
     fs.rmSync(pages, { recursive: true });
-  } else copies = { [PANEL]: path.join(__dirname, 'desktop-3.0.0/hotfix/a1-boarding.js') };
+  } else copies = Object.fromEntries(PANEL.map(name => ['web/' + name, path.join(__dirname, 'desktop-3.0.0/hotfix', name)]));
   for (const [name, from] of Object.entries(copies)) { assert(fs.existsSync(path.join(source, name)), name + ': not in ' + pkg.version); fs.copyFileSync(from, path.join(source, name)); }
   // Each Core version reads its own signed update feed.
   const feed = read('update-config.json'), at = '/desktop-updates/stable/';
