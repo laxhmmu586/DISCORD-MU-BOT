@@ -2,7 +2,7 @@
 // Refuse: passengers we did not let board. Staff fill in the form in the app (sign-in only);
 // the records hold passport details, so reading them needs an approved device (desktopProtection.js).
 const fs=require('node:fs'),path=require('node:path');
-const MAX_PHOTOS=6,MAX_RECORD_PHOTOS=10,MAX_BYTES=20*1024*1024;
+const MAX_PHOTOS=10,MAX_RECORD_PHOTOS=20,MAX_BYTES=20*1024*1024;
 // What a photo of the form shows; photos added later in Report have no kind.
 const PHOTO_KINDS=['record','ticket','attachment'];
 const fail=(message,status=400)=>Object.assign(Error(message),{status});

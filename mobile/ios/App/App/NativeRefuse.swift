@@ -341,10 +341,10 @@ private enum RefuseStep: Int, CaseIterable {
         }
     }
 
-    /// One record, one ticket and the attachments: the server takes six in all.
+    /// The server takes ten in all.
     var maxPhotos: Int {
         switch self {
-        case .record, .ticket: return 1
+        case .record, .ticket: return 3
         case .reason: return 4
         case .passenger: return 0
         }
@@ -482,14 +482,14 @@ struct NativeRefuseView: View {
                 heading
                 switch model.step {
                 case .passenger: passengerPage
-                case .record: section { photoPage("Record") }
-                case .ticket: section { photoPage("Ticket") }
+                case .record: section { photoRow("Record", required: true) }
+                case .ticket: section { photoRow("Ticket", required: true) }
                 case .reason:
                     section {
                         longInput(.reason, required: true)
                         longInput(.remark)
                     }
-                    section { attachments }
+                    section { photoRow("Attachments") }
                 }
                 if let error = model.error {
                     Text(error).font(.system(size: 14, weight: .semibold)).foregroundColor(.css(0xb42318))
@@ -648,41 +648,28 @@ struct NativeRefuseView: View {
         }
     }
 
-    /// The one photo of the record or the ticket, large once it is there.
-    private func photoPage(_ label: String) -> some View {
-        labelled(label, required: true) {
-            if let photo = model.photos[model.step]?.first {
-                Image(uiImage: photo.image).resizable().scaledToFit()
-                    .frame(maxWidth: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                    .overlay(alignment: .topTrailing) { removeButton(photo, size: 30).padding(8) }
-                    .accessibilityLabel("\(label) photo")
-            } else {
-                HStack(spacing: 10) { photoButtons(height: 120, left: 1) }
-            }
-        }
-    }
-
-    /// Other photos, below the reason.
-    private var attachments: some View {
-        let photos = model.photos[.reason, default: []]
-        let limit = RefuseStep.reason.maxPhotos
-        return labelled("Attachments (\(photos.count)/\(limit))") {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 10)], alignment: .leading, spacing: 10) {
-                ForEach(photos) { photo in
-                    Color.clear.frame(height: 76)
-                        .overlay { Image(uiImage: photo.image).resizable().scaledToFill().allowsHitTesting(false) }
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay(alignment: .topTrailing) { removeButton(photo, size: 22) }
+    /// The photos of the page, small, with the buttons to add more.
+    private func photoRow(_ label: String, required: Bool = false) -> some View {
+        let photos = model.photos[model.step, default: []]
+        let limit = model.step.maxPhotos
+        return labelled("\(label) (\(photos.count)/\(limit))", required: required) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(photos) { photo in
+                        Image(uiImage: photo.image).resizable().scaledToFill()
+                            .frame(width: 76, height: 76)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .overlay(alignment: .topTrailing) { removeButton(photo) }
+                    }
+                    if photos.count < limit { photoButtons(left: limit - photos.count) }
                 }
-                if photos.count < limit { photoButtons(height: 76, left: limit - photos.count) }
             }
         }
     }
 
-    private func removeButton(_ photo: RefusePhoto, size: CGFloat) -> some View {
+    private func removeButton(_ photo: RefusePhoto) -> some View {
         Button { model.remove(photo) } label: {
-            Image(systemName: "xmark.circle.fill").font(.system(size: size))
+            Image(systemName: "xmark.circle.fill").font(.system(size: 22))
                 .symbolRenderingMode(.palette).foregroundStyle(Color.white, Color.css(0xc52238))
         }
         .buttonStyle(.plain)
@@ -690,20 +677,20 @@ struct NativeRefuseView: View {
         .accessibilityLabel("Remove photo")
     }
 
-    @ViewBuilder private func photoButtons(height: CGFloat, left: Int) -> some View {
+    @ViewBuilder private func photoButtons(left: Int) -> some View {
         if UIImagePickerController.isSourceTypeAvailable(.camera) {
-            Button { focus = nil; showCamera = true } label: { photoTile("camera.fill", height: height) }
+            Button { focus = nil; showCamera = true } label: { photoTile("camera.fill") }
                 .buttonStyle(.plain).disabled(model.sending).accessibilityLabel("Take photo")
         }
         PhotosPicker(selection: $picked, maxSelectionCount: left, matching: .images, preferredItemEncoding: .compatible) {
-            photoTile("photo.on.rectangle", height: height)
+            photoTile("photo.on.rectangle")
         }
         .buttonStyle(.plain).disabled(model.sending).accessibilityLabel("Choose photos")
     }
 
-    private func photoTile(_ symbol: String, height: CGFloat) -> some View {
-        Image(systemName: symbol).font(.system(size: height > 100 ? 30 : 22)).foregroundColor(muted)
-            .frame(maxWidth: .infinity, minHeight: height)
+    private func photoTile(_ symbol: String) -> some View {
+        Image(systemName: symbol).font(.system(size: 22)).foregroundColor(muted)
+            .frame(width: 76, height: 76)
             .background(RoundedRectangle(cornerRadius: 12).fill(Color.css(0xeaf2fd)))
             .contentShape(Rectangle())
     }

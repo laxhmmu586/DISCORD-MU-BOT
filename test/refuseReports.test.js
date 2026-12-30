@@ -21,7 +21,7 @@ test('Refuse forms are saved once, validated, listed and remarked',async t=>{
  const send=(body,user='staff')=>call('/refuse-submissions',{body,user}).then(r=>r.status);
  assert.equal(await send(form,null),401);
  assert.equal(await send(form,'stranger'),403);
- for(const bad of [{id:'../x'},{date:'2026-02-30'},{flightNo:'CA123'},{passenger:''},{reason:''},{ticketNumber:'123'},{passportExpiry:'soon'},{photos:[{contentBase64:Buffer.from('<svg>').toString('base64')}]},{photos:Array(7).fill({contentBase64:jpeg})}])
+ for(const bad of [{id:'../x'},{date:'2026-02-30'},{flightNo:'CA123'},{passenger:''},{reason:''},{ticketNumber:'123'},{passportExpiry:'soon'},{photos:[{contentBase64:Buffer.from('<svg>').toString('base64')}]},{photos:Array(11).fill({contentBase64:jpeg})}])
   assert.equal(await send({...form,...bad}),400,JSON.stringify(bad));
  assert.equal(await send(form),201);assert.equal(await send(form),201,'sent again');
  assert.equal((await call('/refuse-report',{user:'staff'})).status,401);
@@ -39,7 +39,8 @@ test('Refuse forms are saved once, validated, listed and remarked',async t=>{
  assert.equal((await add([])).status,400);assert.equal((await add([{contentBase64:jpeg}],{device:true},'nope')).status,404);
  assert.deepEqual(await (await add(Array(4).fill({contentBase64:jpeg}))).json(),{saved:true,photos:8});
  assert.equal((await call(`/refuse-report/photo/${id}/7`,{device:true})).status,200);
- assert.equal((await add(Array(6).fill({contentBase64:jpeg}))).status,400,'10 at most');
- assert.equal((await rows(''))[0].photos,8);
- for(const url of [`/refuse-report/photo/${id}/8`,`/refuse-report/photo/..%2Freports.db/0`])assert.equal((await call(url,{device:true})).status,404);
+ assert.equal((await add(Array(10).fill({contentBase64:jpeg}))).status,200);
+ assert.equal((await add(Array(3).fill({contentBase64:jpeg}))).status,400,'20 at most');
+ assert.equal((await rows(''))[0].photos,18);
+ for(const url of [`/refuse-report/photo/${id}/18`,`/refuse-report/photo/..%2Freports.db/0`])assert.equal((await call(url,{device:true})).status,404);
 });

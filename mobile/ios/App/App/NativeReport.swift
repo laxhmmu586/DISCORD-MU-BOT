@@ -1020,7 +1020,7 @@ private final class ReportModel: ObservableObject {
 
     // MARK: Photos of a Refuse record
 
-    static let maxRecordPhotos = 10
+    static let maxRecordPhotos = 20
 
     func addPhotos(_ images: [UIImage], to key: String) async {
         let photos = images.compactMap { RefuseImage.jpeg($0) }.map { ["contentBase64": $0.base64EncodedString()] }
