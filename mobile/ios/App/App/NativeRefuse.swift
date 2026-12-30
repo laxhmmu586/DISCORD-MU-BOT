@@ -893,8 +893,13 @@ struct NativeRefuseView: View {
     }
 
     private var scanButton: some View {
-        Button { focus = nil; scanning = true } label: {
-            Label("Scan passport", systemImage: "text.viewfinder")
+        wideButton("Scan passport", "text.viewfinder") { scanning = true }
+    }
+
+    /// A camera button over the whole width: Scan passport, and the photo of the record and the ticket.
+    private func wideButton(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button { focus = nil; action() } label: {
+            Label(title, systemImage: symbol)
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundColor(ink)
                 .frame(maxWidth: .infinity, minHeight: 50)
@@ -919,11 +924,11 @@ struct NativeRefuseView: View {
             .shadow(color: .css(0x2b60b8, 0.09), radius: 12, x: 0, y: 8)
     }
 
-    private func labelled<Content: View>(_ label: String, required: Bool = false, isTitle: Bool = false, @ViewBuilder content: () -> Content) -> some View {
+    private func labelled<Content: View>(_ label: String, required: Bool = false, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             (Text(label) + Text(required ? " *" : "").foregroundColor(.css(0xdc2538)))
-                .font(.system(size: isTitle ? 22 : 13, weight: isTitle ? .bold : .semibold))
-                .foregroundColor(isTitle ? ink : muted)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(muted)
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -967,20 +972,22 @@ struct NativeRefuseView: View {
     private func textPage(_ label: String) -> some View {
         let step = model.step
         return VStack(alignment: .leading, spacing: 12) {
-            labelled(label, required: true, isTitle: true) {
-                HStack(spacing: 10) {
-                    if model.reading {
-                        ProgressView("Reading…").frame(height: 76)
-                    } else {
-                        cameraButton
-                    }
-                    Spacer(minLength: 0)
-                    if !model.reading, !model.text(of: step).isEmpty {
-                        Button("Clear") { model.texts[step] = nil }
-                            .font(.system(size: 15, weight: .semibold)).foregroundColor(.css(0xb42318))
-                            .frame(minWidth: 44, minHeight: 44)
-                    }
+            HStack {
+                (Text(label) + Text(" *").foregroundColor(.css(0xdc2538)))
+                    .font(.system(size: 22, weight: .bold)).foregroundColor(ink)
+                Spacer(minLength: 0)
+                if !model.reading, !model.text(of: step).isEmpty {
+                    Button("Clear") { model.texts[step] = nil }
+                        .font(.system(size: 15, weight: .semibold)).foregroundColor(.css(0xb42318))
+                        .frame(minWidth: 44)
                 }
+            }
+            .frame(minHeight: 44)
+            if model.reading {
+                ProgressView("Reading…").frame(maxWidth: .infinity, minHeight: 50)
+            } else if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                // The camera only, no photo library. Another photo is added below the text.
+                wideButton(model.text(of: step).isEmpty ? "Take photo" : "Add another photo", "camera.fill") { showCamera = true }
             }
             if !model.text(of: step).isEmpty {
                 screen(Binding(get: { model.texts[step, default: ""] }, set: { model.texts[step] = String($0.prefix(RefuseModel.maxText)) }), label)
@@ -1045,16 +1052,11 @@ struct NativeRefuseView: View {
         .accessibilityLabel("Remove photo")
     }
 
-    /// Record and Ticket have the camera only, the attachments the photo library too.
-    @ViewBuilder private var cameraButton: some View {
+    @ViewBuilder private func photoButtons(left: Int) -> some View {
         if UIImagePickerController.isSourceTypeAvailable(.camera) {
             Button { focus = nil; showCamera = true } label: { photoTile("camera.fill") }
                 .buttonStyle(.plain).disabled(model.sending).accessibilityLabel("Take photo")
         }
-    }
-
-    @ViewBuilder private func photoButtons(left: Int) -> some View {
-        cameraButton
         PhotosPicker(selection: $picked, maxSelectionCount: left, matching: .images, preferredItemEncoding: .compatible) {
             photoTile("photo.on.rectangle")
         }
