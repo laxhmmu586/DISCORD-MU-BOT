@@ -586,7 +586,7 @@ private final class RefuseModel: ObservableObject {
     func text(_ field: RefuseField) -> String { (values[field] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
 
     func set(_ field: RefuseField, _ value: String) {
-        values[field] = String(((field == .remark || field == .reason ? value : value.uppercased()).prefix(field.limit))
+        values[field] = String((field == .remark || field == .reason ? value : value.uppercased()).prefix(field.limit))
     }
 
     func fill(_ passport: PassportDetails) {
