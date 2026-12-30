@@ -84,3 +84,16 @@ node scripts/desktop-updates/publish.cjs PLAN "%USERPROFILE%\Documents\MUFC-Rele
 ```
 
 with `hotfix: {id, root: <output dir>/web, files}` as printed by `hotfix.cjs`. Clients check at startup and every 15 minutes, and switch only on the login or flight-selection page after 30 idle seconds.
+
+## Core 3.1.0
+
+`scripts/prepare-desktop-3.1.0.cjs` turns an installed 3.0.0 into 3.1.0: every page change of `hotfix.cjs` up to `3.0.0-35-boarding-panel`, the MUFC icon of 2026-12-28 for the program, taskbar and Setup, and the server's `flightContext.js` and `syParser.js` (passengers under a wrong boarding number, PR 2184), which are Core files that no hotfix can change.
+
+```
+npm install --prefix <tools> @electron/asar rcedit electron-builder
+node scripts/prepare-desktop-3.1.0.cjs "C:\Program Files\MUFC" <new output dir> <tools>\node_modules\@electron\asar <tools>\node_modules\rcedit
+<output dir>\release-app\MUFC.exe --smoke-test
+node <tools>\node_modules\electron-builder\cli.js --prepackaged <output dir>\release-app --projectDir <output dir>\app-source --config <output dir>\electron-builder.json --win nsis --x64
+```
+
+Setup replaces the installed MUFC (same NSIS guid) and is not signed for Windows, so SmartScreen may warn. 3.1.0 reads its own feed, `/desktop-updates/stable/3.1.0/`; until a manifest is uploaded there it finds no updates, and 3.0.0 hotfixes do not reach it. The next hotfix for it starts from the 3.1.0 pages, not from `hotfix.cjs`.

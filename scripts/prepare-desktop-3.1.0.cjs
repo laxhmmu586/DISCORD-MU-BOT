@@ -1,0 +1,68 @@
+'use strict';
+// BASE_APP(MUFC 3.0.0 install dir) OUTPUT(new dir) ASAR_MODULE RCEDIT_MODULE
+// 3.1.0 = 3.0.0 + every page change of hotfix.cjs (Boarding panel included) + the new MUFC icon + the
+// parser fix for passengers shown under a wrong boarding number (PR 2184). The parsers are Core files,
+// so a hotfix cannot carry them. Writes OUTPUT/release-app, OUTPUT/electron-builder.json and
+// OUTPUT/verification.json; docs/desktop-3.0.0.md has the installer command.
+const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict'), crypto = require('node:crypto');
+const hotfix = require('./desktop-3.0.0/hotfix.cjs');
+const VERSION = '3.1.0', BASE = '3.0.0', REPO = path.join(__dirname, '..'), ART = path.join(__dirname, 'desktop-3.0.0/assets');
+const OLD_ICON = 'MUFC-icon-2.0.9.ico', ICON = `MUFC-icon-${VERSION}.ico`;
+const COPIES = {
+  'src/flight-context.js': path.join(REPO, 'flightContext.js'), 'legacy/syParser.js': path.join(REPO, 'syParser.js'),
+  'assets/MUFC.png': path.join(ART, 'MUFC.png'), 'assets/MUFC-clean-v3.ico': path.join(ART, 'MUFC.ico'),
+};
+// Extracted 3.0.0 app source -> 3.1.0. Returns the files that differ from 3.0.0.
+function apply(source, work) {
+  const read = name => fs.readFileSync(path.join(source, name), 'utf8'), pkg = JSON.parse(read('package.json'));
+  assert.equal(pkg.version, BASE, 'Base must be MUFC ' + BASE);
+  const pages = path.join(work, 'pages'), web = hotfix.build(path.join(source, 'web'), pages).files;
+  fs.cpSync(path.join(pages, 'web'), path.join(source, 'web'), { recursive: true });
+  fs.rmSync(pages, { recursive: true });
+  for (const [name, from] of Object.entries(COPIES)) { assert(fs.existsSync(path.join(source, name)), name + ': not in ' + BASE); fs.copyFileSync(from, path.join(source, name)); }
+  // Each Core version reads its own signed update feed.
+  const feed = read('update-config.json'), at = '/desktop-updates/stable/';
+  assert.equal(feed.split(at + BASE + '/').length, 2, 'Update feed not found');
+  fs.writeFileSync(path.join(source, 'update-config.json'), feed.replace(at + BASE + '/', at + VERSION + '/'));
+  fs.writeFileSync(path.join(source, 'package.json'), JSON.stringify({ ...pkg, version: VERSION }, null, 2) + '\n');
+  return [...web.map(name => 'web/' + name), ...Object.keys(COPIES), 'update-config.json', 'package.json'];
+}
+const BUILDER = {
+  appId: 'net.mufcapp.desktop', productName: 'MUFC', publish: null,
+  win: { target: [{ target: 'nsis', arch: ['x64'] }], icon: path.join(ART, 'MUFC.ico'), signAndEditExecutable: false },
+  // The same guid as before: Setup replaces the installed MUFC.
+  nsis: { guid: '5a6c7831-3468-5ffd-9b41-c0363ea00568', oneClick: false, perMachine: true, allowToChangeInstallationDirectory: true, runAfterFinish: false, installerIcon: path.join(ART, 'MUFC.ico'), uninstallerIcon: path.join(ART, 'MUFC.ico'), artifactName: `MUFC-Setup-${VERSION}.exe` },
+};
+async function main([baseArg, outArg, asarArg, rceditArg]) {
+  assert(baseArg && outArg && asarArg && rceditArg, 'Usage: BASE_APP OUTPUT ASAR_MODULE RCEDIT_MODULE');
+  const base = path.resolve(baseArg), out = path.resolve(outArg), asar = require(path.resolve(asarArg));
+  assert(!fs.existsSync(out), 'Output must be new'); assert(!out.startsWith(base + path.sep));
+  const release = path.join(out, 'release-app'), source = path.join(out, 'app-source');
+  const archive = path.join(base, 'resources/app.asar'), target = path.join(release, 'resources/app.asar');
+  fs.cpSync(base, release, { recursive: true });
+  for (const name of fs.readdirSync(release)) if (/^Uninstall .*\.exe$/i.test(name)) fs.rmSync(path.join(release, name)); // Setup writes its own
+  asar.extractAll(archive, source);
+  const expected = apply(source, out);
+  await asar.createPackage(source, target);
+  const names = file => asar.listPackage(file).map(entry => entry.replace(/^[\\/]/, '')).filter(name => !asar.statFile(file, name).files);
+  const before = new Set(names(archive)), after = names(target);
+  assert.deepEqual([...before].filter(name => !after.includes(name)), [], 'Files are missing');
+  const differs = after.filter(name => !before.has(name) || !asar.extractFile(archive, name).equals(asar.extractFile(target, name))).map(name => name.replace(/\\/g, '/'));
+  assert.deepEqual(differs.filter(name => !expected.includes(name)), [], 'Unexpected changed files');
+  // Shortcuts point to an icon file. It gets a new name, because Windows keeps showing the cached picture of
+  // the old one; the old file stays (with the new picture) for shortcuts people made themselves.
+  for (const name of [OLD_ICON, ICON]) fs.copyFileSync(path.join(ART, 'MUFC.ico'), path.join(release, name));
+  const nsh = fs.readFileSync(path.join(source, 'assets/installer.nsh'), 'utf8');
+  assert.equal(nsh.split(OLD_ICON).length, 3, 'installer.nsh: shortcut icon not found twice');
+  fs.writeFileSync(path.join(out, 'installer.nsh'), nsh.replaceAll(OLD_ICON, ICON));
+  const module = await import(require('node:url').pathToFileURL(require.resolve(path.resolve(rceditArg)))), rcedit = module.rcedit || module.default;
+  for (let attempt = 1; ; attempt++) { // antivirus may still hold the freshly copied exe
+    try { await rcedit(path.join(release, 'MUFC.exe'), { icon: path.join(ART, 'MUFC.ico'), 'file-version': VERSION, 'product-version': VERSION, 'version-string': { ProductName: 'MUFC', FileDescription: 'MUFC' } }); break; }
+    catch (error) { if (attempt >= 5) throw error; await new Promise(resolve => setTimeout(resolve, 3000)); }
+  }
+  fs.writeFileSync(path.join(out, 'electron-builder.json'), JSON.stringify({ ...BUILDER, directories: { output: path.join(out, 'dist') }, nsis: { ...BUILDER.nsis, include: path.join(out, 'installer.nsh') } }, null, 2));
+  const report = { version: VERSION, pages: hotfix.ID, changed: differs.sort(), archiveSha256: crypto.createHash('sha256').update(fs.readFileSync(target)).digest('hex') };
+  fs.writeFileSync(path.join(out, 'verification.json'), JSON.stringify(report, null, 2)); console.log(JSON.stringify(report, null, 2));
+}
+if (require.main === module) main(process.argv.slice(2)).catch(error => { console.error(error); process.exitCode = 1; });
+module.exports = { apply, VERSION };
