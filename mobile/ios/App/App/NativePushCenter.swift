@@ -260,9 +260,13 @@ final class NativePushCenter: NSObject, ObservableObject {
     /// their notifications open Flights.
     private static func path(for data: [AnyHashable: Any]) -> String {
         let url = data["url"] as? String ?? ""
-        guard ["/schedule", "/read-sign", "/briefing"].contains(url) else { return "/flights.html" }
         let type = data["eventType"] as? String ?? data["type"] as? String ?? ""
         let request = data["requestId"] as? String ?? ""
+        // A DENIED form for the station manager.
+        if url == "/app-refuse.html", type == "denied_review", request.range(of: "^[a-f0-9-]{36}$", options: .regularExpression) != nil {
+            return url + "?review=" + request
+        }
+        guard ["/schedule", "/read-sign", "/briefing"].contains(url) else { return "/flights.html" }
         if url == "/schedule", data["source"] as? String == "schedule",
            ["approval_required", "schedule_notification"].contains(type),
            request.range(of: "^[a-zA-Z0-9_-]{1,128}$", options: .regularExpression) != nil {

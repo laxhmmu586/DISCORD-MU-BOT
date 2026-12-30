@@ -4,6 +4,8 @@
 const fs=require('node:fs'),path=require('node:path');
 const MAX_PHOTOS=6,MAX_RECORD_PHOTOS=10,MAX_BYTES=20*1024*1024,MAX_TEXT=8000;
 const fail=(message,status=400)=>Object.assign(Error(message),{status});
+// The station manager is told of every form, reads it without an approved device, and may acknowledge it.
+const isStationManager=(user,auth=require('./has/server/pbbAuth'))=>auth.isEmployee(user)&&String(user.email||'').trim().toLowerCase()===(process.env.STATION_MANAGER_EMAIL||'kk@mu.com').trim().toLowerCase();
 const text=(value,max)=>String(value??'').replace(/[\u0000-\u001f\u007f]+/g,' ').trim().slice(0,max);
 // Card numbers in a ticket text: only the first and last four digits are kept. The phone hides them
 // too (ScreenText.hideCards), this is for what was typed or changed there. A ticket number has 13 digits and stays.
@@ -59,7 +61,10 @@ function createStore(db,folder){
  db.exec(`CREATE TABLE IF NOT EXISTS refuse_reports(key TEXT PRIMARY KEY,date TEXT NOT NULL,flight TEXT NOT NULL,data TEXT NOT NULL,remark TEXT NOT NULL DEFAULT '',photos INTEGER NOT NULL DEFAULT 0,actor TEXT NOT NULL,submitted_by TEXT NOT NULL,submitted_at TEXT NOT NULL);
  CREATE INDEX IF NOT EXISTS refuse_reports_date ON refuse_reports(date,flight);
  CREATE TABLE IF NOT EXISTS refuse_changes(id INTEGER PRIMARY KEY,record_key TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,before_remark TEXT NOT NULL,after_remark TEXT NOT NULL);`);
+ const columns=db.prepare('PRAGMA table_info(refuse_reports)').all().map(column=>column.name);
+ for(const column of ['acknowledged_by','acknowledged_at','manager_comment'])if(!columns.includes(column))db.exec(`ALTER TABLE refuse_reports ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`);
  const get=db.prepare('SELECT * FROM refuse_reports WHERE key=?');
+ const view=r=>({key:r.key,date:r.date,flightNo:r.flight,...JSON.parse(r.data),remark:r.remark,photos:r.photos,submittedBy:r.submitted_by,submittedAt:r.submitted_at,acknowledgedBy:r.acknowledged_by,acknowledgedAt:r.acknowledged_at,managerComment:r.manager_comment});
  const file=(key,index)=>path.join(folder,`${key}-${index}`);
  const save=(key,from,photos)=>{
   const written=[];
@@ -73,18 +78,26 @@ function createStore(db,folder){
  function put(body,user){
   const row=normalize(body||{}),photos=readPhotos(body.photos);
   // The phone sends a form again after a lost answer: the same id is the same record.
-  if(get.get(row.key))return {saved:true,key:row.key};
+  if(get.get(row.key))return {saved:true,key:row.key,repeated:true};
   const written=save(row.key,0,photos);
   try{
    const {key,date,flightNo,remark,...data}=row;
-   db.prepare('INSERT INTO refuse_reports VALUES(?,?,?,?,?,?,?,?,?)').run(key,date,flightNo,JSON.stringify(data),remark,photos.length,String(user.uid),text(user.name||user.email,160),new Date().toISOString());
+   db.prepare('INSERT INTO refuse_reports(key,date,flight,data,remark,photos,actor,submitted_by,submitted_at) VALUES(?,?,?,?,?,?,?,?,?)').run(key,date,flightNo,JSON.stringify(data),remark,photos.length,String(user.uid),text(user.name||user.email,160),new Date().toISOString());
   }catch(error){discard(written);throw error;}
   return {saved:true,key:row.key};
  }
  function query({from='',to='',flight=''}={}){
   if(from&&!validDate(from)||to&&!validDate(to)||from&&to&&from>to)throw fail('Invalid date range.');
   return db.prepare("SELECT * FROM refuse_reports WHERE (?='' OR date>=?) AND (?='' OR date<=?) AND (?='' OR flight=?) ORDER BY date DESC,submitted_at DESC").all(from,from,to,to,flight,flight)
-   .map(r=>({key:r.key,date:r.date,flightNo:r.flight,...JSON.parse(r.data),remark:r.remark,photos:r.photos,submittedBy:r.submitted_by,submittedAt:r.submitted_at}));
+   .map(view);
+ }
+ function read(key){const row=get.get(String(key||'').toLowerCase());if(!row)throw fail('Record not found.',404);return view(row);}
+ // Only the first time counts. The comment is optional.
+ function acknowledge(key,user,comment=''){
+  if(typeof comment!=='string'||comment.length>1000)throw fail('A comment has up to 1000 characters.');
+  const {key:id}=read(key);
+  db.prepare("UPDATE refuse_reports SET acknowledged_by=?,acknowledged_at=?,manager_comment=? WHERE key=? AND acknowledged_at=''").run(text(user.name||user.email,160),new Date().toISOString(),comment.replace(/\r\n?/g,'\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g,' ').trim(),id);
+  return read(id);
  }
  function remark(key,value,actor){
   if(typeof value!=='string'||value.length>1000)throw fail('Invalid remark.');
@@ -111,9 +124,10 @@ function createStore(db,folder){
   if(!row||!/^\d$/.test(String(index))||n>=row.photos)throw fail('Photo not found.',404);
   try{return fs.readFileSync(file(row.key,n));}catch{throw fail('Photo not found.',404);}
  }
- return {put,query,remark,addPhotos,photo};
+ return {put,query,read,acknowledge,remark,addPhotos,photo};
 }
-function mount(app,{auth=require('./has/server/pbbAuth')}={}){
+const sendPhoto=(res,data)=>res.type(photoType(data)).set('X-Content-Type-Options','nosniff').send(data);
+function mount(app,{auth=require('./has/server/pbbAuth'),nameOf=()=>'',push}={}){
  let store;
  const local=()=>{
   if(store)return store;
@@ -132,10 +146,26 @@ function mount(app,{auth=require('./has/server/pbbAuth')}={}){
    res.status(error.status||500).json({error:error.status?error.message:'The record could not be saved or read. Please try again.'});
   }
  };
- app.post('/refuse-submissions',handler((req,res,user)=>res.status(201).json(local().put(req.body,user)),true));
+ // The text on a locked phone names the flight only, not the passenger.
+ push?.resolvers.set('denied',(_uid,key)=>local().read(key).acknowledgedAt?null:{stage:'submitted'});
+ const notify=key=>{
+  const uid=push?.stationManager();if(!uid)return;
+  const row=local().read(key),month=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'][Number(row.date.slice(5,7))-1];
+  push.enqueue('denied',key,'submitted',uid,{type:'denied_review',source:'denied',requestId:key,approvalStage:'submitted',title:'DENIED · '+row.flightNo+' / '+row.date.slice(8)+month+row.date.slice(2,4),body:'Submitted by '+row.submittedBy+'. Tap to review.',url:'/app-refuse.html'});
+  push.flush().catch(()=>console.error('DENIED notification failed'));
+ };
+ app.post('/refuse-submissions',handler((req,res,user)=>{
+  const {repeated,...saved}=local().put(req.body,{...user,name:nameOf(user)});
+  if(!repeated)try{notify(saved.key);}catch(error){console.error('DENIED notification:',error.message);}
+  res.status(201).json(saved);
+ },true));
+ const manager=fn=>handler((req,res,user)=>{if(!isStationManager(user,auth))throw fail('Only the station manager can open this review.',403);return fn(req,res,user);},true);
+ app.get('/refuse-review/:key',manager((req,res)=>res.json({row:local().read(req.params.key)})));
+ app.post('/refuse-review/:key/acknowledge',manager((req,res,user)=>res.json({row:local().acknowledge(req.params.key,user,req.body?.comment)})));
+ app.get('/refuse-review/:key/photo/:index',manager((req,res)=>sendPhoto(res,local().photo(req.params.key,req.params.index))));
  app.get('/refuse-report',handler((req,res)=>res.json({rows:local().query({from:String(req.query.from||''),to:String(req.query.to||''),flight:String(req.query.flight||'')})})));
  app.post('/refuse-report/remark',handler((req,res,user)=>res.json(local().remark(req.body?.key,req.body?.remark,user.uid))));
  app.post('/refuse-report/photos',handler((req,res)=>res.json(local().addPhotos(req.body?.key,req.body?.photos))));
- app.get('/refuse-report/photo/:key/:index',handler((req,res)=>{const data=local().photo(req.params.key,req.params.index);res.type(photoType(data)).set('X-Content-Type-Options','nosniff').send(data);}));
+ app.get('/refuse-report/photo/:key/:index',handler((req,res)=>sendPhoto(res,local().photo(req.params.key,req.params.index))));
 }
-module.exports={createStore,mount,normalize,hideCards};
+module.exports={createStore,mount,isStationManager,normalize,hideCards};

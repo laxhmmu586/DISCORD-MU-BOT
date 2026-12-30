@@ -138,9 +138,16 @@ require('./flightDayStore').setCurrent(flightDayStore);
 const { EtermLog, MailChecks, driveSource, withoutDocuments } = require('./etermLog');
 const flightAnswer = (req, sy) => req.reviewAccount ? withoutDocuments(sy) : sy;
 const etermLog = new EtermLog({ source: driveSource(require('./googleDrive').drive), operationalLog: () => flightDayStore.log(),
-  completed: (flight, date) => flightModules.get(flight, date), onChange: (_date, flights) => flights.forEach(notifyFlightControl),
+  completed: (flight, date) => flightModules.get(flight, date), onChange: (date, flights) => flights.forEach(flight => { linkSalesFlight(date, flight); notifyFlightControl(flight); }),
   onSections: text => { if (flightDayStore.ingest(text).changes) operationalLogUpdated(flightDayStore.log()); } });
 const mailChecks = new MailChecks({ ...require('./googleDrive'), onChange: flight => notifyFlightControl(flight) });
+// Sales Details: the flight of a sold EMD comes from the passenger record that names it.
+function linkSalesFlight(date, flight) {
+  try {
+    const { local, paidEmds, flightDay } = require('./reportSqlite');
+    local().linkSalesFlight(flight, flightDay(date), paidEmds(etermLog.current?.flights[flight]?.sy));
+  } catch (error) { console.warn('Sales Details flight:', error.message); }
+}
 // Tells open Flight Control pages to load the flight again; carries no flight data.
 function notifyFlightControl(flight) { publishSyRefresh('SY ' + flight, { changed: Date.now() }); }
 // Today's SY/BND come from the Eterm log on Google Drive (checked every minute, and when
@@ -4760,7 +4767,7 @@ app.post('/test-baggage/:bagTag/update', async (req, res) => {
 });
 
 require('./reissueReports').mount(app);
-require('./refuseReports').mount(app);
+require('./refuseReports').mount(app,{push:require('./has/server/approvalPush').getPushService(pbbService.employees.db),nameOf:user=>pbbService.profiles.linked(user)?.name});
 app.get('/reports/version', (req,res)=>{try{const db=require('./reportSqlite').local();db.ready();res.set('Cache-Control','no-store');res.json({revision:db.revision(),modules:Object.fromEntries(require('./reportSqlite').types.map(type=>[type,db.revision(type)]))});}catch(err){res.status(503).json({error:err.message});}});
 
 app.get('/vip-report', async (req, res) => {

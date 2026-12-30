@@ -9,6 +9,17 @@ test('source fingerprint skips unchanged work and rolls back failed writes',()=>
 test('date and flight filters return only requested records',()=>{const db=store();db.put('vip',[{key:'a',date:'2026-11-01',flightNo:'MU586'},{key:'b',date:'2026-10-31',flightNo:'MU586'},{key:'c',date:'2026-11-01',flightNo:'MU583'}]);assert.equal(db.query('vip',{from:'2026-11-01',to:'2026-11-01',flight:'MU586'}).length,1);db.db.close();});
 test('changed sale amount updates its stable identity while import preserves all historical rows',()=>{const db=store();const row={key:'legacy-10',date:'2026-11-01',emd:'123',type:'UPG',flightNo:'MU586',value:10};db.put('salesDetails',[row],{importing:true});db.put('salesDetails',[{...row,key:'new-20',value:20}]);assert.equal(db.query('salesDetails').length,1);assert.equal(db.query('salesDetails')[0].value,20);db.put('salesDetails',[{...row,key:'historical-conflict',value:15}],{importing:true});assert.equal(db.query('salesDetails').length,2);db.db.close();});
 test('sales details flight filter keeps rows saved without a flight number',()=>{const db=store();db.put('salesDetails',[{key:'a',date:'2026-11-01',emd:'1',type:'UPG',flightNo:'MU586'},{key:'b',date:'2026-11-01',emd:'2',type:'UPG',flightNo:''},{key:'c',date:'2026-11-01',emd:'3',type:'UPG',flightNo:'MU583'}]);assert.deepEqual(db.query('salesDetails',{flight:'MU586'}).map(r=>r.key).sort(),['a','b']);assert.equal(db.query('vip',{flight:'MU586'}).length,0);db.db.close();});
+test('sales details: the flight is found by the EMD in the passenger records, before or after the sale',()=>{const {paidEmds,flightDay}=require('../reportSqlite'),db=store();
+ const sale=(emd,more={})=>({key:'s'+emd,date:'2026-11-01',emd,type:'SEAT',value:135,flightNo:'',...more});
+ const sy={bnAudit:[{passengerRecord:{paidProductsShort:['SEAT/EMDA-7810000000001','XBAG/EMDA-7810000000002']}},{passengerRecord:{}},{paidProductsShort:['SEAT/EMDA-7810000000001']}]};
+ assert.deepEqual(paidEmds(sy),['7810000000001','7810000000002']);assert.deepEqual(paidEmds(null),[]);assert.equal(flightDay('02NOV26'),'2026-11-02');assert.equal(flightDay('x'),'');
+ db.put('salesDetails',[sale('7810000000001'),sale('7810000000003'),sale('7810000000004',{flightNo:'MU583'})]);
+ assert.equal(db.linkSalesFlight('MU586','2026-11-02',[...paidEmds(sy),'7810000000004']),1);
+ const revision=db.revision();assert.equal(db.linkSalesFlight('MU586','2026-11-02',paidEmds(sy)),0);assert.equal(db.revision(),revision);
+ assert.equal(db.put('salesDetails',[sale('7810000000001')]).stored,0,'the daily report without a flight does not take it away');
+ db.put('salesDetails',[sale('7810000000002')]);
+ assert.deepEqual(db.query('salesDetails',{}).map(r=>r.flightNo),['','MU583','MU586','MU586']);
+ assert.equal(db.query('salesDetails',{flight:'MU583'}).length,2);db.db.close();});
 const pax=(more={})=>{const row={date:'2026-11-01',flightDate:'01NOV26',flightNo:'MU586',passenger:'TESTING/SAMPLE',bn:'001',seat:'10A',bags:'6000000001/PVG',type:'MSG',detail:'MSG-HELLO',remark:'',...more};return {...row,key:['psmMsg',row.flightDate,row.flightNo,row.passenger,row.bn,row.seat,row.bags,row.type,row.detail].join('|')};};
 test('authorization report: one row a passenger, updated when seat, bags or messages change',()=>{const db=store();
  db.put('psmMsg',[pax()]);db.remark(pax().key,'manual note');
