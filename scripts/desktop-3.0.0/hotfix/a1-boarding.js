@@ -59,9 +59,19 @@
     }
     fit();
   }
+  // WARNING stands at the right edge, halfway between the Telex card and the rail (owner's wish), also while
+  // there are no numbers; a long Telex list never pushes it onto the rail.
+  function placeWarning() {
+    const hero = head.parentElement, rail = document.querySelector('.a1-rail')?.getBoundingClientRect(), telex = document.querySelector('#flight-telex');
+    if (!rail?.width) return;
+    const above = (telex?.offsetHeight ? telex : head).getBoundingClientRect().bottom;
+    const middle = Math.min((above + rail.top) / 2, rail.top - (innerHeight <= 800 ? 97 : 108));
+    hero.style.setProperty('--a1-warning-middle', middle - hero.getBoundingClientRect().top - hero.clientTop + 'px');
+  }
   // Every number is on screen in one column, nothing scrolls (owner's wish): the more rows there are, the
   // lower they get and the smaller the numbers, so that the last one still ends above the timeline.
   function fit() {
+    placeWarning();
     const rail = document.querySelector('.a1-rail'), count = list.children.length;
     if (!rail || !count || !panel.offsetWidth) return;
     for (const name of ['--a1-b-fit', '--a1-b-font']) panel.style.removeProperty(name);
@@ -161,7 +171,7 @@
   window.setMufcFlight = (value) => { setFlight(value); follow(); };
   // The window, WARNING (it makes the panel narrower) and the header decide how much room there is.
   const room = new ResizeObserver(() => requestAnimationFrame(fit));
-  for (const part of [document.documentElement, panel, head]) room.observe(part);
+  for (const part of [document.documentElement, panel, head, document.querySelector('#flight-telex')]) if (part) room.observe(part);
   addEventListener('resize', fit);
   window.addEventListener('pagehide', () => { clearTimeout(retry); stream?.close(); });
   window.addEventListener('pageshow', (event) => { if (event.persisted) connect(); });
