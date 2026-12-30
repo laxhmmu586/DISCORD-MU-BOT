@@ -919,11 +919,11 @@ struct NativeRefuseView: View {
             .shadow(color: .css(0x2b60b8, 0.09), radius: 12, x: 0, y: 8)
     }
 
-    private func labelled<Content: View>(_ label: String, required: Bool = false, @ViewBuilder content: () -> Content) -> some View {
+    private func labelled<Content: View>(_ label: String, required: Bool = false, isTitle: Bool = false, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             (Text(label) + Text(required ? " *" : "").foregroundColor(.css(0xdc2538)))
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(muted)
+                .font(.system(size: isTitle ? 22 : 13, weight: isTitle ? .bold : .semibold))
+                .foregroundColor(isTitle ? ink : muted)
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -967,7 +967,7 @@ struct NativeRefuseView: View {
     private func textPage(_ label: String) -> some View {
         let step = model.step
         return VStack(alignment: .leading, spacing: 12) {
-            labelled(label, required: true) {
+            labelled(label, required: true, isTitle: true) {
                 HStack(spacing: 10) {
                     if model.reading {
                         ProgressView("Reading…").frame(height: 76)
