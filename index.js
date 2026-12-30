@@ -138,9 +138,16 @@ require('./flightDayStore').setCurrent(flightDayStore);
 const { EtermLog, MailChecks, driveSource, withoutDocuments } = require('./etermLog');
 const flightAnswer = (req, sy) => req.reviewAccount ? withoutDocuments(sy) : sy;
 const etermLog = new EtermLog({ source: driveSource(require('./googleDrive').drive), operationalLog: () => flightDayStore.log(),
-  completed: (flight, date) => flightModules.get(flight, date), onChange: (_date, flights) => flights.forEach(notifyFlightControl),
+  completed: (flight, date) => flightModules.get(flight, date), onChange: (date, flights) => flights.forEach(flight => { linkSalesFlight(date, flight); notifyFlightControl(flight); }),
   onSections: text => { if (flightDayStore.ingest(text).changes) operationalLogUpdated(flightDayStore.log()); } });
 const mailChecks = new MailChecks({ ...require('./googleDrive'), onChange: flight => notifyFlightControl(flight) });
+// Sales Details: the flight of a sold EMD comes from the passenger record that names it.
+function linkSalesFlight(date, flight) {
+  try {
+    const { local, paidEmds, flightDay } = require('./reportSqlite');
+    local().linkSalesFlight(flight, flightDay(date), paidEmds(etermLog.current?.flights[flight]?.sy));
+  } catch (error) { console.warn('Sales Details flight:', error.message); }
+}
 // Tells open Flight Control pages to load the flight again; carries no flight data.
 function notifyFlightControl(flight) { publishSyRefresh('SY ' + flight, { changed: Date.now() }); }
 // Today's SY/BND come from the Eterm log on Google Drive (checked every minute, and when
