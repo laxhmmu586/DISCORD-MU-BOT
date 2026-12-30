@@ -91,9 +91,9 @@ with `hotfix: {id, root: <output dir>/web, files}` as printed by `hotfix.cjs`. C
 
 ```
 npm install --prefix <tools> @electron/asar rcedit electron-builder
-node scripts/prepare-desktop-3.1.0.cjs "C:\Program Files\MUFC" <new output dir> <tools>\node_modules\@electron\asar <tools>\node_modules\rcedit
+node scripts/prepare-desktop-3.1.0.cjs "C:\Program Files\MUFC" <new output dir> <tools>\node_modules\@electron\asar\lib\asar.js <tools>\node_modules\rcedit\lib\index.js
 <output dir>\release-app\MUFC.exe --smoke-test
 node <tools>\node_modules\electron-builder\cli.js --prepackaged <output dir>\release-app --projectDir <output dir>\app-source --config <output dir>\electron-builder.json --win nsis --x64
 ```
 
-Setup replaces the installed MUFC (same NSIS guid) and is not signed for Windows, so SmartScreen may warn. 3.1.0 reads its own feed, `/desktop-updates/stable/3.1.0/`; until a manifest is uploaded there it finds no updates, and 3.0.0 hotfixes do not reach it. The next hotfix for it starts from the 3.1.0 pages, not from `hotfix.cjs`.
+Setup replaces the installed MUFC (same NSIS guid) and is not signed for Windows, so SmartScreen may warn. Built 2026-12-30: `MUFC-Setup-3.1.0.exe`, 201,849,221 bytes, SHA-256 `acbed4745d388fd58ec16a230f54402d0902c6d0b57b7e3693f11bfdcafc52f2`. 3.1.0 reads its own feed, `/desktop-updates/stable/3.1.0/`; until a manifest is uploaded there it finds no updates, and 3.0.0 hotfixes do not reach it. The next hotfix for it starts from the 3.1.0 pages, not from `hotfix.cjs`.

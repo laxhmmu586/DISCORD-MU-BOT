@@ -28,7 +28,7 @@ function apply(source, work) {
   return [...web.map(name => 'web/' + name), ...Object.keys(COPIES), 'update-config.json', 'package.json'];
 }
 const BUILDER = {
-  appId: 'net.mufcapp.desktop', productName: 'MUFC', publish: null,
+  appId: 'net.mufcapp.desktop', productName: 'MUFC', electronVersion: '44.5.1', publish: null,
   win: { target: [{ target: 'nsis', arch: ['x64'] }], icon: path.join(ART, 'MUFC.ico'), signAndEditExecutable: false },
   // The same guid as before: Setup replaces the installed MUFC.
   nsis: { guid: '5a6c7831-3468-5ffd-9b41-c0363ea00568', oneClick: false, perMachine: true, allowToChangeInstallationDirectory: true, runAfterFinish: false, installerIcon: path.join(ART, 'MUFC.ico'), uninstallerIcon: path.join(ART, 'MUFC.ico'), artifactName: `MUFC-Setup-${VERSION}.exe` },
