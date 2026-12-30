@@ -38,11 +38,13 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Report: VIP, Authorization and INAD show each passenger as one line with the date and BN, and Details shows each sale as one line. Tap a line to see the flight, seat, bags, messages and remark.
   - Report: the Download CSV buttons are gone.
   - Report: Details, VIP, Auth, INAD and the new DENIED are at the top; tap the squares (More) for Sales and Reissue.
+  - 240: the form now has four pages: scan the boarding pass, scan the passport, fill in the itinerary, then review everything before you submit.
   - Form: new DENIED form for passengers denied boarding. Scan passport fills in the name, passport number, nationality, birth date and expiry; then take a photo of the record and of the ticket on the Eterm screen: the app turns them into text you can check and correct, and the photos are not saved. Write the reason, with attachments if needed. The records are in Report under DENIED, where you can add more photos.
 - 中文：
   - Report：VIP、Authorization 和 INAD 里每位旅客显示成一行，带日期和 BN；Details 里每笔销售也是一行。点一下可以看航班、座位、行李、MSG 和备注。
   - Report：去掉了 Download CSV 按钮。
   - Report：最上面是 Details、VIP、Auth、INAD 和新的 DENIED，点四格按钮（More）可以看到 Sales 和 Reissue。
+  - 240：表格分成四页：扫登机牌、扫护照、填行程，最后一页核对全部资料再提交。
   - Form：新增 DENIED 表格，登记被拒载的旅客。点 Scan passport 扫护照，会自动填姓名、护照号、国籍、生日和有效期；下一步拍 Eterm 屏幕上的 Record 和票面，app 会转成文字，可以核对和修改，照片不保存；最后写原因，需要时加附件。记录在 Report 的 DENIED 里看，也可以在那里再加照片。
 
 #### 1.1.1
@@ -265,7 +267,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Flights：GET /flights（每 10 秒，下拉 = refresh=1），GET /briefing-api/quick-tasks（每 20 秒），没有 Jet Bridge 图标。
   - 登机扫描：相机读登机牌 PDF417（AVFoundation 和 Vision 两个识别器同时读，谁先读到用谁；相机自动放大，登机牌拿近也能对焦），NBRD 蜂窝、Check Total Nbrd、NBRD 表单、扫描失败排队重发（存在手机里，重启 app 也在）、实时状态（/cbs-scan/live-stream）。BOX 和 Emergency 还是网页。
   - BAB：Boarding / Infant、点 BN 标记登机、Refresh、清空当前航班（要确认）。
-  - 240：扫登机牌、国籍、护照有效期、行程和日期、附件（相册 / 拍照 / 文件），POST /transit-240。
+  - 240（1.1.2 用户要求分四页）：① 扫登机牌、航班、姓名、座位、BN；② 扫护照（和 DENIED 共用 `PassportScanView`，照片不保存）、护照号、国籍、生日、有效期；③ 行程和日期、附件（相册 / 拍照 / 文件）；④ Review，看过才能 Submit。POST /transit-240，发到 Discord。护照号和生日只有 app 有，网页版没有。
   - Miss FLT：中英切换、附件，POST /contact-form-submissions（和网页一样不带登录）。CBS Form：两张卡片打开 PIR 表单（网页）。
 - **侧栏菜单**：（LBS 除外：LBS 的左半边右滑打开它自己的分区菜单，不会返回上一页）Briefing、Schedule、Read & Sign 去掉了顶部菜单行，在屏幕左半边往右滑打开侧栏，往左滑关闭。
 - **状态栏**：时间、电量那一条的颜色跟着页面顶部变，底部导航条下面也跟着页面底部的颜色，不再出现黑条。

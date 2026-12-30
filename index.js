@@ -3302,8 +3302,11 @@ async function sendTransit240ToDiscord(record) {
     fields: [
       { name: 'Flight', value: record.flightNo || '—', inline: true },
       { name: 'BN', value: record.bnNumber || '—', inline: true },
+      { name: 'Seat', value: record.seatNumber || '—', inline: true },
       { name: 'Passenger', value: record.passengerName || '—', inline: true },
+      { name: 'Passport No.', value: record.passportNumber || '—', inline: true },
       { name: 'Nationality', value: record.nationalityCode || '—', inline: true },
+      { name: 'Date of Birth', value: formatTransit240Date(record.birthDate), inline: true },
       { name: 'Passport Exp', value: formatTransit240Date(record.passportExpiry), inline: true },
       { name: 'Leave Date', value: formatTransit240Date(itineraryDates.at(-1)), inline: true },
       { name: 'Itinerary', value: itinerary.length ? itinerary.join(' → ') : '—', inline: false }
@@ -3329,6 +3332,9 @@ app.post('/transit-240', async (req, res) => {
       passengerName: String(req.body?.passengerName || '').trim(),
       seatNumber: String(req.body?.seatNumber || '').trim().toUpperCase(),
       bnNumber: String(req.body?.bnNumber || '').trim(),
+      // The app sends these two; the web page and older app versions do not.
+      passportNumber: String(req.body?.passportNumber || '').trim().toUpperCase().slice(0, 20),
+      birthDate: String(req.body?.birthDate || '').trim().slice(0, 10),
       nationalityCode: String(req.body?.nationalityCode || '').trim().toUpperCase(),
       passportExpiry: String(req.body?.passportExpiry || '').trim(),
       itinerary: Array.isArray(req.body?.itinerary) ? req.body.itinerary.map((value) => String(value || '').trim().toUpperCase()).filter(Boolean) : [],
