@@ -892,6 +892,7 @@ struct NativeFlightsView: View {
     /// The Jet Bridge checklist of HAS Station.
     private static let jetBridge = URL(string: "https://has-station.com/has-pbb.html")!
     @State private var showJetBridge = false
+    @State private var showAuthNote = false
 
     private let gap: CGFloat = 12
 
@@ -935,6 +936,7 @@ struct NativeFlightsView: View {
         .onDisappear { model.stop() }
         .sheet(item: $syFlight) { flight in FlightSYView(flight: flight) }
         .fullScreenCover(isPresented: $showJetBridge) { SafariPage(url: Self.jetBridge).ignoresSafeArea() }
+        .alert("Auth is not available yet", isPresented: $showAuthNote) { Button("OK", role: .cancel) {} }
     }
 
     private var backdrop: some View {
@@ -1144,8 +1146,10 @@ struct NativeFlightsView: View {
                     VStack(spacing: gap) {
                         dashboardCard
                         HStack(spacing: gap) {
-                            card("Baggage", picture: "HomeBaggage", scale: scale) { nav.load(path: "/baggage.html") }
-                            card("Broadcast", picture: "HomeBroadcast", scale: scale) { nav.load(path: "/app-broadcast.html") }
+                            // 240, Baggage, CBS Form, Miss FLT and DENIED are chosen there.
+                            HomeCard("Form", picture: "HomeForm", scale: scale) { nav.load(path: "/forms.html") }
+                            // Only the place for now: what it opens is not decided yet.
+                            HomeCard("Auth", picture: "HomeAuth", scale: scale) { showAuthNote = true }
                         }
                         .frame(height: 84 * scale)
                     }
@@ -1154,10 +1158,9 @@ struct NativeFlightsView: View {
             }
             .frame(height: 192 * scale)
             HStack(spacing: gap) {
-                card("Notes", picture: "HomeNotes", scale: scale) { nav.load(path: "/app-notes.html") }
-                card("Report", picture: "HomeReport", scale: scale) { nav.load(path: "/report.html") }
-                // 240, CBS Form, Miss FLT and Refuse are chosen there.
-                card("Form", picture: "HomeForm", scale: scale) { nav.load(path: "/forms.html") }
+                HomeCard("Notes", picture: "HomeNotes", scale: scale) { nav.load(path: "/app-notes.html") }
+                HomeCard("Broadcast", picture: "HomeBroadcast", scale: scale) { nav.load(path: "/app-broadcast.html") }
+                HomeCard("Report", picture: "HomeReport", scale: scale) { nav.load(path: "/report.html") }
             }
             .frame(height: 84 * scale)
         }
@@ -1210,8 +1213,23 @@ struct NativeFlightsView: View {
         .disabled(current == nil)
         .accessibilityLabel(current.map { "\($0.flightNo) Flight Control Dashboard" } ?? "Flight Control Dashboard")
     }
+}
 
-    private func card(_ title: String, picture: String, scale: CGFloat, open: @escaping () -> Void) -> some View {
+/// A button of the home page and of the Form page: a picture with its name under it.
+private struct HomeCard: View {
+    let title: String
+    let picture: String
+    let scale: CGFloat
+    let open: () -> Void
+
+    init(_ title: String, picture: String, scale: CGFloat, open: @escaping () -> Void) {
+        self.title = title
+        self.picture = picture
+        self.scale = scale
+        self.open = open
+    }
+
+    var body: some View {
         Button(action: open) {
             VStack(spacing: 2 + 6 * (scale - 1)) {
                 Image(picture)
@@ -1329,23 +1347,24 @@ struct HomeGlass: View {
     }
 }
 
-/// The FORM tile of Flights: choose 240, CBS Form, Miss FLT or Refuse.
+/// The Form card of the home page: choose 240, Baggage, CBS Form, Miss FLT or DENIED, three in a row.
 struct NativeFormsView: View {
     @ObservedObject var nav: WebNavigator
 
     private struct Form: Identifiable {
         let title: String
-        let detail: String
-        let icon: FlightServiceIcon.Kind
+        let picture: String
         let path: String
         var id: String { path }
     }
     private let forms = [
-        Form(title: "240", detail: "240-hour transit without visa", icon: .transit240, path: "/240.html"),
-        Form(title: "CBS Form", detail: "Delayed, lost or damaged baggage", icon: .cbsForm, path: "/cbs-form.html"),
-        Form(title: "Miss FLT", detail: "Passengers who missed their flight", icon: .missFlight, path: "/contact-form.html"),
-        Form(title: "DENIED", detail: "Passengers denied boarding", icon: .refuse, path: "/app-refuse.html")
+        Form(title: "240", picture: "FormTransit240", path: "/240.html"),
+        Form(title: "Baggage", picture: "HomeBaggage", path: "/baggage.html"),
+        Form(title: "CBS Form", picture: "FormCBS", path: "/cbs-form.html"),
+        Form(title: "Miss FLT", picture: "FormMissFlight", path: "/contact-form.html"),
+        Form(title: "DENIED", picture: "FormDenied", path: "/app-refuse.html")
     ]
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
 
     var body: some View {
         ScrollView {
@@ -1365,11 +1384,16 @@ struct NativeFormsView: View {
                     .foregroundColor(.white)
                     .padding(.bottom, 10)
                     .accessibilityAddTraits(.isHeader)
-                ForEach(forms) { form in row(form) }
+                LazyVGrid(columns: columns, spacing: 12) {
+                    ForEach(forms) { form in
+                        HomeCard(form.title, picture: form.picture, scale: 1.25) { nav.load(path: form.path) }
+                            .frame(height: 105)
+                    }
+                }
             }
             .frame(maxWidth: 520)
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, 24)
+            .padding(.horizontal, 16)
             .padding(.top, 12)
             .padding(.bottom, 120)
         }
@@ -1386,29 +1410,6 @@ struct NativeFormsView: View {
                     .clipped()
             }
         }
-    }
-
-    private func row(_ form: Form) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 21, style: .continuous)
-        return Button { nav.load(path: form.path) } label: {
-            HStack(spacing: 18) {
-                FlightServiceIcon(kind: form.icon)
-                    .stroke(Color.white, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                    .frame(width: 30, height: 30)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(form.title).font(.system(size: 18, weight: .semibold)).foregroundColor(.white)
-                    Text(form.detail).font(.system(size: 13)).foregroundColor(.css(0xc1dcfc))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundColor(.css(0xc1dcfc))
-            }
-            .padding(.horizontal, 20)
-            .frame(maxWidth: .infinity, minHeight: 92)
-            .background(HomeGlass(radius: 21))
-            .contentShape(shape)
-        }
-        .buttonStyle(.plain)
     }
 }
 
@@ -1590,59 +1591,6 @@ private struct ThinkingLabel: View {
             .shadow(color: .black.opacity(0.8), radius: 9, y: 4)
             .frame(width: 260, alignment: .center)
             .onReceive(timer) { _ in dots = (dots + 1) % 4 }
-    }
-}
-
-/// The white line icons of the Form page (24 × 24 SVG paths from CapacitorView).
-struct FlightServiceIcon: Shape {
-    enum Kind { case transit240, cbsForm, missFlight, refuse }
-    let kind: Kind
-
-    func path(in rect: CGRect) -> Path {
-        let s = min(rect.width, rect.height) / 24
-        let ox = rect.minX + (rect.width - 24 * s) / 2, oy = rect.minY + (rect.height - 24 * s) / 2
-        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: ox + x * s, y: oy + y * s) }
-        var path = Path()
-        func poly(_ points: [(CGFloat, CGFloat)], close: Bool = false) {
-            guard let first = points.first else { return }
-            path.move(to: p(first.0, first.1))
-            for point in points.dropFirst() { path.addLine(to: p(point.0, point.1)) }
-            if close { path.closeSubpath() }
-        }
-        func circle(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat) {
-            path.addEllipse(in: CGRect(x: ox + (x - r) * s, y: oy + (y - r) * s, width: 2 * r * s, height: 2 * r * s))
-        }
-        func document(left: CGFloat, fold: CGFloat) {
-            poly([(left, 3), (fold, 3), (fold + 4, 7), (fold + 4, 21), (left, 21)], close: true)
-        }
-        switch kind {
-        case .transit240:
-            circle(12, 6, 3); circle(4, 8, 2); circle(20, 8, 2)
-            path.move(to: p(7, 21)); path.addLine(to: p(7, 16))
-            path.addCurve(to: p(12, 11), control1: p(7, 13.24), control2: p(9.76, 11))
-            path.addCurve(to: p(17, 16), control1: p(14.24, 11), control2: p(17, 13.24))
-            path.addLine(to: p(17, 21))
-            path.move(to: p(1, 21)); path.addLine(to: p(1, 16)); path.addQuadCurve(to: p(5, 13), control: p(1, 13))
-            path.move(to: p(23, 21)); path.addLine(to: p(23, 16)); path.addQuadCurve(to: p(19, 13), control: p(23, 13))
-            poly([(11, 15), (11, 21)]); poly([(13, 15), (13, 21)])
-        case .cbsForm:
-            document(left: 6, fold: 15)
-            poly([(15, 3), (15, 8), (19, 8)])
-            poly([(9, 12), (16, 12)]); poly([(9, 16), (16, 16)])
-        case .missFlight:
-            poly([(3, 12), (10, 10), (10, 4), (12, 2), (14, 4), (14, 10), (21, 12), (21, 14), (14, 13), (14, 18), (16, 20),
-                  (8, 20), (10, 18), (10, 13), (3, 14)], close: true)
-            poly([(3, 3), (21, 21)])
-        case .refuse:
-            // A person and a cross.
-            circle(9, 7, 4)
-            path.move(to: p(2, 21)); path.addLine(to: p(2, 19))
-            path.addCurve(to: p(9, 14), control1: p(2, 16), control2: p(5, 14))
-            path.addCurve(to: p(16, 19), control1: p(13, 14), control2: p(16, 16))
-            path.addLine(to: p(16, 21))
-            poly([(17, 8), (22, 13)]); poly([(22, 8), (17, 13)])
-        }
-        return path
     }
 }
 
