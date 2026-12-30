@@ -6,7 +6,8 @@ import Vision
 //
 // The sheet that LAXOPS mails every day as a PDF. The server reads it (bcu.js) and keeps the ticks
 // and counts, so every phone shows the same: GET /cbs-bcu and POST /cbs-bcu/mark.
-// POST /cbs-bcu/send posts the finished sheet to Discord as a picture that looks like the paper. The paper's LINE#
+// What is typed saves by itself; without a connection it waits on this phone. The rows stand in groups
+// that open and close (LAKE's picture, 2026-12-30). The paper's LINE#
 // column is Bag here, a button to tick. The look is that of LBS (LBSStyle).
 
 private struct BCURow: Decodable, Identifiable {
@@ -19,15 +20,6 @@ private struct BCURow: Decodable, Identifiable {
     let checked: Bool
     let count: Int?
     var id: String { key }
-
-    /// The colours of the paper: overnight blue, international transfer red, business navy.
-    var ink: Color {
-        let name = description.uppercased()
-        if name.hasPrefix("OVR") || name.hasPrefix("OVN") { return .css(0x1677c8) }
-        if name.contains("INT") { return .css(0xd92d20) }
-        if name.hasPrefix("BJ") { return .css(0x243f8f) }
-        return LBSStyle.ink
-    }
 }
 
 private struct BCUSheet: Decodable {
@@ -41,10 +33,32 @@ private struct BCUSheet: Decodable {
     let preparedBy: String
     let notes: [String]
     let revision: Int
-    /// When it was last posted to Discord.
-    let sent: String?
     let rows: [BCURow]
     var ref: BCURef { BCURef(date: date, flight: flight) }
+
+    /// The containers of one kind. "BT INT · OVR FLOW" is a kind of its own, "17 PAX" only a remark;
+    /// a row without a remark belongs to the kind above it.
+    var groups: [BCUGroup] {
+        var groups: [BCUGroup] = []
+        for row in rows where !row.type.isEmpty {
+            if let last = groups.last, last.description == row.description, row.note.isEmpty || row.note == last.note {
+                groups[groups.count - 1].rows.append(row)
+            } else {
+                groups.append(BCUGroup(id: row.key, description: row.description, note: row.note, rows: [row]))
+            }
+        }
+        return groups
+    }
+    /// BULK, GATE ITEMS.
+    var others: [BCURow] { rows.filter { $0.type.isEmpty } }
+    /// "14 AKE'S" as "14 AKEs".
+    var containers: String { totalText.replacingOccurrences(of: "'S", with: "s") }
+    /// "PVG", or both when the containers go to different places.
+    var dest: String {
+        var found: [String] = []
+        for row in rows where !row.dest.isEmpty && !found.contains(row.dest) { found.append(row.dest) }
+        return found.joined(separator: " / ")
+    }
 
     /// "F : 01 J : 57 …" as pairs; empty when it is written in another way.
     var paxCounts: [(name: String, count: String)] {
@@ -56,7 +70,18 @@ private struct BCUSheet: Decodable {
     }
 }
 
-private struct BCURef: Decodable, Hashable {
+private struct BCUGroup: Identifiable {
+    let id: String
+    let description: String
+    let note: String
+    var rows: [BCURow]
+
+    private var isRemark: Bool { note.isEmpty || note.uppercased().contains("PAX") }
+    var title: String { isRemark ? description : description + " " + note }
+    var remark: String { isRemark ? note : "" }
+}
+
+private struct BCURef: Codable, Hashable {
     let date: String
     let flight: String
 
@@ -76,10 +101,10 @@ private struct BCUAnswer: Decodable {
 }
 
 /// A tick, a container number or a count that the server does not have yet.
-private struct BCUChange {
-    enum Value { case tick(Bool), uld(String), count(Int?) }
+private struct BCUChange: Codable {
+    enum Value: Codable { case tick(Bool), uld(String), count(Int?) }
     enum Field { case tick, uld, count }
-    let id = UUID()
+    var id = UUID()
     let sheet: BCURef
     let key: String
     let value: Value
@@ -102,6 +127,19 @@ private struct BCUChange {
     }
 }
 
+/// What is not on the server yet, kept on this phone: closing the app does not lose it.
+private enum BCUPending {
+    private static var key: String { "mufc.bcu.pending." + (NativeAuth.shared.uid ?? "") }
+
+    static func read() -> [BCUChange] {
+        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode([BCUChange].self, from: $0) } ?? []
+    }
+
+    static func write(_ changes: [BCUChange]) {
+        if changes.isEmpty { UserDefaults.standard.removeObject(forKey: key) } else { UserDefaults.standard.set(try? JSONEncoder().encode(changes), forKey: key) }
+    }
+}
+
 @MainActor
 private final class BCUModel: ObservableObject {
     @Published private(set) var sheet: BCUSheet?
@@ -111,10 +149,8 @@ private final class BCUModel: ObservableObject {
     @Published private(set) var loadError: String?
     @Published private(set) var saveError: String?
     @Published private(set) var refreshing = false
-    @Published private(set) var sendingToDiscord = false
-    @Published var sendError: String?
     /// Shown over the server's values until they are saved.
-    @Published private var changes: [BCUChange] = []
+    @Published private var changes = BCUPending.read() { didSet { BCUPending.write(changes) } }
     /// The sheet on screen, or on its way there.
     private var current: BCURef?
     /// Another day than the newest was chosen: it stays when the app is opened again.
@@ -146,7 +182,10 @@ private final class BCUModel: ObservableObject {
         return row.uld
     }
 
-    var total: Int { (sheet?.rows ?? []).reduce(0) { $0 + (count($1) ?? 0) } }
+    func sum(_ rows: [BCURow]) -> Int { rows.reduce(0) { $0 + (count($1) ?? 0) } }
+    var total: Int { sum(sheet?.rows ?? []) }
+
+    func started(_ row: BCURow) -> Bool { checked(row) || count(row) != nil || !uld(row).isEmpty }
 
     func toggle(_ row: BCURow) { put(row, .tick(!checked(row)), after: 0) }
 
@@ -209,7 +248,7 @@ private final class BCUModel: ObservableObject {
                 show(answer)
             } catch {
                 if signedOut(error) { return }
-                saveError = "Not saved yet. It is sent again by itself."
+                saveError = "No connection. What you typed is kept on this phone and saved by itself later."
                 return
             }
         }
@@ -268,34 +307,6 @@ private final class BCUModel: ObservableObject {
         refreshing = false
     }
 
-    // MARK: Discord
-
-    /// What is still empty on the containers, for the question before it is sent.
-    var missing: String {
-        let containers = (sheet?.rows ?? []).filter { !$0.type.isEmpty }
-        let parts = [("not ticked", containers.filter { !checked($0) }.count), ("without a number", containers.filter { uld($0).isEmpty }.count),
-                     ("without a count", containers.filter { count($0) == nil }.count)]
-        return parts.filter { $0.1 > 0 }.map { "\($0.1) \($0.0)" }.joined(separator: ", ")
-    }
-
-    func sendToDiscord() async {
-        guard let ref = sheet?.ref, !sendingToDiscord else { return }
-        sendingToDiscord = true
-        defer { sendingToDiscord = false }
-        // The server draws what it has: the last ticks and counts must be there first.
-        saveTask?.cancel()
-        while sending { try? await Task.sleep(nanoseconds: 100_000_000) }
-        await saveAll()
-        guard !saving else { sendError = "The last changes are not saved yet, so it was not sent. Try again."; return }
-        do {
-            let response = try await NativeAPI.request("/cbs-bcu/send", method: "POST", json: ["date": ref.date, "flight": ref.flight], timeout: 60)
-                .check("BCU could not be sent.")
-            show(try JSONDecoder().decode(BCUAnswer.self, from: response.body))
-        } catch {
-            if !signedOut(error) { sendError = error.localizedDescription }
-        }
-    }
-
     func choose(_ ref: BCURef) {
         pinned = ref != list.first
         guard current != ref else { return }
@@ -334,12 +345,10 @@ struct NativeBCUView: View {
     @StateObject private var model = BCUModel()
     @FocusState private var focus: BCUInput?
     @State private var scanning: BCURow?
-    @State private var asking = false
+    /// The groups that are open.
+    @State private var open = Set<String>()
     @Environment(\.scenePhase) private var scenePhase
 
-    private let bagWidth: CGFloat = 44
-    private let destWidth: CGFloat = 48
-    private let countWidth: CGFloat = 64
 
     var body: some View {
         VStack(spacing: 0) {
@@ -372,17 +381,12 @@ struct NativeBCUView: View {
         .fullScreenCover(item: $scanning) { row in
             BCUScanView(title: row.description) { model.scanned($0, in: row) }
         }
-        .alert("Send BCU to Discord?", isPresented: $asking) {
-            Button("Send") { Task { await model.sendToDiscord() } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(model.missing.isEmpty ? "All containers are filled in." : "Containers: " + model.missing + ".")
+        .onChange(of: model.sheet?.ref) { ref in
+            // Another sheet: open what was begun, or the first group when nothing was.
+            guard ref != nil, let groups = model.sheet?.groups else { return }
+            let begun = groups.filter { $0.rows.contains { model.started($0) } }
+            open = Set((begun.isEmpty ? Array(groups.prefix(1)) : begun).map(\.id))
         }
-        .background(EmptyView().alert("Not sent", isPresented: Binding(get: { model.sendError != nil }, set: { if !$0 { model.sendError = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(model.sendError ?? "")
-        })
         .task(id: scenePhase) { if scenePhase == .active { await model.run() } }
         .onDisappear {
             model.startSaving()
@@ -404,7 +408,12 @@ struct NativeBCUView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Back to Flights")
             Spacer(minLength: 4)
-            if model.saving { Text("Saving…").font(LBSStyle.font(11, .heavy)).foregroundColor(LBSStyle.muted) }
+            if model.sheet != nil {
+                Label(model.saving ? (model.saveError == nil ? "Saving…" : "Not saved") : "Saved",
+                      systemImage: model.saving ? "arrow.up.circle" : "checkmark.circle.fill")
+                    .font(LBSStyle.font(12, .bold))
+                    .foregroundColor(model.saving ? (model.saveError == nil ? LBSStyle.muted : .css(0xb42318)) : .css(0x067647))
+            }
             Button { Task { await model.refresh() } } label: {
                 Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 16, weight: .medium)).foregroundColor(.css(0x345780))
                     .frame(width: 44, height: 44).contentShape(Rectangle())
@@ -435,8 +444,7 @@ struct NativeBCUView: View {
         if let sheet = model.sheet {
             if let error = model.loadError { notice("This may be out of date. " + error) }
             panel { flight(sheet) }
-            panel { table(sheet) }
-            panel { discord(sheet) }
+            table(sheet)
             if !sheet.notes.isEmpty || !sheet.preparedBy.isEmpty { panel { notes(sheet) } }
         } else if let error = model.loadError {
             NativeErrorCard(title: "BCU could not load", message: error, dark: false, retry: { Task { await model.refresh() } })
@@ -463,8 +471,7 @@ struct NativeBCUView: View {
 
     @ViewBuilder private func flight(_ sheet: BCUSheet) -> some View {
         HStack {
-            Text("BCU").font(LBSStyle.font(30, .heavy)).foregroundColor(LBSStyle.ink).accessibilityAddTraits(.isHeader)
-            Spacer()
+            Spacer(minLength: 0)
             Menu {
                 ForEach(model.list, id: \.self) { ref in
                     Button(ref.flight + " · " + ref.day) { focus = nil; model.choose(ref) }
@@ -479,6 +486,7 @@ struct NativeBCUView: View {
                 .background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
                 .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.css(0xcfdaea)))
             }
+            Spacer(minLength: 0)
         }
         HStack(spacing: 8) {
             fact("Sector", sheet.sector)
@@ -493,8 +501,8 @@ struct NativeBCUView: View {
             HStack(spacing: 0) {
                 ForEach(counts.indices, id: \.self) { index in
                     VStack(spacing: 2) {
-                        Text(counts[index].count).font(LBSStyle.font(17, .heavy)).foregroundColor(LBSStyle.ink)
                         Text(counts[index].name).font(LBSStyle.font(11, .bold)).foregroundColor(LBSStyle.muted)
+                        Text(counts[index].count).font(LBSStyle.font(17, .heavy)).foregroundColor(LBSStyle.ink)
                     }
                     .lineLimit(1).minimumScaleFactor(0.6)
                     .frame(maxWidth: .infinity)
@@ -518,122 +526,155 @@ struct NativeBCUView: View {
     // MARK: Table
 
     @ViewBuilder private func table(_ sheet: BCUSheet) -> some View {
-        HStack(spacing: 6) {
-            Text("Bag").frame(width: bagWidth)
-            Text("Description").frame(maxWidth: .infinity, alignment: .leading)
-            Text("Dest").frame(width: destWidth)
-            Text("Count").frame(width: countWidth)
-        }
-        .font(LBSStyle.font(12, .bold)).foregroundColor(LBSStyle.muted)
-        .padding(.bottom, 8)
-        ForEach(sheet.rows) { row in line(row).id(row.key) }
-        HStack(spacing: 10) {
-            Text("TOTAL").font(LBSStyle.font(18, .heavy))
-            Text(sheet.totalText).font(LBSStyle.font(14, .bold)).foregroundColor(LBSStyle.muted)
+        HStack(alignment: .firstTextBaseline, spacing: 18) {
+            Text("BCU").font(LBSStyle.font(26, .heavy)).accessibilityAddTraits(.isHeader)
+            (Text("Dest: ").foregroundColor(LBSStyle.ink) + Text(sheet.dest).fontWeight(.heavy).foregroundColor(LBSStyle.blue)).font(LBSStyle.font(16))
             Spacer(minLength: 0)
-            Text(String(model.total)).font(LBSStyle.arial(30)).lineLimit(1).minimumScaleFactor(0.5)
+            Text(sheet.containers).font(LBSStyle.font(15, .semibold))
         }
         .foregroundColor(LBSStyle.ink)
-        .padding(.horizontal, 14).frame(height: 58)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.css(0xdbe8fc)))
-        .padding(.top, 12)
+        .lineLimit(1).minimumScaleFactor(0.7)
+        .padding(.horizontal, 6)
+        ForEach(sheet.groups) { group in card(group) }
+        if !sheet.others.isEmpty {
+            box {
+                ForEach(sheet.others) { row in
+                    if row.key != sheet.others.first?.key { divider }
+                    other(row).id(row.key)
+                }
+            }
+        }
+        HStack(spacing: 14) {
+            Text("TOTAL").font(LBSStyle.font(19, .heavy))
+            Text(sheet.containers).font(LBSStyle.font(15, .semibold))
+            Spacer(minLength: 0)
+            Text(String(model.total)).font(LBSStyle.font(32, .heavy)).lineLimit(1).minimumScaleFactor(0.5)
+        }
+        .foregroundColor(LBSStyle.ink)
+        .padding(.horizontal, 16).frame(height: 56)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.css(0xcfe0fb)))
         .accessibilityElement(children: .combine)
     }
 
-    private func line(_ row: BCURow) -> some View {
-        let on = model.checked(row)
-        return VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Button { model.toggle(row) } label: {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(on ? Color.css(0x12a150) : Color.white)
-                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(on ? Color.clear : Color.css(0x9bb0cc), lineWidth: 1.5))
-                        .overlay { if on { Image(systemName: "checkmark").font(.system(size: 16, weight: .heavy)).foregroundColor(.white) } }
-                        .frame(width: 30, height: 30)
-                        .frame(width: bagWidth, height: 50)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Bag, " + row.description)
-                .accessibilityAddTraits(on ? .isSelected : [])
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.description).font(LBSStyle.font(16, .heavy)).foregroundColor(row.ink)
-                    if !row.note.isEmpty {
-                        Text(row.note).font(LBSStyle.font(12, .semibold)).foregroundColor(row.ink.opacity(0.75)).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Text(row.dest).font(LBSStyle.font(14, .bold)).frame(width: destWidth)
-                TextField("", text: Binding(get: { model.count(row).map(String.init) ?? "" }, set: { model.enter($0, in: row) }))
-                    .font(LBSStyle.font(18, .heavy))
-                    .multilineTextAlignment(.center)
-                    .keyboardType(.numberPad)
-                    .focused($focus, equals: .count(row.key))
-                    .frame(width: countWidth, height: 40)
-                    .modifier(BCUInputBox(on: focus == .count(row.key)))
-                    .accessibilityLabel("Count, " + row.description)
-            }
-            // BULK and GATE ITEMS have no container.
-            if !row.type.isEmpty || !row.uld.isEmpty { container(row) }
-        }
-        .foregroundColor(LBSStyle.ink)
-        .padding(.vertical, 3)
-        .background(on ? Color.css(0xe9f8ef) : Color.clear)
-        .overlay(alignment: .top) { Color.css(0xe3eaf5).frame(height: 1) }
+    private var divider: some View { Color.css(0xdbe5f3).frame(height: 1).padding(.horizontal, 10) }
+
+    private func box<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(spacing: 0) { content() }
+            .background(Color.white.opacity(0.9))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.css(0xc3d3ea)))
+            .shadow(color: Color.css(0x3a5a9a, 0.1), radius: 6, x: 0, y: 4)
     }
 
-    /// AKE, its number and Scan.
-    private func container(_ row: BCURow) -> some View {
-        HStack(spacing: 8) {
-            Text(row.type).font(LBSStyle.font(15, .heavy)).frame(width: 40, alignment: .leading)
-            TextField("Number", text: Binding(get: { model.uld(row) }, set: { model.enterULD($0, in: row) }))
-                .font(LBSStyle.font(17, .heavy))
-                .keyboardType(.numbersAndPunctuation)
-                .textInputAutocapitalization(.characters)
-                .autocorrectionDisabled()
-                .submitLabel(.done)
-                .focused($focus, equals: .uld(row.key))
-                .padding(.horizontal, 12)
-                .frame(height: 40)
-                .modifier(BCUInputBox(on: focus == .uld(row.key)))
-                .accessibilityLabel("Container number, " + row.description)
-            Button { focus = nil; scanning = row } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "barcode.viewfinder").font(.system(size: 17, weight: .semibold))
-                    Text("Scan").font(LBSStyle.font(14, .bold))
+    /// One kind of container: the bar with the subtotal, and its rows when it is open.
+    private func card(_ group: BCUGroup) -> some View {
+        let shown = open.contains(group.id), sum = model.sum(group.rows)
+        return box {
+            Button {
+                focus = nil
+                withAnimation(.easeOut(duration: 0.2)) { if shown { open.remove(group.id) } else { open.insert(group.id) } }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "chevron.right").font(.system(size: 14, weight: .bold))
+                        .rotationEffect(.degrees(shown ? 90 : 0)).frame(width: 24)
+                    Text(group.title).font(LBSStyle.font(17, .heavy))
+                    Text("(\(group.rows.count))").font(LBSStyle.font(16))
+                    if !group.remark.isEmpty { Text(group.remark).font(LBSStyle.font(14)) }
+                    Spacer(minLength: 0)
+                    if shown || sum > 0 { Text(String(sum)).font(LBSStyle.font(18, .heavy)) }
                 }
-                .foregroundColor(.white)
-                .frame(width: 84, height: 40)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(LBSStyle.blue))
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .foregroundColor(LBSStyle.ink)
+                .padding(.leading, 10).padding(.trailing, 16)
+                .frame(height: 44)
+                .background(LinearGradient(colors: [Color.css(0xd9e5f8), Color.css(0xc9d9f1)], startPoint: .top, endPoint: .bottom))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Scan container number, " + row.description)
-        }
-        .padding(.leading, bagWidth + 6)
-        .padding(.bottom, 8)
-    }
-
-    @ViewBuilder private func discord(_ sheet: BCUSheet) -> some View {
-        LBSPurpleButton(title: sheet.sent == nil ? "Send to Discord" : "Send again", icon: "paperplane.fill", size: 16, height: 50, fill: true, busy: model.sendingToDiscord) {
-            focus = nil
-            asking = true
-        }
-        if let sent = sheet.sent.flatMap(Self.time) {
-            Label("Sent " + sent, systemImage: "checkmark.circle.fill")
-                .font(LBSStyle.font(13, .semibold)).foregroundColor(.css(0x067647))
-                .frame(maxWidth: .infinity).padding(.top, 10)
+            .accessibilityValue(shown ? "Expanded" : "Collapsed")
+            if shown {
+                ForEach(group.rows) { row in
+                    if row.key != group.rows.first?.key { divider }
+                    container(row).id(row.key)
+                }
+            }
         }
     }
 
-    /// "Dec 30, 11:52 AM"
-    private static func time(_ iso: String) -> String? {
-        let parser = ISO8601DateFormatter()
-        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "MMM d, h:mm a"
-        return parser.date(from: iso).map { formatter.string(from: $0) }
+    private func tick(_ row: BCURow) -> some View {
+        let on = model.checked(row)
+        return Button { model.toggle(row) } label: {
+            RoundedRectangle(cornerRadius: on ? 13 : 7, style: .continuous)
+                .fill(on ? Color.css(0x12b328) : Color.white)
+                .overlay(RoundedRectangle(cornerRadius: on ? 13 : 7, style: .continuous).strokeBorder(on ? Color.clear : Color.css(0x6b84ab), lineWidth: 1.5))
+                .overlay { if on { Image(systemName: "checkmark").font(.system(size: 13, weight: .heavy)).foregroundColor(.white) } }
+                .frame(width: 26, height: 26)
+                .frame(width: 48, height: 48)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Bag, " + row.description)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func countField(_ row: BCURow) -> some View {
+        TextField("", text: Binding(get: { model.count(row).map(String.init) ?? "" }, set: { model.enter($0, in: row) }))
+            .font(LBSStyle.font(17, .heavy))
+            .multilineTextAlignment(.center)
+            .keyboardType(.numberPad)
+            .focused($focus, equals: .count(row.key))
+            .frame(width: 72, height: 40)
+            .modifier(BCUInputBox(on: focus == .count(row.key)))
+            .accessibilityLabel("Count, " + row.description)
+    }
+
+    /// Bag, the container number with the scan icon in it, and the count.
+    private func container(_ row: BCURow) -> some View {
+        HStack(spacing: 10) {
+            tick(row).padding(.trailing, -10)
+            HStack(spacing: 0) {
+                TextField("Number", text: Binding(get: { model.uld(row) }, set: { model.enterULD($0, in: row) }))
+                    .font(LBSStyle.font(17, .heavy))
+                    .keyboardType(.numbersAndPunctuation)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .focused($focus, equals: .uld(row.key))
+                    .padding(.leading, 12)
+                    .frame(height: 40)
+                    .accessibilityLabel("\(row.type) number, \(row.description)")
+                Button { focus = nil; scanning = row } label: {
+                    Image(systemName: "barcode.viewfinder").font(.system(size: 21, weight: .semibold)).foregroundColor(LBSStyle.blue)
+                        .frame(width: 48, height: 40).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Scan \(row.type) number, \(row.description)")
+            }
+            .modifier(BCUInputBox(on: focus == .uld(row.key)))
+            countField(row)
+        }
+        .foregroundColor(LBSStyle.ink)
+        .padding(.leading, 6).padding(.trailing, 10)
+        .frame(height: 50)
+        .overlay(alignment: .leading) { if model.checked(row) { Color.css(0x12b328).frame(width: 5) } }
+    }
+
+    /// BULK and GATE ITEMS have no container.
+    private func other(_ row: BCURow) -> some View {
+        HStack(spacing: 6) {
+            tick(row)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.description).font(LBSStyle.font(17, .heavy))
+                let remark = [row.uld, row.note].filter { !$0.isEmpty }.joined(separator: " · ")
+                if !remark.isEmpty { Text(remark).font(LBSStyle.font(13)).fixedSize(horizontal: false, vertical: true) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            countField(row)
+        }
+        .foregroundColor(LBSStyle.ink)
+        .padding(.trailing, 10).padding(.vertical, 4)
+        .frame(minHeight: 52)
+        .overlay(alignment: .leading) { if model.checked(row) { Color.css(0x12b328).frame(width: 5) } }
     }
 
     @ViewBuilder private func notes(_ sheet: BCUSheet) -> some View {
@@ -651,9 +692,10 @@ struct NativeBCUView: View {
 
     /// The number pad has no return key: this bar goes up and down the column, or closes the keyboard.
     private var keyBar: some View {
-        let rows = model.sheet?.rows ?? []
+        // The order on the page.
+        let containers = (model.sheet?.groups ?? []).flatMap(\.rows)
         let column: [BCUInput]
-        if case .uld = focus { column = rows.filter { !$0.type.isEmpty || !$0.uld.isEmpty }.map { .uld($0.key) } } else { column = rows.map { .count($0.key) } }
+        if case .uld = focus { column = containers.map { .uld($0.key) } } else { column = (containers + (model.sheet?.others ?? [])).map { .count($0.key) } }
         let at = focus.flatMap { column.firstIndex(of: $0) }
         return HStack(spacing: 4) {
             step("chevron.up", "Previous", to: at.flatMap { $0 > 0 ? column[$0 - 1] : nil })
@@ -672,8 +714,18 @@ struct NativeBCUView: View {
         .overlay(alignment: .top) { Color.css(0xcfdaea).frame(height: 1) }
     }
 
+    /// A closed group opens first: its fields are not there before.
+    private func go(to input: BCUInput?) {
+        guard let input = input, let group = model.sheet?.groups.first(where: { $0.rows.contains { $0.key == input.key } }), !open.contains(group.id) else {
+            focus = input
+            return
+        }
+        open.insert(group.id)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { focus = input }
+    }
+
     private func step(_ icon: String, _ label: String, to input: BCUInput?) -> some View {
-        Button { focus = input } label: {
+        Button { go(to: input) } label: {
             Image(systemName: icon).font(.system(size: 17, weight: .bold)).foregroundColor(LBSStyle.blue)
                 .frame(width: 48, height: 44).contentShape(Rectangle())
         }

@@ -35,7 +35,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 
 #### 下一版（1.1.2）
 - English:
-  - Bag Room: new BCU page. Tap Bag Room on the home page to see the containers of the day, read from the daily BCU email. Tick Bag for each container, type its number after AKE or tap Scan and hold the camera on the label of the container, and type its count; the total is added up by itself, and everyone sees the same page. Send to Discord posts the finished sheet as a picture.
+  - Bag Room: new BCU page. Tap Bag Room on the home page to see the containers of the day, read from the daily BCU email. Tick Bag for each container, type its number or tap the scan icon in the field and hold the camera on the label of the container, and type its count; the total is added up by itself, and everyone sees the same page. Containers of one kind are together with their subtotal: tap the bar to open or close it. Everything saves by itself.
   - Home: Baggage is now inside Form, next to 240. The bottom row is Notes, Report and Form. The Form page shows its forms as picture buttons, three in a row.
   - Notes: Broadcast is now inside Notes. Tap Notes on the home page, then Broadcast at the top. Everything in it is as before, and the page opens with the one you used last.
   - Report: VIP, Authorization and INAD show each passenger as one line with the date and BN, and Details shows each sale as one line. Tap a line to see the flight, seat, bags, messages and remark.
@@ -45,7 +45,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Form: new DENIED form for passengers denied boarding. Scan passport fills in the name, passport number, nationality, birth date and expiry; then take a photo of the record and of the ticket on the Eterm screen: the app turns them into text you can check and correct, and the photos are not saved. Write the reason, with attachments if needed. The records are in Report under DENIED, where you can add more photos.
   - Report: Details shows the flight of each sale, found by its EMD number in the passenger records. A sale that is not found there still says Not recorded.
 - 中文：
-  - Bag Room：新的 BCU 页面。在首页点 Bag Room，就能看到当天的行李箱板，内容自动来自每天的 BCU 邮件。每个箱子可以在 Bag 打勾，在 AKE 右边填号码，或者点 Scan 对着箱子上的标签扫，再输入 Count，Total 自动计算，所有人看到的是同一份。填完点 Send to Discord，会把表格做成图片发到 Discord 频道。
+  - Bag Room：新的 BCU 页面。在首页点 Bag Room，就能看到当天的行李箱板，内容自动来自每天的 BCU 邮件。每个箱子可以在 Bag 打勾，填箱号，或者点号码框里的扫描图标对着箱子上的标签扫，再输入 Count，Total 自动计算，所有人看到的是同一份。同一类的箱子放在一起，有小计，点横条可以展开或收起。填的内容自动保存。
   - 首页：Baggage 移到 Form 里面，在 240 旁边。最下面一排是 Notes、Report 和 Form。Form 页改成图片按钮，一行三个。
   - Notes：Broadcast 合并到 Notes 里面。在首页点 Notes，再点最上面的 Broadcast。内容和用法不变，下次打开是上次用的那一个。
   - Report：VIP、Authorization 和 INAD 里每位旅客显示成一行，带日期和 BN；Details 里每笔销售也是一行。点一下可以看航班、座位、行李、MSG 和备注。

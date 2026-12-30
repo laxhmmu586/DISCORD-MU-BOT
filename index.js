@@ -1391,7 +1391,7 @@ const ldmCpmMailService = ldmCpmMail.createService({
 const bcu = require('./bcu');
 const bcuStore = bcu.createStore({ db: pbbService.store.db });
 const bcuMail = bcu.createMailReader({ store: bcuStore, getClient: require('./googleDrive').getNextDayInfoGmailClient });
-bcu.register(app, { store: bcuStore, reader: bcuMail, send: bcu.createSender({ store: bcuStore, channel: () => client.channels.fetch(bcu.CHANNEL_ID) }) });
+bcu.register(app, { store: bcuStore, reader: bcuMail });
 const briefingAutoArchive = require('./briefingAutoArchive').createAutoArchive({db:pbbService.employees.db,briefing:pbbService.briefing,client,reserveDriveId:require('./googleDrive').reserveBriefingArchiveId,uploadDrive:require('./googleDrive').uploadBriefingArchive});
 const cbsAutoReply = require('./cbsAutoReply').createService({ db:pbbService.store.db, getClient:require('./googleDrive').getNextDayInfoGmailClient });
 require('./feedback').registerFeedback(app, { client, employees:pbbService.employees, db:pbbService.store.db });
