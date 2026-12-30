@@ -510,6 +510,8 @@ private struct AuthPassengerCard: View {
     let section: AuthSection
     let open: Bool
     let toggle: () -> Void
+    /// BN, Bags, Detail, MSG and Remark are short: the values stand close to them (LAKE).
+    private let labelWidth: CGFloat = 66
 
     var body: some View {
         let row = passenger.row
@@ -524,13 +526,13 @@ private struct AuthPassengerCard: View {
             line("Bags", reportShow(row, "bags"))
             ForEach(passenger.entries.indices, id: \.self) { index in
                 line(section == .psm ? "MSG" : "Detail", reportShow(passenger.entries[index], "detail"))
-                AuthRemarkRow(model: model, row: passenger.entries[index], id: AuthRemark.authorization(passenger.entries[index]), last: index == passenger.entries.count - 1)
+                AuthRemarkRow(model: model, row: passenger.entries[index], id: AuthRemark.authorization(passenger.entries[index]), labelWidth: labelWidth, last: index == passenger.entries.count - 1)
             }
         }
     }
 
     private func line(_ label: String, _ value: String, last: Bool = false) -> some View {
-        LBSSummaryRow(label: label, last: last) { Text(value).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
+        LBSSummaryRow(label: label, labelWidth: labelWidth, last: last) { Text(value).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
     }
 }
 
@@ -621,10 +623,11 @@ private struct AuthRemarkRow: View {
     @ObservedObject var model: AuthModel
     let row: ReportJSON
     let id: AuthRemark?
+    var labelWidth: CGFloat? = nil
     var last = false
 
     var body: some View {
-        LBSSummaryRow(label: "Remark", last: last) {
+        LBSSummaryRow(label: "Remark", labelWidth: labelWidth, last: last) {
             if model.canEdit, let id = id {
                 VStack(alignment: .leading, spacing: 4) {
                     TextField("Enter remark", text: Binding(get: { model.remark(id, row) }, set: { model.editRemark(id, row, $0) }),

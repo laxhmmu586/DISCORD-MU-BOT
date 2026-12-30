@@ -3343,13 +3343,15 @@ private struct LBSTagText: View {
 /// The rows under the header (label | value).
 struct LBSSummaryRow<Value: View>: View {
     let label: String
+    /// Narrower where every label of the card is short.
+    var labelWidth: CGFloat? = nil
     var last = false
     @ViewBuilder var value: () -> Value
     @Environment(\.lbsCompact) private var compact
 
     var body: some View {
         HStack(spacing: 10) {
-            Text(label).font(LBSStyle.font(14)).foregroundColor(.css(0x33445f)).frame(width: compact ? 104 : 138, alignment: .leading)
+            Text(label).font(LBSStyle.font(14)).foregroundColor(.css(0x33445f)).frame(width: labelWidth ?? (compact ? 104 : 138), alignment: .leading)
             value().font(LBSStyle.font(15, .heavy)).foregroundColor(LBSStyle.ink).frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, 10)
