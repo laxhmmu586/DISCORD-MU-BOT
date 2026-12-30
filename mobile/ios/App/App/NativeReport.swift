@@ -11,7 +11,7 @@ import PhotosUI
 
 // MARK: Ordered JSON
 
-/// JSON that keeps the server's key order (report.js builds CSV columns from Object.keys order).
+/// JSON that keeps the server's key order.
 indirect enum ReportJSON: Equatable {
     case null
     case bool(Bool)
@@ -296,19 +296,6 @@ private func reportMoney(_ value: Double) -> String {
     formatter.minimumFractionDigits = 2
     formatter.maximumFractionDigits = 2
     return formatter.string(from: NSNumber(value: value)) ?? String(format: "%.2f", value)
-}
-
-/// reportRowsToCsv: every key of every row (first-seen order), all values quoted.
-private func reportCSV(_ rows: [ReportJSON]) -> String {
-    guard !rows.isEmpty else { return "" }
-    var keys: [String] = []
-    for row in rows { for pair in row.pairs where !keys.contains(pair.key) { keys.append(pair.key) } }
-    func esc(_ value: String) -> String { "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }
-    func cell(_ value: ReportJSON?) -> String {
-        guard let value = value, value != .null else { return "" }
-        return value.text
-    }
-    return ([keys.map(esc).joined(separator: ",")] + rows.map { row in keys.map { esc(cell(row[$0])) }.joined(separator: ",") }).joined(separator: "\n")
 }
 
 private func reportTicket(_ value: ReportJSON?) -> String {
@@ -598,12 +585,6 @@ private struct ReportSalesRow: Identifiable {
     var fileName = ""
     var downloadUrl = ""
     var id: String { flightNo + "|" + flightDate }
-
-    var json: ReportJSON {
-        .object([ReportPair(key: "date", value: .string(date)), ReportPair(key: "flightNo", value: .string(flightNo)),
-                 ReportPair(key: "flightDate", value: .string(flightDate)), ReportPair(key: "salesAvailable", value: .string(salesAvailable)),
-                 ReportPair(key: "fileName", value: .string(fileName)), ReportPair(key: "downloadUrl", value: .string(downloadUrl))])
-    }
 }
 
 private struct ReportAlert: Identifiable {
@@ -650,9 +631,6 @@ private final class ReportModel: ObservableObject {
     @Published var keyword = ""
     @Published var warning: String?
     @Published var output: Output = .muted("Choose a report type to continue.")
-    @Published var csvText = ""
-    @Published var csvEnabled = false
-    @Published var csvName = "report.csv"
     @Published var pdfRows: [ReportJSON] = []
     @Published var pdfName = "authorization-report.pdf"
     /// Remark inputs ("p<row>" Authorization Report, "r<row>" Reissue Report, "f<row>" Refuse Report).
@@ -736,7 +714,6 @@ private final class ReportModel: ObservableObject {
 
     var runTitle: String { mode == .sales ? "Download" : "Search" }
     var showsKeyword: Bool { mode == .vip || mode == .inad || mode == .refuse }
-    var showsCSV: Bool { mode != .sales }
     var showsPDF: Bool { mode == .psm }
 
     var rangeText: String {
@@ -777,9 +754,6 @@ private final class ReportModel: ObservableObject {
     }
 
     private func resetFiles() {
-        csvText = ""
-        csvEnabled = false
-        csvName = "report.csv"
         pdfRows = []
         pdfName = "authorization-report.pdf"
     }
@@ -908,14 +882,10 @@ private final class ReportModel: ObservableObject {
         switch type {
         case .sales:
             setOutput(.sales(sales))
-            let downloadable = sales.filter { !$0.downloadUrl.isEmpty }
-            setCSV(downloadable.map { $0.json }, name: "sales-report-\(from).csv")
         case .salesDetails:
             setOutput(.salesDetails(rows))
-            setCSV(rows, name: "sales-details-\(from)\(suffix).csv")
         case .vip:
             setOutput(.vip(rows))
-            setCSV(rows, name: "vip-report.csv")
         case .psm:
             setOutput(.psm(rows))
             for (index, row) in rows.enumerated() {
@@ -923,10 +893,8 @@ private final class ReportModel: ObservableObject {
                 remarkText[id] = reportText(row, "remark") ?? ""
                 remarkKeys[id] = row["key"].flatMap { $0.truthy ? $0.text : nil } ?? ""
             }
-            setCSV(rows, name: "authorization-report-\(from)\(suffix).csv")
         case .inad:
             setOutput(.inad(rows))
-            setCSV(rows, name: "inad-report.csv")
         case .refuse:
             setOutput(.refuse(rows))
             for (index, row) in rows.enumerated() {
@@ -937,18 +905,11 @@ private final class ReportModel: ObservableObject {
                 remarkKeys[id] = key
                 photoCounts[key] = Int(reportText(row, "photos") ?? "") ?? 0
             }
-            setCSV(rows, name: "refuse-report-\(from)\(suffix).csv")
         case .reissue:
             break
         }
         pdfRows = type == .psm ? rows : []
         pdfName = "authorization-report-\(from)\(suffix).pdf"
-    }
-
-    private func setCSV(_ rows: [ReportJSON], name: String) {
-        csvEnabled = !rows.isEmpty
-        csvText = reportCSV(rows)
-        csvName = name
     }
 
     /// salesReportRows: is there a Sales Report file for this flight and day?
@@ -996,19 +957,6 @@ private final class ReportModel: ObservableObject {
                     remarkSaved[id] = remark
                     remarkKeys[id] = row["key"].map { $0 == .null ? "" : $0.text } ?? ""
                 }
-                csvEnabled = !rows.isEmpty
-                csvText = (["Date,Passenger,Old Ticket,New Ticket,Locator,Issued,Remark"] + rows.map { row -> String in
-                    let cells: [String] = [
-                        row["date"].flatMap { $0.truthy ? $0.text : nil } ?? "",
-                        row["passenger"].flatMap { $0.truthy ? $0.text : nil } ?? "",
-                        reportTicket(row["oldTicket"]), reportTicket(row["newTicket"]),
-                        row["locator"].flatMap { $0.truthy ? $0.text : nil } ?? "",
-                        row["issuedAt"].flatMap { $0.truthy ? $0.text : nil } ?? "",
-                        row["remark"].flatMap { $0.truthy ? $0.text : nil } ?? ""
-                    ]
-                    return cells.map { "\"" + $0.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }.joined(separator: ",")
-                }).joined(separator: "\n")
-                csvName = "reissue-report-" + from + (to != from ? "_" + to : "") + ".csv"
             } catch NativeAPI.Failure.signedOut {
                 WebNavigator.shared.nativeSignedOutLocally()
             } catch {
@@ -1090,11 +1038,6 @@ private final class ReportModel: ObservableObject {
     }
 
     // MARK: Downloads (share sheet)
-
-    func downloadCSV() {
-        guard !csvText.isEmpty else { return }
-        ReportShare.present(Data(csvText.utf8), name: csvName.isEmpty ? "report.csv" : csvName)
-    }
 
     func downloadPDF() {
         guard !pdfRows.isEmpty else { return }
@@ -1472,7 +1415,9 @@ struct NativeReportView: View {
     private func shell(width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             form
-            if model.showsCSV { fileButtons }
+            if model.showsPDF {
+                ReportGlowButton(title: "Download Report", disabled: model.pdfRows.isEmpty) { model.downloadPDF() }
+            }
             HStack(spacing: 10) {
                 Text(model.mode.title)
                     .font(reportArial(17, bold: true))
@@ -1575,17 +1520,6 @@ struct NativeReportView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Date range, \(model.rangeText)")
-    }
-
-    private var fileButtons: some View {
-        HStack(spacing: 10) {
-            if model.showsCSV {
-                ReportGlowButton(title: "Download CSV", disabled: !model.csvEnabled) { model.downloadCSV() }
-            }
-            if model.showsPDF {
-                ReportGlowButton(title: "Download Report", disabled: model.pdfRows.isEmpty) { model.downloadPDF() }
-            }
-        }
     }
 
     // MARK: Output (#report-output)
