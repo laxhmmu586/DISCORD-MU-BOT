@@ -1,6 +1,7 @@
 import SwiftUI
 import AVFoundation
 import Vision
+import UniformTypeIdentifiers
 
 // MARK: - Bag Room: BCU (Baggage Container Utilization)
 //
@@ -9,6 +10,7 @@ import Vision
 // What is typed saves by itself; without a connection it waits on this phone. The rows stand in groups
 // that open and close (LAKE's picture, 2026-12-30). The paper's LINE#
 // column is Bag here, a button to tick. The look is that of LBS (LBSStyle).
+// A container is dragged by its AKE to another place or kind (LAKE, 2026-12-30): POST /cbs-bcu/move.
 // The paper plane posts the sheet to Discord as a picture that looks like the paper: POST /cbs-bcu/send.
 // The icons at the top also open Add Rush and Unload Bag (NativeBagRoomForms.swift).
 
@@ -21,6 +23,8 @@ private struct BCURow: Decodable, Identifiable {
     let note: String
     let checked: Bool
     let count: Int?
+    /// Its BCUKind; none for BULK and GATE ITEMS.
+    let group: String?
     var id: String { key }
 }
 
@@ -33,22 +37,10 @@ private struct BCUSheet: Decodable {
     let revision: Int
     /// When it was last posted to Discord.
     let sent: String?
+    let groups: [BCUKind]
     let rows: [BCURow]
     var ref: BCURef { BCURef(date: date, flight: flight) }
 
-    /// The containers of one kind. "BT INT · OVR FLOW" is a kind of its own, "17 PAX" only a remark;
-    /// a row without a remark belongs to the kind above it.
-    var groups: [BCUGroup] {
-        var groups: [BCUGroup] = []
-        for row in rows where !row.type.isEmpty {
-            if let last = groups.last, last.description == row.description, row.note.isEmpty || row.note == last.note {
-                groups[groups.count - 1].rows.append(row)
-            } else {
-                groups.append(BCUGroup(id: row.key, description: row.description, note: row.note, rows: [row]))
-            }
-        }
-        return groups
-    }
     /// BULK, GATE ITEMS.
     var others: [BCURow] { rows.filter { $0.type.isEmpty } }
     /// "14 AKE'S" as "14 AKEs".
@@ -61,15 +53,16 @@ private struct BCUSheet: Decodable {
     }
 }
 
-private struct BCUGroup: Identifiable {
+/// A kind of container: "BY", "BT INT OVR FLOW".
+private struct BCUKind: Decodable {
     let id: String
-    let description: String
-    let note: String
-    var rows: [BCURow]
+    let title: String
+}
 
-    private var isRemark: Bool { note.isEmpty || note.uppercased().contains("PAX") }
-    var title: String { isRemark ? description : description + " " + note }
-    var remark: String { isRemark ? note : "" }
+private struct BCUGroup: Identifiable {
+    let kind: BCUKind
+    var rows: [BCURow]
+    var id: String { kind.id }
 }
 
 private struct BCURef: Codable, Hashable {
@@ -93,8 +86,8 @@ private struct BCUAnswer: Decodable {
 
 /// A tick, a container number or a count that the server does not have yet.
 private struct BCUChange: Codable {
-    enum Value: Codable { case tick(Bool), uld(String), count(Int?) }
-    enum Field { case tick, uld, count }
+    enum Value: Codable { case tick(Bool), uld(String), count(Int?), move(group: String, before: String?) }
+    enum Field { case tick, uld, count, move }
     var id = UUID()
     let sheet: BCURef
     let key: String
@@ -105,14 +98,19 @@ private struct BCUChange: Codable {
         case .tick: return .tick
         case .uld: return .uld
         case .count: return .count
+        case .move: return .move
         }
     }
+    var path: String { field == .move ? "/cbs-bcu/move" : "/cbs-bcu/mark" }
     var body: [String: Any] {
         var body: [String: Any] = ["date": sheet.date, "flight": sheet.flight, "key": key]
         switch value {
         case .tick(let on): body["checked"] = on
         case .uld(let number): body["uld"] = number
         case .count(let number): body["count"] = number.map { $0 as Any } ?? NSNull()
+        case .move(let group, let before):
+            body["group"] = group
+            if let before = before { body["before"] = before }
         }
         return body
     }
@@ -178,7 +176,43 @@ private final class BCUModel: ObservableObject {
     func sum(_ rows: [BCURow]) -> Int { rows.reduce(0) { $0 + (count($1) ?? 0) } }
     var total: Int { sum(sheet?.rows ?? []) }
 
+    /// The containers of each kind, with what was dragged and is not saved yet.
+    var groups: [BCUGroup] {
+        guard let sheet = sheet else { return [] }
+        var groups = sheet.groups.map { kind in BCUGroup(kind: kind, rows: sheet.rows.filter { $0.group == kind.id }) }
+        for change in changes where change.sheet == sheet.ref {
+            guard case .move(let group, let before) = change.value,
+                  let from = groups.firstIndex(where: { $0.rows.contains { $0.key == change.key } }),
+                  let to = groups.firstIndex(where: { $0.id == group }),
+                  let at = groups[from].rows.firstIndex(where: { $0.key == change.key }) else { continue }
+            let row = groups[from].rows.remove(at: at)
+            groups[to].rows.insert(row, at: groups[to].rows.firstIndex { $0.key == before } ?? groups[to].rows.count)
+        }
+        return groups
+    }
+
+    /// Puts a container in front of the row at `index` of a group, as the rows stand now. False when it is there already.
+    @discardableResult
+    func move(_ key: String, to group: String, at index: Int) -> Bool {
+        let groups = self.groups
+        guard let row = groups.flatMap(\.rows).first(where: { $0.key == key }), let target = groups.first(where: { $0.id == group }) else { return false }
+        let before = target.rows.dropFirst(index).first { $0.key != key }?.key
+        if let at = target.rows.firstIndex(where: { $0.key == key }), target.rows.dropFirst(at + 1).first?.key == before { return false }
+        put(row, .move(group: group, before: before), after: 0)
+        return true
+    }
+
     func started(_ row: BCURow) -> Bool { checked(row) || count(row) != nil || !uld(row).isEmpty }
+
+    /// The newest sheet is from before today; not when that day was chosen in the list.
+    var old: Bool {
+        guard !pinned, let date = sheet?.date else { return false }
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = TimeZone(identifier: "America/Los_Angeles")
+        format.dateFormat = "yyyy-MM-dd"
+        return date < format.string(from: Date())
+    }
 
     func toggle(_ row: BCURow) { put(row, .tick(!checked(row)), after: 0) }
 
@@ -226,7 +260,7 @@ private final class BCUModel: ObservableObject {
         defer { sending = false }
         while let next = changes.first {
             do {
-                let response = try await NativeAPI.request("/cbs-bcu/mark", method: "POST", json: next.body, timeout: 20)
+                let response = try await NativeAPI.request(next.path, method: "POST", json: next.body, timeout: 20)
                 if [400, 409].contains(response.status) {
                     // The server will never take this one: show what it has instead.
                     changes.removeAll { $0.id == next.id }
@@ -374,6 +408,9 @@ struct NativeBCUView: View {
     @State private var scanning: BCURow?
     /// The question before the sheet goes to Discord.
     @State private var asking = false
+    /// The container that is being dragged, and where it would land.
+    @State private var dragged: String?
+    @State private var landing: BCULanding?
     /// The groups that are open.
     @State private var open = Set<String>()
     @Environment(\.scenePhase) private var scenePhase
@@ -397,7 +434,8 @@ struct NativeBCUView: View {
         .onAppear { if unload.restore() { part = .unload } }
         .onChange(of: model.sheet?.ref) { ref in
             // Another sheet: open what was begun, or the first group when nothing was.
-            guard ref != nil, let groups = model.sheet?.groups else { return }
+            guard ref != nil else { return }
+            let groups = model.groups
             let begun = groups.filter { $0.rows.contains { model.started($0) } }
             open = Set((begun.isEmpty ? Array(groups.prefix(1)) : begun).map(\.id))
         }
@@ -498,6 +536,7 @@ struct NativeBCUView: View {
         if let sheet = model.sheet {
             if let error = model.loadError { notice("This may be out of date. " + error) }
             flight(sheet)
+            if model.old { notice("This is the BCU of \(sheet.ref.day). There is none for today yet. Tap refresh to look in the mailbox now.") }
             table(sheet)
             if !sheet.notes.isEmpty || !sheet.preparedBy.isEmpty { panel { notes(sheet) } }
         } else if let error = model.loadError {
@@ -601,7 +640,7 @@ struct NativeBCUView: View {
         .foregroundColor(LBSStyle.ink)
         .lineLimit(1).minimumScaleFactor(0.7)
         .padding(.horizontal, 6)
-        ForEach(sheet.groups) { group in card(group) }
+        ForEach(model.groups) { group in card(group) }
         if !sheet.others.isEmpty {
             box {
                 ForEach(sheet.others) { row in
@@ -643,16 +682,15 @@ struct NativeBCUView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "chevron.right").font(.system(size: 14, weight: .bold))
                         .rotationEffect(.degrees(shown ? 90 : 0)).frame(width: 24)
-                    Text(group.title).font(LBSStyle.font(17, .heavy))
+                    Text(group.kind.title).font(LBSStyle.font(17, .heavy))
                     Text("(\(group.rows.count))").font(LBSStyle.font(16))
-                    if !group.remark.isEmpty { Text(group.remark).font(LBSStyle.font(14)) }
                     Spacer(minLength: 0)
                     if shown || sum > 0 { Text(String(sum)).font(LBSStyle.font(18, .heavy)) }
                 }
                 .lineLimit(1).minimumScaleFactor(0.7)
                 .foregroundColor(LBSStyle.ink)
                 .padding(.leading, 10).padding(.trailing, 16)
-                .frame(height: 44)
+                .frame(height: BCUDrop.header)
                 .background(LinearGradient(colors: [Color.css(0xd9e5f8), Color.css(0xc9d9f1)], startPoint: .top, endPoint: .bottom))
                 .contentShape(Rectangle())
             }
@@ -665,6 +703,59 @@ struct NativeBCUView: View {
                 }
             }
         }
+        .overlay(alignment: .top) {
+            if let landing = landing, landing.group == group.id {
+                if shown, !group.rows.isEmpty {
+                    // The line where it lands, between two rows.
+                    Capsule().fill(Color.css(0x2f79e6)).frame(height: 4).padding(.horizontal, 6)
+                        .offset(y: BCUDrop.header + CGFloat(landing.index) * BCUDrop.row - 2)
+                } else {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.css(0x2f79e6), lineWidth: 3)
+                }
+            }
+        }
+        .onDrop(of: [BCUDrop.type], delegate: BCUDrop(group: group.id, count: group.rows.count, open: shown, dragged: $dragged, landing: $landing) { key, index in
+            withAnimation(.easeOut(duration: 0.2)) {
+                if model.move(key, to: group.id, at: index) { open.insert(group.id) }
+            }
+        })
+    }
+
+    /// Held down, the AKE of a row lifts the container.
+    private func handle(_ row: BCURow) -> some View {
+        // A scanned number of another type (AKH…) has its own letters in front.
+        Text(model.uld(row).prefix(3).filter(\.isLetter).count == 3 ? "" : row.type)
+            .font(LBSStyle.font(15, .heavy)).lineLimit(1).minimumScaleFactor(0.7)
+            .frame(width: 34).padding(.leading, 12).padding(.trailing, 6)
+            .frame(height: 50)
+            .contentShape(Rectangle())
+            .onDrag {
+                focus = nil
+                dragged = row.key
+                // Not a text: the number fields would take that.
+                let item = NSItemProvider(), data = Data(row.key.utf8)
+                item.registerDataRepresentation(forTypeIdentifier: BCUDrop.type.identifier, visibility: .ownProcess) { done in
+                    done(data, nil)
+                    return nil
+                }
+                return item
+            } preview: {
+                HStack(spacing: 12) {
+                    Text(row.type)
+                    Text(model.uld(row).isEmpty ? row.description : model.uld(row))
+                    if let count = model.count(row) { Text(String(count)).foregroundColor(LBSStyle.blue) }
+                }
+                .font(LBSStyle.font(17, .heavy)).foregroundColor(LBSStyle.ink)
+                .padding(.horizontal, 18).frame(height: 50)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white))
+            }
+            .accessibilityLabel("\(row.type) \(model.uld(row)), \(row.description)")
+            .accessibilityHint("Hold and drag to move it")
+            .accessibilityActions {
+                ForEach(model.groups) { group in
+                    Button("Move to " + group.kind.title) { model.move(row.key, to: group.id, at: group.rows.count) }
+                }
+            }
     }
 
     private func tick(_ row: BCURow) -> some View {
@@ -697,10 +788,7 @@ struct NativeBCUView: View {
     /// The container number with the scan icon in it, the count, and Bag at the end (LAKE, 2026-12-30).
     private func container(_ row: BCURow) -> some View {
         HStack(spacing: 10) {
-            // A scanned number of another type (AKH…) has its own letters in front.
-            Text(model.uld(row).prefix(3).filter(\.isLetter).count == 3 ? "" : row.type)
-                .font(LBSStyle.font(15, .heavy)).lineLimit(1).minimumScaleFactor(0.7)
-                .frame(width: 34).padding(.trailing, -4)
+            handle(row).padding(.trailing, -10)
             HStack(spacing: 0) {
                 TextField("Number", text: Binding(get: { model.uld(row) }, set: { model.enterULD($0, in: row) }))
                     .font(LBSStyle.font(17, .heavy))
@@ -724,7 +812,7 @@ struct NativeBCUView: View {
             tick(row).padding(.leading, -10)
         }
         .foregroundColor(LBSStyle.ink)
-        .padding(.leading, 12).padding(.trailing, 6)
+        .padding(.trailing, 6)
         .frame(height: 50)
         .overlay(alignment: .trailing) { if model.checked(row) { Color.css(0x12b328).frame(width: 5) } }
     }
@@ -763,7 +851,7 @@ struct NativeBCUView: View {
     /// The number pad has no return key: this bar goes up and down the column, or closes the keyboard.
     private var keyBar: some View {
         // The order on the page.
-        let containers = (model.sheet?.groups ?? []).flatMap(\.rows)
+        let containers = model.groups.flatMap(\.rows)
         let column: [BCUInput]
         if case .uld = focus { column = containers.map { .uld($0.key) } } else { column = (containers + (model.sheet?.others ?? [])).map { .count($0.key) } }
         let at = focus.flatMap { column.firstIndex(of: $0) }
@@ -786,7 +874,7 @@ struct NativeBCUView: View {
 
     /// A closed group opens first: its fields are not there before.
     private func go(to input: BCUInput?) {
-        guard let input = input, let group = model.sheet?.groups.first(where: { $0.rows.contains { $0.key == input.key } }), !open.contains(group.id) else {
+        guard let input = input, let group = model.groups.first(where: { $0.rows.contains { $0.key == input.key } }), !open.contains(group.id) else {
             focus = input
             return
         }
@@ -803,6 +891,58 @@ struct NativeBCUView: View {
         .disabled(input == nil)
         .opacity(input == nil ? 0.35 : 1)
         .accessibilityLabel(label)
+    }
+}
+
+// MARK: - Drag
+
+/// In front of the row at `index` of a group.
+private struct BCULanding: Equatable {
+    let group: String
+    let index: Int
+}
+
+/// A card takes a container at the height of the finger; closed or empty, it takes it at the end.
+private struct BCUDrop: DropDelegate {
+    static let type = UTType.data
+    static let header: CGFloat = 44
+    /// A row with its line.
+    static let row: CGFloat = 51
+
+    let group: String
+    let count: Int
+    let open: Bool
+    @Binding var dragged: String?
+    @Binding var landing: BCULanding?
+    let drop: (String, Int) -> Void
+
+    private func index(_ info: DropInfo) -> Int {
+        open ? min(max(Int(((info.location.y - Self.header) / Self.row).rounded()), 0), count) : count
+    }
+
+    func validateDrop(info: DropInfo) -> Bool { dragged != nil }
+
+    func dropEntered(info: DropInfo) { show(info) }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        show(info)
+        return DropProposal(operation: .move)
+    }
+
+    func dropExited(info: DropInfo) {
+        if landing?.group == group { landing = nil }
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        defer { dragged = nil; landing = nil }
+        guard let key = dragged else { return false }
+        drop(key, index(info))
+        return true
+    }
+
+    private func show(_ info: DropInfo) {
+        let next = BCULanding(group: group, index: index(info))
+        if landing != next { landing = next }
     }
 }
 
