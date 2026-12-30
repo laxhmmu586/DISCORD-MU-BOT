@@ -553,7 +553,7 @@ private enum RefuseStep: Int, CaseIterable {
 private enum RefuseArrival: String, CaseIterable {
     case onTime, late
 
-    var title: String { self == .onTime ? "At Counter" : "Late" }
+    var title: String { self == .onTime ? "Counter" : "Late" }
 }
 
 private struct RefusePhoto: Identifiable {
@@ -681,7 +681,7 @@ private final class RefuseModel: ObservableObject {
             if text(of: step).isEmpty { return "Take a photo of the ticket." }
         case .reason:
             switch arrival {
-            case nil: return "Choose At Counter or Late."
+            case nil: return "Choose Counter or Late."
             case .onTime:
                 if text(.reason).isEmpty { return "Enter the reason." }
             case .late:
