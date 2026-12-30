@@ -1,7 +1,8 @@
 // Flight Control, Boarding panel: the boarding numbers of m-board's Boarding tab, live, without infants.
 // Ten in a row in the order they were scanned: a new number only ever goes to the end, so a row that was
-// already copied never changes. A click turns one number green or back; on the last number of a row it turns
-// the whole row green. Green is m-board's own "entered" mark, so both show the same.
+// already copied never changes. A click works on its row only: the number and those before it turn green, those
+// after it red. A click on the last green number turns the whole row red. Green is m-board's own "entered"
+// mark, so both show the same.
 (() => {
   const head = document.querySelector('.hero > .mission-head');
   if (!head || !window.setMufcFlight) return;
@@ -68,25 +69,33 @@
     render();
   }
 
-  async function toggle(row) {
-    if (saving.has(row.rowNumber)) return;
-    const entered = !row.entered, from = flight, index = rows.indexOf(row);
-    const line = rows.slice(index - index % PER_ROW, index - index % PER_ROW + PER_ROW);
-    const changed = entered && row === line.at(-1) ? line.filter((item) => !item.entered && !saving.has(item.rowNumber)) : [row];
-    const rowNumbers = changed.map((item) => item.rowNumber);
-    for (const number of rowNumbers) saving.set(number, entered);
+  async function mark(row) {
+    const from = flight, start = rows.indexOf(row) - rows.indexOf(row) % PER_ROW;
+    const line = rows.slice(start, start + PER_ROW), at = line.indexOf(row);
+    if (line.some((item) => saving.has(item.rowNumber))) return;
+    const isDone = line.every((item, index) => Boolean(item.entered) === index <= at);
+    const changes = [true, false].map((entered) => ({
+      entered,
+      items: line.filter((item, index) => (!isDone && index <= at) === entered && Boolean(item.entered) !== entered),
+    })).filter(({ items }) => items.length);
+    for (const { entered, items } of changes) for (const item of items) saving.set(item.rowNumber, entered);
     status.textContent = '';
     render();
-    try {
-      const response = await fetch(`${api}/cbs-scan/records/entered?${flight}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rowNumbers, entered }) });
-      if (!response.ok) throw new Error('Not saved');
-      for (const item of rows) if (rowNumbers.includes(item.rowNumber)) item.entered = entered;
-    } catch {
-      if (from === flight) status.textContent = `BN ${changed.map((item) => item.bn).join(', ')} not saved. Please try again.`;
-    } finally {
-      for (const number of rowNumbers) saving.delete(number);
-      render();
+    const failed = [];
+    for (const { entered, items } of changes) {
+      const rowNumbers = items.map((item) => item.rowNumber);
+      try {
+        const response = await fetch(`${api}/cbs-scan/records/entered?${from}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rowNumbers, entered }) });
+        if (!response.ok) throw new Error('Not saved');
+        if (from === flight) for (const item of rows) if (rowNumbers.includes(item.rowNumber)) item.entered = entered;
+      } catch {
+        failed.push(...items.map((item) => item.bn));
+      }
     }
+    if (from !== flight) return;
+    for (const { items } of changes) for (const item of items) saving.delete(item.rowNumber);
+    if (failed.length) status.textContent = `BN ${failed.join(', ')} not saved. Please try again.`;
+    render();
   }
   async function copyRow(button) {
     const index = [...list.children].indexOf(button.parentElement);
@@ -106,7 +115,7 @@
     if (!button) return;
     if (button.classList.contains('a1-boarding-copy')) { copyRow(button); return; }
     const row = rows.find((item) => String(item.rowNumber) === button.dataset.row);
-    if (row) toggle(row);
+    if (row) mark(row);
   });
 
   // The light breathes green while the numbers are live and is grey while the connection is lost.

@@ -1,31 +1,35 @@
 'use strict';
-// BASE_APP(MUFC 3.0.0 install dir) OUTPUT(new dir) ASAR_MODULE RCEDIT_MODULE
-// 3.1.0 = 3.0.0 + every page change of hotfix.cjs (Boarding panel included) + the new MUFC icon + the
+// BASE_APP(MUFC 3.0.0 or 3.1.0 app dir) OUTPUT(new dir) ASAR_MODULE RCEDIT_MODULE
+// 3.1.1 = 3.0.0 + every page change of hotfix.cjs (Boarding panel included) + the new MUFC icon + the
 // parser fix for passengers shown under a wrong boarding number (PR 2184). The parsers are Core files,
-// so a hotfix cannot carry them. Writes OUTPUT/release-app, OUTPUT/electron-builder.json and
+// so a hotfix cannot carry them. From 3.1.0 only the Boarding panel's clicks change. Writes OUTPUT/release-app, OUTPUT/electron-builder.json and
 // OUTPUT/verification.json; docs/desktop-3.0.0.md has the installer command.
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict'), crypto = require('node:crypto');
 const hotfix = require('./desktop-3.0.0/hotfix.cjs');
-const VERSION = '3.1.0', BASE = '3.0.0', REPO = path.join(__dirname, '..'), ART = path.join(__dirname, 'desktop-3.0.0/assets');
-const OLD_ICON = 'MUFC-icon-2.0.9.ico', ICON = `MUFC-icon-${VERSION}.ico`;
+const VERSION = '3.1.1', BASE = '3.0.0', PREVIOUS = '3.1.0', PANEL = 'web/a1-boarding.js', REPO = path.join(__dirname, '..'), ART = path.join(__dirname, 'desktop-3.0.0/assets');
+const OLD_ICON = 'MUFC-icon-2.0.9.ico', ICON = 'MUFC-icon-3.1.0.ico';
 const COPIES = {
   'src/flight-context.js': path.join(REPO, 'flightContext.js'), 'legacy/syParser.js': path.join(REPO, 'syParser.js'),
   'assets/MUFC.png': path.join(ART, 'MUFC.png'), 'assets/MUFC-clean-v3.ico': path.join(ART, 'MUFC.ico'),
 };
-// Extracted 3.0.0 app source -> 3.1.0. Returns the files that differ from 3.0.0.
+// Extracted app source of 3.0.0 or 3.1.0 -> VERSION. Returns the files that may differ from it.
 function apply(source, work) {
   const read = name => fs.readFileSync(path.join(source, name), 'utf8'), pkg = JSON.parse(read('package.json'));
-  assert.equal(pkg.version, BASE, 'Base must be MUFC ' + BASE);
-  const pages = path.join(work, 'pages'), web = hotfix.build(path.join(source, 'web'), pages).files;
-  fs.cpSync(path.join(pages, 'web'), path.join(source, 'web'), { recursive: true });
-  fs.rmSync(pages, { recursive: true });
-  for (const [name, from] of Object.entries(COPIES)) { assert(fs.existsSync(path.join(source, name)), name + ': not in ' + BASE); fs.copyFileSync(from, path.join(source, name)); }
+  assert([BASE, PREVIOUS].includes(pkg.version), `Base must be MUFC ${BASE} or ${PREVIOUS}`);
+  let web = [], copies = COPIES;
+  if (pkg.version === BASE) {
+    const pages = path.join(work, 'pages');
+    web = hotfix.build(path.join(source, 'web'), pages).files;
+    fs.cpSync(path.join(pages, 'web'), path.join(source, 'web'), { recursive: true });
+    fs.rmSync(pages, { recursive: true });
+  } else copies = { [PANEL]: path.join(__dirname, 'desktop-3.0.0/hotfix/a1-boarding.js') };
+  for (const [name, from] of Object.entries(copies)) { assert(fs.existsSync(path.join(source, name)), name + ': not in ' + pkg.version); fs.copyFileSync(from, path.join(source, name)); }
   // Each Core version reads its own signed update feed.
   const feed = read('update-config.json'), at = '/desktop-updates/stable/';
-  assert.equal(feed.split(at + BASE + '/').length, 2, 'Update feed not found');
-  fs.writeFileSync(path.join(source, 'update-config.json'), feed.replace(at + BASE + '/', at + VERSION + '/'));
+  assert.equal(feed.split(at + pkg.version + '/').length, 2, 'Update feed not found');
+  fs.writeFileSync(path.join(source, 'update-config.json'), feed.replace(at + pkg.version + '/', at + VERSION + '/'));
   fs.writeFileSync(path.join(source, 'package.json'), JSON.stringify({ ...pkg, version: VERSION }, null, 2) + '\n');
-  return [...web.map(name => 'web/' + name), ...Object.keys(COPIES), 'update-config.json', 'package.json'];
+  return [...web.map(name => 'web/' + name), ...Object.keys(copies), 'update-config.json', 'package.json'];
 }
 const BUILDER = {
   appId: 'net.mufcapp.desktop', productName: 'MUFC', electronVersion: '44.5.1', publish: null,
