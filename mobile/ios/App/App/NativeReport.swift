@@ -604,7 +604,7 @@ private final class ReportModel: ObservableObject {
             case .vip: return "VIP Report"
             case .psm: return "Authorization Report"
             case .inad: return "INAD Report"
-            case .refuse: return "Refusal Report"
+            case .refuse: return "DENIED Report"
             case .reissue: return "Reissue Report"
             }
         }
@@ -704,7 +704,7 @@ private final class ReportModel: ObservableObject {
         switch next {
         case .vip: setOutput(.muted("Loading VIP Report..."))
         case .inad: setOutput(.muted("Loading INAD Report..."))
-        case .refuse: setOutput(.muted("Loading Refusal Report..."))
+        case .refuse: setOutput(.muted("Loading DENIED Report..."))
         case .psm: setOutput(.muted("Choose a flight date range, then search Authorization Report."))
         case .salesDetails: setOutput(.muted("Choose a date range, then search Sales Details totals by Type."))
         default: setOutput(.muted("Choose a date, then download Sales Report."))
@@ -825,7 +825,7 @@ private final class ReportModel: ObservableObject {
         case .salesDetails: setOutput(.muted("Loading Sales Details for \(from)\(span)..."))
         case .psm: setOutput(.muted("Loading Authorization Report for \(from)\(span)..."))
         case .inad: setOutput(.muted("Loading INAD Report..."))
-        case .refuse: setOutput(.muted("Loading Refusal Report..."))
+        case .refuse: setOutput(.muted("Loading DENIED Report..."))
         default: setOutput(.muted("Loading VIP Report..."))
         }
         resetFiles()
@@ -1457,7 +1457,7 @@ struct NativeReportView: View {
             report(.salesDetails, "Details", "chart.bar.fill", 0x2f79e6), report(.vip, "VIP", "star.fill", 0xd9971e),
             report(.psm, "Auth", "checkmark.shield.fill", 0x7a5af0),
             report(.inad, "INAD", "person.fill.xmark", 0xd8383d, drawing: AnyShape(PassportOfficerShape())),
-            report(.refuse, "Refusal", "nosign", 0xb5476b),
+            report(.refuse, "DENIED", "nosign", 0xb5476b),
             report(.sales, "Sales", "dollarsign.circle.fill", 0x2e9a5e), report(.reissue, "Reissue", "arrow.triangle.2.circlepath", 0x1f8fb8)
         ]
     }
@@ -1573,7 +1573,7 @@ struct NativeReportView: View {
                     }
                 }
             case .refuse(let rows):
-                if rows.isEmpty { muted("No refused passengers found.") } else {
+                if rows.isEmpty { muted("No passengers denied boarding found.") } else {
                     LazyVStack(spacing: 8) {
                         ForEach(rows.indices, id: \.self) { refuseCard(rows[$0], id: "f\($0)") }
                     }
