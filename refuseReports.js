@@ -58,8 +58,13 @@ function readPhotos(input){
 function createStore(db,folder){
  db.exec(`CREATE TABLE IF NOT EXISTS refuse_reports(key TEXT PRIMARY KEY,date TEXT NOT NULL,flight TEXT NOT NULL,data TEXT NOT NULL,remark TEXT NOT NULL DEFAULT '',photos INTEGER NOT NULL DEFAULT 0,actor TEXT NOT NULL,submitted_by TEXT NOT NULL,submitted_at TEXT NOT NULL);
  CREATE INDEX IF NOT EXISTS refuse_reports_date ON refuse_reports(date,flight);
- CREATE TABLE IF NOT EXISTS refuse_changes(id INTEGER PRIMARY KEY,record_key TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,before_remark TEXT NOT NULL,after_remark TEXT NOT NULL);`);
+ CREATE TABLE IF NOT EXISTS refuse_changes(id INTEGER PRIMARY KEY,record_key TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,before_remark TEXT NOT NULL,after_remark TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS refuse_reviews(record_key TEXT NOT NULL,person TEXT NOT NULL,role TEXT NOT NULL,name TEXT NOT NULL,acknowledged_at TEXT NOT NULL DEFAULT '',comment TEXT NOT NULL DEFAULT '',PRIMARY KEY(record_key,person));`);
  const get=db.prepare('SELECT * FROM refuse_reports WHERE key=?');
+ // Who was asked to review the form, and whether they acknowledged it.
+ const reviews=db.prepare('SELECT role,name,acknowledged_at AS acknowledgedAt,comment FROM refuse_reviews WHERE record_key=? ORDER BY rowid');
+ const addReviewer=db.prepare('INSERT INTO refuse_reviews(record_key,person,role,name) VALUES(?,?,?,?) ON CONFLICT(record_key,person) DO UPDATE SET role=excluded.role,name=CASE WHEN excluded.name<>\'\' THEN excluded.name ELSE name END');
+ const view=r=>({key:r.key,date:r.date,flightNo:r.flight,...JSON.parse(r.data),remark:r.remark,photos:r.photos,submittedBy:r.submitted_by,submittedAt:r.submitted_at,reviews:reviews.all(r.key)});
  const file=(key,index)=>path.join(folder,`${key}-${index}`);
  const save=(key,from,photos)=>{
   const written=[];
@@ -70,21 +75,35 @@ function createStore(db,folder){
   return written;
  };
  const discard=names=>{for(const name of names)fs.rmSync(name,{force:true});};
- function put(body,user){
+ function put(body,user,people=[]){
   const row=normalize(body||{}),photos=readPhotos(body.photos);
   // The phone sends a form again after a lost answer: the same id is the same record.
-  if(get.get(row.key))return {saved:true,key:row.key};
+  if(get.get(row.key))return {saved:true,key:row.key,repeated:true};
   const written=save(row.key,0,photos);
   try{
    const {key,date,flightNo,remark,...data}=row;
-   db.prepare('INSERT INTO refuse_reports VALUES(?,?,?,?,?,?,?,?,?)').run(key,date,flightNo,JSON.stringify(data),remark,photos.length,String(user.uid),text(user.name||user.email,160),new Date().toISOString());
+   db.transaction(()=>{for(const person of people)if(person.reviews)addReviewer.run(key,person.id,person.role,person.name);
+   db.prepare('INSERT INTO refuse_reports VALUES(?,?,?,?,?,?,?,?,?)').run(key,date,flightNo,JSON.stringify(data),remark,photos.length,String(user.uid),text(user.name||user.email,160),new Date().toISOString());})();
   }catch(error){discard(written);throw error;}
   return {saved:true,key:row.key};
  }
  function query({from='',to='',flight=''}={}){
   if(from&&!validDate(from)||to&&!validDate(to)||from&&to&&from>to)throw fail('Invalid date range.');
   return db.prepare("SELECT * FROM refuse_reports WHERE (?='' OR date>=?) AND (?='' OR date<=?) AND (?='' OR flight=?) ORDER BY date DESC,submitted_at DESC").all(from,from,to,to,flight,flight)
-   .map(r=>({key:r.key,date:r.date,flightNo:r.flight,...JSON.parse(r.data),remark:r.remark,photos:r.photos,submittedBy:r.submitted_by,submittedAt:r.submitted_at}));
+   .map(view);
+ }
+ function read(key){const row=get.get(String(key||'').toLowerCase());if(!row)throw fail('Record not found.',404);return view(row);}
+ const actor=key=>{const {key:id}=read(key);return get.get(id).actor;};
+ // What this person did with the form.
+ const reviewOf=(key,person)=>db.prepare('SELECT acknowledged_at AS acknowledgedAt,comment FROM refuse_reviews WHERE record_key=? AND person=?').get(String(key).toLowerCase(),person.id)||{acknowledgedAt:'',comment:''};
+ // Only the first time counts. The comment is optional.
+ function acknowledge(key,person,comment=''){
+  if(typeof comment!=='string'||comment.length>1000)throw fail('A comment has up to 1000 characters.');
+  const {key:id}=read(key);
+  db.transaction(()=>{
+   addReviewer.run(id,person.id,person.role,person.name);
+   db.prepare("UPDATE refuse_reviews SET acknowledged_at=?,comment=? WHERE record_key=? AND person=? AND acknowledged_at=''").run(new Date().toISOString(),comment.replace(/\r\n?/g,'\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g,' ').trim(),id,person.id);
+  })();
  }
  function remark(key,value,actor){
   if(typeof value!=='string'||value.length>1000)throw fail('Invalid remark.');
@@ -111,9 +130,10 @@ function createStore(db,folder){
   if(!row||!/^\d$/.test(String(index))||n>=row.photos)throw fail('Photo not found.',404);
   try{return fs.readFileSync(file(row.key,n));}catch{throw fail('Photo not found.',404);}
  }
- return {put,query,remark,addPhotos,photo};
+ return {put,query,read,actor,reviewOf,acknowledge,remark,addPhotos,photo};
 }
-function mount(app,{auth=require('./has/server/pbbAuth')}={}){
+const sendPhoto=(res,data)=>res.type(photoType(data)).set('X-Content-Type-Options','nosniff').send(data);
+function mount(app,{auth=require('./has/server/pbbAuth'),nameOf=()=>'',push,reviewers}={}){
  let store;
  const local=()=>{
   if(store)return store;
@@ -132,10 +152,32 @@ function mount(app,{auth=require('./has/server/pbbAuth')}={}){
    res.status(error.status||500).json({error:error.status?error.message:'The record could not be saved or read. Please try again.'});
   }
  };
- app.post('/refuse-submissions',handler((req,res,user)=>res.status(201).json(local().put(req.body,user)),true));
+ // Not sent any more once the person has acknowledged the form.
+ push?.resolvers.set('denied',(uid,key)=>{const person=reviewers.all().find(item=>item.uids.includes(uid));return person&&local().read(key)&&!local().reviewOf(key,person).acknowledgedAt?{stage:'submitted'}:null;});
+ // The text on a locked phone names the flight only, not the passenger.
+ const notify=(key,people)=>{
+  const row=local().read(key),month=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'][Number(row.date.slice(5,7))-1];
+  const title='DENIED · '+row.flightNo+' / '+row.date.slice(8)+month+row.date.slice(2,4);
+  for(const person of people)for(const uid of person.uids)push.enqueue('denied',key,'submitted',uid,{type:'denied_review',source:'denied',requestId:key,approvalStage:'submitted',title,body:'Submitted by '+row.submittedBy+(person.reviews?'. Tap to review.':'. Tap to read.'),url:'/app-refuse.html'});
+  push.flush().catch(()=>console.error('DENIED notification failed'));
+ };
+ // Nobody reviews a form of their own.
+ app.post('/refuse-submissions',handler((req,res,user)=>{
+  let people=[];try{const own=reviewers?.of(user)?.id;people=(reviewers?.all()||[]).filter(person=>person.id!==own);}catch(error){console.error('DENIED reviewers:',error.message);}
+  const {repeated,...saved}=local().put(req.body,{...user,name:nameOf(user)},people);
+  if(!repeated&&push)try{notify(saved.key,people);}catch(error){console.error('DENIED notification:',error.message);}
+  res.status(201).json(saved);
+ },true));
+ // Read by the people above, signed in, without an approved device. A copy (CC) shows no reviews and cannot be acknowledged.
+ const reader=fn=>handler((req,res,user)=>{const person=reviewers?.of(user);if(!person)throw fail('This form is not shared with your account.',403);const actor=local().actor(req.params.key);
+  return fn(req,res,actor===user.uid||reviewers.of({uid:actor})?.id===person.id?{...person,reviews:false}:person);},true);
+ const answer=(key,person)=>{const {reviews,...row}=local().read(key);return person.reviews?{row,canAcknowledge:true,mine:local().reviewOf(key,person),reviews}:{row,canAcknowledge:false};};
+ app.get('/refuse-review/:key',reader((req,res,person)=>res.json(answer(req.params.key,person))));
+ app.post('/refuse-review/:key/acknowledge',reader((req,res,person)=>{if(!person.reviews)throw fail('This copy is for reading only.',403);local().acknowledge(req.params.key,person,req.body?.comment);res.json(answer(req.params.key,person));}));
+ app.get('/refuse-review/:key/photo/:index',reader((req,res)=>sendPhoto(res,local().photo(req.params.key,req.params.index))));
  app.get('/refuse-report',handler((req,res)=>res.json({rows:local().query({from:String(req.query.from||''),to:String(req.query.to||''),flight:String(req.query.flight||'')})})));
  app.post('/refuse-report/remark',handler((req,res,user)=>res.json(local().remark(req.body?.key,req.body?.remark,user.uid))));
  app.post('/refuse-report/photos',handler((req,res)=>res.json(local().addPhotos(req.body?.key,req.body?.photos))));
- app.get('/refuse-report/photo/:key/:index',handler((req,res)=>{const data=local().photo(req.params.key,req.params.index);res.type(photoType(data)).set('X-Content-Type-Options','nosniff').send(data);}));
+ app.get('/refuse-report/photo/:key/:index',handler((req,res)=>sendPhoto(res,local().photo(req.params.key,req.params.index))));
 }
 module.exports={createStore,mount,normalize,hideCards};
