@@ -59,7 +59,7 @@
     }
     fit();
   }
-  // WARNING stands at the right edge, halfway between the Telex card and the rail (owner's wish), also while
+  // WARNING stands to the right of the Boarding rows, halfway between the Telex card and the rail (owner's wish), also while
   // there are no numbers; a long Telex list never pushes it onto the rail.
   function placeWarning() {
     const hero = head.parentElement, rail = document.querySelector('.a1-rail')?.getBoundingClientRect(), telex = document.querySelector('#flight-telex');

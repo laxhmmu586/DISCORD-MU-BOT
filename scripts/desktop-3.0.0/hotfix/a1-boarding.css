@@ -2,7 +2,7 @@
    timeline. While WARNING is shown the panel ends left of it. It takes no height itself: it lies on the empty
    space above the rail (part of the timeline, z-index 8), so the cards stay where they were (lower windows: see the end of this file). */
 .a1-boarding{--a1-b-left:clamp(48px,7.2vw,144px);--a1-b-row:clamp(28px,calc((100svh - 657px) / 7),58px);position:relative;z-index:9;box-sizing:border-box;flex:none;height:0;width:calc(100% - var(--a1-b-left) - clamp(24px,12.9vw,260px));max-width:calc(clamp(700px,62vw,1080px) + 89px);margin:0 0 0 var(--a1-b-left);color:#f4fbff;font-family:'Segoe UI',Arial,sans-serif}
-.hero:has(>#warning-action:not([hidden]))>.a1-boarding{width:calc(100% - var(--a1-b-left) - clamp(28px,3.5vw,90px) - 210px)}
+.hero:has(>#warning-action:not([hidden]))>.a1-boarding{width:calc(100% - var(--a1-b-left) - clamp(40px,7.1vw,182px) - 210px)}
 body.is-report-view .a1-boarding,.a1-boarding[hidden]{display:none}
 .a1-boarding h2{display:flex;align-items:center;gap:12px;margin:0 0 8px;padding-left:4px;color:#f4fbff;font:600 clamp(18px,1.6vw,26px)/1.2 'Segoe UI',Arial,sans-serif;letter-spacing:.3px;text-transform:none}
 .a1-boarding h2 [role="status"]{color:#ffc94a;font-size:14px;font-weight:600}
