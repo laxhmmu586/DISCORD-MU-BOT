@@ -3,8 +3,10 @@ import AVFoundation
 import PhotosUI
 import UniformTypeIdentifiers
 
-// Native "240 TWOV Verification" page (public/public/240.html). Same fields, validation,
-// messages and POST /transit-240 body as the web page; the look follows the page's CSS at
+// Native "240 TWOV Verification" page (public/public/240.html). In the app it has four pages:
+// boarding pass, passport, itinerary, and a review before Submit. The passport number and the
+// birth date are only in the app; the rest of the POST /transit-240 body, the validation and
+// the messages are the web page's. The look follows the page's CSS at
 // phone width (transit-240.css, aviation-glass.css, boarding-aurora.css,
 // transit-240-restore.css, mobile-cloud-layout.css) with the app's form overrides
 // (AppStyle: no header, dark navy primary buttons inside the page).
@@ -96,21 +98,19 @@ struct Transit240Dialog {
 
 enum Transit240StatusKind { case plain, ok, err }
 
+/// The pages of the form, in order.
+enum Transit240Step: Int, CaseIterable { case boarding, passport, itinerary, review }
+
 /// A required field left empty (the browser's "Please fill out this field." bubble).
 enum Transit240Required: Hashable {
-    case name, seat, bn, year, month, day
+    case name, seat, bn, passportNumber, birthDate, expiry
     case stop(UUID)
 
-    var message: String {
-        switch self {
-        case .year, .month, .day: return "Please select an item in the list."
-        default: return "Please fill out this field."
-        }
-    }
+    var message: String { "Please fill out this field." }
 }
 
 enum Transit240Focus: Hashable {
-    case name, seat, bn
+    case name, seat, bn, passportNumber, birthDate, expiry
     case stop(UUID)
 }
 
@@ -129,11 +129,15 @@ final class Transit240Model: ObservableObject {
     @Published var passengerName = ""
     @Published var seatNumber = ""
     @Published var bnNumber = ""
+    @Published private(set) var step = Transit240Step.boarding
+    /// Opened from the review: Next and Back return there.
+    private var editing = false
+    @Published var passportNumber = ""
+    @Published var birthDate = ""
+    @Published var passportExpiry = ""
     @Published private(set) var nationality = ""
-    @Published private(set) var nationalityError = "Please select one."
-    @Published private(set) var passportYear = ""
-    @Published private(set) var passportMonth = ""
-    @Published private(set) var passportDay = ""
+    @Published private(set) var nationalityError = ""
+    @Published private(set) var birthError = ""
     @Published private(set) var passportError = ""
     @Published private(set) var stops: [Transit240Stop] = []
     @Published private(set) var activeStop: UUID?
@@ -174,58 +178,119 @@ final class Transit240Model: ObservableObject {
         dialog = Transit240Dialog(title: title, message: message, showsOK: true)
     }
 
-    // MARK: Passport date
+    // MARK: Pages
 
-    var yearOptions: [String] {
-        let year = Calendar.current.component(.year, from: Date())
-        return (year...(year + 30)).map { String(format: "%02d", $0) }
-    }
-    let monthOptions = (1...12).map { String(format: "%02d", $0) }
-    var dayOptions: [String] { (1...daysInMonth).map { String(format: "%02d", $0) } }
-
-    private var daysInMonth: Int {
-        guard let month = Int(passportMonth) else { return 31 }
-        let year = Int(passportYear) ?? 2001
-        var parts = DateComponents()
-        parts.year = year
-        parts.month = month
-        parts.day = 1
-        let calendar = Calendar(identifier: .gregorian)
-        guard let date = calendar.date(from: parts),
-              let range = calendar.range(of: .day, in: .month, for: date) else { return 31 }
-        return range.count
+    func next() {
+        guard check(step), let following = Transit240Step(rawValue: step.rawValue + 1) else { return }
+        go(to: editing ? .review : following)
     }
 
-    var passportExpiry: String {
-        guard !passportYear.isEmpty, !passportMonth.isEmpty, !passportDay.isEmpty else { return "" }
-        return "\(passportYear)-\(passportMonth)-\(passportDay)"
+    func back() {
+        guard let previous = Transit240Step(rawValue: step.rawValue - 1) else { return }
+        go(to: editing ? .review : previous)
     }
 
-    func setYear(_ value: String) { passportYear = value; syncPassportDays(); clearRequired() }
-    func setMonth(_ value: String) { passportMonth = value; syncPassportDays(); clearRequired() }
-    func setDay(_ value: String) { passportDay = value; _ = validatePassport(); clearRequired() }
+    func edit(_ step: Transit240Step) {
+        guard !submitting else { return }
+        go(to: step)
+        editing = true
+    }
 
-    private func syncPassportDays() {
-        if (Int(passportDay) ?? 0) > daysInMonth { passportDay = "" }
+    private func go(to step: Transit240Step) {
+        if scanning || scannerStarting { stopScan() }
+        clearRequired()
+        editing = false
+        self.step = step
+    }
+
+    /// Whether the page is filled in; what is wrong shows on it.
+    private func check(_ step: Transit240Step) -> Bool {
+        if let missing = firstMissing(on: step) {
+            showRequired(missing)
+            if step == .passport { _ = validateNationality() }
+            return false
+        }
+        clearRequired()
+        switch step {
+        case .boarding, .review: return true
+        case .passport:
+            let nationalityOK = validateNationality(), birthOK = validateBirthDate(), passportOK = validatePassport()
+            return nationalityOK && birthOK && passportOK
+        case .itinerary: return validateItinerary()
+        }
+    }
+
+    // MARK: Passport
+
+    /// What the scan read. The name stays as it is on the boarding pass.
+    func fill(_ passport: PassportDetails) {
+        passportNumber = passport.number
+        birthDate = passport.birthDate
+        passportExpiry = passport.expiry
+        // Germany writes a single D.
+        let code = passport.nationality == "D" ? "DEU" : passport.nationality
+        if Transit240Data.countryCodes.contains(code) {
+            chooseNationality(code)
+        } else {
+            nationality = ""
+            nationalityError = "\(code) is not on the 240 list."
+        }
+        clearRequired()
+        _ = validateBirthDate()
         _ = validatePassport()
     }
 
-    @discardableResult
-    func validatePassport() -> Bool {
-        passportError = ""
-        let expiry = passportExpiry
-        guard !expiry.isEmpty else { return false }
-        let minimum = Calendar.current.date(byAdding: .month, value: 3, to: Date()) ?? Date()
+    /// Digits as YYYY-MM-DD while they are typed.
+    nonisolated static func typedDate(_ text: String) -> String {
+        let digits = Array(text.filter { ("0"..."9").contains($0) }.prefix(8))
+        var out = ""
+        for (index, digit) in digits.enumerated() {
+            if index == 4 || index == 6 { out.append("-") }
+            out.append(digit)
+        }
+        return out
+    }
+
+    private static func date(_ text: String) -> Date? {
+        guard text.count == 10 else { return nil }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
         formatter.timeZone = TimeZone(identifier: "UTC")
         formatter.dateFormat = "yyyy-MM-dd"
-        guard let date = formatter.date(from: expiry) else { return true }
+        return formatter.date(from: text)
+    }
+
+    func validateBirthDate() -> Bool {
+        birthError = ""
+        guard let date = Self.date(birthDate), date <= Date() else {
+            birthError = "Enter a birth date as YYYY-MM-DD."
+            return false
+        }
+        return true
+    }
+
+    func validatePassport() -> Bool {
+        passportError = ""
+        guard let date = Self.date(passportExpiry) else {
+            passportError = "Enter the expiry date as YYYY-MM-DD."
+            return false
+        }
+        let minimum = Calendar.current.date(byAdding: .month, value: 3, to: Date()) ?? Date()
         if date < minimum {
             passportError = "Passport must be valid for at least 3 months."
             return false
         }
         return true
+    }
+
+    /// A date being typed is checked once it is complete.
+    func typedBirthDate() {
+        if birthDate.count == 10 { _ = validateBirthDate() } else { birthError = "" }
+    }
+
+    func typedExpiry() {
+        if passportExpiry.count == 10 { _ = validatePassport() } else { passportError = "" }
     }
 
     // MARK: Nationality
@@ -238,9 +303,12 @@ final class Transit240Model: ObservableObject {
 
     @discardableResult
     func validateNationality() -> Bool {
-        let valid = !nationality.isEmpty
-        nationalityError = valid ? "" : "Please select one."
-        return valid
+        if !nationality.isEmpty {
+            nationalityError = ""
+        } else if nationalityError.isEmpty {
+            nationalityError = "Please select one."
+        }
+        return !nationality.isEmpty
     }
 
     // MARK: Itinerary
@@ -308,7 +376,7 @@ final class Transit240Model: ObservableObject {
         return !Transit240Data.allowedChina.contains(code)
     }
 
-    private var itineraryValues: [String] { stops.map(\.normalized).filter { !$0.isEmpty } }
+    var itineraryValues: [String] { stops.map(\.normalized).filter { !$0.isEmpty } }
 
     @discardableResult
     func validateItinerary() -> Bool {
@@ -432,22 +500,26 @@ final class Transit240Model: ObservableObject {
 
     func clear() {
         guard !submitting else { return }
+        reset()
+        setStatus("Cleared. Manual entry is available.")
+        dialog = nil
+    }
+
+    private func reset() {
+        go(to: .boarding)
         passengerName = ""
         seatNumber = ""
         bnNumber = ""
         nationality = ""
-        nationalityError = "Please select one."
-        passportYear = ""
-        passportMonth = ""
-        passportDay = ""
-        syncPassportDays()
+        nationalityError = ""
+        passportNumber = ""
+        birthDate = ""
+        passportExpiry = ""
+        birthError = ""
         passportError = ""
         itineraryError = ""
         resetItinerary()
         attachments = []
-        missing = nil
-        setStatus("Cleared. Manual entry is available.")
-        dialog = nil
     }
 
     // MARK: Submit
@@ -468,28 +540,31 @@ final class Transit240Model: ObservableObject {
     }
 
     /// The browser's missing-field check, in page order.
-    private var firstMissing: Transit240Required? {
-        if passengerName.isEmpty { return .name }
-        if seatNumber.isEmpty { return .seat }
-        if bnNumber.isEmpty { return .bn }
-        if passportYear.isEmpty { return .year }
-        if passportMonth.isEmpty { return .month }
-        if passportDay.isEmpty { return .day }
-        if let stop = stops.first(where: { !$0.fixed && $0.code.isEmpty }) { return .stop(stop.id) }
+    private func firstMissing(on step: Transit240Step) -> Transit240Required? {
+        switch step {
+        case .boarding:
+            if passengerName.isEmpty { return .name }
+            if seatNumber.isEmpty { return .seat }
+            if bnNumber.isEmpty { return .bn }
+        case .passport:
+            if passportNumber.isEmpty { return .passportNumber }
+            if birthDate.isEmpty { return .birthDate }
+            if passportExpiry.isEmpty { return .expiry }
+        case .itinerary:
+            if let stop = stops.first(where: { !$0.fixed && $0.code.isEmpty }) { return .stop(stop.id) }
+        case .review: break
+        }
         return nil
     }
 
     func submit() {
         guard !submitting else { return }
-        if let missing = firstMissing {
-            showRequired(missing)
+        // A page changed from the review, or a day that has passed since.
+        for page in [Transit240Step.boarding, .passport, .itinerary] where !check(page) {
+            step = page
+            editing = true
             return
         }
-        clearRequired()
-        let nationalityOK = validateNationality()
-        let passportOK = validatePassport()
-        let itineraryOK = validateItinerary()
-        guard nationalityOK, passportOK, itineraryOK else { return }
 
         submitting = true
         setStatus("Submitting...")
@@ -499,7 +574,9 @@ final class Transit240Model: ObservableObject {
             "passengerName": passengerName.trimmingCharacters(in: .whitespacesAndNewlines),
             "seatNumber": seatNumber.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
             "bnNumber": bnNumber.trimmingCharacters(in: .whitespacesAndNewlines),
+            "passportNumber": passportNumber,
             "nationalityCode": nationality,
+            "birthDate": birthDate,
             "passportExpiry": passportExpiry,
             "itinerary": itineraryValues,
             "itineraryDates": stops.filter(\.needsDate).map(\.date)
@@ -524,8 +601,8 @@ final class Transit240Model: ObservableObject {
                     let message = response.object["error"] as? String ?? ""
                     throw Transit240Failure(text: message.isEmpty ? "Submit failed" : message)
                 }
+                reset()
                 setStatus("Submitted.", .ok)
-                attachments = []
                 show("240 record submitted.", title: "Success")
             } catch {
                 let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -903,6 +980,7 @@ struct NativeTransit240View: View {
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showFiles = false
     @State private var showCamera = false
+    @State private var scanningPassport = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -911,28 +989,38 @@ struct NativeTransit240View: View {
                 ScrollViewReader { reader in
                     ScrollView {
                         VStack(spacing: 16) {
-                            scanCard
-                            formCard
+                            progress
+                            switch model.step {
+                            case .boarding:
+                                scanCard
+                                formCard
+                            case .passport: passportCard
+                            case .itinerary: itineraryCard
+                            case .review: reviewCard
+                            }
                         }
                         .frame(maxWidth: 804)
                         .frame(maxWidth: .infinity)
                         .padding(.horizontal, 14)
-                        .padding(.top, 34)
+                        .padding(.top, 12)
                         .padding(.bottom, 120)
                     }
                     .scrollDismissesKeyboard(.interactively)
                     .onChange(of: model.missing) { field in
                         guard let field = field else { return }
-                        let target: Transit240Required = (field == .month || field == .day) ? .year : field
-                        withAnimation(.easeOut(duration: 0.2)) { reader.scrollTo(target, anchor: .center) }
+                        withAnimation(.easeOut(duration: 0.2)) { reader.scrollTo(field, anchor: .center) }
                         switch field {
                         case .name: focus = .name
                         case .seat: focus = .seat
                         case .bn: focus = .bn
+                        case .passportNumber: focus = .passportNumber
+                        case .birthDate: focus = .birthDate
+                        case .expiry: focus = .expiry
                         case .stop(let id): focus = .stop(id)
-                        default: focus = nil
                         }
                     }
+                    // Each page starts at its top.
+                    .id(model.step)
                 }
                 if model.showsNationality {
                     nationalityPicker(size: proxy.size)
@@ -950,7 +1038,188 @@ struct NativeTransit240View: View {
             Transit240CameraPicker(isPresented: $showCamera) { image in model.addCameraImage(image) }
                 .ignoresSafeArea()
         }
+        .background {
+            // A second cover needs a view of its own.
+            Color.clear.fullScreenCover(isPresented: $scanningPassport) { PassportScanView { model.fill($0) } }
+        }
         .onDisappear { model.leave() }
+    }
+
+    // MARK: Pages
+
+    private var progress: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if model.step != .boarding {
+                Button {
+                    focus = nil
+                    model.back()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.left").font(.system(size: 13, weight: .medium))
+                        Text("Back").font(.system(size: 14))
+                    }
+                    .foregroundColor(Transit240Style.muted)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(model.submitting)
+            }
+            HStack(spacing: 6) {
+                ForEach(Transit240Step.allCases, id: \.self) { step in
+                    Capsule().fill(step.rawValue <= model.step.rawValue ? Color.css(0x183d6a) : Color.css(0x7896c5, 0.3)).frame(height: 4)
+                }
+            }
+            .accessibilityElement()
+            .accessibilityLabel("Step \(model.step.rawValue + 1) of \(Transit240Step.allCases.count)")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func pageTitle(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 20, weight: .bold))
+            .tracking(-0.7)
+            .foregroundColor(Transit240Style.ink)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var nextButton: some View {
+        Button {
+            focus = nil
+            model.next()
+        } label: {
+            Text("Next").frame(maxWidth: .infinity)
+        }
+        .buttonStyle(Transit240ButtonStyle(kind: .primary))
+        .padding(.top, 14)
+    }
+
+    private func problem(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12, weight: .bold))
+            .foregroundColor(Transit240Style.error)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var passportCard: some View {
+        card {
+            VStack(alignment: .leading, spacing: 18) {
+                pageTitle("Passport")
+                Button {
+                    focus = nil
+                    scanningPassport = true
+                } label: {
+                    Label("Scan passport", systemImage: "text.viewfinder").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(Transit240ButtonStyle(kind: .secondary))
+                HStack(alignment: .top, spacing: 12) {
+                    textField("PASSPORT NUMBER", text: $model.passportNumber, placeholder: "", field: .passportNumber, missing: .passportNumber,
+                              keyboard: .asciiCapable, autocorrect: false) { value in
+                        String(value.uppercased().filter { ("A"..."Z").contains($0) || ("0"..."9").contains($0) }.prefix(20))
+                    }
+                    nationalityField.frame(width: 120)
+                }
+                if !model.nationalityError.isEmpty { problem(model.nationalityError) }
+                HStack(alignment: .top, spacing: 12) {
+                    textField("DATE OF BIRTH", text: $model.birthDate, placeholder: "YYYY-MM-DD", field: .birthDate, missing: .birthDate,
+                              keyboard: .numberPad, filter: Transit240Model.typedDate)
+                    textField("PASSPORT EXPIRY", text: $model.passportExpiry, placeholder: "YYYY-MM-DD", field: .expiry, missing: .expiry,
+                              keyboard: .numberPad, filter: Transit240Model.typedDate)
+                }
+                .onChange(of: model.birthDate) { _ in model.typedBirthDate() }
+                .onChange(of: model.passportExpiry) { _ in model.typedExpiry() }
+                if !model.birthError.isEmpty { problem(model.birthError) }
+                if !model.passportError.isEmpty { problem(model.passportError) }
+                nextButton
+            }
+        }
+    }
+
+    private var itineraryCard: some View {
+        card {
+            VStack(alignment: .leading, spacing: 16) {
+                pageTitle("Itinerary")
+                label("WHOLE ITINERARY")
+                itinerary
+                    .padding(.top, 2)
+                Button {
+                    model.addStop()
+                } label: {
+                    Text("+ Add Stop").frame(minWidth: 168)
+                }
+                .buttonStyle(Transit240ButtonStyle(kind: .secondary))
+                .padding(.top, 6)
+                label("ATTACHMENTS")
+                attachmentsSection
+                if !model.itineraryError.isEmpty { problem(model.itineraryError) }
+                nextButton
+            }
+        }
+    }
+
+    // MARK: Review
+
+    private var reviewCard: some View {
+        card {
+            VStack(alignment: .leading, spacing: 18) {
+                pageTitle("Review")
+                reviewPart("BOARDING PASS", .boarding, [
+                    ("Flight", model.flightNo), ("Passenger", model.passengerName),
+                    ("Seat", model.seatNumber.uppercased()), ("BN", model.bnNumber)])
+                reviewPart("PASSPORT", .passport, [
+                    ("Number", model.passportNumber), ("Nationality", model.nationality),
+                    ("Date of birth", model.birthDate), ("Expiry", model.passportExpiry)])
+                reviewPart("ITINERARY", .itinerary,
+                           [("Route", model.itineraryValues.joined(separator: " → "))]
+                           + model.stops.filter(\.needsDate).map { ("To " + $0.normalized, $0.date) }
+                           + [("Attachments", model.attachments.isEmpty ? "None" : "\(model.attachments.count)")])
+                Button {
+                    model.submit()
+                } label: {
+                    HStack(spacing: 22) {
+                        Text("\u{27A4}\u{FE0E}")
+                        Text("Submit")
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(Transit240ButtonStyle(kind: .primary))
+                .disabled(model.submitting)
+            }
+        }
+    }
+
+    private func reviewPart(_ title: String, _ step: Transit240Step, _ rows: [(String, String)]) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                label(title)
+                Button("Edit") { model.edit(step) }
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(Transit240Style.violet)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .accessibilityLabel("Edit \(title.lowercased())")
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(rows.indices, id: \.self) { index in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(rows[index].0)
+                            .font(.system(size: 13))
+                            .foregroundColor(Transit240Style.muted)
+                            .frame(width: 96, alignment: .leading)
+                        Text(rows[index].1)
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundColor(Transit240Style.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .padding(13)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(shape.fill(Transit240Style.field))
+            .overlay(shape.strokeBorder(Transit240Style.line, lineWidth: 1))
+        }
     }
 
     // MARK: Card
@@ -1160,38 +1429,7 @@ struct NativeTransit240View: View {
 
                 VStack(alignment: .leading, spacing: 16) {
                     fieldGrid
-                    label("WHOLE ITINERARY")
-                    itinerary
-                        .padding(.top, 2)
-                    Button {
-                        model.addStop()
-                    } label: {
-                        Text("+ Add Stop").frame(minWidth: 168)
-                    }
-                    .buttonStyle(Transit240ButtonStyle(kind: .primary))
-                    .padding(.top, 6)
-                    label("ATTACHMENTS")
-                    attachmentsSection
-                    if !model.itineraryError.isEmpty {
-                        Text(model.itineraryError)
-                            .font(.system(size: 12))
-                            .foregroundColor(Transit240Style.error)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.vertical, 12)
-                    }
-                    Button {
-                        focus = nil
-                        model.submit()
-                    } label: {
-                        HStack(spacing: 22) {
-                            Text("\u{27A4}\u{FE0E}")
-                            Text("Submit")
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(Transit240ButtonStyle(kind: .primary))
-                    .disabled(model.submitting)
-                    .padding(.top, 14)
+                    nextButton
                 }
             }
         }
@@ -1217,19 +1455,17 @@ struct NativeTransit240View: View {
             textField("BN NUMBER", text: $model.bnNumber, placeholder: "e.g. 006", field: .bn, missing: .bn, keyboard: .numberPad) { value in
                 String(value.filter { ("0"..."9").contains($0) }.prefix(3))
             }
-            nationalityField
-            passportField
         }
     }
 
     private func textField(_ title: String, text: Binding<String>, placeholder: String, field: Transit240Focus,
-                           missing: Transit240Required, keyboard: UIKeyboardType = .default,
+                           missing: Transit240Required, keyboard: UIKeyboardType = .default, autocorrect: Bool = true,
                            filter: ((String) -> String)? = nil) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             label(title)
             fieldBox {
                 Transit240TextInput(text: text, placeholder: placeholder, focus: $focus, field: field,
-                                    keyboard: keyboard, autocorrect: keyboard != .numberPad, filter: filter)
+                                    keyboard: keyboard, autocorrect: autocorrect && keyboard != .numberPad, filter: filter)
                     .font(.system(size: 14, weight: .medium))
                     .foregroundColor(Transit240Style.ink)
                     .padding(.horizontal, 13)
@@ -1245,13 +1481,13 @@ struct NativeTransit240View: View {
 
     private var nationalityField: some View {
         VStack(alignment: .leading, spacing: 8) {
-            label("PASSPORT NATIONALITY CODE")
+            label("NATIONALITY")
             Button {
                 focus = nil
                 model.showsNationality = true
             } label: {
                 HStack {
-                    Text(model.nationality.isEmpty ? "Please select one" : model.nationality)
+                    Text(model.nationality.isEmpty ? "Select" : model.nationality)
                     Spacer(minLength: 0)
                     Text("\u{2304}")
                 }
@@ -1264,58 +1500,7 @@ struct NativeTransit240View: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if !model.nationalityError.isEmpty {
-                Text(model.nationalityError.uppercased())
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundColor(Transit240Style.error)
-            }
         }
-    }
-
-    private var passportField: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            label("PASSPORT EXPIRATION DATE")
-            GeometryReader { geo in
-                let width = min(geo.size.width, 280)
-                let unit = (width - 12) / 3.2
-                HStack(spacing: 6) {
-                    passportMenu(placeholder: "Year", options: model.yearOptions, selected: model.passportYear) { value in
-                        model.setYear(value)
-                    }
-                    .frame(width: unit * 1.2)
-                    passportMenu(placeholder: "Month", options: model.monthOptions, selected: model.passportMonth) { value in
-                        model.setMonth(value)
-                    }
-                    .frame(width: unit)
-                    passportMenu(placeholder: "Day", options: model.dayOptions, selected: model.passportDay) { value in
-                        model.setDay(value)
-                    }
-                    .frame(width: unit)
-                }
-            }
-            .frame(height: 50)
-            if let field = [Transit240Required.year, .month, .day].first(where: { model.missing == $0 }) {
-                requiredBubble(field)
-            }
-            if !model.passportError.isEmpty {
-                Text(model.passportError.uppercased())
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundColor(Transit240Style.error)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .id(Transit240Required.year)
-    }
-
-    private func passportMenu(placeholder: String, options: [String], selected: String,
-                              choose: @escaping (String) -> Void) -> some View {
-        Menu {
-            optionMenu([Transit240Option(label: placeholder, value: "")] + options.map { Transit240Option(label: $0, value: $0) },
-                       selected: selected, choose: choose)
-        } label: {
-            selectLabel(selected.isEmpty ? placeholder : selected, leading: 10, trailing: 8)
-        }
-        .menuOrder(.fixed)
     }
 
     // MARK: Itinerary

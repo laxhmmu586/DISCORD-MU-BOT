@@ -218,11 +218,14 @@ private struct PassportPreview: UIViewRepresentable {
     func updateUIView(_ view: PassportPreviewUIView, context: Context) {}
 }
 
-private struct PassportScanView: View {
+/// Also used by the 240 form.
+struct PassportScanView: View {
     let onPassport: (PassportDetails) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var camera = PassportCamera()
     @State private var problem: String?
+
+    init(onPassport: @escaping (PassportDetails) -> Void) { self.onPassport = onPassport }
 
     var body: some View {
         ZStack {

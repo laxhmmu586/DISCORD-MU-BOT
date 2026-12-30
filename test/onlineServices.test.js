@@ -43,18 +43,23 @@ test('240 API validates flight and sends directly to Discord without storage', a
     let status=200,result;
     await handler({body:{flightNo,passengerName:'TEST',seatNumber:'10A',bnNumber:'001',nationalityCode:'CAN',passportExpiry:'2032-01-23',itinerary:['LAX','PVG','HKG']}},{status(n){status=n;return this},json(v){result=v;return this}});
     assert.equal(status,flightNo==='INVALID'?400:200);
-    if(status===200){assert.equal(sent.at(-1).flightNo,flightNo);assert.equal(result.ok,true);}
+    if(status===200){assert.equal(sent.at(-1).flightNo,flightNo);assert.equal(result.ok,true);assert.equal(sent.at(-1).passportNumber,'');}
   }
+  await handler({body:{flightNo:'MU586',passengerName:'TEST',seatNumber:'10A',bnNumber:'001',passportNumber:' e12345678 ',birthDate:'1990-01-02',nationalityCode:'CAN',passportExpiry:'2032-01-23',itinerary:['LAX','PVG','HKG']}},{status(){return this},json(){return this}});
+  assert.equal(sent.at(-1).passportNumber,'E12345678');assert.equal(sent.at(-1).birthDate,'1990-01-02');
   assert.equal(saved.length,0);
 });
 
 test('240 Discord embed includes the selected flight without sending real messages',async()=>{
   let payload;
-  const ctx=vm.createContext({client:{channels:{fetch:async()=>({send:async p=>{payload=p}})}},TRANSIT_240_DISCORD_CHANNEL_ID:'fixture',buildTransit240DiscordFiles:()=>[],formatTransit240Date:v=>v||'—'});
+  const ctx=vm.createContext({client:{channels:{fetch:async()=>({send:async p=>{payload=p}})}},TRANSIT_240_DISCORD_CHANNEL_ID:'fixture',buildTransit240DiscordFiles:()=>[],largeAttachments:{split:files=>({files,links:[]}),messages:()=>[]},DISCORD_UPLOAD_BYTES:1,discordFileBatches:()=>[],formatTransit240Date:v=>v||'—'});
   vm.runInContext(func(server,'sendTransit240ToDiscord'),ctx);
-  await ctx.sendTransit240ToDiscord({flightNo:'MU578',bnNumber:'102',passengerName:'TEST',itinerary:['LAX','PVG','HKG']});
+  await ctx.sendTransit240ToDiscord({flightNo:'MU578',bnNumber:'102',seatNumber:'10A',passportNumber:'E12345678',birthDate:'1990-01-02',passengerName:'TEST',itinerary:['LAX','PVG','HKG']});
   assert.equal(payload.embeds[0].fields.find(f=>f.name==='Flight').value,'MU578');
   assert.equal(payload.embeds[0].fields.find(f=>f.name==='BN').value,'102');
+  assert.equal(payload.embeds[0].fields.find(f=>f.name==='Seat').value,'10A');
+  assert.equal(payload.embeds[0].fields.find(f=>f.name==='Passport No.').value,'E12345678');
+  assert.equal(payload.embeds[0].fields.find(f=>f.name==='Date of Birth').value,'1990-01-02');
 });
 
 test('240 has no Google Sheets write function or API dependency',()=>{
