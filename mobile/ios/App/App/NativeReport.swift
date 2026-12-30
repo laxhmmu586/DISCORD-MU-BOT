@@ -1379,9 +1379,8 @@ struct ReportPhoto: View {
     }
 }
 
-/// Opened from the notification of a DENIED form: everything that was submitted. The station manager,
-/// the Business Manager and the Supervisor can add a comment and tap Acknowledge, which shows in
-/// Report; the other @mu.com logins get a copy they can only close. The server says which it is.
+/// Opened from the notification of a DENIED form: everything that was submitted. The station manager
+/// can add a comment and tap Acknowledge, which shows in Report and AUTH. Nobody else is asked.
 struct NativeRefuseReviewView: View {
     @ObservedObject var nav: WebNavigator
     let key: String

@@ -282,7 +282,7 @@ private struct AuthDeniedCard: View {
     let open: Bool
     let toggle: () -> Void
 
-    /// LAKE wants the station manager's review only; Report still shows everyone's.
+    /// The station manager's: nobody else reviews a form.
     private var review: ReportJSON? { row["reviews"]?.list.first { reportText($0, "role") == "Station Manager" } }
 
     var body: some View {

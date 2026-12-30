@@ -70,7 +70,7 @@ test('DENIED: counter and gate have a reason, late has the time at the counter',
  }
  assert.equal(normalize(form).kind,undefined,'the app of build 404');
 });
-test('DENIED: reviewers are told once and acknowledge each for themselves, a copy can only be read',async t=>{
+test('DENIED: only the station manager is told, once, and can acknowledge',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'mufc-denied-')),Database=require('better-sqlite3'),{createPushService}=require('../has/server/approvalPush'),{createReviewers}=require('../deniedReviewers');
  delete require.cache[require.resolve('../reportSqlite')];process.env.REPORT_SQLITE_PATH=path.join(dir,'reports.db');
  const db=new Database(':memory:'),sent=[],push=createPushService({db,env:{},send:async(token,payload)=>{sent.push({token,payload});}});
@@ -83,30 +83,25 @@ test('DENIED: reviewers are told once and acknowledge each for themselves, a cop
  const profiles={linked:user=>link(user.uid)||null};
  const auth={authenticate:async req=>{const who=req.get('X-Test-User');if(!who)throw Error('no');return {uid:who,email:people[who]};},isEmployee:user=>user.uid!=='fake'};
  const express=require('express'),app=express();app.use(express.json());app.use((req,_res,next)=>{if(req.get('X-Test-Device'))req.desktopUser={uid:'reader'};next();});
- require('../refuseReports').mount(app,{auth,push,reviewers:createReviewers({employees:{db},profiles,push,auth}),nameOf:user=>profiles.linked(user)?.name});
+ require('../refuseReports').mount(app,{auth,push,reviewers:createReviewers({push,auth}),nameOf:user=>profiles.linked(user)?.name});
  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
  t.after(()=>{server.close();push.close();db.close();try{require('../reportSqlite').local().db.close();}catch{}fs.rmSync(dir,{recursive:true,force:true});});
  const call=(url,user,body)=>fetch('http://127.0.0.1:'+server.address().port+url,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',...(user==='device'?{'X-Test-Device':'yes'}:user?{'X-Test-User':user}:{})},...(body?{body:JSON.stringify(body)}:{})});
  assert.deepEqual(await (await call('/refuse-submissions','agent',form)).json(),{saved:true,key:id});
  await call('/refuse-submissions','agent',form);await push.flush();await new Promise(r=>setTimeout(r,80));
- assert.deepEqual(sent.map(item=>item.token).sort(),['bm','bm2','copy','kk','sup']);
- for(const {token,payload} of sent){assert.equal(payload.title,'DENIED · MU586 / 29DEC26');assert.equal(payload.body,'Submitted by Test Agent. Tap to '+(token==='copy'?'read.':'review.'));assert.equal(payload.requestId,id);assert.doesNotMatch(JSON.stringify(payload),/TESTING|SAMPLE|E12345678|7811234567890/);}
- const review='/refuse-review/'+id,ok=['kk','bm','bm2','sup','copy'];
- for(const [user,status] of [[null,401],['device',401],['agent',403],['away',403],['off',403],['fake',403],...ok.map(user=>[user,200])]){
+ assert.deepEqual(sent.map(item=>item.token).sort(),['kk']);
+ for(const {payload} of sent){assert.equal(payload.title,'DENIED · MU586 / 29DEC26');assert.equal(payload.body,'Submitted by Test Agent. Tap to review.');assert.equal(payload.requestId,id);assert.doesNotMatch(JSON.stringify(payload),/TESTING|SAMPLE|E12345678|7811234567890/);}
+ const review='/refuse-review/'+id;
+ for(const [user,status] of [[null,401],['device',401],['agent',403],['away',403],['off',403],['fake',403],['bm',403],['sup',403],['copy',403],['kk',200]]){
   assert.equal((await call(review,user)).status,status,String(user));assert.equal((await call(review+'/photo/0',user)).status,status);
   if(status!==200)assert.equal((await call(review+'/acknowledge',user,{})).status,status);
  }
- const copy=await (await call(review,'copy')).json();
- assert.equal(copy.canAcknowledge,false);assert.equal(copy.row.passenger,'TESTING/SAMPLE');assert.equal(copy.row.passportNumber,'E12345678');assert.equal(copy.reviews,undefined);assert.equal(copy.row.reviews,undefined);
- assert.equal((await call(review+'/acknowledge','copy',{})).status,403);
  for(const comment of ['x'.repeat(1001),{}])assert.equal((await call(review+'/acknowledge','kk',{comment})).status,400);
  const kk=await (await call(review+'/acknowledge','kk',{comment:' Noted.\nThanks '})).json();
  assert.equal(kk.canAcknowledge,true);assert.equal(kk.mine.comment,'Noted.\nThanks');assert.ok(kk.mine.acknowledgedAt);
  assert.deepEqual((await (await call(review+'/acknowledge','kk',{comment:'later'})).json()).mine,kk.mine,'only the first time counts');
- assert.equal((await (await call(review,'bm')).json()).mine.acknowledgedAt,'','each for themselves');
- await call(review+'/acknowledge','bm2',{});const bm=await (await call(review,'bm')).json();assert.ok(bm.mine.acknowledgedAt,'one person with two logins');assert.equal(bm.mine.comment,'');
  const [row]=(await (await call('/refuse-report','device')).json()).rows;
- assert.deepEqual(row.reviews.map(r=>[r.role,r.name,Boolean(r.acknowledgedAt),r.comment]),[['Station Manager','kk@mu.com',true,'Noted.\nThanks'],['Business Manager','Test Manager',true,''],['Supervisor','Test Supervisor',false,'']]);
+ assert.deepEqual(row.reviews.map(r=>[r.role,r.name,Boolean(r.acknowledgedAt),r.comment]),[['Station Manager','kk@mu.com',true,'Noted.\nThanks']]);
  assert.equal((await call('/refuse-review/nope','kk')).status,404);
  // AUTH: every employee, without an approved device; the station manager's review only.
  const list='/refuse-list?from=2026-12-01&to=2026-12-31',photo='/refuse-list/'+id+'/photo/0';
@@ -115,18 +110,18 @@ test('DENIED: reviewers are told once and acknowledge each for themselves, a cop
  assert.deepEqual(listed.map(r=>[r.key,r.passportNumber]),[[id,'E12345678']]);assert.deepEqual(listed[0].reviews.map(r=>[r.role,r.comment]),[['Station Manager','Noted.\nThanks']]);
  assert.deepEqual((await (await call('/refuse-list?from=2026-11-01&to=2026-11-30','agent')).json()).rows,[]);
  for(const dates of ['','?from=2026-12-01','?from=2026-12-31&to=2026-12-01'])assert.equal((await call('/refuse-list'+dates,'agent')).status,400,dates);
- // A form of their own: the other two only, whichever login they use.
- sent.length=0;const own='2f8fad5b-d9cb-469f-a165-70867728950e';await call('/refuse-submissions','bm',{...form,id:own});await push.flush();await new Promise(r=>setTimeout(r,80));
- assert.deepEqual(sent.map(item=>item.token).sort(),['copy','kk','sup']);
- assert.deepEqual((await (await call('/refuse-report','device')).json()).rows.find(r=>r.key===own).reviews.map(r=>r.role),['Station Manager','Supervisor']);
- assert.equal((await (await call('/refuse-review/'+own,'bm2')).json()).canAcknowledge,false);assert.equal((await call('/refuse-review/'+own+'/acknowledge','bm2',{})).status,403);
+ // A form of their own: nobody.
+ sent.length=0;const own='2f8fad5b-d9cb-469f-a165-70867728950e';await call('/refuse-submissions','kk',{...form,id:own});await push.flush();await new Promise(r=>setTimeout(r,80));
+ assert.deepEqual(sent.map(item=>item.token).sort(),[]);
+ assert.deepEqual((await (await call('/refuse-report','device')).json()).rows.find(r=>r.key===own).reviews.map(r=>r.role),[]);
+ assert.equal((await (await call('/refuse-review/'+own,'kk')).json()).canAcknowledge,false);assert.equal((await call('/refuse-review/'+own+'/acknowledge','kk',{})).status,403);
  const next='1f8fad5b-d9cb-469f-a165-70867728950e';db.exec('DELETE FROM notification_viewers');
  assert.equal((await call('/refuse-submissions','agent',{...form,id:next})).status,201);
  assert.equal((await (await call('/refuse-report','device')).json()).rows.find(r=>r.key===next).reviews[0].role,'Station Manager','listed before the first sign-in too');
 });
-test('DENIED: listed @mu.com logins can register an iPhone without an employee record',async t=>{
+test('DENIED: the station manager can register an iPhone without an employee record, other @mu.com logins cannot',async t=>{
  const Database=require('better-sqlite3'),{registerPush}=require('../has/server/approvalPush'),db=new Database(':memory:'),app=require('express')();
- const users={listed:{uid:'listed',email:'kk@mu.com'},guest:{uid:'guest',email:'x@mu.com'},other:{uid:'other',email:'x@example.com'}};
+ const users={listed:{uid:'listed',email:'kk@mu.com'},guest:{uid:'guest',email:'kk@mu.com'},other:{uid:'other',email:'x@mu.com'}};
  const service=registerPush(app,{employees:{db},profiles:{linked:()=>null},authenticate:async req=>users[req.get('X-Test-User')],isEmployee:user=>user.uid!=='guest',env:{}});
  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));t.after(()=>{server.close();service.close();db.close();});
  const register=user=>fetch('http://127.0.0.1:'+server.address().port+'/notification-api/device',{method:'POST',headers:{'Content-Type':'application/json','X-Test-User':user},body:JSON.stringify({deviceId:id,token:'t'.repeat(30),platform:'ios-app'})}).then(r=>r.status);

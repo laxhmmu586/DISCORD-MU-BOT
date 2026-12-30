@@ -4769,7 +4769,7 @@ app.post('/test-baggage/:bagTag/update', async (req, res) => {
 require('./reissueReports').mount(app);
 const deniedPush = require('./has/server/approvalPush').getPushService(pbbService.employees.db);
 require('./refuseReports').mount(app,{push:deniedPush,nameOf:user=>pbbService.profiles.linked(user)?.name,
-  reviewers:require('./deniedReviewers').createReviewers({employees:pbbService.employees,profiles:pbbService.profiles,push:deniedPush})});
+  reviewers:require('./deniedReviewers').createReviewers({push:deniedPush})});
 app.get('/reports/version', (req,res)=>{try{const db=require('./reportSqlite').local();db.ready();res.set('Cache-Control','no-store');res.json({revision:db.revision(),modules:Object.fromEntries(require('./reportSqlite').types.map(type=>[type,db.revision(type)]))});}catch(err){res.status(503).json({error:err.message});}});
 
 app.get('/vip-report', async (req, res) => {

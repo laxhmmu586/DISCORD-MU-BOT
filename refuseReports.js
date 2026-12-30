@@ -171,7 +171,7 @@ function mount(app,{auth=require('./has/server/pbbAuth'),nameOf=()=>'',push,revi
  const notify=(key,people)=>{
   const row=local().read(key),month=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'][Number(row.date.slice(5,7))-1];
   const title='DENIED · '+row.flightNo+' / '+row.date.slice(8)+month+row.date.slice(2,4);
-  for(const person of people)for(const uid of person.uids)push.enqueue('denied',key,'submitted',uid,{type:'denied_review',source:'denied',requestId:key,approvalStage:'submitted',title,body:'Submitted by '+row.submittedBy+(person.reviews?'. Tap to review.':'. Tap to read.'),url:'/app-refuse.html'});
+  for(const person of people)for(const uid of person.uids)push.enqueue('denied',key,'submitted',uid,{type:'denied_review',source:'denied',requestId:key,approvalStage:'submitted',title,body:'Submitted by '+row.submittedBy+'. Tap to review.',url:'/app-refuse.html'});
   push.flush().catch(()=>console.error('DENIED notification failed'));
  };
  // Nobody reviews a form of their own.
@@ -181,12 +181,12 @@ function mount(app,{auth=require('./has/server/pbbAuth'),nameOf=()=>'',push,revi
   if(!repeated&&push)try{notify(saved.key,people);}catch(error){console.error('DENIED notification:',error.message);}
   res.status(201).json(saved);
  },true));
- // Read by the people above, signed in, without an approved device. A copy (CC) shows no reviews and cannot be acknowledged.
- const reader=fn=>handler((req,res,user)=>{const person=reviewers?.of(user);if(!person)throw fail('This form is not shared with your account.',403);const actor=local().actor(req.params.key);
+ // Read by the station manager, signed in, without an approved device. A form of their own cannot be acknowledged.
+ const reader=fn=>handler((req,res,user)=>{const person=reviewers?.of(user);if(!person)throw fail('Only the station manager reviews this form. You can read it in Auth.',403);const actor=local().actor(req.params.key);
   return fn(req,res,actor===user.uid||reviewers.of({uid:actor})?.id===person.id?{...person,reviews:false}:person);},true);
  const answer=(key,person)=>{const {reviews,...row}=local().read(key);return person.reviews?{row,canAcknowledge:true,mine:local().reviewOf(key,person),reviews}:{row,canAcknowledge:false};};
  app.get('/refuse-review/:key',reader((req,res,person)=>res.json(answer(req.params.key,person))));
- app.post('/refuse-review/:key/acknowledge',reader((req,res,person)=>{if(!person.reviews)throw fail('This copy is for reading only.',403);local().acknowledge(req.params.key,person,req.body?.comment);res.json(answer(req.params.key,person));}));
+ app.post('/refuse-review/:key/acknowledge',reader((req,res,person)=>{if(!person.reviews)throw fail('Nobody reviews a form of their own.',403);local().acknowledge(req.params.key,person,req.body?.comment);res.json(answer(req.params.key,person));}));
  app.get('/refuse-review/:key/photo/:index',reader((req,res)=>sendPhoto(res,local().photo(req.params.key,req.params.index))));
  // The AUTH page of the app: every signed-in employee reads the forms there, without an approved device.
  // One stretch of dates at a time, and of the reviews only the station manager's.

@@ -33,7 +33,7 @@ function createPushService({db,env=process.env,send}){
    db.prepare("UPDATE approval_push_outbox SET status='processed' WHERE event_key=?").run(job.event_key);
   }
  }finally{running=false;}}
- // Listed @mu.com logins have no employee record: they are remembered when they register a phone.
+ // The station manager's login may have no employee record: it is remembered when it registers a phone (deniedReviewers.js).
  const addViewer=user=>db.prepare('INSERT INTO notification_viewers VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET email=excluded.email WHERE email<>excluded.email').run(user.uid,user.email);
  const viewers=()=>db.prepare('SELECT uid,email FROM notification_viewers ORDER BY rowid').all();
  const service={db,resolvers,filters,enqueue,flush,configured,addViewer,viewers,close(){clearInterval(timer);services.delete(db);}};
@@ -41,7 +41,7 @@ function createPushService({db,env=process.env,send}){
 }
 function registerPush(app,{employees,profiles,authenticate,isEmployee=require('./pbbAuth').isEmployee,env=process.env}){
  const service=createPushService({db:employees.db,env}),db=employees.db;
- app.use('/notification-api',require('express').json({limit:'8kb'}),async(req,res,next)=>{res.set('Cache-Control','private, no-store');try{req.pushUser=await authenticate(req);if(!profiles.linked(req.pushUser)){if(!require('../../deniedReviewers').isMu(req.pushUser.email)||!isEmployee(req.pushUser))return res.status(403).json({error:'Link your employee profile first.'});service.addViewer(req.pushUser);}next();}catch{res.status(401).json({error:'Sign in required.'});}});
+ app.use('/notification-api',require('express').json({limit:'8kb'}),async(req,res,next)=>{res.set('Cache-Control','private, no-store');try{req.pushUser=await authenticate(req);if(require('../../deniedReviewers').isStationManager(req.pushUser.email)&&isEmployee(req.pushUser))service.addViewer(req.pushUser);else if(!profiles.linked(req.pushUser))return res.status(403).json({error:'Link your employee profile first.'});next();}catch{res.status(401).json({error:'Sign in required.'});}});
  app.get('/notification-api/config',(req,res)=>res.json({vapidKey:env.FCM_VAPID_PUBLIC_KEY||'',configured:service.configured()}));
  app.get('/notification-api/device',(req,res)=>{
   const deviceId=req.query.deviceId;
