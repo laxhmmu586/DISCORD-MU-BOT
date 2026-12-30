@@ -1,0 +1,640 @@
+import SwiftUI
+import UIKit
+import AVFoundation
+import Vision
+import PhotosUI
+
+// Refuse form (Form > Refuse, only in the app): a passenger we did not let board. Staff fill it in
+// signed in; the records are under Refuse in Report. The passport scan reads the two lines at the
+// bottom of the passport's photo page (MRZ) on the phone; no picture of it is kept or sent.
+
+// MARK: - Passport lines (ICAO 9303, TD3)
+
+struct PassportDetails: Equatable {
+    var surname = ""
+    var given = ""
+    var number = ""
+    var nationality = ""
+    var birthDate = ""
+    var expiry = ""
+
+    var name: String { given.isEmpty ? surname : surname + "/" + given }
+}
+
+enum PassportMRZ {
+    /// The passport in lines of recognised text, when the check digits of number, birth date and expiry are right.
+    static func read(_ texts: [String]) -> PassportDetails? {
+        let lines = texts.map(clean).filter { $0.count >= 28 }
+        for (index, line) in lines.enumerated() {
+            guard var details = second(line) else { continue }
+            // The name line is the one above; other text may stand between them.
+            guard let names = lines[..<index].reversed().compactMap(first).first ?? lines[(index + 1)...].compactMap(first).first else { continue }
+            details.surname = names.surname
+            details.given = names.given
+            return details
+        }
+        return nil
+    }
+
+    private static func clean(_ text: String) -> String {
+        var out = ""
+        for character in text.uppercased() {
+            switch character {
+            case "«", "≪", "《": out += "<<"
+            case "‹", "〈", "＜": out += "<"
+            case "<", "A"..."Z", "0"..."9": out.append(character)
+            default: break
+            }
+        }
+        return out
+    }
+
+    /// P<CHNCHEN<<HAOYANG<<<…
+    private static func first(_ line: String) -> (surname: String, given: String)? {
+        guard line.hasPrefix("P"), line.contains("<<") else { return nil }
+        let parts = letters(String(line.dropFirst(5))).components(separatedBy: "<<")
+        let words = parts.map { $0.split(separator: "<").joined(separator: " ") }
+        guard let surname = words.first, !surname.isEmpty else { return nil }
+        return (surname, words.count > 1 ? words[1] : "")
+    }
+
+    /// Number 1-9, check 10, nationality 11-13, birth 14-19, check 20, sex 21, expiry 22-27, check 28.
+    private static func second(_ line: String) -> PassportDetails? {
+        let c = Array(line)
+        guard c.count >= 28 else { return nil }
+        func part(_ from: Int, _ to: Int) -> String { String(c[from..<to]) }
+        let birth = digits(part(13, 19)), expiry = digits(part(21, 27))
+        guard check(birth) == digits(part(19, 20)), check(expiry) == digits(part(27, 28)),
+              let born = date(birth, past: true), let expires = date(expiry, past: false) else { return nil }
+        // The letter O and the digit 0 look alike: take the reading whose check digit fits.
+        let printed = part(0, 9), digit = digits(part(9, 10))
+        let readings = [printed, String(printed.prefix(1)) + digits(String(printed.dropFirst())), digits(printed)]
+        guard let number = readings.first(where: { check($0) == digit }) else { return nil }
+        return PassportDetails(number: number.replacingOccurrences(of: "<", with: ""),
+                               nationality: letters(part(10, 13)).replacingOccurrences(of: "<", with: ""),
+                               birthDate: born, expiry: expires)
+    }
+
+    private static func digits(_ text: String) -> String {
+        let similar: [Character: Character] = ["O": "0", "Q": "0", "D": "0", "I": "1", "L": "1", "Z": "2", "S": "5", "G": "6", "B": "8"]
+        return String(text.map { similar[$0] ?? $0 })
+    }
+
+    private static func letters(_ text: String) -> String {
+        let similar: [Character: Character] = ["0": "O", "1": "I", "2": "Z", "5": "S", "6": "G", "8": "B"]
+        return String(text.map { similar[$0] ?? $0 })
+    }
+
+    static func check(_ text: String) -> String {
+        let weights = [7, 3, 1]
+        var sum = 0
+        for (index, character) in text.enumerated() {
+            guard let ascii = character.asciiValue else { return "" }
+            let value: Int
+            switch ascii {
+            case 48...57: value = Int(ascii) - 48
+            case 65...90: value = Int(ascii) - 55
+            case 60: value = 0
+            default: return ""
+            }
+            sum += value * weights[index % 3]
+        }
+        return String(sum % 10)
+    }
+
+    /// YYMMDD as YYYY-MM-DD; a birth date is never in the future.
+    private static func date(_ text: String, past: Bool) -> String? {
+        guard text.count == 6, let value = Int(text) else { return nil }
+        let year = value / 10000, month = value / 100 % 100, day = value % 100
+        guard (1...12).contains(month), (1...31).contains(day) else { return nil }
+        let now = Calendar(identifier: .gregorian).component(.year, from: Date()) % 100
+        return String(format: "%04d-%02d-%02d", past && year > now ? 1900 + year : 2000 + year, month, day)
+    }
+}
+
+// MARK: - Camera
+
+private struct RefuseError: LocalizedError {
+    let message: String
+    init(_ message: String) { self.message = message }
+    var errorDescription: String? { message }
+}
+
+private final class PassportCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+    let session = AVCaptureSession()
+    var onPassport: (@MainActor (PassportDetails) -> Void)?
+    private let queue = DispatchQueue(label: "net.mufcapp.passport.camera")
+    private let frames = DispatchQueue(label: "net.mufcapp.passport.frames")
+    private var configured = false
+    private var last: PassportDetails?
+    private var done = false
+
+    func start() async throws {
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            break
+        case .notDetermined:
+            let granted = await AVCaptureDevice.requestAccess(for: .video)
+            if !granted { throw RefuseError("Camera permission denied.") }
+        default:
+            throw RefuseError("Camera permission denied. Allow camera access for MUFC in Settings.")
+        }
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            queue.async {
+                do {
+                    try self.configure()
+                    if !self.session.isRunning { self.session.startRunning() }
+                    continuation.resume()
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    func stop() {
+        queue.async { if self.session.isRunning { self.session.stopRunning() } }
+    }
+
+    private func configure() throws {
+        if configured { return }
+        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) ?? AVCaptureDevice.default(for: .video) else {
+            throw RefuseError("No camera available.")
+        }
+        let input = try AVCaptureDeviceInput(device: device)
+        let video = AVCaptureVideoDataOutput()
+        session.beginConfiguration()
+        defer { session.commitConfiguration() }
+        if session.canSetSessionPreset(.hd1920x1080) { session.sessionPreset = .hd1920x1080 }
+        guard session.canAddInput(input), session.canAddOutput(video) else { throw RefuseError("Unable to start the camera.") }
+        session.addInput(input)
+        video.alwaysDiscardsLateVideoFrames = true
+        video.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange]
+        video.setSampleBufferDelegate(self, queue: frames)
+        session.addOutput(video)
+        if (try? device.lockForConfiguration()) != nil {
+            if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
+            if device.isAutoFocusRangeRestrictionSupported { device.autoFocusRangeRestriction = .near }
+            if device.isExposureModeSupported(.continuousAutoExposure) { device.exposureMode = .continuousAutoExposure }
+            device.unlockForConfiguration()
+        }
+        configured = true
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        guard !done, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = false
+        request.recognitionLanguages = ["en-US"]
+        // The sensor is landscape; the phone is held upright.
+        try? VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .right, options: [:]).perform([request])
+        // Top to bottom (Vision counts from the bottom).
+        let texts = (request.results ?? []).sorted { $0.boundingBox.midY > $1.boundingBox.midY }.compactMap { $0.topCandidates(1).first?.string }
+        guard let details = PassportMRZ.read(texts) else { return }
+        // The name has no check digit: two pictures must read the same.
+        guard details == last else { last = details; return }
+        done = true
+        let handler = onPassport
+        Task { @MainActor in handler?(details) }
+    }
+}
+
+private final class PassportPreviewUIView: UIView {
+    override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
+    var previewLayer: AVCaptureVideoPreviewLayer? { layer as? AVCaptureVideoPreviewLayer }
+}
+
+private struct PassportPreview: UIViewRepresentable {
+    let session: AVCaptureSession
+
+    func makeUIView(context: Context) -> PassportPreviewUIView {
+        let view = PassportPreviewUIView()
+        view.previewLayer?.videoGravity = .resizeAspectFill
+        view.previewLayer?.session = session
+        return view
+    }
+
+    func updateUIView(_ view: PassportPreviewUIView, context: Context) {}
+}
+
+private struct PassportScanView: View {
+    let onPassport: (PassportDetails) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var camera = PassportCamera()
+    @State private var problem: String?
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            PassportPreview(session: camera.session).ignoresSafeArea()
+            VStack(spacing: 16) {
+                HStack {
+                    Spacer()
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark").font(.system(size: 17, weight: .bold)).foregroundColor(.white)
+                            .frame(width: 44, height: 44)
+                            .background(Circle().fill(Color.black.opacity(0.5)))
+                    }
+                    .accessibilityLabel("Close")
+                }
+                Spacer()
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Color.white, lineWidth: 2)
+                    .frame(height: 90)
+                Text(problem ?? "Hold the two lines at the bottom of the passport photo page in the frame.\n把护照照片页最下面的两行字放进框里。")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.white)
+                    .multilineTextAlignment(.center)
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.6)))
+                Spacer()
+            }
+            .padding(16)
+        }
+        .task {
+            camera.onPassport = { details in
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                onPassport(details)
+                dismiss()
+            }
+            do { try await camera.start() } catch { problem = error.localizedDescription }
+        }
+        .onDisappear { camera.stop() }
+    }
+}
+
+// MARK: - Model
+
+private enum RefuseField: String, CaseIterable, Hashable {
+    case flightNo, passenger, bn, seat, ticketNumber, passportNumber, nationality, birthDate, passportExpiry, remark
+
+    var label: String {
+        switch self {
+        case .flightNo: return "Flight"
+        case .passenger: return "Passenger name"
+        case .bn: return "BN"
+        case .seat: return "Seat"
+        case .ticketNumber: return "Ticket number"
+        case .passportNumber: return "Passport number"
+        case .nationality: return "Nationality"
+        case .birthDate: return "Date of birth"
+        case .passportExpiry: return "Passport expiry"
+        case .remark: return "Remark"
+        }
+    }
+
+    var placeholder: String {
+        switch self {
+        case .flightNo: return "MU586"
+        case .passenger: return "SURNAME/GIVEN"
+        case .seat: return "31A"
+        case .ticketNumber: return "781-1234567890"
+        case .nationality: return "CHN"
+        case .birthDate, .passportExpiry: return "YYYY-MM-DD"
+        default: return ""
+        }
+    }
+
+    var limit: Int {
+        switch self {
+        case .flightNo, .bn, .seat, .birthDate, .passportExpiry: return 10
+        case .nationality: return 3
+        case .passportNumber: return 20
+        case .ticketNumber: return 40
+        case .passenger: return 160
+        case .remark: return 1000
+        }
+    }
+}
+
+private struct RefusePhoto: Identifiable {
+    let id = UUID()
+    let image: UIImage
+    let data: Data
+}
+
+@MainActor
+private final class RefuseModel: ObservableObject {
+    static let reasons = ["No valid visa", "Passport expired or not valid long enough", "Passport or travel document damaged",
+                          "Missing travel document", "No onward or return ticket", "Not fit to fly", "Unruly behaviour", "Other"]
+    static let maxPhotos = 6
+
+    @Published var date = Date()
+    @Published var values: [RefuseField: String] = [.flightNo: "MU586"]
+    @Published var reason = ""
+    @Published var photos: [RefusePhoto] = []
+    @Published var error: String?
+    @Published var sending = false
+    @Published var saved = false
+    /// The same id when a form is sent again, so that it is saved once.
+    private var id = UUID().uuidString.lowercased()
+
+    func text(_ field: RefuseField) -> String { (values[field] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    func set(_ field: RefuseField, _ value: String) {
+        values[field] = String((field == .remark ? value : value.uppercased()).prefix(field.limit))
+    }
+
+    func fill(_ passport: PassportDetails) {
+        set(.passenger, passport.name)
+        set(.passportNumber, passport.number)
+        set(.nationality, passport.nationality)
+        set(.birthDate, passport.birthDate)
+        set(.passportExpiry, passport.expiry)
+    }
+
+    func add(_ image: UIImage) {
+        guard photos.count < Self.maxPhotos, image.size.width > 0, image.size.height > 0 else { return }
+        let scale = min(1, 1600 / max(image.size.width, image.size.height))
+        let size = CGSize(width: max(1, (image.size.width * scale).rounded()), height: max(1, (image.size.height * scale).rounded()))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let data = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.72) { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        guard let small = UIImage(data: data) else { return }
+        photos.append(RefusePhoto(image: small, data: data))
+    }
+
+    func add(_ items: [PhotosPickerItem]) async {
+        for item in items {
+            if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) { add(image) }
+        }
+    }
+
+    private static func ymd(_ date: Date) -> String {
+        let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+
+    private var problem: String? {
+        func matches(_ field: RefuseField, _ pattern: String) -> Bool { text(field).range(of: pattern, options: .regularExpression) != nil }
+        if !matches(.flightNo, "^MU[0-9]{3,4}$") { return "Enter the flight number, for example MU586." }
+        if text(.passenger).isEmpty { return "Enter the passenger name." }
+        if reason.isEmpty { return "Choose the reason." }
+        if reason == "Other", text(.remark).isEmpty { return "Write the reason in Remark." }
+        if !text(.ticketNumber).isEmpty, !matches(.ticketNumber, "^[0-9]{3}[- ]?[0-9]{10}$") { return "A ticket number has 13 digits." }
+        for field in [RefuseField.birthDate, .passportExpiry] where !text(field).isEmpty && !matches(field, "^[0-9]{4}-[0-9]{2}-[0-9]{2}$") {
+            return "\(field.label): write it as YYYY-MM-DD."
+        }
+        return nil
+    }
+
+    func submit() async {
+        guard !sending else { return }
+        error = problem
+        guard error == nil else { return }
+        sending = true
+        defer { sending = false }
+        var body: [String: Any] = ["id": id, "date": Self.ymd(date), "reason": reason,
+                                   "photos": photos.map { ["contentBase64": $0.data.base64EncodedString()] }]
+        for field in RefuseField.allCases { body[field.rawValue] = text(field) }
+        do {
+            try await NativeAPI.request("/refuse-submissions", method: "POST", json: body).check("The form could not be saved.")
+            id = UUID().uuidString.lowercased()
+            // The next passenger is mostly on the same flight.
+            values = [.flightNo: text(.flightNo)]
+            reason = ""
+            photos = []
+            saved = true
+        } catch NativeAPI.Failure.signedOut {
+            WebNavigator.shared.nativeSignedOutLocally()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Page
+
+struct NativeRefuseView: View {
+    @ObservedObject var nav: WebNavigator
+    @StateObject private var model = RefuseModel()
+    @FocusState private var focus: RefuseField?
+    @State private var scanning = false
+    @State private var showCamera = false
+    @State private var picked: [PhotosPickerItem] = []
+
+    private let ink = Color.css(0x092352)
+    private let muted = Color.css(0x49658c)
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                heading
+                scanButton
+                section {
+                    HStack(alignment: .top, spacing: 12) {
+                        input(.flightNo, required: true)
+                        labelled("Date", required: true) {
+                            DatePicker("", selection: $model.date, displayedComponents: .date)
+                                .labelsHidden()
+                                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                        }
+                    }
+                    input(.passenger, required: true)
+                    HStack(alignment: .top, spacing: 12) { input(.bn); input(.seat) }
+                    input(.ticketNumber)
+                }
+                section {
+                    HStack(alignment: .top, spacing: 12) { input(.passportNumber); input(.nationality).frame(width: 110) }
+                    HStack(alignment: .top, spacing: 12) { input(.birthDate); input(.passportExpiry) }
+                }
+                section {
+                    reasonMenu
+                    labelled("Remark", required: model.reason == "Other") {
+                        TextField("", text: binding(.remark), axis: .vertical)
+                            .lineLimit(2...6)
+                            .focused($focus, equals: .remark)
+                            .foregroundColor(ink)
+                            .padding(13)
+                            .background(box)
+                    }
+                    photoRow
+                }
+                if let error = model.error {
+                    Text(error).font(.system(size: 14, weight: .semibold)).foregroundColor(.css(0xb42318))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                submitButton
+            }
+            .frame(maxWidth: 620)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 120)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.css(0xf8f7f3).ignoresSafeArea())
+        .environment(\.colorScheme, .light)
+        .fullScreenCover(isPresented: $scanning) { PassportScanView { model.fill($0) } }
+        .background {
+            // A second cover needs a view of its own.
+            Color.clear.fullScreenCover(isPresented: $showCamera) {
+                MissFlightCameraPicker(onImage: { model.add($0) }, onDone: { showCamera = false }).ignoresSafeArea()
+            }
+        }
+        .onChange(of: picked) { items in
+            guard !items.isEmpty else { return }
+            picked = []
+            Task { await model.add(items) }
+        }
+        .alert("Saved", isPresented: $model.saved) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("The record is in Report under Refuse.")
+        }
+    }
+
+    private var heading: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button { nav.load(path: "/forms.html") } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.left").font(.system(size: 13, weight: .medium))
+                    Text("Form").font(.system(size: 14))
+                }
+                .foregroundColor(muted)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Text("Refuse").font(.system(size: 26, weight: .bold)).foregroundColor(ink).accessibilityAddTraits(.isHeader)
+            Text("Passengers refused boarding").font(.system(size: 14)).foregroundColor(muted)
+        }
+    }
+
+    private var scanButton: some View {
+        Button { focus = nil; scanning = true } label: {
+            Label("Scan passport", systemImage: "text.viewfinder")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(ink)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(RoundedRectangle(cornerRadius: 14).fill(Color.css(0xe3edfb)))
+                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.css(0x92b3e0), lineWidth: 1))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var box: some View {
+        RoundedRectangle(cornerRadius: 13).fill(Color.white)
+            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(Color.css(0x7896c5, 0.4), lineWidth: 1))
+    }
+
+    private func section<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 14, content: content)
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 20).fill(Color.white.opacity(0.7)))
+            .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Color.white, lineWidth: 1))
+            .shadow(color: .css(0x2b60b8, 0.09), radius: 12, x: 0, y: 8)
+    }
+
+    private func labelled<Content: View>(_ label: String, required: Bool = false, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            (Text(label) + Text(required ? " *" : "").foregroundColor(.css(0xdc2538)))
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(muted)
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func binding(_ field: RefuseField) -> Binding<String> {
+        Binding(get: { model.values[field] ?? "" }, set: { model.set(field, $0) })
+    }
+
+    private func input(_ field: RefuseField, required: Bool = false) -> some View {
+        labelled(field.label, required: required) {
+            TextField("", text: binding(field), prompt: Text(field.placeholder).foregroundColor(.css(0x9aabc4)))
+                .font(.system(size: 16, weight: .medium))
+                .foregroundColor(ink)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+                .keyboardType([.ticketNumber, .birthDate, .passportExpiry].contains(field) ? .numbersAndPunctuation : .default)
+                .focused($focus, equals: field)
+                .accessibilityLabel(field.label)
+                .padding(.horizontal, 13)
+                .frame(minHeight: 48)
+                .background(box)
+        }
+    }
+
+    private var reasonMenu: some View {
+        labelled("Reason", required: true) {
+            Menu {
+                ForEach(RefuseModel.reasons, id: \.self) { reason in Button(reason) { model.reason = reason } }
+            } label: {
+                HStack {
+                    Text(model.reason.isEmpty ? "Choose" : model.reason)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(model.reason.isEmpty ? .css(0x9aabc4) : ink)
+                        .multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold)).foregroundColor(muted)
+                }
+                .padding(.horizontal, 13)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(box)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Reason")
+        }
+    }
+
+    private var photoRow: some View {
+        let left = RefuseModel.maxPhotos - model.photos.count
+        return labelled("Photos (\(model.photos.count)/\(RefuseModel.maxPhotos))") {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(model.photos) { photo in
+                        Image(uiImage: photo.image).resizable().scaledToFill()
+                            .frame(width: 76, height: 76)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .overlay(alignment: .topTrailing) {
+                                Button { model.photos.removeAll { $0.id == photo.id } } label: {
+                                    Image(systemName: "xmark.circle.fill").font(.system(size: 22))
+                                        .symbolRenderingMode(.palette).foregroundStyle(Color.white, Color.css(0xc52238))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Remove photo")
+                            }
+                    }
+                    if left > 0 {
+                        if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                            Button { focus = nil; showCamera = true } label: { photoTile("camera.fill") }
+                                .buttonStyle(.plain).accessibilityLabel("Take photo")
+                        }
+                        PhotosPicker(selection: $picked, maxSelectionCount: left, matching: .images, preferredItemEncoding: .compatible) {
+                            photoTile("photo.on.rectangle")
+                        }
+                        .buttonStyle(.plain).accessibilityLabel("Choose photos")
+                    }
+                }
+            }
+        }
+    }
+
+    private func photoTile(_ symbol: String) -> some View {
+        Image(systemName: symbol).font(.system(size: 22)).foregroundColor(muted)
+            .frame(width: 76, height: 76)
+            .background(RoundedRectangle(cornerRadius: 12).fill(Color.css(0xeaf2fd)))
+            .contentShape(Rectangle())
+    }
+
+    private var submitButton: some View {
+        Button { focus = nil; Task { await model.submit() } } label: {
+            Text(model.sending ? "Saving…" : "Submit")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(Capsule().fill(LinearGradient(colors: [.css(0x183d6a), .css(0x0b2546)], startPoint: .top, endPoint: .bottom)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(model.sending)
+        .opacity(model.sending ? 0.55 : 1)
+    }
+}

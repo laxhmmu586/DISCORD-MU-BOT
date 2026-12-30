@@ -613,7 +613,7 @@ private struct ReportAlert: Identifiable {
 @MainActor
 private final class ReportModel: ObservableObject {
     enum Mode: String, CaseIterable, Identifiable {
-        case sales, salesDetails, vip, psm, inad, reissue
+        case sales, salesDetails, vip, psm, inad, refuse, reissue
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -622,6 +622,7 @@ private final class ReportModel: ObservableObject {
             case .vip: return "VIP Report"
             case .psm: return "Authorization Report"
             case .inad: return "INAD Report"
+            case .refuse: return "Refuse Report"
             case .reissue: return "Reissue Report"
             }
         }
@@ -635,6 +636,7 @@ private final class ReportModel: ObservableObject {
         case vip([ReportJSON])
         case psm([ReportJSON])
         case inad([ReportJSON])
+        case refuse([ReportJSON])
         case reissue([ReportJSON])
     }
 
@@ -652,7 +654,7 @@ private final class ReportModel: ObservableObject {
     @Published var csvName = "report.csv"
     @Published var pdfRows: [ReportJSON] = []
     @Published var pdfName = "authorization-report.pdf"
-    /// Remark inputs ("p<row>" Authorization Report, "r<row>" Reissue Report).
+    /// Remark inputs ("p<row>" Authorization Report, "r<row>" Reissue Report, "f<row>" Refuse Report).
     @Published var remarkText: [String: String] = [:]
     @Published var remarkSaving: Set<String> = []
     @Published var remarkFailed: Set<String> = []
@@ -677,7 +679,7 @@ private final class ReportModel: ObservableObject {
     func start(mode query: String?) {
         guard !started else { return }
         started = true
-        let initial = Mode(rawValue: query ?? "").flatMap { [.sales, .vip, .psm, .inad, .salesDetails].contains($0) ? $0 : nil } ?? .salesDetails
+        let initial = Mode(rawValue: query ?? "").flatMap { [.sales, .vip, .psm, .inad, .refuse, .salesDetails].contains($0) ? $0 : nil } ?? .salesDetails
         select(initial)
         Task { await loadProfile() }
     }
@@ -720,6 +722,7 @@ private final class ReportModel: ObservableObject {
         switch next {
         case .vip: setOutput(.muted("Loading VIP Report..."))
         case .inad: setOutput(.muted("Loading INAD Report..."))
+        case .refuse: setOutput(.muted("Loading Refuse Report..."))
         case .psm: setOutput(.muted("Choose a flight date range, then search Authorization Report."))
         case .salesDetails: setOutput(.muted("Choose a date range, then search Sales Details totals by Type."))
         default: setOutput(.muted("Choose a date, then download Sales Report."))
@@ -728,7 +731,7 @@ private final class ReportModel: ObservableObject {
     }
 
     var runTitle: String { mode == .sales ? "Download" : "Search" }
-    var showsKeyword: Bool { mode == .vip || mode == .inad }
+    var showsKeyword: Bool { mode == .vip || mode == .inad || mode == .refuse }
     var showsCSV: Bool { mode != .sales }
     var showsPDF: Bool { mode == .psm }
 
@@ -782,6 +785,11 @@ private final class ReportModel: ObservableObject {
 
     private func matchesFlight(_ row: ReportJSON) -> Bool {
         matchesFlight(reportText(row, "flightNo", "flight") ?? "")
+    }
+
+    /// The rows with the filter text in any column.
+    private func matching(_ needle: String, _ rows: [ReportJSON]) -> [ReportJSON] {
+        needle.isEmpty ? rows : rows.filter { row in row.pairs.contains { ($0.value.truthy ? $0.value.text : "").uppercased().contains(needle) } }
     }
 
     private var filters: String {
@@ -838,6 +846,7 @@ private final class ReportModel: ObservableObject {
         case .salesDetails: setOutput(.muted("Loading Sales Details for \(from)\(span)..."))
         case .psm: setOutput(.muted("Loading Authorization Report for \(from)\(span)..."))
         case .inad: setOutput(.muted("Loading INAD Report..."))
+        case .refuse: setOutput(.muted("Loading Refuse Report..."))
         default: setOutput(.muted("Loading VIP Report..."))
         }
         resetFiles()
@@ -850,18 +859,18 @@ private final class ReportModel: ObservableObject {
         var sales: [ReportSalesRow] = []
         var errors: [String] = []
         var failed = false
+        let needle = keyword.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         do {
             switch type {
             case .vip:
-                let needle = keyword.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-                rows = try await read("/vip-report?\(filters)")["rows"]?.list ?? []
-                if !needle.isEmpty {
-                    rows = rows.filter { row in row.pairs.contains { ($0.value.truthy ? $0.value.text : "").uppercased().contains(needle) } }
-                }
+                rows = matching(needle, try await read("/vip-report?\(filters)")["rows"]?.list ?? [])
             case .psm:
                 rows = try await read("/psm-report?\(filters)")["rows"]?.list ?? []
             case .inad:
                 rows = try await read("/inad-report?\(filters)")["rows"]?.list ?? []
+            case .refuse:
+                // Not in /reports/version: always read again.
+                rows = matching(needle, try await apiJSON("/refuse-report?\(filters)")["rows"]?.list ?? [])
             case .salesDetails:
                 let data = try await read("/sales-details-report?\(filters)")
                 rows = data["rows"]?.list ?? []
@@ -913,6 +922,15 @@ private final class ReportModel: ObservableObject {
         case .inad:
             setOutput(.inad(rows))
             setCSV(rows, name: "inad-report.csv")
+        case .refuse:
+            setOutput(.refuse(rows))
+            for (index, row) in rows.enumerated() {
+                let id = "f\(index)"
+                remarkText[id] = reportText(row, "remark") ?? ""
+                remarkSaved[id] = remarkText[id]
+                remarkKeys[id] = reportText(row, "key") ?? ""
+            }
+            setCSV(rows, name: "refuse-report-\(from)\(suffix).csv")
         case .reissue:
             break
         }
@@ -1018,7 +1036,7 @@ private final class ReportModel: ObservableObject {
         remarkTimers[id] = nil
         let value = remarkText[id] ?? ""
         let key = remarkKeys[id] ?? ""
-        let path = id.hasPrefix("p") ? "/psm-report/remark" : "/reissue-report/remark"
+        let path = id.hasPrefix("p") ? "/psm-report/remark" : id.hasPrefix("f") ? "/refuse-report/remark" : "/reissue-report/remark"
         let owner = outputGeneration
         let prior = remarkQueues[id]
         remarkQueues[id] = Task { [weak self] in
@@ -1242,6 +1260,51 @@ private struct ReportPassengerCard<Content: View>: View {
     }
 }
 
+/// A photo of a Refuse record: small in the card, whole after a tap.
+private struct ReportPhoto: View {
+    let path: String
+    @State private var image: UIImage?
+    @State private var failed = false
+    @State private var isOpen = false
+
+    var body: some View {
+        Button { if image != nil { isOpen = true } } label: {
+            ZStack {
+                Color.css(0x050c33, 0.6)
+                if let image = image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else if failed {
+                    Image(systemName: "exclamationmark.triangle").foregroundColor(.css(0xb7c5ee))
+                } else {
+                    ProgressView()
+                }
+            }
+            .frame(width: 84, height: 84)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Photo")
+        .task {
+            guard image == nil else { return }
+            image = (try? await NativeAPI.request(path)).flatMap { $0.ok ? UIImage(data: $0.body) : nil }
+            failed = image == nil
+        }
+        .fullScreenCover(isPresented: $isOpen) {
+            ZStack(alignment: .topTrailing) {
+                Color.black.ignoresSafeArea()
+                if let image = image {
+                    Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                Button { isOpen = false } label: {
+                    Image(systemName: "xmark").font(.system(size: 17, weight: .bold)).foregroundColor(.white).frame(width: 52, height: 52)
+                }
+                .accessibilityLabel("Close")
+            }
+        }
+    }
+}
+
 private struct ReportCalendarState {
     var start: Date
     var end: Date
@@ -1262,7 +1325,7 @@ struct NativeReportView: View {
                 IndigoBackdrop().ignoresSafeArea()
                 VStack(spacing: 0) {
                     header
-                    ChannelRow(channels: channels, theme: .dark, first: 4)
+                    ChannelRow(channels: channels, theme: .dark, first: 5)
                     ScrollView { shell(width: proxy.size.width) }
                 }
                 if calendar != nil { calendarSheet }
@@ -1357,15 +1420,16 @@ struct NativeReportView: View {
         func report(_ mode: ReportModel.Mode, _ name: String, _ symbol: String, _ color: UInt32) -> Channel {
             Channel(title: mode.title, symbol: symbol, color: color, selected: model.mode == mode, shortTitle: name) { model.select(mode) }
         }
-        // The first four stay on the page, the grid opens the others.
+        // The first five stay on the page, the grid opens the others.
         return [
             report(.salesDetails, "Details", "chart.bar.fill", 0x2f79e6), report(.vip, "VIP", "star.fill", 0xd9971e),
             report(.psm, "Auth", "checkmark.shield.fill", 0x7a5af0), report(.inad, "INAD", "person.fill.xmark", 0xd8383d),
+            report(.refuse, "Refuse", "nosign", 0xb5476b),
             report(.sales, "Sales", "dollarsign.circle.fill", 0x2e9a5e), report(.reissue, "Reissue", "arrow.triangle.2.circlepath", 0x1f8fb8)
         ]
     }
 
-    // MARK: Form: dates and Search / Download, the filter of VIP and INAD
+    // MARK: Form: dates and Search / Download, the filter of VIP, INAD and Refuse
 
     private var form: some View {
         VStack(spacing: 10) {
@@ -1484,6 +1548,12 @@ struct NativeReportView: View {
                     passengers(rows, prefix: "inad") { row in
                         fact("Ticket", reportShow(row, "ticketNumber"))
                         fact("Service", reportText(row, "service") ?? "INAD")
+                    }
+                }
+            case .refuse(let rows):
+                if rows.isEmpty { muted("No refused passengers found.") } else {
+                    LazyVStack(spacing: 8) {
+                        ForEach(rows.indices, id: \.self) { refuseCard(rows[$0], id: "f\($0)") }
                     }
                 }
             case .psm(let rows):
@@ -1622,6 +1692,34 @@ struct NativeReportView: View {
                     fact("Flight", passenger.flight)
                     ForEach(passenger.indices, id: \.self) { more(rows[$0]) }
                 }
+            }
+        }
+    }
+
+    /// A record of the Refuse form.
+    private func refuseCard(_ row: ReportJSON, id: String) -> some View {
+        let passenger = ReportPassenger(id: id, row: row, indices: [])
+        let photos = Int(reportText(row, "photos") ?? "") ?? 0
+        return ReportPassengerCard(name: passenger.name, facts: passenger.place, isOpen: model.opened.contains(id), toggle: { toggle(id) }) {
+            fact("Reason", reportShow(row, "reason"))
+            fact("Flight", passenger.flight)
+            fact("Ticket", reportText(row, "ticketNumber").map { reportTicket(.string($0)) } ?? "-")
+            Group {
+                fact("Passport", reportShow(row, "passportNumber") + "  ·  " + reportShow(row, "nationality"))
+                fact("Expiry", reportShow(row, "passportExpiry"))
+                fact("Birth", reportShow(row, "birthDate"))
+                fact("By", reportShow(row, "submittedBy"))
+            }
+            if photos > 0, let key = reportText(row, "key") {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(0..<photos, id: \.self) { ReportPhoto(path: "/refuse-report/photo/\(key)/\($0)") }
+                    }
+                }
+            }
+            HStack(spacing: 8) {
+                factLabel("Remark")
+                remarkField(id: id, passenger: passenger.name)
             }
         }
     }

@@ -36,10 +36,12 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 #### 下一版（1.1.2）
 - English:
   - Report: VIP, Authorization and INAD show each passenger as one line with BN and seat. Tap a passenger to see the flight, bags, messages and remark.
-  - Report: Details, VIP, Auth and INAD are at the top; tap the four squares (More) for Sales and Reissue.
+  - Report: Details, VIP, Auth, INAD and the new Refuse are at the top; tap the squares (More) for Sales and Reissue.
+  - Form: new Refuse form for passengers refused boarding. Scan passport fills in the name, passport number, nationality, birth date and expiry. The records are in Report under Refuse.
 - 中文：
   - Report：VIP、Authorization 和 INAD 里每位旅客显示成一行，带 BN 和座位。点一下旅客，可以看航班、行李、MSG 和备注。
-  - Report：最上面是 Details、VIP、Auth 和 INAD，点四格按钮（More）可以看到 Sales 和 Reissue。
+  - Report：最上面是 Details、VIP、Auth、INAD 和新的 Refuse，点四格按钮（More）可以看到 Sales 和 Reissue。
+  - Form：新增 Refuse 表格，登记被拒载的旅客。点 Scan passport 扫护照，会自动填姓名、护照号、国籍、生日和有效期。记录在 Report 的 Refuse 里看。
 
 #### 1.1.1
 - English:
@@ -144,7 +146,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - **Briefing、Schedule、LBS、Report、Baggage 的图标横排在上面**：共用 `ChannelRow`（`NativeChannelRail.swift`），图标下面写简称，超过 7 个时图标小一号。没有左侧栏，也不能左右滑切换（用户 2026-12-27 要求去掉左侧栏）。
   - Briefing：一排在日期和 Arrival / Departure 下面、航班卡片上面。Flight、Duty、Time（出港是 Lead，即 Gate Lead）、资料弹窗、Default / Express / Clear。只显示前三个和九宫格（More），点九宫格展开其余的，再点九宫格或下面朝上的箭头收起（`ChannelRow(first: 3)`，用户 2026-12-28 要求）。Team 不在这一排，在 Duty 里 Team Assignment 上面的横条（`BriefingTeamBar`，人数、头像和右边的箭头，用户 2026-12-28 要求），点开就是底部的 Today's Team。打开名单或在 Duty 里输入人名时这一排收起，做完再出现。
   - Schedule：六个图标在最上面，下面是四个快捷按钮。
-  - Report（1.0.2 用户要求改成上面一排）：不用侧栏，报表的图标横排在顶部栏下面（`ChannelRow(first: 4)`）：Details、VIP、Auth、INAD 和四格按钮，Sales 和 Reissue 在四格里（1.1.2 用户要求）；打开时先显示 Details。旅客按用户的图做成一行一张卡片（`ReportPassengerCard`）：名字、BN、座位，点开才有航班、日期、行李、MSG 和备注；Reissue 的记录没有 BN 和座位，所以那里显示日期，没有返回箭头（用户去掉了；点 MUFC 或底部栏回 Flights），页面用满宽度。标题下面不放说明文字（用户划掉了）。
+  - Report（1.0.2 用户要求改成上面一排）：不用侧栏，报表的图标横排在顶部栏下面（`ChannelRow(first: 5)`）：Details、VIP、Auth、INAD、Refuse 和四格按钮，Sales 和 Reissue 在四格里（1.1.2 用户要求）；打开时先显示 Details。旅客按用户的图做成一行一张卡片（`ReportPassengerCard`）：名字、BN、座位，点开才有航班、日期、行李、MSG 和备注；Reissue 的记录没有 BN 和座位，所以那里显示日期，没有返回箭头（用户去掉了；点 MUFC 或底部栏回 Flights），页面用满宽度。标题下面不放说明文字（用户划掉了）。
   - LBS：图标是图片（`Channel.art`），名字是用户给的。上面显示 Open、Rush、Shipment、Close 和九宫格，Add Bag、Miss Bag、Email、Chart 在九宫格里（`LBSChannel.all`、`shown`，用户 2026-12-28 要求），开合和 Briefing 一样。收起时如果当前页在九宫格里，水滴在九宫格上。打开案件时这一排也在；再点一次当前的图标会收起打开的案件。
 - **FedEx 账单和 Schedule 日期（2026-12-24 用户要求，还没在真机上试过）**：
   - LBS Shipment：FedEx 不再有 BDO。电脑上展开一条 FedEx 寄送，在「FedEx Invoice」框里填或改 Invoice # 和 Price（美元），已关闭的案件也能改；列表的 Shipment Details 显示 Invoice #，多一列 Price。App 只显示：卡片上方是日期（不带时间、不写寄送方式）和 Invoice #，原来 AHL 的位置是价格（没填显示「—」）。ADC / MBI 卡片上方也只有日期和 BDO。
@@ -284,6 +286,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - 所有显示人名的地方（Updated by、Comment by、邮件记录）显示 **nickname**，没设 nickname 就显示全名（服务器 `/cbs-avatars` 提供）。
   - 长内容自动换行；History 里每一项单独一行。
 - **Report**：Reissue Report、Sales Report（下载用 iPhone 的分享菜单保存或发送），日期用一个「Date range」日历选开始和结束。
+- **Refuse**（1.1.2 用户要求，拒载旅客）：`NativeRefuse.swift`，在 Form 里，只在 app 里有（`/app-refuse.html`）。登录的员工都能填；记录在 Report 的 Refuse 里，和其他 Report 一样要批准过的设备才能看。护照扫描用 Vision 读照片页最下面两行（MRZ），校验位对、连续两次一样才填，不保存也不上传护照图。服务器是 `refuseReports.js`（记录在 reports.db，照片在 `data/refuse-photos/`），app 发布前要先部署服务器。
 - **表格**（240、CBS Form、Miss FLT、PIR）：白色背景，深蓝按钮，去掉了 MUFC 那一行。
 - **Boarding Pass Box**：左上角用 App 图标。
 - **Profile**：只显示个人信息（没有 PBB Information 和 Emergency Procedure Notification 框）。

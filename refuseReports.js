@@ -1,0 +1,97 @@
+'use strict';
+// Refuse: passengers we did not let board. Staff fill in the form in the app (sign-in only);
+// the records hold passport details, so reading them needs an approved device (desktopProtection.js).
+const fs=require('node:fs'),path=require('node:path');
+const MAX_PHOTOS=6,MAX_BYTES=8*1024*1024;
+const fail=(message,status=400)=>Object.assign(Error(message),{status});
+const text=(value,max)=>String(value??'').replace(/[\u0000-\u001f\u007f]+/g,' ').trim().slice(0,max);
+const validDate=d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&!Number.isNaN(Date.parse(d+'T12:00:00Z'))&&new Date(d+'T12:00:00Z').toISOString().slice(0,10)===d;
+function photoType(data){
+ if(data[0]===0xff&&data[1]===0xd8)return 'image/jpeg';
+ if(data.subarray(0,4).equals(Buffer.from([0x89,0x50,0x4e,0x47])))return 'image/png';
+ return '';
+}
+function normalize(body){
+ const row={key:String(body.id||'').toLowerCase(),date:String(body.date||''),flightNo:text(body.flightNo,10).toUpperCase().replace(/\s/g,''),passenger:text(body.passenger,160).toUpperCase(),
+  bn:text(body.bn,10).toUpperCase(),seat:text(body.seat,10).toUpperCase(),reason:text(body.reason,200),ticketNumber:text(body.ticketNumber,40).replace(/[\s-]/g,''),
+  passportNumber:text(body.passportNumber,20).toUpperCase().replace(/\s/g,''),nationality:text(body.nationality,3).toUpperCase(),birthDate:String(body.birthDate||''),passportExpiry:String(body.passportExpiry||''),remark:text(body.remark,1000)};
+ if(!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(row.key))throw fail('Invalid form id.');
+ if(!validDate(row.date))throw fail('A valid flight date is required.');
+ if(!/^MU\d{3,4}$/.test(row.flightNo))throw fail('Invalid flight number.');
+ if(!row.passenger||!row.reason)throw fail('Passenger name and reason are required.');
+ if(row.ticketNumber&&!/^\d{13}$/.test(row.ticketNumber))throw fail('A ticket number has 13 digits.');
+ for(const day of [row.birthDate,row.passportExpiry])if(day&&!validDate(day))throw fail('Invalid passport date.');
+ return row;
+}
+function readPhotos(input){
+ if(input===undefined||input===null)return [];
+ if(!Array.isArray(input)||input.length>MAX_PHOTOS)throw fail(`Use no more than ${MAX_PHOTOS} photos.`);
+ return input.map(item=>{const data=Buffer.from(String(item?.contentBase64||''),'base64');if(!data.length||data.length>MAX_BYTES||!photoType(data))throw fail('Photos must be JPEG or PNG, 8 MB each at most.');return data;});
+}
+function createStore(db,folder){
+ db.exec(`CREATE TABLE IF NOT EXISTS refuse_reports(key TEXT PRIMARY KEY,date TEXT NOT NULL,flight TEXT NOT NULL,data TEXT NOT NULL,remark TEXT NOT NULL DEFAULT '',photos INTEGER NOT NULL DEFAULT 0,actor TEXT NOT NULL,submitted_by TEXT NOT NULL,submitted_at TEXT NOT NULL);
+ CREATE INDEX IF NOT EXISTS refuse_reports_date ON refuse_reports(date,flight);
+ CREATE TABLE IF NOT EXISTS refuse_changes(id INTEGER PRIMARY KEY,record_key TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,before_remark TEXT NOT NULL,after_remark TEXT NOT NULL);`);
+ const get=db.prepare('SELECT * FROM refuse_reports WHERE key=?');
+ const file=(key,index)=>path.join(folder,`${key}-${index}`);
+ function put(body,user){
+  const row=normalize(body||{}),photos=readPhotos(body.photos);
+  // The phone sends a form again after a lost answer: the same id is the same record.
+  if(get.get(row.key))return {saved:true,key:row.key};
+  const written=[];
+  try{
+   if(photos.length)fs.mkdirSync(folder,{recursive:true,mode:0o700});
+   photos.forEach((data,index)=>{fs.writeFileSync(file(row.key,index),data,{mode:0o600});written.push(file(row.key,index));});
+   const {key,date,flightNo,remark,...data}=row;
+   db.prepare('INSERT INTO refuse_reports VALUES(?,?,?,?,?,?,?,?,?)').run(key,date,flightNo,JSON.stringify(data),remark,photos.length,String(user.uid),text(user.name||user.email,160),new Date().toISOString());
+  }catch(error){for(const name of written)fs.rmSync(name,{force:true});throw error;}
+  return {saved:true,key:row.key};
+ }
+ function query({from='',to='',flight=''}={}){
+  if(from&&!validDate(from)||to&&!validDate(to)||from&&to&&from>to)throw fail('Invalid date range.');
+  return db.prepare("SELECT * FROM refuse_reports WHERE (?='' OR date>=?) AND (?='' OR date<=?) AND (?='' OR flight=?) ORDER BY date DESC,submitted_at DESC").all(from,from,to,to,flight,flight)
+   .map(r=>({key:r.key,date:r.date,flightNo:r.flight,...JSON.parse(r.data),remark:r.remark,photos:r.photos,submittedBy:r.submitted_by,submittedAt:r.submitted_at}));
+ }
+ function remark(key,value,actor){
+  if(typeof value!=='string'||value.length>1000)throw fail('Invalid remark.');
+  return db.transaction(()=>{
+   const row=get.get(String(key||''));if(!row)throw fail('Record not found.',404);
+   if(row.remark!==value){
+    db.prepare('UPDATE refuse_reports SET remark=? WHERE key=?').run(value,row.key);
+    db.prepare('INSERT INTO refuse_changes(record_key,actor,at,before_remark,after_remark) VALUES(?,?,?,?,?)').run(row.key,String(actor),new Date().toISOString(),row.remark,value);
+   }
+   return {saved:true,remark:value};
+  })();
+ }
+ function photo(key,index){
+  const row=get.get(String(key||'')),n=Number(index);
+  if(!row||!/^\d$/.test(String(index))||n>=row.photos)throw fail('Photo not found.',404);
+  try{return fs.readFileSync(file(row.key,n));}catch{throw fail('Photo not found.',404);}
+ }
+ return {put,query,remark,photo};
+}
+function mount(app,{auth=require('./has/server/pbbAuth')}={}){
+ let store;
+ const local=()=>{
+  if(store)return store;
+  const db=require('./reportSqlite').local().db;
+  return store=createStore(db,process.env.REFUSE_PHOTOS_DIR||path.join(path.dirname(db.name),'refuse-photos'));
+ };
+ const handler=(fn,signIn)=>async(req,res)=>{
+  res.set('Cache-Control','private, no-store');
+  try{
+   const user=signIn?await auth.authenticate(req).catch(()=>null):req.desktopUser;
+   if(!user?.uid)throw fail('Employee sign-in required.',401);
+   if(signIn&&!auth.isEmployee(user))throw fail('Only employees can use this form.',403);
+   await fn(req,res,user);
+  }catch(error){
+   if(!error.status)console.error('Refuse report error:',error.message);
+   res.status(error.status||500).json({error:error.status?error.message:'The record could not be saved or read. Please try again.'});
+  }
+ };
+ app.post('/refuse-submissions',handler((req,res,user)=>res.status(201).json(local().put(req.body,user)),true));
+ app.get('/refuse-report',handler((req,res)=>res.json({rows:local().query({from:String(req.query.from||''),to:String(req.query.to||''),flight:String(req.query.flight||'')})})));
+ app.post('/refuse-report/remark',handler((req,res,user)=>res.json(local().remark(req.body?.key,req.body?.remark,user.uid))));
+ app.get('/refuse-report/photo/:key/:index',handler((req,res)=>{const data=local().photo(req.params.key,req.params.index);res.type(photoType(data)).set('X-Content-Type-Options','nosniff').send(data);}));
+}
+module.exports={createStore,mount,normalize};

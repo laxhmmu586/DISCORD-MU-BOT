@@ -574,7 +574,7 @@ struct AppTab: Identifiable {
     var id: String { path }
 
     static let all = [
-        AppTab(title: "Flights", icon: "airplane", path: "/flights.html", matches: ["/flights.html", "/flights", "/index.html", "/index", "/baggage.html", "/baggage", "/forms.html", "/app-notes.html", "/app-broadcast.html"]),
+        AppTab(title: "Flights", icon: "airplane", path: "/flights.html", matches: ["/flights.html", "/flights", "/index.html", "/index", "/baggage.html", "/baggage", "/forms.html", "/app-refuse.html", "/app-notes.html", "/app-broadcast.html"]),
         AppTab(title: "Briefing", icon: "list.clipboard", path: "/briefing", matches: ["/briefing", "/briefing.html"]),
         AppTab(title: "Schedule", icon: "calendar.day.timeline.left", path: "/schedule.html", matches: ["/schedule.html", "/schedule"]),
         AppTab(title: "LBS", icon: "suitcase.fill", path: "/cbs.html", matches: ["/cbs.html", "/cbs", "/lbs", "/lbs.html"])
@@ -1156,7 +1156,7 @@ struct NativeFlightsView: View {
             HStack(spacing: gap) {
                 card("Notes", picture: "HomeNotes", scale: scale) { nav.load(path: "/app-notes.html") }
                 card("Report", picture: "HomeReport", scale: scale) { nav.load(path: "/report.html") }
-                // 240, CBS Form and Miss FLT are chosen there.
+                // 240, CBS Form, Miss FLT and Refuse are chosen there.
                 card("Form", picture: "HomeForm", scale: scale) { nav.load(path: "/forms.html") }
             }
             .frame(height: 84 * scale)
@@ -1329,7 +1329,7 @@ struct HomeGlass: View {
     }
 }
 
-/// The FORM tile of Flights: choose 240, CBS Form or Miss FLT.
+/// The FORM tile of Flights: choose 240, CBS Form, Miss FLT or Refuse.
 struct NativeFormsView: View {
     @ObservedObject var nav: WebNavigator
 
@@ -1343,7 +1343,8 @@ struct NativeFormsView: View {
     private let forms = [
         Form(title: "240", detail: "240-hour transit without visa", icon: .transit240, path: "/240.html"),
         Form(title: "CBS Form", detail: "Delayed, lost or damaged baggage", icon: .cbsForm, path: "/cbs-form.html"),
-        Form(title: "Miss FLT", detail: "Passengers who missed their flight", icon: .missFlight, path: "/contact-form.html")
+        Form(title: "Miss FLT", detail: "Passengers who missed their flight", icon: .missFlight, path: "/contact-form.html"),
+        Form(title: "Refuse", detail: "Passengers refused boarding", icon: .refuse, path: "/app-refuse.html")
     ]
 
     var body: some View {
@@ -1594,7 +1595,7 @@ private struct ThinkingLabel: View {
 
 /// The white line icons of the Form page (24 × 24 SVG paths from CapacitorView).
 struct FlightServiceIcon: Shape {
-    enum Kind { case transit240, cbsForm, missFlight }
+    enum Kind { case transit240, cbsForm, missFlight, refuse }
     let kind: Kind
 
     func path(in rect: CGRect) -> Path {
@@ -1632,6 +1633,14 @@ struct FlightServiceIcon: Shape {
             poly([(3, 12), (10, 10), (10, 4), (12, 2), (14, 4), (14, 10), (21, 12), (21, 14), (14, 13), (14, 18), (16, 20),
                   (8, 20), (10, 18), (10, 13), (3, 14)], close: true)
             poly([(3, 3), (21, 21)])
+        case .refuse:
+            // A person and a cross.
+            circle(9, 7, 4)
+            path.move(to: p(2, 21)); path.addLine(to: p(2, 19))
+            path.addCurve(to: p(9, 14), control1: p(2, 16), control2: p(5, 14))
+            path.addCurve(to: p(16, 19), control1: p(13, 14), control2: p(16, 16))
+            path.addLine(to: p(16, 21))
+            poly([(17, 8), (22, 13)]); poly([(22, 8), (17, 13)])
         }
         return path
     }
@@ -1641,7 +1650,7 @@ struct FlightServiceIcon: Shape {
 
 /// Pages of the site that have a native SwiftUI version in the app.
 enum NativePage: Hashable {
-    case flights, dashboard, boarding, bab, forms, notes, broadcast, transit240, missFlight, cbsForm
+    case flights, dashboard, boarding, bab, forms, notes, broadcast, transit240, missFlight, refuse, cbsForm
     case briefing, schedule, readSign, lbs, baggage, report, box, pirForm, profile
 
     init?(path: String) {
@@ -1652,6 +1661,7 @@ enum NativePage: Hashable {
         case "/m-board.html", "/m-board": self = .bab
         case "/box.html", "/box": self = .box
         case "/forms.html": self = .forms // only in the app
+        case "/app-refuse.html": self = .refuse // only in the app
         case "/app-notes.html": self = .notes // only in the app
         case "/app-broadcast.html": self = .broadcast // only in the app
         case "/240.html", "/240": self = .transit240
@@ -1693,6 +1703,7 @@ struct NativePageView: View {
         case .broadcast: NativeNotesView(nav: nav, book: .broadcast)
         case .transit240: NativeTransit240View(nav: nav)
         case .missFlight: NativeMissFlightView(nav: nav)
+        case .refuse: NativeRefuseView(nav: nav)
         case .cbsForm: NativeCBSFormView(nav: nav)
         case .pirForm: NativePIRFormView(nav: nav)
         case .briefing: NativeBriefingView(nav: nav)
