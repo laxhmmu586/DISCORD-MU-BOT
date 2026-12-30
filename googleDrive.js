@@ -1403,9 +1403,12 @@ function getNextDayInfoGmailClient() {
   const refreshToken = envFirst('GOOGLE_REFRESH_TOKEN', 'GMAIL_REFRESH_TOKEN');
   const gmailUser = envFirst('GMAIL_USER', 'NEXT_DAY_INFO_GMAIL_USER');
   if (refreshToken) {
+    // Only in the server's .env, never in the code: the repository is public.
+    const clientSecret = envFirst('GOOGLE_CLIENT_SECRET', 'GMAIL_CLIENT_SECRET');
+    if (!clientSecret) throw new Error('GOOGLE_CLIENT_SECRET/GMAIL_CLIENT_SECRET is not configured.');
     const oauth2Client = new google.auth.OAuth2(
       envFirst('GOOGLE_CLIENT_ID', 'GMAIL_CLIENT_ID') || '30017158772-k1frki5rvjl2u0t905gavmuskgnolpgc.apps.googleusercontent.com',
-      envFirst('GOOGLE_CLIENT_SECRET', 'GMAIL_CLIENT_SECRET') || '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',
+      clientSecret,
       envFirst('GOOGLE_REDIRECT_URI', 'GMAIL_REDIRECT_URI') || 'http://localhost'
     );
     oauth2Client.setCredentials({ refresh_token: refreshToken });

@@ -1,8 +1,10 @@
+require('dotenv').config();
 const { google } = require('googleapis');
 const readline = require('readline');
 
 const clientId = process.env.GOOGLE_CLIENT_ID || process.env.GMAIL_CLIENT_ID || '30017158772-k1frki5rvjl2u0t905gavmuskgnolpgc.apps.googleusercontent.com';
-const clientSecret = process.env.GOOGLE_CLIENT_SECRET || process.env.GMAIL_CLIENT_SECRET || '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';
+const clientSecret = process.env.GOOGLE_CLIENT_SECRET || process.env.GMAIL_CLIENT_SECRET;
+if (!clientSecret) throw new Error('Set GOOGLE_CLIENT_SECRET in .env first.');
 const redirectUri = process.env.GOOGLE_REDIRECT_URI || process.env.GMAIL_REDIRECT_URI || 'http://localhost';
 
 const oauth2Client = new google.auth.OAuth2(clientId, clientSecret, redirectUri);
