@@ -357,7 +357,7 @@ private extension ReportJSON {
     var authKey: String { reportShow(self, "key") }
 }
 
-/// A passenger of the Authorization Report: the flight and seat, then every entry with its remark.
+/// A passenger of the Authorization Report: the date at the right (LAKE), the flight and seat below the name, then every entry with its remark.
 private struct AuthPassengerCard: View {
     let passenger: AuthPassenger
     let section: AuthSection
@@ -367,10 +367,10 @@ private struct AuthPassengerCard: View {
     var body: some View {
         let row = passenger.row
         LBSTicket(open: open) {
-            LBSCardHead(art: section.art, type: reportShow(row, "flightNo", "flight"), open: open, toggle: toggle) {
+            LBSCardHead(art: section.art, type: reportDay(row), open: open, toggle: toggle) {
                 Text(reportShow(row, "passenger")).font(LBSStyle.font(19, .heavy)).foregroundColor(LBSStyle.blue)
                     .lineLimit(open ? nil : 1).minimumScaleFactor(0.7)
-                Text(reportDay(row) + " · Seat " + reportShow(row, "seat")).font(LBSStyle.font(12)).foregroundColor(LBSStyle.muted)
+                Text(reportShow(row, "flightNo", "flight") + " · Seat " + reportShow(row, "seat")).font(LBSStyle.font(12)).foregroundColor(LBSStyle.muted)
             }
         } rows: {
             line("BN", reportShow(row, "bn"))
