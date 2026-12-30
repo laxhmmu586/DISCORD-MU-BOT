@@ -3,6 +3,8 @@
 // the records hold passport details, so reading them needs an approved device (desktopProtection.js).
 const fs=require('node:fs'),path=require('node:path');
 const MAX_PHOTOS=6,MAX_RECORD_PHOTOS=10,MAX_BYTES=20*1024*1024;
+// What a photo of the form shows; photos added later in Report have no kind.
+const PHOTO_KINDS=['record','ticket','attachment'];
 const fail=(message,status=400)=>Object.assign(Error(message),{status});
 const text=(value,max)=>String(value??'').replace(/[\u0000-\u001f\u007f]+/g,' ').trim().slice(0,max);
 const validDate=d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&!Number.isNaN(Date.parse(d+'T12:00:00Z'))&&new Date(d+'T12:00:00Z').toISOString().slice(0,10)===d;
@@ -44,13 +46,13 @@ function createStore(db,folder){
  };
  const discard=names=>{for(const name of names)fs.rmSync(name,{force:true});};
  function put(body,user){
-  const row=normalize(body||{}),photos=readPhotos(body.photos);
+  const row=normalize(body||{}),photos=readPhotos(body.photos),photoKinds=(body.photos||[]).map(item=>PHOTO_KINDS.includes(item.kind)?item.kind:'');
   // The phone sends a form again after a lost answer: the same id is the same record.
   if(get.get(row.key))return {saved:true,key:row.key};
   const written=save(row.key,0,photos);
   try{
    const {key,date,flightNo,remark,...data}=row;
-   db.prepare('INSERT INTO refuse_reports VALUES(?,?,?,?,?,?,?,?,?)').run(key,date,flightNo,JSON.stringify(data),remark,photos.length,String(user.uid),text(user.name||user.email,160),new Date().toISOString());
+   db.prepare('INSERT INTO refuse_reports VALUES(?,?,?,?,?,?,?,?,?)').run(key,date,flightNo,JSON.stringify({...data,photoKinds}),remark,photos.length,String(user.uid),text(user.name||user.email,160),new Date().toISOString());
   }catch(error){discard(written);throw error;}
   return {saved:true,key:row.key};
  }

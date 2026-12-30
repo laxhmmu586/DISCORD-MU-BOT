@@ -290,13 +290,12 @@ enum RefuseImage {
 // MARK: - Model
 
 private enum RefuseField: String, CaseIterable, Hashable {
-    case flightNo, passenger, ticketNumber, passportNumber, nationality, birthDate, passportExpiry, reason, remark
+    case flightNo, passenger, passportNumber, nationality, birthDate, passportExpiry, reason, remark
 
     var label: String {
         switch self {
         case .flightNo: return "Flight"
         case .passenger: return "Passenger name"
-        case .ticketNumber: return "Ticket number"
         case .passportNumber: return "Passport number"
         case .nationality: return "Nationality"
         case .birthDate: return "Date of birth"
@@ -310,7 +309,6 @@ private enum RefuseField: String, CaseIterable, Hashable {
         switch self {
         case .flightNo: return "MU586"
         case .passenger: return "SURNAME/GIVEN"
-        case .ticketNumber: return "781-1234567890"
         case .nationality: return "CHN"
         case .birthDate, .passportExpiry: return "YYYY-MM-DD"
         default: return ""
@@ -322,10 +320,33 @@ private enum RefuseField: String, CaseIterable, Hashable {
         case .flightNo, .birthDate, .passportExpiry: return 10
         case .nationality: return 3
         case .passportNumber: return 20
-        case .ticketNumber: return 40
         case .passenger: return 160
         case .reason: return 500
         case .remark: return 1000
+        }
+    }
+}
+
+/// The pages of the form, in order.
+private enum RefuseStep: Int, CaseIterable {
+    case passenger, record, ticket, reason
+
+    /// The photos of this page, as the server names them.
+    var photoKind: String? {
+        switch self {
+        case .record: return "record"
+        case .ticket: return "ticket"
+        case .reason: return "attachment"
+        case .passenger: return nil
+        }
+    }
+
+    /// One record, one ticket and the attachments: the server takes six in all.
+    var maxPhotos: Int {
+        switch self {
+        case .record, .ticket: return 1
+        case .reason: return 4
+        case .passenger: return 0
         }
     }
 }
@@ -338,11 +359,10 @@ private struct RefusePhoto: Identifiable {
 
 @MainActor
 private final class RefuseModel: ObservableObject {
-    static let maxPhotos = 6
-
+    @Published var step = RefuseStep.passenger
     @Published var date = Date()
     @Published var values: [RefuseField: String] = [.flightNo: "MU586"]
-    @Published var photos: [RefusePhoto] = []
+    @Published var photos: [RefuseStep: [RefusePhoto]] = [:]
     @Published var error: String?
     @Published var sending = false
     @Published var saved = false
@@ -363,13 +383,18 @@ private final class RefuseModel: ObservableObject {
         set(.passportExpiry, passport.expiry)
     }
 
-    func add(_ image: UIImage) {
-        guard photos.count < Self.maxPhotos, let data = RefuseImage.jpeg(image), let small = UIImage(data: data) else { return }
-        photos.append(RefusePhoto(image: small, data: data))
+    func add(_ image: UIImage, to step: RefuseStep) {
+        guard photos[step, default: []].count < step.maxPhotos, let data = RefuseImage.jpeg(image), let small = UIImage(data: data) else { return }
+        photos[step, default: []].append(RefusePhoto(image: small, data: data))
+        error = nil
     }
 
-    func add(_ items: [PhotosPickerItem]) async {
-        for image in await RefuseImage.load(items) { add(image) }
+    func remove(_ photo: RefusePhoto) {
+        photos[step]?.removeAll { $0.id == photo.id }
+    }
+
+    func add(_ items: [PhotosPickerItem], to step: RefuseStep) async {
+        for image in await RefuseImage.load(items) { add(image, to: step) }
     }
 
     private static func ymd(_ date: Date) -> String {
@@ -377,33 +402,58 @@ private final class RefuseModel: ObservableObject {
         return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }
 
-    private var problem: String? {
+    func next() {
+        error = problem(on: step)
+        guard error == nil, let next = RefuseStep(rawValue: step.rawValue + 1) else { return }
+        step = next
+    }
+
+    func back() {
+        guard !sending, let previous = RefuseStep(rawValue: step.rawValue - 1) else { return }
+        error = nil
+        step = previous
+    }
+
+    private func problem(on step: RefuseStep) -> String? {
         func matches(_ field: RefuseField, _ pattern: String) -> Bool { text(field).range(of: pattern, options: .regularExpression) != nil }
-        if !matches(.flightNo, "^MU[0-9]{3,4}$") { return "Enter the flight number, for example MU586." }
-        if text(.passenger).isEmpty { return "Enter the passenger name." }
-        if text(.reason).isEmpty { return "Enter the reason." }
-        if !text(.ticketNumber).isEmpty, !matches(.ticketNumber, "^[0-9]{3}[- ]?[0-9]{10}$") { return "A ticket number has 13 digits." }
-        for field in [RefuseField.birthDate, .passportExpiry] where !text(field).isEmpty && !matches(field, "^[0-9]{4}-[0-9]{2}-[0-9]{2}$") {
-            return "\(field.label): write it as YYYY-MM-DD."
+        switch step {
+        case .passenger:
+            if !matches(.flightNo, "^MU[0-9]{3,4}$") { return "Enter the flight number, for example MU586." }
+            if text(.passenger).isEmpty { return "Enter the passenger name." }
+            for field in [RefuseField.birthDate, .passportExpiry] where !text(field).isEmpty && !matches(field, "^[0-9]{4}-[0-9]{2}-[0-9]{2}$") {
+                return "\(field.label): write it as YYYY-MM-DD."
+            }
+        case .record:
+            if photos[step, default: []].isEmpty { return "Add a photo of the record." }
+        case .ticket:
+            if photos[step, default: []].isEmpty { return "Add a photo of the ticket." }
+        case .reason:
+            if text(.reason).isEmpty { return "Enter the reason." }
         }
         return nil
     }
 
     func submit() async {
         guard !sending else { return }
-        error = problem
+        // The pages before this one were checked by Next.
+        error = problem(on: .reason)
         guard error == nil else { return }
         sending = true
         defer { sending = false }
-        var body: [String: Any] = ["id": id, "date": Self.ymd(date),
-                                   "photos": photos.map { ["contentBase64": $0.data.base64EncodedString()] }]
+        var sent: [[String: String]] = []
+        for step in RefuseStep.allCases {
+            guard let kind = step.photoKind else { continue }
+            for photo in photos[step, default: []] { sent.append(["kind": kind, "contentBase64": photo.data.base64EncodedString()]) }
+        }
+        var body: [String: Any] = ["id": id, "date": Self.ymd(date), "photos": sent]
         for field in RefuseField.allCases { body[field.rawValue] = text(field) }
         do {
             try await NativeAPI.request("/refuse-submissions", method: "POST", json: body).check("The form could not be saved.")
             id = UUID().uuidString.lowercased()
             // The next passenger is mostly on the same flight.
             values = [.flightNo: text(.flightNo)]
-            photos = []
+            photos = [:]
+            step = .passenger
             saved = true
         } catch NativeAPI.Failure.signedOut {
             WebNavigator.shared.nativeSignedOutLocally()
@@ -430,33 +480,22 @@ struct NativeRefuseView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 heading
-                scanButton
-                section {
-                    HStack(alignment: .top, spacing: 12) {
-                        input(.flightNo, required: true)
-                        labelled("Date", required: true) {
-                            DatePicker("", selection: $model.date, displayedComponents: .date)
-                                .labelsHidden()
-                                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                        }
+                switch model.step {
+                case .passenger: passengerPage
+                case .record: section { photoPage("Record") }
+                case .ticket: section { photoPage("Ticket") }
+                case .reason:
+                    section {
+                        longInput(.reason, required: true)
+                        longInput(.remark)
                     }
-                    input(.passenger, required: true)
-                    input(.ticketNumber)
-                }
-                section {
-                    HStack(alignment: .top, spacing: 12) { input(.passportNumber); input(.nationality).frame(width: 110) }
-                    HStack(alignment: .top, spacing: 12) { input(.birthDate); input(.passportExpiry) }
-                }
-                section {
-                    longInput(.reason, required: true)
-                    longInput(.remark)
-                    photoRow
+                    section { attachments }
                 }
                 if let error = model.error {
                     Text(error).font(.system(size: 14, weight: .semibold)).foregroundColor(.css(0xb42318))
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                submitButton
+                mainButton
             }
             .frame(maxWidth: 620)
             .frame(maxWidth: .infinity)
@@ -464,6 +503,8 @@ struct NativeRefuseView: View {
             .padding(.top, 8)
             .padding(.bottom, 120)
         }
+        // Each page starts at its top.
+        .id(model.step)
         .scrollDismissesKeyboard(.interactively)
         .background(Color.css(0xf8f7f3).ignoresSafeArea())
         .environment(\.colorScheme, .light)
@@ -471,13 +512,14 @@ struct NativeRefuseView: View {
         .background {
             // A second cover needs a view of its own.
             Color.clear.fullScreenCover(isPresented: $showCamera) {
-                MissFlightCameraPicker(onImage: { model.add($0) }, onDone: { showCamera = false }).ignoresSafeArea()
+                MissFlightCameraPicker(onImage: { model.add($0, to: model.step) }, onDone: { showCamera = false }).ignoresSafeArea()
             }
         }
         .onChange(of: picked) { items in
             guard !items.isEmpty else { return }
             picked = []
-            Task { await model.add(items) }
+            let step = model.step
+            Task { await model.add(items, to: step) }
         }
         .alert("Saved", isPresented: $model.saved) {
             Button("OK", role: .cancel) {}
@@ -488,10 +530,13 @@ struct NativeRefuseView: View {
 
     private var heading: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Button { nav.load(path: "/forms.html") } label: {
+            Button {
+                focus = nil
+                if model.step == .passenger { nav.load(path: "/forms.html") } else { model.back() }
+            } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "arrow.left").font(.system(size: 13, weight: .medium))
-                    Text("Form").font(.system(size: 14))
+                    Text(model.step == .passenger ? "Form" : "Back").font(.system(size: 14))
                 }
                 .foregroundColor(muted)
                 .frame(minHeight: 44)
@@ -499,6 +544,36 @@ struct NativeRefuseView: View {
             }
             .buttonStyle(.plain)
             Text("Refuse").font(.system(size: 26, weight: .bold)).foregroundColor(ink).accessibilityAddTraits(.isHeader)
+            HStack(spacing: 6) {
+                ForEach(RefuseStep.allCases, id: \.self) { step in
+                    Capsule().fill(step.rawValue <= model.step.rawValue ? Color.css(0x183d6a) : Color.css(0x7896c5, 0.3)).frame(height: 4)
+                }
+            }
+            .padding(.top, 8)
+            .accessibilityElement()
+            .accessibilityLabel("Step \(model.step.rawValue + 1) of \(RefuseStep.allCases.count)")
+        }
+    }
+
+    private var passengerPage: some View {
+        Group {
+            scanButton
+            section {
+                HStack(alignment: .top, spacing: 12) {
+                    input(.flightNo, required: true)
+                    labelled("Date", required: true) {
+                        DatePicker("", selection: $model.date, displayedComponents: .date)
+                            .labelsHidden()
+                            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                    }
+                }
+            }
+            // What the passport scan fills in, together.
+            section {
+                input(.passenger, required: true)
+                HStack(alignment: .top, spacing: 12) { input(.passportNumber); input(.nationality).frame(width: 110) }
+                HStack(alignment: .top, spacing: 12) { input(.birthDate); input(.passportExpiry) }
+            }
         }
     }
 
@@ -550,7 +625,7 @@ struct NativeRefuseView: View {
                 .foregroundColor(ink)
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
-                .keyboardType([.ticketNumber, .birthDate, .passportExpiry].contains(field) ? .numbersAndPunctuation : .default)
+                .keyboardType([.birthDate, .passportExpiry].contains(field) ? .numbersAndPunctuation : .default)
                 .focused($focus, equals: field)
                 .accessibilityLabel(field.label)
                 .padding(.horizontal, 13)
@@ -573,49 +648,74 @@ struct NativeRefuseView: View {
         }
     }
 
-    private var photoRow: some View {
-        let left = RefuseModel.maxPhotos - model.photos.count
-        return labelled("Photos (\(model.photos.count)/\(RefuseModel.maxPhotos))") {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(model.photos) { photo in
-                        Image(uiImage: photo.image).resizable().scaledToFill()
-                            .frame(width: 76, height: 76)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                            .overlay(alignment: .topTrailing) {
-                                Button { model.photos.removeAll { $0.id == photo.id } } label: {
-                                    Image(systemName: "xmark.circle.fill").font(.system(size: 22))
-                                        .symbolRenderingMode(.palette).foregroundStyle(Color.white, Color.css(0xc52238))
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Remove photo")
-                            }
-                    }
-                    if left > 0 {
-                        if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                            Button { focus = nil; showCamera = true } label: { photoTile("camera.fill") }
-                                .buttonStyle(.plain).accessibilityLabel("Take photo")
-                        }
-                        PhotosPicker(selection: $picked, maxSelectionCount: left, matching: .images, preferredItemEncoding: .compatible) {
-                            photoTile("photo.on.rectangle")
-                        }
-                        .buttonStyle(.plain).accessibilityLabel("Choose photos")
-                    }
-                }
+    /// The one photo of the record or the ticket, large once it is there.
+    private func photoPage(_ label: String) -> some View {
+        labelled(label, required: true) {
+            if let photo = model.photos[model.step]?.first {
+                Image(uiImage: photo.image).resizable().scaledToFit()
+                    .frame(maxWidth: .infinity)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .overlay(alignment: .topTrailing) { removeButton(photo, size: 30).padding(8) }
+                    .accessibilityLabel("\(label) photo")
+            } else {
+                HStack(spacing: 10) { photoButtons(height: 120, left: 1) }
             }
         }
     }
 
-    private func photoTile(_ symbol: String) -> some View {
-        Image(systemName: symbol).font(.system(size: 22)).foregroundColor(muted)
-            .frame(width: 76, height: 76)
+    /// Other photos, below the reason.
+    private var attachments: some View {
+        let photos = model.photos[.reason, default: []]
+        let limit = RefuseStep.reason.maxPhotos
+        return labelled("Attachments (\(photos.count)/\(limit))") {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 10)], alignment: .leading, spacing: 10) {
+                ForEach(photos) { photo in
+                    Color.clear.frame(height: 76)
+                        .overlay { Image(uiImage: photo.image).resizable().scaledToFill().allowsHitTesting(false) }
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(alignment: .topTrailing) { removeButton(photo, size: 22) }
+                }
+                if photos.count < limit { photoButtons(height: 76, left: limit - photos.count) }
+            }
+        }
+    }
+
+    private func removeButton(_ photo: RefusePhoto, size: CGFloat) -> some View {
+        Button { model.remove(photo) } label: {
+            Image(systemName: "xmark.circle.fill").font(.system(size: size))
+                .symbolRenderingMode(.palette).foregroundStyle(Color.white, Color.css(0xc52238))
+        }
+        .buttonStyle(.plain)
+        .disabled(model.sending)
+        .accessibilityLabel("Remove photo")
+    }
+
+    @ViewBuilder private func photoButtons(height: CGFloat, left: Int) -> some View {
+        if UIImagePickerController.isSourceTypeAvailable(.camera) {
+            Button { focus = nil; showCamera = true } label: { photoTile("camera.fill", height: height) }
+                .buttonStyle(.plain).disabled(model.sending).accessibilityLabel("Take photo")
+        }
+        PhotosPicker(selection: $picked, maxSelectionCount: left, matching: .images, preferredItemEncoding: .compatible) {
+            photoTile("photo.on.rectangle", height: height)
+        }
+        .buttonStyle(.plain).disabled(model.sending).accessibilityLabel("Choose photos")
+    }
+
+    private func photoTile(_ symbol: String, height: CGFloat) -> some View {
+        Image(systemName: symbol).font(.system(size: height > 100 ? 30 : 22)).foregroundColor(muted)
+            .frame(maxWidth: .infinity, minHeight: height)
             .background(RoundedRectangle(cornerRadius: 12).fill(Color.css(0xeaf2fd)))
             .contentShape(Rectangle())
     }
 
-    private var submitButton: some View {
-        Button { focus = nil; Task { await model.submit() } } label: {
-            Text(model.sending ? "Saving…" : "Submit")
+    /// Next, and Submit on the last page.
+    private var mainButton: some View {
+        let isLast = model.step == .reason
+        return Button {
+            focus = nil
+            if isLast { Task { await model.submit() } } else { model.next() }
+        } label: {
+            Text(!isLast ? "Next" : model.sending ? "Saving…" : "Submit")
                 .font(.system(size: 16, weight: .bold))
                 .foregroundColor(.white)
                 .frame(maxWidth: .infinity, minHeight: 50)

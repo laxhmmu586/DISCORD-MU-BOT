@@ -1,7 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const id='0f8fad5b-d9cb-469f-a165-70867728950e';
 const jpeg=Buffer.from([0xff,0xd8,0xff,0xe0,1,2,3]).toString('base64');
-const form={id,date:'2026-12-29',flightNo:'mu586',passenger:'Chen/Haoyang',reason:'No valid visa',ticketNumber:'781-1234567890',passportNumber:'E12345678',nationality:'CHN',birthDate:'1990-01-02',passportExpiry:'2030-01-02',remark:'',photos:[{contentBase64:jpeg}]};
+const form={id,date:'2026-12-29',flightNo:'mu586',passenger:'Chen/Haoyang',reason:'No valid visa',ticketNumber:'781-1234567890',passportNumber:'E12345678',nationality:'CHN',birthDate:'1990-01-02',passportExpiry:'2030-01-02',remark:'',photos:[{contentBase64:jpeg,kind:'record'},{contentBase64:jpeg,kind:'ticket'},{contentBase64:jpeg,kind:'attachment'},{contentBase64:jpeg,kind:'other'}]};
 test('Refuse: reading needs an approved device, filling in only a sign-in',()=>{
  assert.match(fs.readFileSync(path.join(__dirname,'..','index.js'),'utf8'),/require\('\.\/refuseReports'\)\.mount\(app\)/);
  assert.match(fs.readFileSync(path.join(__dirname,'..','index.js'),'utf8'),/\['\/refuse-submissions', '\/refuse-report\/photos'\], express\.json\(\{limit:'170mb',verify:desktopProtection\.captureBody\}\)/);
@@ -27,7 +27,7 @@ test('Refuse forms are saved once, validated, listed and remarked',async t=>{
  assert.equal((await call('/refuse-report',{user:'staff'})).status,401);
  const rows=async query=>(await (await call('/refuse-report'+query,{device:true})).json()).rows;
  const [row,...more]=await rows('?from=2026-12-29&to=2026-12-29&flight=MU586');assert.equal(more.length,0);
- assert.equal(row.passenger,'CHEN/HAOYANG');assert.equal(row.ticketNumber,'7811234567890');assert.equal(row.photos,1);assert.equal(row.submittedBy,'staff@example.com');
+ assert.equal(row.passenger,'CHEN/HAOYANG');assert.equal(row.ticketNumber,'7811234567890');assert.equal(row.photos,4);assert.deepEqual(row.photoKinds,['record','ticket','attachment','']);assert.equal(row.submittedBy,'staff@example.com');
  assert.equal((await rows('?flight=MU583')).length,0);assert.equal((await rows('?from=2026-12-30')).length,0);
  assert.equal((await call('/refuse-report/remark',{body:{key:id,remark:'Rebooked'},device:true})).status,200);
  assert.equal((await rows(''))[0].remark,'Rebooked');
@@ -37,9 +37,9 @@ test('Refuse forms are saved once, validated, listed and remarked',async t=>{
  const add=(photos,options={device:true},key=id)=>call('/refuse-report/photos',{body:{key,photos},...options});
  assert.equal((await add([{contentBase64:jpeg}],{user:'staff'})).status,401);
  assert.equal((await add([])).status,400);assert.equal((await add([{contentBase64:jpeg}],{device:true},'nope')).status,404);
- assert.deepEqual(await (await add(Array(4).fill({contentBase64:jpeg}))).json(),{saved:true,photos:5});
- assert.equal((await call(`/refuse-report/photo/${id}/4`,{device:true})).status,200);
+ assert.deepEqual(await (await add(Array(4).fill({contentBase64:jpeg}))).json(),{saved:true,photos:8});
+ assert.equal((await call(`/refuse-report/photo/${id}/7`,{device:true})).status,200);
  assert.equal((await add(Array(6).fill({contentBase64:jpeg}))).status,400,'10 at most');
- assert.equal((await rows(''))[0].photos,5);
- for(const url of [`/refuse-report/photo/${id}/5`,`/refuse-report/photo/..%2Freports.db/0`])assert.equal((await call(url,{device:true})).status,404);
+ assert.equal((await rows(''))[0].photos,8);
+ for(const url of [`/refuse-report/photo/${id}/8`,`/refuse-report/photo/..%2Freports.db/0`])assert.equal((await call(url,{device:true})).status,404);
 });

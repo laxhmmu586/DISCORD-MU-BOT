@@ -1233,6 +1233,8 @@ private struct ReportPassengerCard<Content: View>: View {
 private struct ReportRecordPhotos: View {
     @ObservedObject var model: ReportModel
     let key: String
+    /// What the photos of the form show ("record", "ticket"), in their order.
+    let kinds: [String]
     @State private var showCamera = false
     @State private var picked: [PhotosPickerItem] = []
 
@@ -1242,7 +1244,9 @@ private struct ReportRecordPhotos: View {
         let left = min(6, ReportModel.maxRecordPhotos - count)
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(0..<count, id: \.self) { ReportPhoto(path: "/refuse-report/photo/\(key)/\($0)") }
+                ForEach(0..<count, id: \.self) { index in
+                    ReportPhoto(path: "/refuse-report/photo/\(key)/\(index)", label: index < kinds.count ? kinds[index].capitalized : "")
+                }
                 if model.addingPhotos.contains(key) {
                     ProgressView().frame(width: 84, height: 84)
                 } else if left > 0 {
@@ -1281,6 +1285,7 @@ private struct ReportRecordPhotos: View {
 /// A photo of a Refuse record: small in the card, whole after a tap.
 private struct ReportPhoto: View {
     let path: String
+    var label = ""
     @State private var image: UIImage?
     @State private var failed = false
     @State private var isOpen = false
@@ -1298,11 +1303,18 @@ private struct ReportPhoto: View {
                 }
             }
             .frame(width: 84, height: 84)
+            .overlay(alignment: .bottom) {
+                if !label.isEmpty {
+                    Text(label).font(.system(size: 11, weight: .semibold)).foregroundColor(.white)
+                        .frame(maxWidth: .infinity, minHeight: 20)
+                        .background(Color.black.opacity(0.6))
+                }
+            }
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Photo")
+        .accessibilityLabel(label.isEmpty ? "Photo" : "\(label) photo")
         .task {
             guard image == nil else { return }
             image = (try? await NativeAPI.request(path)).flatMap { $0.ok ? UIImage(data: $0.body) : nil }
@@ -1711,14 +1723,15 @@ struct NativeReportView: View {
         let passenger = ReportPassenger(id: id, row: row, indices: [])
         return ReportPassengerCard(name: passenger.name, facts: [reportShow(row, "flightNo"), reportShow(row, "date")], isOpen: model.opened.contains(id), toggle: { toggle(id) }) {
             fact("Reason", reportShow(row, "reason"))
-            fact("Ticket", reportText(row, "ticketNumber").map { reportTicket(.string($0)) } ?? "-")
             Group {
                 fact("Passport", reportShow(row, "passportNumber") + "  ·  " + reportShow(row, "nationality"))
                 fact("Expiry", reportShow(row, "passportExpiry"))
                 fact("Birth", reportShow(row, "birthDate"))
                 fact("By", reportShow(row, "submittedBy"))
             }
-            if let key = reportText(row, "key") { ReportRecordPhotos(model: model, key: key) }
+            if let key = reportText(row, "key") {
+                ReportRecordPhotos(model: model, key: key, kinds: (row["photoKinds"]?.list ?? []).map { $0.text })
+            }
             HStack(spacing: 8) {
                 factLabel("Remark")
                 remarkField(id: id, passenger: passenger.name)
