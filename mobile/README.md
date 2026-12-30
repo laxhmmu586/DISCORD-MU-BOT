@@ -38,12 +38,12 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Report: VIP, Authorization and INAD show each passenger as one line with BN and seat. Tap a passenger to see the flight, bags, messages and remark.
   - Report: the Download CSV buttons are gone.
   - Report: Details, VIP, Auth, INAD and the new DENIED are at the top; tap the squares (More) for Sales and Reissue.
-  - Form: new DENIED form for passengers denied boarding. Scan passport fills in the name, passport number, nationality, birth date and expiry; then add photos of the record and the ticket, and write the reason, with attachments if needed. The records are in Report under DENIED, where you can add more photos.
+  - Form: new DENIED form for passengers denied boarding. Scan passport fills in the name, passport number, nationality, birth date and expiry; then take a photo of the record and of the ticket on the Eterm screen: the app turns them into text you can check and correct, and the photos are not saved. Write the reason, with attachments if needed. The records are in Report under DENIED, where you can add more photos.
 - 中文：
   - Report：VIP、Authorization 和 INAD 里每位旅客显示成一行，带 BN 和座位。点一下旅客，可以看航班、行李、MSG 和备注。
   - Report：去掉了 Download CSV 按钮。
   - Report：最上面是 Details、VIP、Auth、INAD 和新的 DENIED，点四格按钮（More）可以看到 Sales 和 Reissue。
-  - Form：新增 DENIED 表格，登记被拒载的旅客。点 Scan passport 扫护照，会自动填姓名、护照号、国籍、生日和有效期；下一步上传 Record 和票面照片，最后写原因，需要时加附件。记录在 Report 的 DENIED 里看，也可以在那里再加照片。
+  - Form：新增 DENIED 表格，登记被拒载的旅客。点 Scan passport 扫护照，会自动填姓名、护照号、国籍、生日和有效期；下一步拍 Eterm 屏幕上的 Record 和票面，app 会转成文字，可以核对和修改，照片不保存；最后写原因，需要时加附件。记录在 Report 的 DENIED 里看，也可以在那里再加照片。
 
 #### 1.1.1
 - English:
@@ -288,7 +288,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - 所有显示人名的地方（Updated by、Comment by、邮件记录）显示 **nickname**，没设 nickname 就显示全名（服务器 `/cbs-avatars` 提供）。
   - 长内容自动换行；History 里每一项单独一行。
 - **Report**：Reissue Report、Sales Report（下载用 iPhone 的分享菜单保存或发送），日期用一个「Date range」日历选开始和结束。
-- **DENIED**（1.1.2 用户要求，拒载旅客；原来叫 Refuse，代码、地址和数据库里还是 refuse）：`NativeRefuse.swift`，在 Form 里，只在 app 里有（`/app-refuse.html`）。没有 BN 和座位（用户划掉了），拒载原因是自己写的框；分四步（用户要求）：航班日期和旅客资料、Record 照片、票面照片、原因，两种照片都必须有，没有票号框；登录的员工都能填；记录在 Report 的 DENIED 里，和其他 Report 一样要批准过的设备才能看。护照扫描用 Vision 读照片页最下面两行（MRZ），校验位对、连续两次一样才填，不保存也不上传护照图。服务器是 `refuseReports.js`（记录在 reports.db，照片在 `data/refuse-photos/`；填表时 Record 和票面各最多 3 张，原因下面的附件最多 4 张（可以不加），记录里可以再加，一共最多 20 张，每张最多 20 MB；正式服务器的 Nginx 要给 `/refuse-submissions` 和 `/refuse-report/photos` 设 `client_max_body_size 170m`，默认 1 MB 会返回 413），app 发布前要先部署服务器。
+- **DENIED**（1.1.2 用户要求，拒载旅客；原来叫 Refuse，代码、地址和数据库里还是 refuse）：`NativeRefuse.swift`，在 Form 里，只在 app 里有（`/app-refuse.html`）。没有 BN 和座位（用户划掉了），拒载原因是自己写的框；分四步（用户要求）：航班日期和旅客资料、Record 文字、票面文字、原因，两种文字都必须有（用户要求只存文字、不存照片：`ScreenText` 在手机上用 Vision 识别屏幕照片，按位置排回原来的行和列，员工核对修改后才提交；卡号只留前四位和后四位，手机和服务器各遮一次，规则在 `hideCards`，两边要一起改），没有票号框；登录的员工都能填；记录在 Report 的 DENIED 里，和其他 Report 一样要批准过的设备才能看。护照扫描用 Vision 读照片页最下面两行（MRZ），校验位对、连续两次一样才填，不保存也不上传护照图。服务器是 `refuseReports.js`（记录在 reports.db，照片在 `data/refuse-photos/`；只有原因下面的附件存照片，填表时最多 4 张（可以不加），记录里可以再加，一共最多 10 张，每张最多 20 MB；正式服务器的 Nginx 要给 `/refuse-submissions` 和 `/refuse-report/photos` 设 `client_max_body_size 170m`，默认 1 MB 会返回 413），app 发布前要先部署服务器。
 - **表格**（240、CBS Form、Miss FLT、PIR）：白色背景，深蓝按钮，去掉了 MUFC 那一行。
 - **Boarding Pass Box**：左上角用 App 图标。
 - **Profile**：只显示个人信息（没有 PBB Information 和 Emergency Procedure Notification 框）。

@@ -2,11 +2,35 @@
 // Refuse: passengers we did not let board. Staff fill in the form in the app (sign-in only);
 // the records hold passport details, so reading them needs an approved device (desktopProtection.js).
 const fs=require('node:fs'),path=require('node:path');
-const MAX_PHOTOS=10,MAX_RECORD_PHOTOS=20,MAX_BYTES=20*1024*1024;
-// What a photo of the form shows; photos added later in Report have no kind.
-const PHOTO_KINDS=['record','ticket','attachment'];
+const MAX_PHOTOS=6,MAX_RECORD_PHOTOS=10,MAX_BYTES=20*1024*1024,MAX_TEXT=8000;
 const fail=(message,status=400)=>Object.assign(Error(message),{status});
 const text=(value,max)=>String(value??'').replace(/[\u0000-\u001f\u007f]+/g,' ').trim().slice(0,max);
+// Card numbers in a ticket text: only the first and last four digits are kept. The phone hides them
+// too (ScreenText.hideCards), this is for what was typed or changed there. A ticket number has 13 digits and stays.
+const luhn=digits=>[...digits].reverse().reduce((sum,d,i)=>sum+(i%2?(d*2>9?d*2-9:d*2):+d),0)%10===0;
+function hideRun(run){
+ const at=[...run].map((c,i)=>/[0-9A-Z]/i.test(c)?i:-1).filter(i=>i>=0),hidden=new Set(at.slice(4,-4));
+ return [...run].map((c,i)=>hidden.has(i)?'X':c).join('');
+}
+function hideCards(value){
+ const card=run=>{const digits=run.replace(/\D/g,'');return /^[2-6]/.test(digits)&&luhn(digits);};
+ return value
+  // In one piece; a few digits may have been read as letters.
+  .replace(/(?<!\d)\d[\dOQDILBSZG]{13,18}(?!\d)/gi,run=>run.replace(/\D/g,'').length<12||/^\d{13}(?!\d)/.test(run)?run:hideRun(run))
+  // In groups, then broken over two lines (the next line may start with the frame of the FOP box).
+  .replace(/(?<!\d)\d(?:[ -]?\d){13,18}(?!\d)/g,run=>/^[2-6]\d{3}([ -]\d{4}){3}/.test(run)||card(run)?hideRun(run):run)
+  .replace(/(?<!\d)\d(?:(?:[ -]|\n[ |/]*)?\d){13,18}(?!\d)/g,run=>card(run)?hideRun(run):run);
+}
+// The text of an Eterm screen: its lines and columns are kept.
+function screenText(value,label){
+ const lines=String(value??'').replace(/\r\n?/g,'\n').replace(/\t/g,' ').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g,'').split('\n').map(line=>line.trimEnd());
+ while(lines.length&&!lines[0])lines.shift();
+ while(lines.length&&!lines[lines.length-1])lines.pop();
+ const out=lines.join('\n');
+ if(!out)throw fail(`The ${label} text is required.`);
+ if(out.length>MAX_TEXT)throw fail(`The ${label} text is too long.`);
+ return hideCards(out);
+}
 const validDate=d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&!Number.isNaN(Date.parse(d+'T12:00:00Z'))&&new Date(d+'T12:00:00Z').toISOString().slice(0,10)===d;
 function photoType(data){
  if(data[0]===0xff&&data[1]===0xd8)return 'image/jpeg';
@@ -20,6 +44,7 @@ function normalize(body){
  if(!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(row.key))throw fail('Invalid form id.');
  if(!validDate(row.date))throw fail('A valid flight date is required.');
  if(!/^MU\d{3,4}$/.test(row.flightNo))throw fail('Invalid flight number.');
+ row.recordText=screenText(body.recordText,'record');row.ticketText=screenText(body.ticketText,'ticket');
  if(!row.passenger||!row.reason)throw fail('Passenger name and reason are required.');
  if(row.ticketNumber&&!/^\d{13}$/.test(row.ticketNumber))throw fail('A ticket number has 13 digits.');
  for(const day of [row.birthDate,row.passportExpiry])if(day&&!validDate(day))throw fail('Invalid passport date.');
@@ -46,13 +71,13 @@ function createStore(db,folder){
  };
  const discard=names=>{for(const name of names)fs.rmSync(name,{force:true});};
  function put(body,user){
-  const row=normalize(body||{}),photos=readPhotos(body.photos),photoKinds=(body.photos||[]).map(item=>PHOTO_KINDS.includes(item.kind)?item.kind:'');
+  const row=normalize(body||{}),photos=readPhotos(body.photos);
   // The phone sends a form again after a lost answer: the same id is the same record.
   if(get.get(row.key))return {saved:true,key:row.key};
   const written=save(row.key,0,photos);
   try{
    const {key,date,flightNo,remark,...data}=row;
-   db.prepare('INSERT INTO refuse_reports VALUES(?,?,?,?,?,?,?,?,?)').run(key,date,flightNo,JSON.stringify({...data,photoKinds}),remark,photos.length,String(user.uid),text(user.name||user.email,160),new Date().toISOString());
+   db.prepare('INSERT INTO refuse_reports VALUES(?,?,?,?,?,?,?,?,?)').run(key,date,flightNo,JSON.stringify(data),remark,photos.length,String(user.uid),text(user.name||user.email,160),new Date().toISOString());
   }catch(error){discard(written);throw error;}
   return {saved:true,key:row.key};
  }
@@ -113,4 +138,4 @@ function mount(app,{auth=require('./has/server/pbbAuth')}={}){
  app.post('/refuse-report/photos',handler((req,res)=>res.json(local().addPhotos(req.body?.key,req.body?.photos))));
  app.get('/refuse-report/photo/:key/:index',handler((req,res)=>{const data=local().photo(req.params.key,req.params.index);res.type(photoType(data)).set('X-Content-Type-Options','nosniff').send(data);}));
 }
-module.exports={createStore,mount,normalize};
+module.exports={createStore,mount,normalize,hideCards};

@@ -1020,7 +1020,7 @@ private final class ReportModel: ObservableObject {
 
     // MARK: Photos of a Refuse record
 
-    static let maxRecordPhotos = 20
+    static let maxRecordPhotos = 10
 
     func addPhotos(_ images: [UIImage], to key: String) async {
         let photos = images.compactMap { RefuseImage.jpeg($0) }.map { ["contentBase64": $0.base64EncodedString()] }
@@ -1229,12 +1229,47 @@ private struct ReportPassengerCard<Content: View>: View {
     }
 }
 
+/// The text of an Eterm screen, as it was: a long line is reached by moving sideways.
+private struct ReportScreenText: View {
+    let label: String
+    let text: String
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(label).font(.system(size: 13, weight: .semibold)).foregroundColor(.css(0xd3deff))
+                Spacer(minLength: 0)
+                Button {
+                    UIPasteboard.general.string = text
+                    copied = true
+                } label: {
+                    Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 13, weight: .semibold)).foregroundColor(.css(0xb7c5ee))
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Copy \(label) text")
+            }
+            ScrollView(.horizontal) {
+                Text(text)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundColor(.css(0x4be36b))
+                    .fixedSize()
+                    .textSelection(.enabled)
+                    .padding(10)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.css(0x10151c))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+    }
+}
+
 /// The photos of a Refuse record, and the camera and photo library to add more.
 private struct ReportRecordPhotos: View {
     @ObservedObject var model: ReportModel
     let key: String
-    /// What the photos of the form show ("record", "ticket"), in their order.
-    let kinds: [String]
     @State private var showCamera = false
     @State private var picked: [PhotosPickerItem] = []
 
@@ -1244,9 +1279,7 @@ private struct ReportRecordPhotos: View {
         let left = min(6, ReportModel.maxRecordPhotos - count)
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(0..<count, id: \.self) { index in
-                    ReportPhoto(path: "/refuse-report/photo/\(key)/\(index)", label: index < kinds.count ? kinds[index].capitalized : "")
-                }
+                ForEach(0..<count, id: \.self) { ReportPhoto(path: "/refuse-report/photo/\(key)/\($0)") }
                 if model.addingPhotos.contains(key) {
                     ProgressView().frame(width: 84, height: 84)
                 } else if left > 0 {
@@ -1285,7 +1318,6 @@ private struct ReportRecordPhotos: View {
 /// A photo of a Refuse record: small in the card, whole after a tap.
 private struct ReportPhoto: View {
     let path: String
-    var label = ""
     @State private var image: UIImage?
     @State private var failed = false
     @State private var isOpen = false
@@ -1303,18 +1335,11 @@ private struct ReportPhoto: View {
                 }
             }
             .frame(width: 84, height: 84)
-            .overlay(alignment: .bottom) {
-                if !label.isEmpty {
-                    Text(label).font(.system(size: 11, weight: .semibold)).foregroundColor(.white)
-                        .frame(maxWidth: .infinity, minHeight: 20)
-                        .background(Color.black.opacity(0.6))
-                }
-            }
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(label.isEmpty ? "Photo" : "\(label) photo")
+        .accessibilityLabel("Photo")
         .task {
             guard image == nil else { return }
             image = (try? await NativeAPI.request(path)).flatMap { $0.ok ? UIImage(data: $0.body) : nil }
@@ -1729,9 +1754,9 @@ struct NativeReportView: View {
                 fact("Birth", reportShow(row, "birthDate"))
                 fact("By", reportShow(row, "submittedBy"))
             }
-            if let key = reportText(row, "key") {
-                ReportRecordPhotos(model: model, key: key, kinds: (row["photoKinds"]?.list ?? []).map { $0.text })
-            }
+            if let text = reportText(row, "recordText") { ReportScreenText(label: "Record", text: text) }
+            if let text = reportText(row, "ticketText") { ReportScreenText(label: "Ticket", text: text) }
+            if let key = reportText(row, "key") { ReportRecordPhotos(model: model, key: key) }
             HStack(spacing: 8) {
                 factLabel("Remark")
                 remarkField(id: id, passenger: passenger.name)

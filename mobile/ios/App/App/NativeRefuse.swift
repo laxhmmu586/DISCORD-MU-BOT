@@ -287,6 +287,188 @@ enum RefuseImage {
     }
 }
 
+// MARK: - Text of an Eterm screen
+
+/// Reads a photo of an Eterm screen on the phone, and puts the words back in their lines and columns.
+/// The photo is not kept.
+enum ScreenText {
+    private struct Piece {
+        var text: String
+        var left: CGPoint
+        var right: CGPoint
+        var height: CGFloat
+        var width: CGFloat { right.x - left.x }
+        /// A short word says little about the direction of its line.
+        var slope: CGFloat { text.count >= 8 && width > 0 ? (right.y - left.y) / width : 0 }
+    }
+
+    static func read(_ image: UIImage) async -> String {
+        guard let picture = image.cgImage else { return "" }
+        let orientation = orientation(of: image)
+        return await Task.detached(priority: .userInitiated) { () -> String in
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.usesLanguageCorrection = false
+            request.recognitionLanguages = ["en-US"]
+            // A line of the screen is about 1/40 of the photo.
+            request.minimumTextHeight = 0.006
+            try? VNImageRequestHandler(cgImage: picture, orientation: orientation, options: [:]).perform([request])
+            let turned = [.left, .right, .leftMirrored, .rightMirrored].contains(orientation)
+            let size = turned ? CGSize(width: picture.height, height: picture.width) : CGSize(width: picture.width, height: picture.height)
+            return hideCards(tidy(layout((request.results ?? []).compactMap { piece($0, size) })))
+        }.value
+    }
+
+    private static func orientation(of image: UIImage) -> CGImagePropertyOrientation {
+        switch image.imageOrientation {
+        case .down: return .down
+        case .left: return .left
+        case .right: return .right
+        case .upMirrored: return .upMirrored
+        case .downMirrored: return .downMirrored
+        case .leftMirrored: return .leftMirrored
+        case .rightMirrored: return .rightMirrored
+        default: return .up
+        }
+    }
+
+    private static func median(_ values: [CGFloat]) -> CGFloat? {
+        values.isEmpty ? nil : values.sorted()[values.count / 2]
+    }
+
+    /// One read text, with the wide gaps between its words as spaces again.
+    private static func piece(_ observation: VNRecognizedTextObservation, _ size: CGSize) -> Piece? {
+        guard let read = observation.topCandidates(1).first else { return nil }
+        let words = read.string.split(separator: " ")
+        guard !words.isEmpty else { return nil }
+        let boxes = words.map { word -> CGRect? in
+            guard let box = try? read.boundingBox(for: word.startIndex..<word.endIndex) else { return nil }
+            return box.boundingBox
+        }
+        let letters = zip(words, boxes).compactMap { word, box in box.map { $0.width / CGFloat(word.count) } }
+        var text = String(words[0])
+        for index in words.indices.dropFirst() {
+            var spaces = 1
+            if let before = boxes[index - 1], let box = boxes[index], let letter = median(letters), letter > 0 {
+                spaces = min(60, max(1, Int(((box.minX - before.maxX) / letter).rounded())))
+            }
+            text += String(repeating: " ", count: spaces) + words[index]
+        }
+        func middle(_ a: CGPoint, _ b: CGPoint) -> CGPoint {
+            CGPoint(x: (a.x + b.x) / 2 * size.width, y: (1 - (a.y + b.y) / 2) * size.height)
+        }
+        return Piece(text: text, left: middle(observation.topLeft, observation.bottomLeft), right: middle(observation.topRight, observation.bottomRight),
+                     height: abs(observation.topLeft.y - observation.bottomLeft.y) * size.height)
+    }
+
+    private static func layout(_ found: [Piece]) -> String {
+        guard !found.isEmpty else { return "" }
+        // Turn a photo that was held at an angle.
+        let angle = atan(median(found.filter { $0.text.count >= 8 }.map(\.slope)) ?? 0)
+        func turn(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x * cos(angle) + p.y * sin(angle), y: p.y * cos(angle) - p.x * sin(angle)) }
+        let pieces = found.map { Piece(text: $0.text, left: turn($0.left), right: turn($0.right), height: $0.height) }.sorted { $0.left.x < $1.left.x }
+        let height = median(pieces.map(\.height)) ?? 1
+
+        // From left to right, each text goes on the line that runs to it.
+        var lines: [[Piece]] = []
+        for piece in pieces {
+            var best: (index: Int, distance: CGFloat)?
+            for (index, line) in lines.enumerated() {
+                guard let last = line.last, piece.left.x > last.right.x - height * 0.5 else { continue }
+                let distance = abs(last.right.y + last.slope * (piece.left.x - last.right.x) - piece.left.y)
+                if distance < height * 0.55, distance < best?.distance ?? .infinity { best = (index, distance) }
+            }
+            if let best = best { lines[best.index].append(piece) } else { lines.append([piece]) }
+        }
+        lines.sort { $0[0].left.y < $1[0].left.y }
+        lines = withoutMenus(lines)
+        guard !lines.isEmpty else { return "" }
+
+        let all = lines.flatMap { $0 }
+        let letter = max(1, median(all.filter { $0.text.count >= 4 }.map { $0.width / CGFloat($0.text.count) }) ?? height * 0.6)
+        let start = all.map(\.left.x).min() ?? 0
+        let pitch = median(zip(lines.dropFirst(), lines).map { $0[0].left.y - $1[0].left.y }) ?? height
+        var rows: [String] = []
+        var y: CGFloat?
+        for line in lines {
+            if let y = y, pitch > 0 {
+                let empty = Int(((line[0].left.y - y) / pitch).rounded()) - 1
+                rows += Array(repeating: "", count: min(2, max(0, empty)))
+            }
+            y = line[0].left.y
+            var row = ""
+            for piece in line {
+                let column = max(0, Int(((piece.left.x - start) / letter).rounded()))
+                let target = row.isEmpty ? column : max(column, row.count + 1)
+                row += String(repeating: " ", count: min(120, max(0, target - row.count))) + piece.text
+            }
+            rows.append(row)
+        }
+        return rows.joined(separator: "\n")
+    }
+
+    /// The title, menus and buttons of the Eterm window are not part of the text.
+    private static func withoutMenus(_ lines: [[Piece]]) -> [[Piece]] {
+        let menus: Set<String> = ["FILE", "EDIT", "NETWORK", "VIEW", "SETTINGS", "TOOLS", "WINDOW", "HELP"]
+        func words(_ line: [Piece]) -> [String] { line.flatMap { $0.text.uppercased().split(separator: " ").map(String.init) } }
+        guard let menu = lines.firstIndex(where: { menus.intersection(words($0)).count >= 3 }) else { return lines }
+        var rest = Array(lines[(menu + 1)...])
+        if let next = rest.first {
+            let buttons = words(next)
+            if buttons.count >= 3, buttons.allSatisfy({ $0.count <= 3 }) { rest.removeFirst() }
+        }
+        return rest
+    }
+
+    private static let digits: [Character: Character] = ["O": "0", "Q": "0", "D": "0", "I": "1", "L": "1", "S": "5", "B": "8"]
+
+    /// Eterm writes capitals only, and a zero with a stroke; a ticket number has digits only.
+    private static func tidy(_ text: String) -> String {
+        replace("(?<![0-9])781-?[0-9OQDILSB]{10}(?![0-9A-Z])", in: text.uppercased().replacingOccurrences(of: "Ø", with: "0")) { run in
+            String(run.map { digits[$0] ?? $0 })
+        }
+    }
+
+    private static func replace(_ pattern: String, in text: String, _ change: (String) -> String) -> String {
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
+        let out = NSMutableString(string: text)
+        for match in regex.matches(in: text, range: NSRange(location: 0, length: out.length)).reversed() {
+            out.replaceCharacters(in: match.range, with: change(out.substring(with: match.range)))
+        }
+        return out as String
+    }
+
+    /// Card numbers keep their first and last four digits. The same rules as hideCards in refuseReports.js.
+    static func hideCards(_ text: String) -> String {
+        func number(_ run: String) -> [Int] { run.compactMap { $0.isASCII ? $0.wholeNumberValue : nil } }
+        func isCard(_ run: String) -> Bool {
+            let all = number(run)
+            guard let first = all.first, (2...6).contains(first) else { return false }
+            let sum = all.reversed().enumerated().reduce(0) { total, item in
+                let value = item.offset % 2 == 1 ? item.element * 2 : item.element
+                return total + (value > 9 ? value - 9 : value)
+            }
+            return sum % 10 == 0
+        }
+        func has(_ pattern: String, _ run: String) -> Bool { run.range(of: pattern, options: .regularExpression) != nil }
+        func hide(_ run: String) -> String {
+            var characters = Array(run)
+            let places = characters.indices.filter { characters[$0].isASCII && (characters[$0].isLetter || characters[$0].isNumber) }
+            for place in places.dropFirst(4).dropLast(4) { characters[place] = "X" }
+            return String(characters)
+        }
+        // In one piece; a few digits may have been read as letters.
+        let whole = replace("(?<![0-9])[0-9][0-9OQDILBSZGoqdilbszg]{13,18}(?![0-9])", in: text) { run in
+            number(run).count < 12 || has("^[0-9]{13}(?![0-9])", run) ? run : hide(run)
+        }
+        // In groups, then broken over two lines.
+        let groups = replace("(?<![0-9])[0-9](?:[ -]?[0-9]){13,18}(?![0-9])", in: whole) { run in
+            has("^[2-6][0-9]{3}([ -][0-9]{4}){3}", run) || isCard(run) ? hide(run) : run
+        }
+        return replace("(?<![0-9])[0-9](?:(?:[ -]|\\n[ |/]*)?[0-9]){13,18}(?![0-9])", in: groups) { run in isCard(run) ? hide(run) : run }
+    }
+}
+
 // MARK: - Model
 
 private enum RefuseField: String, CaseIterable, Hashable {
@@ -331,22 +513,12 @@ private enum RefuseField: String, CaseIterable, Hashable {
 private enum RefuseStep: Int, CaseIterable {
     case passenger, record, ticket, reason
 
-    /// The photos of this page, as the server names them.
-    var photoKind: String? {
+    /// Where the text of an Eterm screen is filled in: the name of it for the server.
+    var textField: String? {
         switch self {
-        case .record: return "record"
-        case .ticket: return "ticket"
-        case .reason: return "attachment"
-        case .passenger: return nil
-        }
-    }
-
-    /// The server takes ten in all.
-    var maxPhotos: Int {
-        switch self {
-        case .record, .ticket: return 3
-        case .reason: return 4
-        case .passenger: return 0
+        case .record: return "recordText"
+        case .ticket: return "ticketText"
+        case .passenger, .reason: return nil
         }
     }
 }
@@ -359,10 +531,17 @@ private struct RefusePhoto: Identifiable {
 
 @MainActor
 private final class RefuseModel: ObservableObject {
+    static let maxPhotos = 4
+    static let maxText = 8000
+
     @Published var step = RefuseStep.passenger
     @Published var date = Date()
     @Published var values: [RefuseField: String] = [.flightNo: "MU586"]
-    @Published var photos: [RefuseStep: [RefusePhoto]] = [:]
+    /// The attachments.
+    @Published var photos: [RefusePhoto] = []
+    /// The text of the record and of the ticket.
+    @Published var texts: [RefuseStep: String] = [:]
+    @Published var reading = false
     @Published var error: String?
     @Published var sending = false
     @Published var saved = false
@@ -383,18 +562,46 @@ private final class RefuseModel: ObservableObject {
         set(.passportExpiry, passport.expiry)
     }
 
-    func add(_ image: UIImage, to step: RefuseStep) {
-        guard photos[step, default: []].count < step.maxPhotos, let data = RefuseImage.jpeg(image), let small = UIImage(data: data) else { return }
-        photos[step, default: []].append(RefusePhoto(image: small, data: data))
+    /// The photo becomes an attachment, or the text of the record or the ticket.
+    func add(_ image: UIImage, to step: RefuseStep) async {
+        guard step.textField == nil else { return await read(image, for: step) }
+        guard photos.count < Self.maxPhotos, let data = RefuseImage.jpeg(image), let small = UIImage(data: data) else { return }
+        photos.append(RefusePhoto(image: small, data: data))
         error = nil
     }
 
+    /// A second photo, of the next page of the screen, goes below the first.
+    private func read(_ image: UIImage, for step: RefuseStep) async {
+        reading = true
+        defer { reading = false }
+        let found = await ScreenText.read(image)
+        guard !found.isEmpty else {
+            error = "No text could be read. Hold the phone straight in front of the screen and take the photo again."
+            return
+        }
+        texts[step] = String((text(of: step).isEmpty ? found : texts[step, default: ""] + "\n\n" + found).prefix(Self.maxText))
+        error = nil
+    }
+
+    func text(of step: RefuseStep) -> String { texts[step, default: ""].trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// What looks wrong in the text; it does not stop the form.
+    func doubt(about step: RefuseStep) -> String? {
+        let found = text(of: step)
+        guard !found.isEmpty else { return nil }
+        if step == .record {
+            let passport = text(.passportNumber)
+            return passport.isEmpty || found.uppercased().contains(passport) ? nil : "Passport number \(passport) is not in this text."
+        }
+        return found.range(of: "(?<![0-9])[0-9]{3}-?[0-9]{10}(?![0-9])", options: .regularExpression) == nil ? "There is no 13-digit ticket number in this text." : nil
+    }
+
     func remove(_ photo: RefusePhoto) {
-        photos[step]?.removeAll { $0.id == photo.id }
+        photos.removeAll { $0.id == photo.id }
     }
 
     func add(_ items: [PhotosPickerItem], to step: RefuseStep) async {
-        for image in await RefuseImage.load(items) { add(image, to: step) }
+        for image in await RefuseImage.load(items) { await add(image, to: step) }
     }
 
     private static func ymd(_ date: Date) -> String {
@@ -424,9 +631,9 @@ private final class RefuseModel: ObservableObject {
                 return "\(field.label): write it as YYYY-MM-DD."
             }
         case .record:
-            if photos[step, default: []].isEmpty { return "Add a photo of the record." }
+            if text(of: step).isEmpty { return "Take a photo of the record." }
         case .ticket:
-            if photos[step, default: []].isEmpty { return "Add a photo of the ticket." }
+            if text(of: step).isEmpty { return "Take a photo of the ticket." }
         case .reason:
             if text(.reason).isEmpty { return "Enter the reason." }
         }
@@ -440,19 +647,18 @@ private final class RefuseModel: ObservableObject {
         guard error == nil else { return }
         sending = true
         defer { sending = false }
-        var sent: [[String: String]] = []
+        var body: [String: Any] = ["id": id, "date": Self.ymd(date), "photos": photos.map { ["contentBase64": $0.data.base64EncodedString()] }]
         for step in RefuseStep.allCases {
-            guard let kind = step.photoKind else { continue }
-            for photo in photos[step, default: []] { sent.append(["kind": kind, "contentBase64": photo.data.base64EncodedString()]) }
+            if let field = step.textField { body[field] = ScreenText.hideCards(texts[step, default: ""]) }
         }
-        var body: [String: Any] = ["id": id, "date": Self.ymd(date), "photos": sent]
         for field in RefuseField.allCases { body[field.rawValue] = text(field) }
         do {
             try await NativeAPI.request("/refuse-submissions", method: "POST", json: body).check("The form could not be saved.")
             id = UUID().uuidString.lowercased()
             // The next passenger is mostly on the same flight.
             values = [.flightNo: text(.flightNo)]
-            photos = [:]
+            photos = []
+            texts = [:]
             step = .passenger
             saved = true
         } catch NativeAPI.Failure.signedOut {
@@ -482,14 +688,14 @@ struct NativeRefuseView: View {
                 heading
                 switch model.step {
                 case .passenger: passengerPage
-                case .record: section { photoRow("Record", required: true) }
-                case .ticket: section { photoRow("Ticket", required: true) }
+                case .record: section { textPage("Record") }
+                case .ticket: section { textPage("Ticket") }
                 case .reason:
                     section {
                         longInput(.reason, required: true)
                         longInput(.remark)
                     }
-                    section { photoRow("Attachments") }
+                    section { attachments }
                 }
                 if let error = model.error {
                     Text(error).font(.system(size: 14, weight: .semibold)).foregroundColor(.css(0xb42318))
@@ -512,7 +718,10 @@ struct NativeRefuseView: View {
         .background {
             // A second cover needs a view of its own.
             Color.clear.fullScreenCover(isPresented: $showCamera) {
-                MissFlightCameraPicker(onImage: { model.add($0, to: model.step) }, onDone: { showCamera = false }).ignoresSafeArea()
+                MissFlightCameraPicker(onImage: { image in
+                    let step = model.step
+                    Task { await model.add(image, to: step) }
+                }, onDone: { showCamera = false }).ignoresSafeArea()
             }
         }
         .onChange(of: picked) { items in
@@ -648,20 +857,73 @@ struct NativeRefuseView: View {
         }
     }
 
-    /// The photos of the page, small, with the buttons to add more.
-    private func photoRow(_ label: String, required: Bool = false) -> some View {
-        let photos = model.photos[model.step, default: []]
-        let limit = model.step.maxPhotos
-        return labelled("\(label) (\(photos.count)/\(limit))", required: required) {
+    /// The record or the ticket: a photo of the screen, read into text that can be corrected.
+    private func textPage(_ label: String) -> some View {
+        let step = model.step
+        return VStack(alignment: .leading, spacing: 12) {
+            labelled(label, required: true) {
+                HStack(spacing: 10) {
+                    if model.reading {
+                        ProgressView("Reading…").frame(height: 76)
+                    } else {
+                        photoButtons(left: 1)
+                    }
+                    Spacer(minLength: 0)
+                    if !model.reading, !model.text(of: step).isEmpty {
+                        Button("Clear") { model.texts[step] = nil }
+                            .font(.system(size: 15, weight: .semibold)).foregroundColor(.css(0xb42318))
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                }
+            }
+            if !model.text(of: step).isEmpty {
+                screen(Binding(get: { model.texts[step, default: ""] }, set: { model.texts[step] = String($0.prefix(RefuseModel.maxText)) }), label)
+                if let doubt = model.doubt(about: step) {
+                    Text(doubt).font(.system(size: 13, weight: .semibold)).foregroundColor(.css(0xa15c00))
+                }
+                Text("Check the text and correct it here. The photo is not saved.").font(.system(size: 13)).foregroundColor(muted)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The text as on the screen: a long line does not wrap, it is reached by moving sideways.
+    private func screen(_ text: Binding<String>, _ label: String) -> some View {
+        let font = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        let lines = text.wrappedValue.components(separatedBy: "\n")
+        let letter = ("0" as NSString).size(withAttributes: [.font: font]).width
+        let columns = max(44, (lines.map(\.count).max() ?? 0) + 2)
+        return ScrollView(.horizontal) {
+            TextEditor(text: text)
+                .font(Font(font))
+                .foregroundColor(.css(0x4be36b))
+                .tint(.css(0x4be36b))
+                .scrollContentBackground(.hidden)
+                .scrollDisabled(true)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+                .keyboardType(.asciiCapable)
+                .accessibilityLabel("\(label) text")
+                .frame(width: CGFloat(columns) * letter + 24, height: CGFloat(lines.count + 1) * (font.lineHeight + 1) + 20)
+                .padding(4)
+        }
+        .background(Color.css(0x10151c))
+        .clipShape(RoundedRectangle(cornerRadius: 13))
+    }
+
+    /// Other photos, below the reason.
+    private var attachments: some View {
+        let limit = RefuseModel.maxPhotos
+        return labelled("Attachments (\(model.photos.count)/\(limit))") {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
-                    ForEach(photos) { photo in
+                    ForEach(model.photos) { photo in
                         Image(uiImage: photo.image).resizable().scaledToFill()
                             .frame(width: 76, height: 76)
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                             .overlay(alignment: .topTrailing) { removeButton(photo) }
                     }
-                    if photos.count < limit { photoButtons(left: limit - photos.count) }
+                    if model.photos.count < limit { photoButtons(left: limit - model.photos.count) }
                 }
             }
         }
@@ -710,7 +972,7 @@ struct NativeRefuseView: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .disabled(model.sending)
-        .opacity(model.sending ? 0.55 : 1)
+        .disabled(model.sending || model.reading)
+        .opacity(model.sending || model.reading ? 0.55 : 1)
     }
 }

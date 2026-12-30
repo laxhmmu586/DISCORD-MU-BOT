@@ -36,7 +36,7 @@ const EMAIL=/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 
 function words(key){return String(key).replace(/([a-z0-9])([A-Z])/g,'$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);}
 // Free text and numbers that belong to one passenger, though the key does not say so.
-const PERSONAL_KEYS=/^(?:psmLines|checkinDetails|ffNumber)$/;
+const PERSONAL_KEYS=/^(?:psmLines|checkinDetails|ffNumber|recordText|ticketText)$/;
 function sensitive(key,set){if(set===ALL_WORDS&&PERSONAL_KEYS.test(key))return true;const w=words(key);if(!w.some(x=>set.has(x)))return false;const last=w[w.length-1];if((last==='number'||last==='no')&&w.some(x=>NUMBERED.has(x)))return true;return !SAFE_WORDS.has(last)||w.length===1;}
 function maskText(value){
  if(typeof value!=='string'||!value.trim())return value;
