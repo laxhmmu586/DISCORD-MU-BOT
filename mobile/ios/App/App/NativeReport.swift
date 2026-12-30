@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import PhotosUI
 
 // MARK: - Native Report Center
 //
@@ -659,6 +660,9 @@ private final class ReportModel: ObservableObject {
     @Published var remarkSaving: Set<String> = []
     @Published var remarkFailed: Set<String> = []
     @Published var preparing: Set<String> = []
+    /// Refuse: photos in a record, by its key, and the records that are getting more.
+    @Published var photoCounts: [String: Int] = [:]
+    @Published var addingPhotos: Set<String> = []
     /// The passengers whose card is open.
     @Published var opened: Set<String> = []
     @Published var alert: ReportAlert?
@@ -762,6 +766,7 @@ private final class ReportModel: ObservableObject {
         output = next
         outputGeneration += 1
         opened = []
+        photoCounts = [:]
         remarkTimers.values.forEach { $0.cancel() }
         remarkTimers = [:]
         remarkText = [:]
@@ -928,7 +933,9 @@ private final class ReportModel: ObservableObject {
                 let id = "f\(index)"
                 remarkText[id] = reportText(row, "remark") ?? ""
                 remarkSaved[id] = remarkText[id]
-                remarkKeys[id] = reportText(row, "key") ?? ""
+                let key = reportText(row, "key") ?? ""
+                remarkKeys[id] = key
+                photoCounts[key] = Int(reportText(row, "photos") ?? "") ?? 0
             }
             setCSV(rows, name: "refuse-report-\(from)\(suffix).csv")
         case .reissue:
@@ -1060,6 +1067,25 @@ private final class ReportModel: ObservableObject {
                 self.remarkSaving.remove(id)
                 self.remarkFailed.insert(id)
             }
+        }
+    }
+
+    // MARK: Photos of a Refuse record
+
+    static let maxRecordPhotos = 10
+
+    func addPhotos(_ images: [UIImage], to key: String) async {
+        let photos = images.compactMap { RefuseImage.jpeg($0) }.map { ["contentBase64": $0.base64EncodedString()] }
+        guard !photos.isEmpty, !addingPhotos.contains(key) else { return }
+        addingPhotos.insert(key)
+        defer { addingPhotos.remove(key) }
+        do {
+            let data = try await apiJSON("/refuse-report/photos", method: "POST", body: ["key": key, "photos": photos])
+            if photoCounts[key] != nil, let count = Int(reportText(data, "photos") ?? "") { photoCounts[key] = count }
+        } catch NativeAPI.Failure.signedOut {
+            WebNavigator.shared.nativeSignedOutLocally()
+        } catch {
+            alert = ReportAlert(message: error.localizedDescription)
         }
     }
 
@@ -1257,6 +1283,55 @@ private struct ReportPassengerCard<Content: View>: View {
             }
         }
         .background(HomeGlass(radius: 16))
+    }
+}
+
+/// The photos of a Refuse record, and the camera and photo library to add more.
+private struct ReportRecordPhotos: View {
+    @ObservedObject var model: ReportModel
+    let key: String
+    @State private var showCamera = false
+    @State private var picked: [PhotosPickerItem] = []
+
+    var body: some View {
+        let count = model.photoCounts[key] ?? 0
+        // The server takes six at a time.
+        let left = min(6, ReportModel.maxRecordPhotos - count)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(0..<count, id: \.self) { ReportPhoto(path: "/refuse-report/photo/\(key)/\($0)") }
+                if model.addingPhotos.contains(key) {
+                    ProgressView().frame(width: 84, height: 84)
+                } else if left > 0 {
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                        Button { showCamera = true } label: { tile("camera.fill") }
+                            .buttonStyle(.plain).accessibilityLabel("Take photo")
+                    }
+                    PhotosPicker(selection: $picked, maxSelectionCount: left, matching: .images, preferredItemEncoding: .compatible) {
+                        tile("photo.on.rectangle")
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("Choose photos")
+                }
+            }
+        }
+        .onChange(of: picked) { items in
+            guard !items.isEmpty else { return }
+            picked = []
+            Task { await model.addPhotos(await RefuseImage.load(items), to: key) }
+        }
+        .fullScreenCover(isPresented: $showCamera) {
+            MissFlightCameraPicker(onImage: { image in Task { await model.addPhotos([image], to: key) } }, onDone: { showCamera = false })
+                .ignoresSafeArea()
+        }
+    }
+
+    private func tile(_ symbol: String) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return Image(systemName: symbol).font(.system(size: 22)).foregroundColor(.css(0xb7c5ee))
+            .frame(width: 84, height: 84)
+            .background(shape.fill(Color.css(0x050c33, 0.6)))
+            .overlay(shape.strokeBorder(Color.css(0xa9c2ff, 0.3), lineWidth: 1))
+            .contentShape(Rectangle())
     }
 }
 
@@ -1699,7 +1774,6 @@ struct NativeReportView: View {
     /// A record of the Refuse form.
     private func refuseCard(_ row: ReportJSON, id: String) -> some View {
         let passenger = ReportPassenger(id: id, row: row, indices: [])
-        let photos = Int(reportText(row, "photos") ?? "") ?? 0
         return ReportPassengerCard(name: passenger.name, facts: passenger.place, isOpen: model.opened.contains(id), toggle: { toggle(id) }) {
             fact("Reason", reportShow(row, "reason"))
             fact("Flight", passenger.flight)
@@ -1710,13 +1784,7 @@ struct NativeReportView: View {
                 fact("Birth", reportShow(row, "birthDate"))
                 fact("By", reportShow(row, "submittedBy"))
             }
-            if photos > 0, let key = reportText(row, "key") {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(0..<photos, id: \.self) { ReportPhoto(path: "/refuse-report/photo/\(key)/\($0)") }
-                    }
-                }
-            }
+            if let key = reportText(row, "key") { ReportRecordPhotos(model: model, key: key) }
             HStack(spacing: 8) {
                 factLabel("Remark")
                 remarkField(id: id, passenger: passenger.name)

@@ -5,7 +5,7 @@ const form={id,date:'2026-12-29',flightNo:'mu586',passenger:'Chen/Haoyang',bn:'1
 test('Refuse: reading needs an approved device, filling in only a sign-in',()=>{
  assert.match(fs.readFileSync(path.join(__dirname,'..','index.js'),'utf8'),/require\('\.\/refuseReports'\)\.mount\(app\)/);
  const {privateApi}=require('../desktopProtection');
- for(const p of ['/refuse-report','/refuse-report/remark','/refuse-report/photo/x/0'])assert.equal(privateApi(p),true,p);
+ for(const p of ['/refuse-report','/refuse-report/remark','/refuse-report/photos','/refuse-report/photo/x/0'])assert.equal(privateApi(p),true,p);
  assert.equal(privateApi('/refuse-submissions'),false);
 });
 test('Refuse forms are saved once, validated, listed and remarked',async t=>{
@@ -33,5 +33,12 @@ test('Refuse forms are saved once, validated, listed and remarked',async t=>{
  const photo=await call(`/refuse-report/photo/${id}/0`,{device:true});assert.equal(photo.headers.get('content-type'),'image/jpeg');
  assert.equal(Buffer.from(await photo.arrayBuffer()).toString('base64'),jpeg);
  assert.equal((await call(`/refuse-report/photo/${id}/0`)).status,401);
- for(const url of [`/refuse-report/photo/${id}/1`,`/refuse-report/photo/..%2Freports.db/0`])assert.equal((await call(url,{device:true})).status,404);
+ const add=(photos,options={device:true},key=id)=>call('/refuse-report/photos',{body:{key,photos},...options});
+ assert.equal((await add([{contentBase64:jpeg}],{user:'staff'})).status,401);
+ assert.equal((await add([])).status,400);assert.equal((await add([{contentBase64:jpeg}],{device:true},'nope')).status,404);
+ assert.deepEqual(await (await add(Array(4).fill({contentBase64:jpeg}))).json(),{saved:true,photos:5});
+ assert.equal((await call(`/refuse-report/photo/${id}/4`,{device:true})).status,200);
+ assert.equal((await add(Array(6).fill({contentBase64:jpeg}))).status,400,'10 at most');
+ assert.equal((await rows(''))[0].photos,5);
+ for(const url of [`/refuse-report/photo/${id}/5`,`/refuse-report/photo/..%2Freports.db/0`])assert.equal((await call(url,{device:true})).status,404);
 });

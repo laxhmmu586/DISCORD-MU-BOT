@@ -264,6 +264,29 @@ private struct PassportScanView: View {
     }
 }
 
+/// Photos of a Refuse record as they are sent: at most 1600 px, JPEG.
+enum RefuseImage {
+    static func jpeg(_ image: UIImage) -> Data? {
+        guard image.size.width > 0, image.size.height > 0 else { return nil }
+        let scale = min(1, 1600 / max(image.size.width, image.size.height))
+        let size = CGSize(width: max(1, (image.size.width * scale).rounded()), height: max(1, (image.size.height * scale).rounded()))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.72) { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+    }
+
+    static func load(_ items: [PhotosPickerItem]) async -> [UIImage] {
+        var images: [UIImage] = []
+        for item in items {
+            if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) { images.append(image) }
+        }
+        return images
+    }
+}
+
 // MARK: - Model
 
 private enum RefuseField: String, CaseIterable, Hashable {
@@ -345,23 +368,12 @@ private final class RefuseModel: ObservableObject {
     }
 
     func add(_ image: UIImage) {
-        guard photos.count < Self.maxPhotos, image.size.width > 0, image.size.height > 0 else { return }
-        let scale = min(1, 1600 / max(image.size.width, image.size.height))
-        let size = CGSize(width: max(1, (image.size.width * scale).rounded()), height: max(1, (image.size.height * scale).rounded()))
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.opaque = true
-        let data = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.72) { _ in
-            image.draw(in: CGRect(origin: .zero, size: size))
-        }
-        guard let small = UIImage(data: data) else { return }
+        guard photos.count < Self.maxPhotos, let data = RefuseImage.jpeg(image), let small = UIImage(data: data) else { return }
         photos.append(RefusePhoto(image: small, data: data))
     }
 
     func add(_ items: [PhotosPickerItem]) async {
-        for item in items {
-            if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) { add(image) }
-        }
+        for image in await RefuseImage.load(items) { add(image) }
     }
 
     private static func ymd(_ date: Date) -> String {

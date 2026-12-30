@@ -2,7 +2,7 @@
 // Refuse: passengers we did not let board. Staff fill in the form in the app (sign-in only);
 // the records hold passport details, so reading them needs an approved device (desktopProtection.js).
 const fs=require('node:fs'),path=require('node:path');
-const MAX_PHOTOS=6,MAX_BYTES=8*1024*1024;
+const MAX_PHOTOS=6,MAX_RECORD_PHOTOS=10,MAX_BYTES=8*1024*1024;
 const fail=(message,status=400)=>Object.assign(Error(message),{status});
 const text=(value,max)=>String(value??'').replace(/[\u0000-\u001f\u007f]+/g,' ').trim().slice(0,max);
 const validDate=d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&!Number.isNaN(Date.parse(d+'T12:00:00Z'))&&new Date(d+'T12:00:00Z').toISOString().slice(0,10)===d;
@@ -34,17 +34,24 @@ function createStore(db,folder){
  CREATE TABLE IF NOT EXISTS refuse_changes(id INTEGER PRIMARY KEY,record_key TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,before_remark TEXT NOT NULL,after_remark TEXT NOT NULL);`);
  const get=db.prepare('SELECT * FROM refuse_reports WHERE key=?');
  const file=(key,index)=>path.join(folder,`${key}-${index}`);
+ const save=(key,from,photos)=>{
+  const written=[];
+  try{
+   if(photos.length)fs.mkdirSync(folder,{recursive:true,mode:0o700});
+   photos.forEach((data,index)=>{const name=file(key,from+index);written.push(name);fs.writeFileSync(name,data,{mode:0o600});});
+  }catch(error){discard(written);throw error;}
+  return written;
+ };
+ const discard=names=>{for(const name of names)fs.rmSync(name,{force:true});};
  function put(body,user){
   const row=normalize(body||{}),photos=readPhotos(body.photos);
   // The phone sends a form again after a lost answer: the same id is the same record.
   if(get.get(row.key))return {saved:true,key:row.key};
-  const written=[];
+  const written=save(row.key,0,photos);
   try{
-   if(photos.length)fs.mkdirSync(folder,{recursive:true,mode:0o700});
-   photos.forEach((data,index)=>{fs.writeFileSync(file(row.key,index),data,{mode:0o600});written.push(file(row.key,index));});
    const {key,date,flightNo,remark,...data}=row;
    db.prepare('INSERT INTO refuse_reports VALUES(?,?,?,?,?,?,?,?,?)').run(key,date,flightNo,JSON.stringify(data),remark,photos.length,String(user.uid),text(user.name||user.email,160),new Date().toISOString());
-  }catch(error){for(const name of written)fs.rmSync(name,{force:true});throw error;}
+  }catch(error){discard(written);throw error;}
   return {saved:true,key:row.key};
  }
  function query({from='',to='',flight=''}={}){
@@ -63,12 +70,21 @@ function createStore(db,folder){
    return {saved:true,remark:value};
   })();
  }
+ // Photos added to a saved record, after the ones it has.
+ function addPhotos(key,input){
+  const row=get.get(String(key||''));if(!row)throw fail('Record not found.',404);
+  const photos=readPhotos(input);if(!photos.length)throw fail('Choose a photo.');
+  if(row.photos+photos.length>MAX_RECORD_PHOTOS)throw fail(`A record holds up to ${MAX_RECORD_PHOTOS} photos.`);
+  const written=save(row.key,row.photos,photos);
+  try{db.prepare('UPDATE refuse_reports SET photos=? WHERE key=?').run(row.photos+photos.length,row.key);}catch(error){discard(written);throw error;}
+  return {saved:true,photos:row.photos+photos.length};
+ }
  function photo(key,index){
   const row=get.get(String(key||'')),n=Number(index);
   if(!row||!/^\d$/.test(String(index))||n>=row.photos)throw fail('Photo not found.',404);
   try{return fs.readFileSync(file(row.key,n));}catch{throw fail('Photo not found.',404);}
  }
- return {put,query,remark,photo};
+ return {put,query,remark,addPhotos,photo};
 }
 function mount(app,{auth=require('./has/server/pbbAuth')}={}){
  let store;
@@ -92,6 +108,7 @@ function mount(app,{auth=require('./has/server/pbbAuth')}={}){
  app.post('/refuse-submissions',handler((req,res,user)=>res.status(201).json(local().put(req.body,user)),true));
  app.get('/refuse-report',handler((req,res)=>res.json({rows:local().query({from:String(req.query.from||''),to:String(req.query.to||''),flight:String(req.query.flight||'')})})));
  app.post('/refuse-report/remark',handler((req,res,user)=>res.json(local().remark(req.body?.key,req.body?.remark,user.uid))));
+ app.post('/refuse-report/photos',handler((req,res)=>res.json(local().addPhotos(req.body?.key,req.body?.photos))));
  app.get('/refuse-report/photo/:key/:index',handler((req,res)=>{const data=local().photo(req.params.key,req.params.index);res.type(photoType(data)).set('X-Content-Type-Options','nosniff').send(data);}));
 }
 module.exports={createStore,mount,normalize};
