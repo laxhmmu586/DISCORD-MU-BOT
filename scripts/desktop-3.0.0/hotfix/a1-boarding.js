@@ -11,10 +11,11 @@
   const DONE = icon('m5 12.5 4.5 4.5L19 7');
   const panel = document.createElement('section');
   panel.className = 'a1-boarding';
+  panel.hidden = true; // until the first number is there
   panel.setAttribute('aria-labelledby', 'a1-boarding-title');
-  panel.innerHTML = '<h2 id="a1-boarding-title"><i class="a1-boarding-light" aria-hidden="true"></i>Boarding<span role="status"></span></h2><div class="a1-boarding-glass"><p>Connecting…</p><div class="a1-boarding-rows"></div></div>';
+  panel.innerHTML = '<h2 id="a1-boarding-title"><i class="a1-boarding-light" aria-hidden="true"></i>Boarding<span role="status"></span></h2><div class="a1-boarding-rows"></div>';
   head.after(panel);
-  const status = panel.querySelector('[role="status"]'), empty = panel.querySelector('p'), list = panel.querySelector('.a1-boarding-rows');
+  const status = panel.querySelector('[role="status"]'), list = panel.querySelector('.a1-boarding-rows');
   const api = String(window.MU_API_BASE || '').replace(/\/$/, '');
   const saving = new Map(); // rowNumber -> the state just clicked, until the server has answered
   let rows = [], shown = false, flight = '', stream, retry;
@@ -33,8 +34,7 @@
     return line;
   }
   function render() {
-    empty.hidden = rows.length > 0;
-    empty.textContent = 'No boarding numbers yet.';
+    panel.hidden = !rows.length;
     const lines = Math.ceil(rows.length / PER_ROW);
     while (list.children.length > lines) list.lastChild.remove();
     for (let index = 0; index < lines; index++) {
@@ -138,7 +138,6 @@
     saving.clear();
     status.textContent = '';
     render();
-    empty.textContent = 'Connecting…';
     connect();
   }
   const setFlight = window.setMufcFlight;
