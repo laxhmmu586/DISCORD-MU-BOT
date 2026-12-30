@@ -2711,6 +2711,33 @@ private struct LBSFlow: Layout {
 
 // MARK: - Page
 
+/// One row that fills the width: each item gets the width it needs plus an equal share
+/// of what is left (or gives up an equal share when the row is too narrow).
+private struct LBSStatRow: Layout {
+    var spacing: CGFloat
+
+    private func widths(_ total: CGFloat?, _ subviews: Subviews) -> [CGFloat] {
+        let ideal = subviews.map { $0.sizeThatFits(.unspecified).width }
+        guard let total, total.isFinite, !ideal.isEmpty else { return ideal }
+        let left = total - spacing * CGFloat(ideal.count - 1) - ideal.reduce(0, +)
+        return ideal.map { max(0, $0 + left / CGFloat(ideal.count)) }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let fitted = widths(proposal.width, subviews)
+        let height = zip(subviews, fitted).map { $0.sizeThatFits(ProposedViewSize(width: $1, height: nil)).height }.max() ?? 0
+        return CGSize(width: fitted.reduce(0, +) + spacing * CGFloat(max(0, fitted.count - 1)), height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        for (subview, width) in zip(subviews, widths(bounds.width, subviews)) {
+            subview.place(at: CGPoint(x: x, y: bounds.minY), anchor: .topLeading, proposal: ProposedViewSize(width: width, height: bounds.height))
+            x += width + spacing
+        }
+    }
+}
+
 /// One place in the row of sections.
 private struct LBSChannel: Identifiable {
     let title: String
@@ -3056,10 +3083,10 @@ struct NativeLBSView: View {
             .padding(.bottom, 14)
             if model.section == .closed { monthMenu.padding(.bottom, 10) }
             searchBox
-            HStack(spacing: narrow ? 7 : 10) {
-                stat(.passenger, "AHL / DPR", "passenger")
-                stat(.onHand, "OHL", "on-hand")
-                stat(.bagRoom, "Unload", "bag-room")
+            // Long counts: all three labels get smaller together.
+            ViewThatFits(in: .horizontal) {
+                stats(narrow: narrow, label: 12, icon: 26)
+                stats(narrow: narrow, label: 10.5, icon: 22)
             }
             .padding(.top, 16)
             groupHead.padding(.top, 8)
@@ -3114,22 +3141,33 @@ struct NativeLBSView: View {
         (0..<24).compactMap { Calendar.current.date(byAdding: .month, value: -$0, to: Date()) }.map { LBSDate.monthKey($0) }
     }
 
-    /// One line per label, so the three counts stay level.
-    private func stat(_ group: LBSGroup, _ title: String, _ art: String) -> some View {
+    private func stats(narrow: Bool, label: CGFloat, icon: CGFloat) -> some View {
+        LBSStatRow(spacing: narrow ? 5 : 7) {
+            stat(.passenger, "AHL / DPR", "passenger", label: label, icon: icon)
+            stat(.onHand, "OHL", "on-hand", label: label, icon: icon)
+            stat(.bagRoom, "Unload", "bag-room", label: label, icon: icon)
+        }
+    }
+
+    /// Icon, label and count in one row.
+    private func stat(_ group: LBSGroup, _ title: String, _ art: String, label: CGFloat, icon: CGFloat) -> some View {
         let on = model.group == group
         return Button { searchFocused = false; model.select(group) } label: {
-            VStack(spacing: 6) {
-                LBSArt(name: art, size: 38)
-                Text(title).font(LBSStyle.arial(15)).lineLimit(1).minimumScaleFactor(0.7).frame(height: 17)
-                Text(String(model.count(group))).font(LBSStyle.arial(34)).lineLimit(1).minimumScaleFactor(0.5).frame(height: 34)
+            HStack(spacing: 3) {
+                LBSArt(name: art, size: icon)
+                Text(title).font(LBSStyle.font(label, .bold)).lineLimit(1).minimumScaleFactor(0.6).layoutPriority(1)
+                Spacer(minLength: 0)
+                Text(String(model.count(group))).font(LBSStyle.font(17, .bold)).monospacedDigit().fixedSize()
             }
             .foregroundColor(LBSStyle.ink)
-            .padding(.vertical, 16).padding(.horizontal, 4)
+            .padding(.leading, 6).padding(.trailing, 8)
             .frame(maxWidth: .infinity)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(LinearGradient(colors: on ? [Color.css(0xf3f8ff), Color.css(0xd9e8ff)] : [.white, Color.css(0xf2f6fd)], startPoint: .top, endPoint: .bottom))
-                .shadow(color: on ? Color.css(0x2f79e6, 0.18) : Color.css(0x3a5a9a, 0.1), radius: 8, x: 0, y: 6))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(on ? Color.css(0x2f79e6) : Color.white.opacity(0.9), lineWidth: on ? 2 : 1))
+            .frame(height: 44)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(LinearGradient(colors: on ? [Color.css(0xe6f4ff), Color.css(0xcbe4fd)] : [.white, Color.css(0xf1f7fd)], startPoint: .top, endPoint: .bottom))
+                .shadow(color: on ? Color.css(0x2f79e6, 0.16) : Color.css(0x3a5a9a, 0.12), radius: 6, x: 0, y: 4))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(on ? Color.css(0xa9d6fb) : Color.white.opacity(0.9), lineWidth: on ? 1.5 : 1))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
