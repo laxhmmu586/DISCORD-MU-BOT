@@ -45,8 +45,9 @@ test('240 nationality list keeps USA and CAN first and alphabetizes all other co
 test('240 nationality requires an explicit selection instead of defaulting to USA', () => {
   assert.match(transitForm, /new Option\('Please select one','',true,true\)/);
   assert.match(transitForm, /nationality\.options\[0\]\.disabled=true/);
-  assert.match(transitForm, /id="nationalityError">Please select one\.<\/span>/);
-  assert.match(transitForm, /if\(!validateNationality\(\)\|!validatePassport\(\)\|!validateItinerary\(\)\)return/);
+  assert.match(transitForm, /nationalityErr\.textContent=valid\?'':'Please select one\.'/);
+  assert.match(transitForm, /return validateNationality\(\)&validateBirthDate\(\)&validatePassport\(\)/);
+  assert.match(transitForm, /for\(const number of \[1,2,3\]\)if\(!checkPage\(number\)\)/);
 });
 
 test('public baggage forms block duplicate submissions with a wait dialog', () => {

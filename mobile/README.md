@@ -267,7 +267,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Flights：GET /flights（每 10 秒，下拉 = refresh=1），GET /briefing-api/quick-tasks（每 20 秒），没有 Jet Bridge 图标。
   - 登机扫描：相机读登机牌 PDF417（AVFoundation 和 Vision 两个识别器同时读，谁先读到用谁；相机自动放大，登机牌拿近也能对焦），NBRD 蜂窝、Check Total Nbrd、NBRD 表单、扫描失败排队重发（存在手机里，重启 app 也在）、实时状态（/cbs-scan/live-stream）。BOX 和 Emergency 还是网页。
   - BAB：Boarding / Infant、点 BN 标记登机、Refresh、清空当前航班（要确认）。
-  - 240（1.1.2 用户要求分四页）：① 扫登机牌、航班、姓名、座位、BN；② 扫护照（和 DENIED 共用 `PassportScanView`，照片不保存）、护照号、国籍、生日、有效期；③ 行程和日期、附件（相册 / 拍照 / 文件）；④ Review，看过才能 Submit。POST /transit-240，发到 Discord。护照号和生日只有 app 有，网页版没有。
+  - 240（1.1.2 用户要求分四页）：① 扫登机牌、航班、姓名、座位、BN；② 扫护照（和 DENIED 共用 `PassportScanView`，照片不保存）、护照号、国籍、生日、有效期；③ 行程和日期、附件（相册 / 拍照 / 文件）；④ Review，看过才能 Submit。POST /transit-240，发到 Discord。网页版 240.html 也是同样四页，但护照要手填，不能扫。
   - Miss FLT：中英切换、附件，POST /contact-form-submissions（和网页一样不带登录）。CBS Form：两张卡片打开 PIR 表单（网页）。
 - **侧栏菜单**：（LBS 除外：LBS 的左半边右滑打开它自己的分区菜单，不会返回上一页）Briefing、Schedule、Read & Sign 去掉了顶部菜单行，在屏幕左半边往右滑打开侧栏，往左滑关闭。
 - **状态栏**：时间、电量那一条的颜色跟着页面顶部变，底部导航条下面也跟着页面底部的颜色，不再出现黑条。

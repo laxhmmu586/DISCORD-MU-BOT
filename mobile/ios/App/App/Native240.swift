@@ -3,10 +3,9 @@ import AVFoundation
 import PhotosUI
 import UniformTypeIdentifiers
 
-// Native "240 TWOV Verification" page (public/public/240.html). In the app it has four pages:
-// boarding pass, passport, itinerary, and a review before Submit. The passport number and the
-// birth date are only in the app; the rest of the POST /transit-240 body, the validation and
-// the messages are the web page's. The look follows the page's CSS at
+// Native "240 TWOV Verification" page (public/public/240.html), in the same four pages:
+// boarding pass, passport, itinerary, and a review before Submit. The fields, the validation, the
+// messages and the POST /transit-240 body are the web page's; the passport scan is only here. The look follows the page's CSS at
 // phone width (transit-240.css, aviation-glass.css, boarding-aurora.css,
 // transit-240-restore.css, mobile-cloud-layout.css) with the app's form overrides
 // (AppStyle: no header, dark navy primary buttons inside the page).

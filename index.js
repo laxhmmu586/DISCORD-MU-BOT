@@ -3332,7 +3332,7 @@ app.post('/transit-240', async (req, res) => {
       passengerName: String(req.body?.passengerName || '').trim(),
       seatNumber: String(req.body?.seatNumber || '').trim().toUpperCase(),
       bnNumber: String(req.body?.bnNumber || '').trim(),
-      // The app sends these two; the web page and older app versions do not.
+      // Older app versions do not send these two.
       passportNumber: String(req.body?.passportNumber || '').trim().toUpperCase().slice(0, 20),
       birthDate: String(req.body?.birthDate || '').trim().slice(0, 10),
       nationalityCode: String(req.body?.nationalityCode || '').trim().toUpperCase(),
