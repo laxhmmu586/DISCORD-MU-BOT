@@ -37,13 +37,13 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - English:
   - Report: VIP, Authorization and INAD show each passenger as one line with BN and seat. Tap a passenger to see the flight, bags, messages and remark.
   - Report: the Download CSV buttons are gone.
-  - Report: Details, VIP, Auth, INAD and the new Reject are at the top; tap the squares (More) for Sales and Reissue.
-  - Form: new Reject form for passengers rejected for boarding. Scan passport fills in the name, passport number, nationality, birth date and expiry; then add photos of the record and the ticket, and write the reason, with attachments if needed. The records are in Report under Reject, where you can add more photos.
+  - Report: Details, VIP, Auth, INAD and the new Refusal are at the top; tap the squares (More) for Sales and Reissue.
+  - Form: new Refusal form for passengers refused boarding. Scan passport fills in the name, passport number, nationality, birth date and expiry; then add photos of the record and the ticket, and write the reason, with attachments if needed. The records are in Report under Refusal, where you can add more photos.
 - 中文：
   - Report：VIP、Authorization 和 INAD 里每位旅客显示成一行，带 BN 和座位。点一下旅客，可以看航班、行李、MSG 和备注。
   - Report：去掉了 Download CSV 按钮。
-  - Report：最上面是 Details、VIP、Auth、INAD 和新的 Reject，点四格按钮（More）可以看到 Sales 和 Reissue。
-  - Form：新增 Reject 表格，登记被拒载的旅客。点 Scan passport 扫护照，会自动填姓名、护照号、国籍、生日和有效期；下一步上传 Record 和票面照片，最后写原因，需要时加附件。记录在 Report 的 Reject 里看，也可以在那里再加照片。
+  - Report：最上面是 Details、VIP、Auth、INAD 和新的 Refusal，点四格按钮（More）可以看到 Sales 和 Reissue。
+  - Form：新增 Refusal 表格，登记被拒载的旅客。点 Scan passport 扫护照，会自动填姓名、护照号、国籍、生日和有效期；下一步上传 Record 和票面照片，最后写原因，需要时加附件。记录在 Report 的 Refusal 里看，也可以在那里再加照片。
 
 #### 1.1.1
 - English:
@@ -148,7 +148,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - **Briefing、Schedule、LBS、Report、Baggage 的图标横排在上面**：共用 `ChannelRow`（`NativeChannelRail.swift`），图标下面写简称，超过 7 个时图标小一号。没有左侧栏，也不能左右滑切换（用户 2026-12-27 要求去掉左侧栏）。
   - Briefing：一排在日期和 Arrival / Departure 下面、航班卡片上面。Flight、Duty、Time（出港是 Lead，即 Gate Lead）、资料弹窗、Default / Express / Clear。只显示前三个和九宫格（More），点九宫格展开其余的，再点九宫格或下面朝上的箭头收起（`ChannelRow(first: 3)`，用户 2026-12-28 要求）。Team 不在这一排，在 Duty 里 Team Assignment 上面的横条（`BriefingTeamBar`，人数、头像和右边的箭头，用户 2026-12-28 要求），点开就是底部的 Today's Team。打开名单或在 Duty 里输入人名时这一排收起，做完再出现。
   - Schedule：六个图标在最上面，下面是四个快捷按钮。
-  - Report（1.0.2 用户要求改成上面一排）：不用侧栏，报表的图标横排在顶部栏下面（`ChannelRow(first: 5)`）：Details、VIP、Auth、INAD、Reject 和四格按钮，Sales 和 Reissue 在四格里（1.1.2 用户要求）；打开时先显示 Details。App 里没有 Download CSV（1.1.2 用户去掉）。旅客按用户的图做成一行一张卡片（`ReportPassengerCard`）：名字、BN、座位，点开才有航班、日期、行李、MSG 和备注；Reissue 的记录没有 BN 和座位，所以那里显示日期，没有返回箭头（用户去掉了；点 MUFC 或底部栏回 Flights），页面用满宽度。标题下面不放说明文字（用户划掉了）。
+  - Report（1.0.2 用户要求改成上面一排）：不用侧栏，报表的图标横排在顶部栏下面（`ChannelRow(first: 5)`）：Details、VIP、Auth、INAD、Refusal 和四格按钮，Sales 和 Reissue 在四格里（1.1.2 用户要求）；打开时先显示 Details。App 里没有 Download CSV（1.1.2 用户去掉）。旅客按用户的图做成一行一张卡片（`ReportPassengerCard`）：名字、BN、座位，点开才有航班、日期、行李、MSG 和备注；Reissue 的记录没有 BN 和座位，所以那里显示日期，没有返回箭头（用户去掉了；点 MUFC 或底部栏回 Flights），页面用满宽度。标题下面不放说明文字（用户划掉了）。
   - LBS：图标是图片（`Channel.art`），名字是用户给的。上面显示 Open、Rush、Shipment、Close 和九宫格，Add Bag、Miss Bag、Email、Chart 在九宫格里（`LBSChannel.all`、`shown`，用户 2026-12-28 要求），开合和 Briefing 一样。收起时如果当前页在九宫格里，水滴在九宫格上。打开案件时这一排也在；再点一次当前的图标会收起打开的案件。
 - **FedEx 账单和 Schedule 日期（2026-12-24 用户要求，还没在真机上试过）**：
   - LBS Shipment：FedEx 不再有 BDO。电脑上展开一条 FedEx 寄送，在「FedEx Invoice」框里填或改 Invoice # 和 Price（美元），已关闭的案件也能改；列表的 Shipment Details 显示 Invoice #，多一列 Price。App 只显示：卡片上方是日期（不带时间、不写寄送方式）和 Invoice #，原来 AHL 的位置是价格（没填显示「—」）。ADC / MBI 卡片上方也只有日期和 BDO。
@@ -288,7 +288,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - 所有显示人名的地方（Updated by、Comment by、邮件记录）显示 **nickname**，没设 nickname 就显示全名（服务器 `/cbs-avatars` 提供）。
   - 长内容自动换行；History 里每一项单独一行。
 - **Report**：Reissue Report、Sales Report（下载用 iPhone 的分享菜单保存或发送），日期用一个「Date range」日历选开始和结束。
-- **Reject**（1.1.2 用户要求，拒载旅客；原来叫 Refuse，代码、地址和数据库里还是 refuse）：`NativeRefuse.swift`，在 Form 里，只在 app 里有（`/app-refuse.html`）。没有 BN 和座位（用户划掉了），拒载原因是自己写的框；分四步（用户要求）：航班日期和旅客资料、Record 照片、票面照片、原因，两种照片都必须有，没有票号框；登录的员工都能填；记录在 Report 的 Reject 里，和其他 Report 一样要批准过的设备才能看。护照扫描用 Vision 读照片页最下面两行（MRZ），校验位对、连续两次一样才填，不保存也不上传护照图。服务器是 `refuseReports.js`（记录在 reports.db，照片在 `data/refuse-photos/`；填表时 Record 和票面各最多 3 张，原因下面的附件最多 4 张（可以不加），记录里可以再加，一共最多 20 张，每张最多 20 MB；正式服务器的 Nginx 要给 `/refuse-submissions` 和 `/refuse-report/photos` 设 `client_max_body_size 170m`，默认 1 MB 会返回 413），app 发布前要先部署服务器。
+- **Refusal**（1.1.2 用户要求，拒载旅客；原来叫 Refuse，代码、地址和数据库里还是 refuse）：`NativeRefuse.swift`，在 Form 里，只在 app 里有（`/app-refuse.html`）。没有 BN 和座位（用户划掉了），拒载原因是自己写的框；分四步（用户要求）：航班日期和旅客资料、Record 照片、票面照片、原因，两种照片都必须有，没有票号框；登录的员工都能填；记录在 Report 的 Refusal 里，和其他 Report 一样要批准过的设备才能看。护照扫描用 Vision 读照片页最下面两行（MRZ），校验位对、连续两次一样才填，不保存也不上传护照图。服务器是 `refuseReports.js`（记录在 reports.db，照片在 `data/refuse-photos/`；填表时 Record 和票面各最多 3 张，原因下面的附件最多 4 张（可以不加），记录里可以再加，一共最多 20 张，每张最多 20 MB；正式服务器的 Nginx 要给 `/refuse-submissions` 和 `/refuse-report/photos` 设 `client_max_body_size 170m`，默认 1 MB 会返回 413），app 发布前要先部署服务器。
 - **表格**（240、CBS Form、Miss FLT、PIR）：白色背景，深蓝按钮，去掉了 MUFC 那一行。
 - **Boarding Pass Box**：左上角用 App 图标。
 - **Profile**：只显示个人信息（没有 PBB Information 和 Emergency Procedure Notification 框）。
