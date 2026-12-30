@@ -102,6 +102,7 @@ Setup replaces the installed MUFC (same NSIS guid) and is not signed for Windows
 
 The changed files come straight from `scripts/desktop-3.0.0/hotfix/`: `hotfix.root` is a folder with only those files, `bundledRoot` the `web` folder of the 3.1.4 app source, `coreVersion` `3.1.4`, and the feed folder `/desktop-updates/stable/3.1.4/`. Each hotfix must contain the files of all earlier ones, and the next Core version too (add them to `PANEL` in `prepare-desktop-3.1.cjs`).
 
-| Sequence | ID | Files | Change |
-| --- | --- | --- | --- |
-| 1 | `3.1.4-1-warning-position` | `a1-boarding.js`, `a1-boarding.css`, `a1-glass-header.css` | WARNING stands to the right of the Boarding rows, halfway between the Telex card and the timeline. |
+| Sequence | ID | Uploaded | Manifest expires | Change |
+| --- | --- | --- | --- | --- |
+| 1 | `3.1.4-1-warning-position` | 2026-12-30, 20:28 UTC | 2027-04-02 | WARNING at the right edge, halfway between the Telex card and the timeline (`a1-boarding.js`, `a1-boarding.css`, `a1-glass-header.css`). |
+| 2 | `3.1.4-2-warning-position` | 2026-12-30, 20:30 UTC | 2027-04-02 | WARNING further left, to the right of the Boarding rows. Same files; replaces sequence 1. |
