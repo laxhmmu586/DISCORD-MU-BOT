@@ -628,10 +628,9 @@ struct NativeBCUView: View {
             .accessibilityLabel("Count, " + row.description)
     }
 
-    /// Bag, the container number with the scan icon in it, and the count.
+    /// The container number with the scan icon in it, the count, and Bag at the end (LAKE, 2026-12-30).
     private func container(_ row: BCURow) -> some View {
         HStack(spacing: 10) {
-            tick(row).padding(.trailing, -10)
             // A scanned number of another type (AKH…) has its own letters in front.
             Text(model.uld(row).prefix(3).filter(\.isLetter).count == 3 ? "" : row.type)
                 .font(LBSStyle.font(15, .heavy)).lineLimit(1).minimumScaleFactor(0.7)
@@ -656,17 +655,17 @@ struct NativeBCUView: View {
             }
             .modifier(BCUInputBox(on: focus == .uld(row.key)))
             countField(row)
+            tick(row).padding(.leading, -10)
         }
         .foregroundColor(LBSStyle.ink)
-        .padding(.leading, 6).padding(.trailing, 10)
+        .padding(.leading, 12).padding(.trailing, 6)
         .frame(height: 50)
-        .overlay(alignment: .leading) { if model.checked(row) { Color.css(0x12b328).frame(width: 5) } }
+        .overlay(alignment: .trailing) { if model.checked(row) { Color.css(0x12b328).frame(width: 5) } }
     }
 
     /// BULK and GATE ITEMS have no container.
     private func other(_ row: BCURow) -> some View {
         HStack(spacing: 6) {
-            tick(row)
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.description).font(LBSStyle.font(17, .heavy))
                 let remark = [row.uld, row.note].filter { !$0.isEmpty }.joined(separator: " · ")
@@ -674,11 +673,12 @@ struct NativeBCUView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             countField(row)
+            tick(row).padding(.leading, -6)
         }
         .foregroundColor(LBSStyle.ink)
-        .padding(.trailing, 10).padding(.vertical, 4)
+        .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 4)
         .frame(minHeight: 52)
-        .overlay(alignment: .leading) { if model.checked(row) { Color.css(0x12b328).frame(width: 5) } }
+        .overlay(alignment: .trailing) { if model.checked(row) { Color.css(0x12b328).frame(width: 5) } }
     }
 
     @ViewBuilder private func notes(_ sheet: BCUSheet) -> some View {
