@@ -1,9 +1,12 @@
 import SwiftUI
+import AVFoundation
+import Vision
 
 // MARK: - Bag Room: BCU (Baggage Container Utilization)
 //
 // The sheet that LAXOPS mails every day as a PDF. The server reads it (bcu.js) and keeps the ticks
-// and counts, so every phone shows the same: GET /cbs-bcu and POST /cbs-bcu/mark. The paper's LINE#
+// and counts, so every phone shows the same: GET /cbs-bcu and POST /cbs-bcu/mark.
+// POST /cbs-bcu/send posts the finished sheet to Discord as a picture that looks like the paper. The paper's LINE#
 // column is Bag here, a button to tick. The look is that of LBS (LBSStyle).
 
 private struct BCURow: Decodable, Identifiable {
@@ -38,6 +41,8 @@ private struct BCUSheet: Decodable {
     let preparedBy: String
     let notes: [String]
     let revision: Int
+    /// When it was last posted to Discord.
+    let sent: String?
     let rows: [BCURow]
     var ref: BCURef { BCURef(date: date, flight: flight) }
 
@@ -70,19 +75,27 @@ private struct BCUAnswer: Decodable {
     let warning: String
 }
 
-/// A tick or a count that the server does not have yet.
+/// A tick, a container number or a count that the server does not have yet.
 private struct BCUChange {
-    enum Value { case tick(Bool), count(Int?) }
+    enum Value { case tick(Bool), uld(String), count(Int?) }
+    enum Field { case tick, uld, count }
     let id = UUID()
     let sheet: BCURef
     let key: String
     let value: Value
 
-    var isTick: Bool { if case .tick = value { return true } else { return false } }
+    var field: Field {
+        switch value {
+        case .tick: return .tick
+        case .uld: return .uld
+        case .count: return .count
+        }
+    }
     var body: [String: Any] {
         var body: [String: Any] = ["date": sheet.date, "flight": sheet.flight, "key": key]
         switch value {
         case .tick(let on): body["checked"] = on
+        case .uld(let number): body["uld"] = number
         case .count(let number): body["count"] = number.map { $0 as Any } ?? NSNull()
         }
         return body
@@ -98,6 +111,8 @@ private final class BCUModel: ObservableObject {
     @Published private(set) var loadError: String?
     @Published private(set) var saveError: String?
     @Published private(set) var refreshing = false
+    @Published private(set) var sendingToDiscord = false
+    @Published var sendError: String?
     /// Shown over the server's values until they are saved.
     @Published private var changes: [BCUChange] = []
     /// The sheet on screen, or on its way there.
@@ -111,19 +126,24 @@ private final class BCUModel: ObservableObject {
 
     // MARK: Values
 
-    private func change(_ key: String, tick: Bool) -> BCUChange? {
+    private func change(_ key: String, _ field: BCUChange.Field) -> BCUChange? {
         guard let ref = sheet?.ref else { return nil }
-        return changes.last { $0.sheet == ref && $0.key == key && $0.isTick == tick }
+        return changes.last { $0.sheet == ref && $0.key == key && $0.field == field }
     }
 
     func checked(_ row: BCURow) -> Bool {
-        if case .tick(let on)? = change(row.key, tick: true)?.value { return on }
+        if case .tick(let on)? = change(row.key, .tick)?.value { return on }
         return row.checked
     }
 
     func count(_ row: BCURow) -> Int? {
-        if case .count(let number)? = change(row.key, tick: false)?.value { return number }
+        if case .count(let number)? = change(row.key, .count)?.value { return number }
         return row.count
+    }
+
+    func uld(_ row: BCURow) -> String {
+        if case .uld(let number)? = change(row.key, .uld)?.value { return number }
+        return row.uld
     }
 
     var total: Int { (sheet?.rows ?? []).reduce(0) { $0 + (count($1) ?? 0) } }
@@ -135,10 +155,21 @@ private final class BCUModel: ObservableObject {
         if number != count(row) { put(row, .count(number), after: 0.6) }
     }
 
+    func enterULD(_ text: String, in row: BCURow) {
+        let number = String(text.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(12))
+        if number != uld(row) { put(row, .uld(number), after: 0.6) }
+    }
+
+    /// What the camera read. Another type than the sheet's (AKH for AKE) stays in front of the number.
+    func scanned(_ label: BCULabel, in row: BCURow) {
+        let number = (label.type.isEmpty || label.type == row.type ? "" : label.type) + label.number
+        put(row, .uld(number), after: 0)
+    }
+
     private func put(_ row: BCURow, _ value: BCUChange.Value, after seconds: Double) {
         guard let ref = sheet?.ref else { return }
         let next = BCUChange(sheet: ref, key: row.key, value: value)
-        changes.removeAll { $0.sheet == ref && $0.key == row.key && $0.isTick == next.isTick }
+        changes.removeAll { $0.sheet == ref && $0.key == row.key && $0.field == next.field }
         changes.append(next)
         saveTask?.cancel()
         saveTask = Task { [weak self] in
@@ -237,6 +268,34 @@ private final class BCUModel: ObservableObject {
         refreshing = false
     }
 
+    // MARK: Discord
+
+    /// What is still empty on the containers, for the question before it is sent.
+    var missing: String {
+        let containers = (sheet?.rows ?? []).filter { !$0.type.isEmpty }
+        let parts = [("not ticked", containers.filter { !checked($0) }.count), ("without a number", containers.filter { uld($0).isEmpty }.count),
+                     ("without a count", containers.filter { count($0) == nil }.count)]
+        return parts.filter { $0.1 > 0 }.map { "\($0.1) \($0.0)" }.joined(separator: ", ")
+    }
+
+    func sendToDiscord() async {
+        guard let ref = sheet?.ref, !sendingToDiscord else { return }
+        sendingToDiscord = true
+        defer { sendingToDiscord = false }
+        // The server draws what it has: the last ticks and counts must be there first.
+        saveTask?.cancel()
+        while sending { try? await Task.sleep(nanoseconds: 100_000_000) }
+        await saveAll()
+        guard !saving else { sendError = "The last changes are not saved yet, so it was not sent. Try again."; return }
+        do {
+            let response = try await NativeAPI.request("/cbs-bcu/send", method: "POST", json: ["date": ref.date, "flight": ref.flight], timeout: 60)
+                .check("BCU could not be sent.")
+            show(try JSONDecoder().decode(BCUAnswer.self, from: response.body))
+        } catch {
+            if !signedOut(error) { sendError = error.localizedDescription }
+        }
+    }
+
     func choose(_ ref: BCURef) {
         pinned = ref != list.first
         guard current != ref else { return }
@@ -249,15 +308,37 @@ private final class BCUModel: ObservableObject {
 
 // MARK: - Page
 
+/// The fields that take the keyboard.
+private enum BCUInput: Hashable {
+    case uld(String), count(String)
+
+    var key: String {
+        switch self {
+        case .uld(let key), .count(let key): return key
+        }
+    }
+}
+
+private struct BCUInputBox: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(on ? Color.css(0x2f79e6) : Color.css(0xcfdaea), lineWidth: on ? 2 : 1))
+    }
+}
+
 struct NativeBCUView: View {
     @ObservedObject var nav: WebNavigator
     @StateObject private var model = BCUModel()
-    @FocusState private var focus: String?
+    @FocusState private var focus: BCUInput?
+    @State private var scanning: BCURow?
+    @State private var asking = false
     @Environment(\.scenePhase) private var scenePhase
 
     private let bagWidth: CGFloat = 44
-    private let uldWidth: CGFloat = 46
-    private let destWidth: CGFloat = 42
+    private let destWidth: CGFloat = 48
     private let countWidth: CGFloat = 64
 
     var body: some View {
@@ -278,16 +359,30 @@ struct NativeBCUView: View {
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .pullToRefresh { await model.refresh() }
-                .onChange(of: focus) { key in
-                    nav.pageHidesTabs = key != nil
-                    guard let key = key else { model.startSaving(); return }
-                    withAnimation(.easeOut(duration: 0.2)) { reader.scrollTo(key, anchor: .center) }
+                .onChange(of: focus) { input in
+                    nav.pageHidesTabs = input != nil
+                    guard let input = input else { model.startSaving(); return }
+                    withAnimation(.easeOut(duration: 0.2)) { reader.scrollTo(input.key, anchor: .center) }
                 }
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { if focus != nil { keyBar } }
         .background(LinearGradient(colors: [Color.css(0xeef4ff), Color.css(0xe3ecfb)], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
         .environment(\.colorScheme, .light)
+        .fullScreenCover(item: $scanning) { row in
+            BCUScanView(title: row.description) { model.scanned($0, in: row) }
+        }
+        .alert("Send BCU to Discord?", isPresented: $asking) {
+            Button("Send") { Task { await model.sendToDiscord() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(model.missing.isEmpty ? "All containers are filled in." : "Containers: " + model.missing + ".")
+        }
+        .background(EmptyView().alert("Not sent", isPresented: Binding(get: { model.sendError != nil }, set: { if !$0 { model.sendError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(model.sendError ?? "")
+        })
         .task(id: scenePhase) { if scenePhase == .active { await model.run() } }
         .onDisappear {
             model.startSaving()
@@ -341,6 +436,7 @@ struct NativeBCUView: View {
             if let error = model.loadError { notice("This may be out of date. " + error) }
             panel { flight(sheet) }
             panel { table(sheet) }
+            panel { discord(sheet) }
             if !sheet.notes.isEmpty || !sheet.preparedBy.isEmpty { panel { notes(sheet) } }
         } else if let error = model.loadError {
             NativeErrorCard(title: "BCU could not load", message: error, dark: false, retry: { Task { await model.refresh() } })
@@ -425,7 +521,6 @@ struct NativeBCUView: View {
         HStack(spacing: 6) {
             Text("Bag").frame(width: bagWidth)
             Text("Description").frame(maxWidth: .infinity, alignment: .leading)
-            Text("ULD").frame(width: uldWidth)
             Text("Dest").frame(width: destWidth)
             Text("Count").frame(width: countWidth)
         }
@@ -447,48 +542,98 @@ struct NativeBCUView: View {
 
     private func line(_ row: BCURow) -> some View {
         let on = model.checked(row)
-        return HStack(spacing: 6) {
-            Button { model.toggle(row) } label: {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(on ? Color.css(0x12a150) : Color.white)
-                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(on ? Color.clear : Color.css(0x9bb0cc), lineWidth: 1.5))
-                    .overlay { if on { Image(systemName: "checkmark").font(.system(size: 16, weight: .heavy)).foregroundColor(.white) } }
-                    .frame(width: 30, height: 30)
-                    .frame(width: bagWidth, height: 50)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Bag, " + row.description)
-            .accessibilityAddTraits(on ? .isSelected : [])
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.description).font(LBSStyle.font(16, .heavy)).foregroundColor(row.ink)
-                if !row.note.isEmpty {
-                    Text(row.note).font(LBSStyle.font(12, .semibold)).foregroundColor(row.ink.opacity(0.75)).fixedSize(horizontal: false, vertical: true)
+        return VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Button { model.toggle(row) } label: {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(on ? Color.css(0x12a150) : Color.white)
+                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(on ? Color.clear : Color.css(0x9bb0cc), lineWidth: 1.5))
+                        .overlay { if on { Image(systemName: "checkmark").font(.system(size: 16, weight: .heavy)).foregroundColor(.white) } }
+                        .frame(width: 30, height: 30)
+                        .frame(width: bagWidth, height: 50)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Bag, " + row.description)
+                .accessibilityAddTraits(on ? .isSelected : [])
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.description).font(LBSStyle.font(16, .heavy)).foregroundColor(row.ink)
+                    if !row.note.isEmpty {
+                        Text(row.note).font(LBSStyle.font(12, .semibold)).foregroundColor(row.ink.opacity(0.75)).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Text(row.dest).font(LBSStyle.font(14, .bold)).frame(width: destWidth)
+                TextField("", text: Binding(get: { model.count(row).map(String.init) ?? "" }, set: { model.enter($0, in: row) }))
+                    .font(LBSStyle.font(18, .heavy))
+                    .multilineTextAlignment(.center)
+                    .keyboardType(.numberPad)
+                    .focused($focus, equals: .count(row.key))
+                    .frame(width: countWidth, height: 40)
+                    .modifier(BCUInputBox(on: focus == .count(row.key)))
+                    .accessibilityLabel("Count, " + row.description)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            VStack(spacing: 2) {
-                Text(row.type)
-                if !row.uld.isEmpty { Text(row.uld).font(LBSStyle.font(11, .semibold)).lineLimit(1).minimumScaleFactor(0.6) }
-            }
-            .frame(width: uldWidth)
-            Text(row.dest).frame(width: destWidth)
-            TextField("", text: Binding(get: { model.count(row).map(String.init) ?? "" }, set: { model.enter($0, in: row) }))
-                .font(LBSStyle.font(18, .heavy))
-                .multilineTextAlignment(.center)
-                .keyboardType(.numberPad)
-                .focused($focus, equals: row.key)
-                .frame(width: countWidth, height: 40)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(focus == row.key ? Color.css(0x2f79e6) : Color.css(0xcfdaea), lineWidth: focus == row.key ? 2 : 1))
-                .accessibilityLabel("Count, " + row.description)
+            // BULK and GATE ITEMS have no container.
+            if !row.type.isEmpty || !row.uld.isEmpty { container(row) }
         }
-        .font(LBSStyle.font(14, .bold)).foregroundColor(LBSStyle.ink)
+        .foregroundColor(LBSStyle.ink)
         .padding(.vertical, 3)
-        .frame(minHeight: 56)
         .background(on ? Color.css(0xe9f8ef) : Color.clear)
         .overlay(alignment: .top) { Color.css(0xe3eaf5).frame(height: 1) }
+    }
+
+    /// AKE, its number and Scan.
+    private func container(_ row: BCURow) -> some View {
+        HStack(spacing: 8) {
+            Text(row.type).font(LBSStyle.font(15, .heavy)).frame(width: 40, alignment: .leading)
+            TextField("Number", text: Binding(get: { model.uld(row) }, set: { model.enterULD($0, in: row) }))
+                .font(LBSStyle.font(17, .heavy))
+                .keyboardType(.numbersAndPunctuation)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+                .submitLabel(.done)
+                .focused($focus, equals: .uld(row.key))
+                .padding(.horizontal, 12)
+                .frame(height: 40)
+                .modifier(BCUInputBox(on: focus == .uld(row.key)))
+                .accessibilityLabel("Container number, " + row.description)
+            Button { focus = nil; scanning = row } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "barcode.viewfinder").font(.system(size: 17, weight: .semibold))
+                    Text("Scan").font(LBSStyle.font(14, .bold))
+                }
+                .foregroundColor(.white)
+                .frame(width: 84, height: 40)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(LBSStyle.blue))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Scan container number, " + row.description)
+        }
+        .padding(.leading, bagWidth + 6)
+        .padding(.bottom, 8)
+    }
+
+    @ViewBuilder private func discord(_ sheet: BCUSheet) -> some View {
+        LBSPurpleButton(title: sheet.sent == nil ? "Send to Discord" : "Send again", icon: "paperplane.fill", size: 16, height: 50, fill: true, busy: model.sendingToDiscord) {
+            focus = nil
+            asking = true
+        }
+        if let sent = sheet.sent.flatMap(Self.time) {
+            Label("Sent " + sent, systemImage: "checkmark.circle.fill")
+                .font(LBSStyle.font(13, .semibold)).foregroundColor(.css(0x067647))
+                .frame(maxWidth: .infinity).padding(.top, 10)
+        }
+    }
+
+    /// "Dec 30, 11:52 AM"
+    private static func time(_ iso: String) -> String? {
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "MMM d, h:mm a"
+        return parser.date(from: iso).map { formatter.string(from: $0) }
     }
 
     @ViewBuilder private func notes(_ sheet: BCUSheet) -> some View {
@@ -504,13 +649,15 @@ struct NativeBCUView: View {
 
     // MARK: Keys
 
-    /// The number pad has no return key: this bar goes to the next count or closes it.
+    /// The number pad has no return key: this bar goes up and down the column, or closes the keyboard.
     private var keyBar: some View {
-        let keys = (model.sheet?.rows ?? []).map(\.key)
-        let at = focus.flatMap { keys.firstIndex(of: $0) }
+        let rows = model.sheet?.rows ?? []
+        let column: [BCUInput]
+        if case .uld = focus { column = rows.filter { !$0.type.isEmpty || !$0.uld.isEmpty }.map { .uld($0.key) } } else { column = rows.map { .count($0.key) } }
+        let at = focus.flatMap { column.firstIndex(of: $0) }
         return HStack(spacing: 4) {
-            step("chevron.up", "Previous count", to: at.flatMap { $0 > 0 ? keys[$0 - 1] : nil })
-            step("chevron.down", "Next count", to: at.flatMap { $0 + 1 < keys.count ? keys[$0 + 1] : nil })
+            step("chevron.up", "Previous", to: at.flatMap { $0 > 0 ? column[$0 - 1] : nil })
+            step("chevron.down", "Next", to: at.flatMap { $0 + 1 < column.count ? column[$0 + 1] : nil })
             Spacer()
             Text("Total " + String(model.total)).font(LBSStyle.font(16, .heavy)).foregroundColor(LBSStyle.ink)
             Spacer()
@@ -525,14 +672,183 @@ struct NativeBCUView: View {
         .overlay(alignment: .top) { Color.css(0xcfdaea).frame(height: 1) }
     }
 
-    private func step(_ icon: String, _ label: String, to key: String?) -> some View {
-        Button { focus = key } label: {
+    private func step(_ icon: String, _ label: String, to input: BCUInput?) -> some View {
+        Button { focus = input } label: {
             Image(systemName: icon).font(.system(size: 17, weight: .bold)).foregroundColor(LBSStyle.blue)
                 .frame(width: 48, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(key == nil)
-        .opacity(key == nil ? 0.35 : 1)
+        .disabled(input == nil)
+        .opacity(input == nil ? 0.35 : 1)
         .accessibilityLabel(label)
+    }
+}
+
+// MARK: - Scan
+
+/// The label on a container: "AKE 40148 MU" and a barcode with the same.
+private struct BCULabel: Equatable {
+    let type: String
+    let number: String
+
+    /// A barcode holds the whole label, or only its number.
+    static func barcode(_ text: String) -> BCULabel? {
+        let code = text.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
+        return find("^([A-Z]{3})([0-9]{4,5}[A-Z0-9]{2})$", code) ?? find("^()([0-9]{5}(?:[A-Z]{2})?)$", code)
+    }
+
+    /// Printed text needs all three parts, so the flight, the serial number and the plate are not taken for it.
+    static func printed(_ text: String) -> BCULabel? {
+        find("(?<![A-Z0-9])([ADPQR][A-Z]{2}) ?([0-9]{5} ?[A-Z]{2})(?![A-Z0-9])", text.uppercased())
+    }
+
+    private static func find(_ pattern: String, _ text: String) -> BCULabel? {
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let type = Range(match.range(at: 1), in: text), let number = Range(match.range(at: 2), in: text) else { return nil }
+        return BCULabel(type: String(text[type]), number: text[number].replacingOccurrences(of: " ", with: ""))
+    }
+}
+
+private struct BCUCameraError: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
+/// Reads the barcode, or the printed number when the barcode is scratched.
+private final class BCUCamera: NSObject, AVCaptureMetadataOutputObjectsDelegate, AVCaptureVideoDataOutputSampleBufferDelegate {
+    let session = AVCaptureSession()
+    var onLabel: (@MainActor (BCULabel) -> Void)?
+    private let queue = DispatchQueue(label: "net.mufcapp.bcu.camera")
+    /// Both outputs report here, one after the other.
+    private let frames = DispatchQueue(label: "net.mufcapp.bcu.frames")
+    private var configured = false
+    private var last: BCULabel?
+    private var done = false
+
+    func start() async throws {
+        let refused = BCUCameraError(message: "Camera permission denied. Allow camera access for MUFC in Settings.")
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized: break
+        case .notDetermined: if await !AVCaptureDevice.requestAccess(for: .video) { throw refused }
+        default: throw refused
+        }
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            queue.async {
+                do {
+                    try self.configure()
+                    if !self.session.isRunning { self.session.startRunning() }
+                    continuation.resume()
+                } catch { continuation.resume(throwing: error) }
+            }
+        }
+    }
+
+    func stop() {
+        queue.async { if self.session.isRunning { self.session.stopRunning() } }
+    }
+
+    private func configure() throws {
+        if configured { return }
+        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else {
+            throw BCUCameraError(message: "No camera available.")
+        }
+        let input = try AVCaptureDeviceInput(device: device)
+        let codes = AVCaptureMetadataOutput()
+        let video = AVCaptureVideoDataOutput()
+        session.beginConfiguration()
+        defer { session.commitConfiguration() }
+        if session.canSetSessionPreset(.hd1920x1080) { session.sessionPreset = .hd1920x1080 }
+        guard session.canAddInput(input), session.canAddOutput(codes) else { throw BCUCameraError(message: "Unable to start the camera.") }
+        session.addInput(input)
+        session.addOutput(codes)
+        codes.setMetadataObjectsDelegate(self, queue: frames)
+        let wanted: [AVMetadataObject.ObjectType] = [.code39, .code39Mod43, .code93, .code128, .interleaved2of5, .itf14, .qr, .dataMatrix]
+        codes.metadataObjectTypes = wanted.filter { codes.availableMetadataObjectTypes.contains($0) }
+        if session.canAddOutput(video) {
+            video.alwaysDiscardsLateVideoFrames = true
+            video.setSampleBufferDelegate(self, queue: frames)
+            session.addOutput(video)
+        }
+        if (try? device.lockForConfiguration()) != nil {
+            if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
+            if device.isExposureModeSupported(.continuousAutoExposure) { device.exposureMode = .continuousAutoExposure }
+            device.unlockForConfiguration()
+        }
+        configured = true
+    }
+
+    func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput metadataObjects: [AVMetadataObject], from connection: AVCaptureConnection) {
+        let texts = metadataObjects.compactMap { ($0 as? AVMetadataMachineReadableCodeObject)?.stringValue }
+        if let label = texts.compactMap({ BCULabel.barcode($0) }).first { finish(label) }
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        guard !done, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = false
+        request.recognitionLanguages = ["en-US"]
+        // The sensor is landscape; the phone is held upright.
+        try? VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .right, options: [:]).perform([request])
+        let texts = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+        guard let label = texts.compactMap({ BCULabel.printed($0) }).first else { return }
+        // Print has no check digit: two pictures must read the same.
+        if label == last { finish(label) } else { last = label }
+    }
+
+    private func finish(_ label: BCULabel) {
+        guard !done else { return }
+        done = true
+        let handler = onLabel
+        Task { @MainActor in handler?(label) }
+    }
+}
+
+private struct BCUScanView: View {
+    let title: String
+    let onLabel: (BCULabel) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var camera = BCUCamera()
+    @State private var problem: String?
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            PassportPreview(session: camera.session).ignoresSafeArea()
+            VStack(spacing: 16) {
+                HStack {
+                    Text(title).font(LBSStyle.font(20, .heavy)).foregroundColor(.white)
+                        .padding(.horizontal, 14).frame(height: 44)
+                        .background(Capsule().fill(Color.black.opacity(0.5)))
+                    Spacer()
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark").font(.system(size: 17, weight: .bold)).foregroundColor(.white)
+                            .frame(width: 44, height: 44)
+                            .background(Circle().fill(Color.black.opacity(0.5)))
+                    }
+                    .accessibilityLabel("Close")
+                }
+                Spacer()
+                RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white, lineWidth: 2).frame(height: 110)
+                Text(problem ?? "Hold the label with AKE and the barcode in the frame.\n把箱子上有 AKE 号码和条码的标签放进框里。")
+                    .font(LBSStyle.font(15, .semibold))
+                    .foregroundColor(.white)
+                    .multilineTextAlignment(.center)
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.6)))
+                Spacer()
+            }
+            .padding(16)
+        }
+        .task {
+            camera.onLabel = { label in
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                onLabel(label)
+                dismiss()
+            }
+            do { try await camera.start() } catch { problem = error.localizedDescription }
+        }
+        .onDisappear { camera.stop() }
     }
 }

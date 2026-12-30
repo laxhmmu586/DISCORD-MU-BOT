@@ -1,6 +1,9 @@
 'use strict';
 // Bag Room: the daily "BAGGAGE CONTAINER UTILIZATION" (BCU) sheet that LAXOPS mails as a PDF.
-// The PDF is read into rows; the app ticks each container (LINE# on paper) and types its count.
+// The PDF is read into rows; the app ticks each container
+// (LINE# on paper), fills in its number and types its count.
+/** LAKE 2026-12-30: the finished BCU goes to this Discord channel. */
+const CHANNEL_ID = '1252033117280010291';
 const SENDER = 'laxhmxh@hallmark-aviation.com';
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 // LAKE 2026-12-30: read the mailbox three times a day, morning, afternoon and evening, not every minute.
@@ -131,19 +134,22 @@ function createStore({ db, now = Date.now }) {
   db.exec(`CREATE TABLE IF NOT EXISTS bcu_sheets (flight_date TEXT NOT NULL, flight_no TEXT NOT NULL, received INTEGER NOT NULL,
       sheet TEXT NOT NULL, revision INTEGER NOT NULL, PRIMARY KEY(flight_date, flight_no));
     CREATE TABLE IF NOT EXISTS bcu_marks (flight_date TEXT NOT NULL, flight_no TEXT NOT NULL, row_key TEXT NOT NULL,
-      checked INTEGER NOT NULL DEFAULT 0, count INTEGER, count_set INTEGER NOT NULL DEFAULT 0, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL,
+      checked INTEGER NOT NULL DEFAULT 0, count INTEGER, count_set INTEGER NOT NULL DEFAULT 0, uld TEXT, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL,
       PRIMARY KEY(flight_date, flight_no, row_key));
     CREATE TABLE IF NOT EXISTS bcu_mail (id TEXT PRIMARY KEY, received INTEGER NOT NULL, subject TEXT NOT NULL, error TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS bcu_reads (id INTEGER PRIMARY KEY CHECK(id=1), slot TEXT NOT NULL);`);
+    CREATE TABLE IF NOT EXISTS bcu_reads (id INTEGER PRIMARY KEY CHECK(id=1), slot TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS bcu_sent (flight_date TEXT NOT NULL, flight_no TEXT NOT NULL, sent_at INTEGER NOT NULL, sent_by TEXT NOT NULL, PRIMARY KEY(flight_date, flight_no));`);
   const one = db.prepare('SELECT * FROM bcu_sheets WHERE flight_date=? AND flight_no=?');
   const all = db.prepare('SELECT flight_date, flight_no FROM bcu_sheets ORDER BY flight_date DESC, flight_no LIMIT 60');
   const marksOf = db.prepare('SELECT * FROM bcu_marks WHERE flight_date=? AND flight_no=?');
   const markOf = db.prepare('SELECT * FROM bcu_marks WHERE flight_date=? AND flight_no=? AND row_key=?');
-  const putMark = db.prepare('INSERT OR REPLACE INTO bcu_marks VALUES(?,?,?,?,?,?,?,?)');
+  const putMark = db.prepare('INSERT OR REPLACE INTO bcu_marks VALUES(?,?,?,?,?,?,?,?,?)');
   const bump = db.prepare('UPDATE bcu_sheets SET revision=revision+1 WHERE flight_date=? AND flight_no=?');
   // A corrected email replaces the rows; ticks and counts are kept apart, by row.
   const putSheet = db.prepare(`INSERT INTO bcu_sheets VALUES(?,?,?,?,1) ON CONFLICT(flight_date, flight_no)
     DO UPDATE SET received=excluded.received, sheet=excluded.sheet, revision=revision+1 WHERE excluded.received>=bcu_sheets.received`);
+  const sentOf = db.prepare('SELECT sent_at FROM bcu_sent WHERE flight_date=? AND flight_no=?');
+  const putSent = db.prepare('INSERT OR REPLACE INTO bcu_sent VALUES(?,?,?,?)');
   const mail = db.prepare('SELECT id FROM bcu_mail WHERE id=?');
   const putMail = db.prepare('INSERT OR REPLACE INTO bcu_mail VALUES(?,?,?,?)');
   const lastMail = db.prepare('SELECT * FROM bcu_mail ORDER BY received DESC LIMIT 1');
@@ -154,18 +160,19 @@ function createStore({ db, now = Date.now }) {
     const warning = last?.error ? `The PDF of "${last.subject}" could not be read. ${last.error}` : '';
     const row = date ? one.get(date, flight) : list[0] && one.get(list[0].date, list[0].flight);
     if (!row) return { sheet: null, list, warning };
+    const sent = sentOf.get(row.flight_date, row.flight_no);
     const marks = new Map(marksOf.all(row.flight_date, row.flight_no).map(mark => [mark.row_key, mark]));
     const { rows, ...sheet } = JSON.parse(row.sheet);
     const merged = rows.map(item => {
       const mark = marks.get(item.key);
       marks.delete(item.key);
-      return { ...item, checked: Boolean(mark?.checked), count: mark?.count_set ? mark.count : item.count };
+      return { ...item, checked: Boolean(mark?.checked), count: mark?.count_set ? mark.count : item.count, uld: mark?.uld ?? item.uld };
     });
     // Counted before a corrected email dropped the row: it stays in sight instead of vanishing from the total.
-    for (const mark of marks.values()) if (mark.checked || mark.count) {
-      merged.push({ key: mark.row_key, description: mark.row_key.replace(/#\d+$/, ''), type: '', uld: '', dest: '', note: 'Not in the latest email', checked: Boolean(mark.checked), count: mark.count });
+    for (const mark of marks.values()) if (mark.checked || mark.count || mark.uld) {
+      merged.push({ key: mark.row_key, description: mark.row_key.replace(/#\d+$/, ''), type: '', uld: mark.uld || '', dest: '', note: 'Not in the latest email', checked: Boolean(mark.checked), count: mark.count });
     }
-    return { sheet: { ...sheet, date: row.flight_date, flight: row.flight_no, revision: row.revision, received: new Date(row.received).toISOString(),
+    return { sheet: { ...sheet, date: row.flight_date, flight: row.flight_no, revision: row.revision, received: new Date(row.received).toISOString(), sent: sent ? new Date(sent.sent_at).toISOString() : null,
       rows: merged, total: merged.reduce((sum, item) => sum + (item.count || 0), 0) }, list, warning };
   }
   const mark = db.transaction((body, by) => {
@@ -173,7 +180,7 @@ function createStore({ db, now = Date.now }) {
     const row = typeof date === 'string' && typeof flight === 'string' && typeof key === 'string' && one.get(date, flight);
     const old = row && markOf.get(date, flight, key);
     if (!row || !old && !JSON.parse(row.sheet).rows.some(item => item.key === key)) throw Object.assign(Error('This row is no longer in the BCU. Refresh the page.'), { status: 409 });
-    const next = { checked: old?.checked || 0, count: old?.count ?? null, set: old?.count_set || 0 };
+    const next = { checked: old?.checked || 0, count: old?.count ?? null, set: old?.count_set || 0, uld: old?.uld ?? null };
     if (body.checked !== undefined) {
       if (typeof body.checked !== 'boolean') throw Object.assign(Error('Invalid tick.'), { status: 400 });
       next.checked = Number(body.checked);
@@ -183,12 +190,18 @@ function createStore({ db, now = Date.now }) {
       next.count = body.count;
       next.set = 1;
     }
-    putMark.run(date, flight, key, next.checked, next.count, next.set, by, now());
+    if (body.uld !== undefined) {
+      const uld = typeof body.uld === 'string' ? body.uld.toUpperCase().replace(/\s/g, '') : null;
+      if (uld === null || !/^[A-Z0-9]{0,12}$/.test(uld)) throw Object.assign(Error('The container number may have letters and digits only.'), { status: 400 });
+      next.uld = uld;
+    }
+    putMark.run(date, flight, key, next.checked, next.count, next.set, next.uld, by, now());
     bump.run(date, flight);
   });
   return {
     view,
     mark(body, by) { mark(body, by); return view(body.date, body.flight); },
+    sent: db.transaction((date, flight, by) => { putSent.run(date, flight, now(), by); bump.run(date, flight); }),
     lastRead: () => db.prepare('SELECT slot FROM bcu_reads WHERE id=1').get()?.slot || '',
     setLastRead: slot => db.prepare('INSERT OR REPLACE INTO bcu_reads VALUES(1,?)').run(slot),
     known: id => Boolean(mail.get(id)),
@@ -272,9 +285,30 @@ function createMailReader({ store, getClient, read = readSheet, log = console, n
   };
 }
 
+// ---- Discord ----
+
+/** Posts the sheet as it is saved now. Two taps at once are one message. */
+function createSender({ store, channel, draw = sheet => require('./bcuImage').sheetPng(sheet) }) {
+  const running = new Map();
+  async function post(date, flight, by) {
+    const { sheet } = store.view(date, flight);
+    if (!date || !sheet) throw Object.assign(Error('This BCU was not found. Refresh the page.'), { status: 409 });
+    const [, month, day] = date.split('-'), name = `BCU ${flight} ${day}${MONTHS[month - 1]}`;
+    const attachment = await draw(sheet), target = await channel();
+    await target.send({ content: `**${name}**`, files: [{ attachment, name: `${name.replace(/ /g, '-')}.png` }], allowedMentions: { parse: [] } });
+    store.sent(date, flight, by);
+  }
+  return (date, flight, by) => {
+    const key = `${date} ${flight}`;
+    if (!running.has(key)) running.set(key, post(date, flight, by).finally(() => running.delete(key)));
+    return running.get(key);
+  };
+}
+
 // ---- The app's calls. /cbs-… is what every iPhone with LBS may use (desktopProtection.js). ----
 
-function register(app, { store, reader }) {
+function register(app, { store, reader, send }) {
+  const by = req => String(req.desktopUser?.email || '').toLowerCase();
   const answer = run => async (req, res) => {
     res.set('Cache-Control', 'private, no-store');
     try { res.json(await run(req)); } catch (error) {
@@ -287,7 +321,16 @@ function register(app, { store, reader }) {
     if (req.query.check === '1') await reader.readNow().catch(error => console.error('BCU mail check failed:', error.message));
     return store.view(String(req.query.date || ''), String(req.query.flight || ''));
   }));
-  app.post('/cbs-bcu/mark', answer(req => store.mark(req.body, String(req.desktopUser?.email || '').toLowerCase())));
+  app.post('/cbs-bcu/mark', answer(req => store.mark(req.body, by(req))));
+  app.post('/cbs-bcu/send', answer(async req => {
+    const date = String(req.body?.date || ''), flight = String(req.body?.flight || '');
+    try { await send(date, flight, by(req)); } catch (error) {
+      if (error.status) throw error;
+      console.error('BCU could not be sent to Discord:', error);
+      throw Object.assign(Error('BCU could not be sent to Discord. Try again.'), { status: 502 });
+    }
+    return store.view(date, flight);
+  }));
 }
 
-module.exports = { SENDER, readItems, toLines, parseSheet, readSheet, findDate, createStore, createMailReader, readSlot, register };
+module.exports = { SENDER, CHANNEL_ID, createSender, readItems, toLines, parseSheet, readSheet, findDate, createStore, createMailReader, readSlot, register };

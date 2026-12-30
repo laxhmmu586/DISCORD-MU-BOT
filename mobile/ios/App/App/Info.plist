@@ -42,7 +42,7 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>MUFC 使用 Face ID 解锁 App 并快速登录员工账户。MUFC uses Face ID to unlock the app and sign in to your staff account.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>MUFC 需要使用相机扫描登机牌、行李条码和护照，并拍摄行李/损坏等照片。MUFC uses the camera to scan boarding passes, bag tags and passports, and to take baggage, damage and other photos.</string>
+	<string>MUFC 需要使用相机扫描登机牌、行李条码、集装箱号码和护照，并拍摄行李/损坏等照片。MUFC uses the camera to scan boarding passes, bag tags, container numbers and passports, and to take baggage, damage and other photos.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>MUFC 需要访问相册以上传报告附件照片。MUFC accesses your photos to attach them to reports.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

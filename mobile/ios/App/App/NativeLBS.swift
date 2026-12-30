@@ -2653,7 +2653,7 @@ private struct LBSCopyButton: View {
     }
 }
 
-private struct LBSPurpleButton: View {
+struct LBSPurpleButton: View {
     let title: String
     var icon: String?
     var size: CGFloat = 14

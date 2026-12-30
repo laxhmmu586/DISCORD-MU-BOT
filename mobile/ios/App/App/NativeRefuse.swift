@@ -200,12 +200,13 @@ private final class PassportCamera: NSObject, AVCaptureVideoDataOutputSampleBuff
     }
 }
 
-private final class PassportPreviewUIView: UIView {
+final class PassportPreviewUIView: UIView {
     override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
     var previewLayer: AVCaptureVideoPreviewLayer? { layer as? AVCaptureVideoPreviewLayer }
 }
 
-private struct PassportPreview: UIViewRepresentable {
+/// Also used by the scanner of BCU.
+struct PassportPreview: UIViewRepresentable {
     let session: AVCaptureSession
 
     func makeUIView(context: Context) -> PassportPreviewUIView {
