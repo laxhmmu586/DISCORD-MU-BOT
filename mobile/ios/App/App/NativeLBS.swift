@@ -2589,7 +2589,7 @@ private final class LBSModel: ObservableObject {
 
 // MARK: - Look (cbs.html + cbs-report.css + the app's mufc-lbs rules at 390 px)
 
-private enum LBSStyle {
+enum LBSStyle {
     static func arial(_ size: CGFloat) -> Font { .custom("Arial-BoldMT", fixedSize: size) }
     static func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight) }
     static let ink = Color.css(0x0f1f44)
