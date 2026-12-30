@@ -232,13 +232,13 @@ struct ReportJSONParser {
 // MARK: Helpers (report.js / service-common.js)
 
 /// row.a || row.b || … as display text, "-" when every value is falsy (rowsTable's `|| "-"`).
-private func reportShow(_ row: ReportJSON, _ keys: String...) -> String {
+func reportShow(_ row: ReportJSON, _ keys: String...) -> String {
     for key in keys { if let value = row[key], value.truthy { return value.text } }
     return "-"
 }
 
 /// Why the passenger of a DENIED form did not board: late with the time at the counter, or the reason.
-private func refuseFacts(_ row: ReportJSON) -> [(label: String, value: String)] {
+func refuseFacts(_ row: ReportJSON) -> [(label: String, value: String)] {
     switch reportText(row, "kind") {
     case "late": return [("Type", "Late"), ("Time", reportShow(row, "counterTime"))]
     case "counter": return [("Type", "Counter"), ("Reason", reportShow(row, "reason"))]
@@ -247,7 +247,7 @@ private func refuseFacts(_ row: ReportJSON) -> [(label: String, value: String)] 
     }
 }
 
-private func reportText(_ row: ReportJSON, _ keys: String...) -> String? {
+func reportText(_ row: ReportJSON, _ keys: String...) -> String? {
     for key in keys { if let value = row[key], value.truthy { return value.text } }
     return nil
 }
@@ -259,7 +259,7 @@ private func reportEncode(_ value: String) -> String {
     return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
 }
 
-private enum ReportDates {
+enum ReportDates {
     static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
     static var calendar: Calendar { Calendar(identifier: .gregorian) }
 
@@ -536,7 +536,7 @@ private enum ReportAuthorization {
 }
 
 /// The day of a row as the airline writes it: 29DEC26.
-private func reportDay(_ row: ReportJSON) -> String {
+func reportDay(_ row: ReportJSON) -> String {
     reportText(row, "flightDate", "date", "displayDate").map(ReportDates.syDate) ?? "-"
 }
 
@@ -1247,7 +1247,7 @@ private struct ReportPassengerCard<Content: View>: View {
 }
 
 /// The text of an Eterm screen, as it was: a long line is reached by moving sideways.
-private struct ReportScreenText: View {
+struct ReportScreenText: View {
     let label: String
     let text: String
     /// The label and Copy, on the dark report or the light review page.
@@ -1335,7 +1335,7 @@ private struct ReportRecordPhotos: View {
 }
 
 /// A photo of a Refuse record: small in the card, whole after a tap.
-private struct ReportPhoto: View {
+struct ReportPhoto: View {
     let path: String
     @State private var image: UIImage?
     @State private var failed = false
