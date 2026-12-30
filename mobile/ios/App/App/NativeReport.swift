@@ -502,7 +502,7 @@ private enum ReportPDF {
 }
 
 /// authorizationReportGroups: ASVC SEAT/PDUG, Involuntary Upgrade, PSM / MSG (row indexes).
-private enum ReportAuthorization {
+enum ReportAuthorization {
     struct Group: Identifiable { let label: String; var indices: [Int]; var id: String { label } }
 
     static func groups(_ rows: [ReportJSON]) -> [Group] {
@@ -541,7 +541,7 @@ func reportDay(_ row: ReportJSON) -> String {
 }
 
 /// The rows of one passenger on one flight, as one card (row indexes, in the order of the report).
-private struct ReportPassenger: Identifiable {
+struct ReportPassenger: Identifiable {
     let id: String
     let row: ReportJSON
     var indices: [Int]

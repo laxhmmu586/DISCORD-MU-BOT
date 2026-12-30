@@ -1,9 +1,35 @@
 import SwiftUI
 
 // AUTH (home > Auth, only in the app), in the look of LBS: the submitted DENIED forms, to read. The
-// form itself is under Form (NativeRefuse.swift). The second icon is the place of Report's
-// Authorization Report, which moves here later; until then it opens Report.
-// Every signed-in employee may read them (/refuse-list), without the approved device Report needs.
+// form itself is under Form (NativeRefuse.swift). Beside it the three groups of Report's Authorization
+// Report: INVOL, ASVC and PSM/MSG. Remarks and the PDF are still made in Report.
+// Every signed-in employee may read them (/refuse-list, /auth-list), without the approved device Report needs.
+
+/// The icons on top.
+private enum AuthSection: String, CaseIterable {
+    case denied = "DENIED", invol = "INVOL", asvc = "ASVC", psm = "PSM/MSG"
+
+    var art: String {
+        switch self {
+        case .denied: return "FormDenied"
+        case .invol: return "AuthInvol"
+        case .asvc: return "AuthSeat"
+        case .psm: return "AuthMessage"
+        }
+    }
+
+    /// The group of ReportAuthorization.
+    var group: String {
+        switch self {
+        case .denied: return ""
+        case .invol: return "Involuntary Upgrade"
+        case .asvc: return "ASVC SEAT/PDUG"
+        case .psm: return "PSM / MSG"
+        }
+    }
+
+    var hint: String { self == .denied ? "Search name / ticket..." : "Search name / seat..." }
+}
 
 private enum AuthKind: String, CaseIterable {
     case counter, late, gate
@@ -25,6 +51,9 @@ private final class AuthModel: ObservableObject {
 
     @Published var load = Load.loading
     @Published private(set) var rows: [ReportJSON] = []
+    /// The Authorization Report of the month, the newest flight first.
+    @Published private(set) var authorizations: [ReportJSON] = []
+    @Published var section = AuthSection.denied
     @Published var month = String(ReportDates.today.prefix(7))
     @Published var search = ""
     @Published var kind = AuthKind.counter
@@ -36,6 +65,7 @@ private final class AuthModel: ObservableObject {
         guard next != month else { return }
         month = next
         rows = []
+        authorizations = []
         expanded = []
         kind = .counter
         load = .loading
@@ -48,10 +78,12 @@ private final class AuthModel: ObservableObject {
         refreshing = true
         defer { if run == generation { refreshing = false } }
         do {
-            let answer = try await NativeAPI.request("/refuse-list?from=\(month)-01&to=\(Self.lastDay(of: month))").check("The DENIED forms could not be loaded.")
+            async let forms = Self.read("/refuse-list", month)
+            async let report = Self.read("/auth-list", month)
+            let (denied, authorized) = try await (forms, report)
             guard run == generation else { return }
-            guard let list = ReportJSONParser.parse(answer.body)?["rows"] else { throw NativeAPI.Failure.message("The DENIED forms could not be read.") }
-            rows = list.list
+            rows = denied
+            authorizations = authorized.reversed()
             // The button of the forms without a type is gone when there are none.
             if kind == .other, !rows.contains(where: { AuthKind($0) == .other }) { kind = .counter }
             load = .ready
@@ -61,6 +93,12 @@ private final class AuthModel: ObservableObject {
             guard run == generation else { return }
             load = .failed(error.localizedDescription)
         }
+    }
+
+    private static func read(_ path: String, _ month: String) async throws -> [ReportJSON] {
+        let answer = try await NativeAPI.request("\(path)?from=\(month)-01&to=\(lastDay(of: month))").check("AUTH could not be loaded.")
+        guard let list = ReportJSONParser.parse(answer.body)?["rows"] else { throw NativeAPI.Failure.message("AUTH could not be read.") }
+        return list.list
     }
 
     static func lastDay(of month: String) -> String {
@@ -75,13 +113,29 @@ private final class AuthModel: ObservableObject {
     }
 
     /// The forms of the month that match the search, whatever their type.
-    var found: [ReportJSON] {
-        let needle = search.trimmingCharacters(in: .whitespaces).uppercased()
-        guard !needle.isEmpty else { return rows }
-        return rows.filter { row in
-            ["passenger", "ticketNumber", "passportNumber", "flightNo"].contains { (reportText(row, $0) ?? "").uppercased().contains(needle) }
+    var found: [ReportJSON] { matching(rows, ["passenger", "ticketNumber", "passportNumber", "flightNo"]) }
+
+    /// The passengers of one group of the Authorization Report that match the search.
+    func passengers(_ section: AuthSection) -> [AuthPassenger] {
+        let rows = matching(authorizations, ["passenger", "seat", "flightNo", "flight"])
+        let indices = ReportAuthorization.groups(rows).first { $0.label == section.group }?.indices ?? []
+        return ReportPassenger.list(rows, indices, prefix: section.group).map { passenger in
+            AuthPassenger(id: passenger.id, row: passenger.row, entries: passenger.indices.map { rows[$0] })
         }
     }
+
+    private func matching(_ rows: [ReportJSON], _ keys: [String]) -> [ReportJSON] {
+        let needle = search.trimmingCharacters(in: .whitespaces).uppercased()
+        guard !needle.isEmpty else { return rows }
+        return rows.filter { row in keys.contains { (reportText(row, $0) ?? "").uppercased().contains(needle) } }
+    }
+}
+
+/// One passenger of the Authorization Report on one flight, with everything reported of them.
+private struct AuthPassenger: Identifiable {
+    let id: String
+    let row: ReportJSON
+    let entries: [ReportJSON]
 }
 
 struct NativeAuthPageView: View {
@@ -95,12 +149,15 @@ struct NativeAuthPageView: View {
             LinearGradient(colors: [Color.css(0xeef4ff), Color.css(0xe3ecfb)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
             VStack(alignment: .leading, spacing: 0) {
                 header
-                ChannelRow(channels: [
-                    Channel(title: "DENIED", symbol: "", color: 0x2f79e6, selected: true, shortTitle: "DENIED", art: "FormDenied") {},
-                    Channel(title: "Authorization Report", symbol: "", color: 0x2f79e6, shortTitle: "Auth", art: "HomeAuth") { nav.load(path: "/report.html?mode=psm") }
-                ], theme: .light)
+                ChannelRow(channels: AuthSection.allCases.map { section in
+                    Channel(title: section.rawValue, symbol: "", color: 0x2f79e6, selected: model.section == section, shortTitle: section.rawValue, art: section.art) {
+                        searchFocused = false
+                        model.section = section
+                    }
+                }, theme: .light)
                 ScrollView(showsIndicators: false) {
                     card
+                        .id(model.section)
                         .padding(.horizontal, 12)
                         .padding(.bottom, 110)
                 }
@@ -137,30 +194,14 @@ struct NativeAuthPageView: View {
     }
 
     private var card: some View {
-        let found = model.found
-        let shown = found.filter { AuthKind($0) == model.kind }
-        return VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             NativeTitle(nav: nav) {
-                Text("DENIED").font(LBSStyle.font(30, .heavy)).foregroundColor(LBSStyle.ink)
+                Text(model.section.rawValue).font(LBSStyle.font(30, .heavy)).foregroundColor(LBSStyle.ink)
             }
             .padding(.bottom, 14)
             monthMenu.padding(.bottom, 10)
             searchBox
-            HStack(spacing: 10) {
-                ForEach(AuthKind.buttons, id: \.self) { kind in stat(kind, count: found.filter { AuthKind($0) == kind }.count) }
-            }
-            .padding(.top, 16)
-            if model.rows.contains(where: { AuthKind($0) == .other }) {
-                earlier(count: found.filter { AuthKind($0) == .other }.count).padding(.top, 10)
-            }
-            HStack(spacing: 8) {
-                LBSArt(name: model.kind.art, size: 28)
-                Text(model.kind.title + " (\(shown.count))").font(LBSStyle.font(18, .heavy)).foregroundColor(LBSStyle.ink)
-                Spacer(minLength: 0)
-            }
-            .padding(EdgeInsets(top: 18, leading: 2, bottom: 12, trailing: 2))
-            .overlay(alignment: .bottom) { Color.css(0xdfe7f3).frame(height: 1) }
-            list(shown).padding(.top, 14)
+            if model.section == .denied { denied } else { authorized }
         }
         .padding(EdgeInsets(top: 18, leading: 14, bottom: 20, trailing: 14))
         .background(RoundedRectangle(cornerRadius: 24, style: .continuous)
@@ -170,20 +211,60 @@ struct NativeAuthPageView: View {
         .padding(.top, 12)
     }
 
-    @ViewBuilder private func list(_ rows: [ReportJSON]) -> some View {
+    private var denied: some View {
+        let found = model.found
+        let shown = found.filter { AuthKind($0) == model.kind }
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                ForEach(AuthKind.buttons, id: \.self) { kind in stat(kind, count: found.filter { AuthKind($0) == kind }.count) }
+            }
+            .padding(.top, 16)
+            if model.rows.contains(where: { AuthKind($0) == .other }) {
+                earlier(count: found.filter { AuthKind($0) == .other }.count).padding(.top, 10)
+            }
+            groupHead(model.kind.art, model.kind.title, shown.count)
+            list(isEmpty: shown.isEmpty) {
+                ForEach(shown, id: \.authKey) { row in AuthDeniedCard(row: row, open: model.expanded.contains(row.authKey)) { toggle(row.authKey) } }
+            }
+        }
+    }
+
+    /// INVOL, ASVC and PSM/MSG: the passengers right away, without the buttons (LAKE).
+    private var authorized: some View {
+        let passengers = model.passengers(model.section)
+        return VStack(alignment: .leading, spacing: 0) {
+            groupHead(model.section.art, model.section.rawValue, passengers.count)
+            list(isEmpty: passengers.isEmpty) {
+                ForEach(passengers) { passenger in
+                    AuthPassengerCard(passenger: passenger, section: model.section, open: model.expanded.contains(passenger.id)) { toggle(passenger.id) }
+                }
+            }
+        }
+    }
+
+    private func groupHead(_ art: String, _ title: String, _ count: Int) -> some View {
+        HStack(spacing: 8) {
+            LBSArt(name: art, size: 28)
+            Text(title + " (\(count))").font(LBSStyle.font(18, .heavy)).foregroundColor(LBSStyle.ink)
+            Spacer(minLength: 0)
+        }
+        .padding(EdgeInsets(top: 18, leading: 2, bottom: 12, trailing: 2))
+        .overlay(alignment: .bottom) { Color.css(0xdfe7f3).frame(height: 1) }
+        .padding(.bottom, 14)
+    }
+
+    @ViewBuilder private func list<Cards: View>(isEmpty: Bool, @ViewBuilder cards: () -> Cards) -> some View {
         // A refresh that fails keeps the forms that are there.
         if case .failed(let message) = model.load {
-            NativeErrorCard(title: "DENIED could not load", message: message, dark: false, retry: { Task { await model.refresh() } })
+            NativeErrorCard(title: "AUTH could not load", message: message, dark: false, retry: { Task { await model.refresh() } })
                 .padding(.bottom, 14)
         }
         if model.load == .loading {
-            muted("Loading DENIED forms...")
-        } else if rows.isEmpty {
-            if model.load == .ready { muted("No matching forms.") }
+            muted("Loading...")
+        } else if isEmpty {
+            if model.load == .ready { muted("Nothing found in this month.") }
         } else {
-            LazyVStack(spacing: 14) {
-                ForEach(rows, id: \.authKey) { row in AuthDeniedCard(row: row, open: model.expanded.contains(row.authKey)) { toggle(row.authKey) } }
-            }
+            LazyVStack(spacing: 14) { cards() }
         }
     }
 
@@ -214,7 +295,7 @@ struct NativeAuthPageView: View {
 
     private var searchBox: some View {
         HStack {
-            TextField("Search name / ticket...", text: $model.search)
+            TextField(model.section.hint, text: $model.search)
                 .font(LBSStyle.font(16)).foregroundColor(.css(0x142f59))
                 .autocorrectionDisabled().textInputAutocapitalization(.never)
                 .focused($searchFocused).submitLabel(.search)
@@ -274,6 +355,36 @@ struct NativeAuthPageView: View {
 
 private extension ReportJSON {
     var authKey: String { reportShow(self, "key") }
+}
+
+/// A passenger of the Authorization Report: the flight and seat, then every entry with its remark.
+private struct AuthPassengerCard: View {
+    let passenger: AuthPassenger
+    let section: AuthSection
+    let open: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        let row = passenger.row
+        LBSTicket(open: open) {
+            LBSCardHead(art: section.art, type: reportShow(row, "flightNo", "flight"), open: open, toggle: toggle) {
+                Text(reportShow(row, "passenger")).font(LBSStyle.font(19, .heavy)).foregroundColor(LBSStyle.blue)
+                    .lineLimit(open ? nil : 1).minimumScaleFactor(0.7)
+                Text(reportDay(row) + " · Seat " + reportShow(row, "seat")).font(LBSStyle.font(12)).foregroundColor(LBSStyle.muted)
+            }
+        } rows: {
+            line("BN", reportShow(row, "bn"))
+            line("Bags", reportShow(row, "bags"))
+            ForEach(passenger.entries.indices, id: \.self) { index in
+                line(section == .psm ? "MSG" : "Detail", reportShow(passenger.entries[index], "detail"))
+                line("Remark", reportShow(passenger.entries[index], "remark"), last: index == passenger.entries.count - 1)
+            }
+        }
+    }
+
+    private func line(_ label: String, _ value: String, last: Bool = false) -> some View {
+        LBSSummaryRow(label: label, last: last) { Text(value).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
+    }
 }
 
 /// One submitted form: the ticket of LBS, and what was filled in when it is open.
