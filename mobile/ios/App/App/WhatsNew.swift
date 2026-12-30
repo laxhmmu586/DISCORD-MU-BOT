@@ -69,6 +69,26 @@ final class WhatsNew {
     private typealias Words = (title: String, text: String)
 
     private static let releases: [String: [(picture: Item.Picture, en: Words, zh: Words)]] = [
+        "1.1.2": [
+            (.screen("WhatsNewReportCards"),
+             ("Report: one line each", "Each passenger is one line with the date and BN. Tap it to see the flight, seat, bags, messages and remark."),
+             ("Report 一人一行", "每位旅客一行，显示日期和 BN。点一下可以看航班、座位、行李、MSG 和备注。")),
+            (.screen("WhatsNewReportDetails"),
+             ("Report: fewer buttons", "Details, VIP, Auth, INAD and the new DENIED are at the top. Tap More for Sales and Reissue. In Details each sale is one line now."),
+             ("Report 按钮变少了", "最上面是 Details、VIP、Auth、INAD 和新的 DENIED，点 More 可以看到 Sales 和 Reissue。Details 里每笔销售也是一行。")),
+            (.screen("WhatsNewDenied"),
+             ("New form: DENIED", "For a passenger who was denied boarding. Tap FORM on the Flights page, then DENIED. Scan passport fills in the passenger and the passport."),
+             ("新表格 DENIED", "登记被拒载的旅客。在 Flights 页面点 FORM，再选 DENIED。点 Scan passport 扫护照，姓名和护照资料会自动填好。")),
+            (.screen("WhatsNewDeniedRecord"),
+             ("DENIED: a photo becomes text", "Take a photo of the record and of the ticket on the Eterm screen. The app turns it into text you can correct; the photo is not saved. You find the form in Report under DENIED."),
+             ("DENIED 拍照转文字", "拍下 Eterm 屏幕上的 Record 和票面，app 会转成文字，可以修改，照片不保存。填好的记录在 Report 的 DENIED 里。")),
+            (.screen("WhatsNew240Passport"),
+             ("240: scan the passport", "The 240 form has four pages now. After the boarding pass, tap Scan passport: number, nationality, birth date and expiry are filled in. The itinerary is next."),
+             ("240 可以扫护照", "240 表格分成四页。扫完登机牌，点 Scan passport，护照号、国籍、生日和有效期会自动填好，下一页填行程。")),
+            (.screen("WhatsNew240Review"),
+             ("240: check, then submit", "The last page shows everything you filled in. Tap Edit to change a part, then Submit."),
+             ("240 核对后再提交", "最后一页列出填好的全部资料。要改哪一块就点 Edit，没问题再点 Submit。")),
+        ],
         "1.1.0": [
             (.screen("WhatsNewHome"),
              ("New home page", "Tap a flight number at the top, or swipe, to change the flight. SY is next to it, and FC Dashboard opens Flight Control of that flight."),
