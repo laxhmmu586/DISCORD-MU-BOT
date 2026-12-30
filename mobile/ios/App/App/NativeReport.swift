@@ -1771,12 +1771,11 @@ struct NativeReportView: View {
         }
     }
 
-    /// A record of the Refuse form.
+    /// A record of the Refuse form. It has no BN and seat: the head shows the flight and its date.
     private func refuseCard(_ row: ReportJSON, id: String) -> some View {
         let passenger = ReportPassenger(id: id, row: row, indices: [])
-        return ReportPassengerCard(name: passenger.name, facts: passenger.place, isOpen: model.opened.contains(id), toggle: { toggle(id) }) {
+        return ReportPassengerCard(name: passenger.name, facts: [reportShow(row, "flightNo"), reportShow(row, "date")], isOpen: model.opened.contains(id), toggle: { toggle(id) }) {
             fact("Reason", reportShow(row, "reason"))
-            fact("Flight", passenger.flight)
             fact("Ticket", reportText(row, "ticketNumber").map { reportTicket(.string($0)) } ?? "-")
             Group {
                 fact("Passport", reportShow(row, "passportNumber") + "  ·  " + reportShow(row, "nationality"))

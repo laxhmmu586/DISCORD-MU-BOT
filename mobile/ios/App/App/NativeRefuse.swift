@@ -290,14 +290,12 @@ enum RefuseImage {
 // MARK: - Model
 
 private enum RefuseField: String, CaseIterable, Hashable {
-    case flightNo, passenger, bn, seat, ticketNumber, passportNumber, nationality, birthDate, passportExpiry, reason, remark
+    case flightNo, passenger, ticketNumber, passportNumber, nationality, birthDate, passportExpiry, reason, remark
 
     var label: String {
         switch self {
         case .flightNo: return "Flight"
         case .passenger: return "Passenger name"
-        case .bn: return "BN"
-        case .seat: return "Seat"
         case .ticketNumber: return "Ticket number"
         case .passportNumber: return "Passport number"
         case .nationality: return "Nationality"
@@ -312,7 +310,6 @@ private enum RefuseField: String, CaseIterable, Hashable {
         switch self {
         case .flightNo: return "MU586"
         case .passenger: return "SURNAME/GIVEN"
-        case .seat: return "31A"
         case .ticketNumber: return "781-1234567890"
         case .nationality: return "CHN"
         case .birthDate, .passportExpiry: return "YYYY-MM-DD"
@@ -322,7 +319,7 @@ private enum RefuseField: String, CaseIterable, Hashable {
 
     var limit: Int {
         switch self {
-        case .flightNo, .bn, .seat, .birthDate, .passportExpiry: return 10
+        case .flightNo, .birthDate, .passportExpiry: return 10
         case .nationality: return 3
         case .passportNumber: return 20
         case .ticketNumber: return 40
@@ -444,7 +441,6 @@ struct NativeRefuseView: View {
                         }
                     }
                     input(.passenger, required: true)
-                    HStack(alignment: .top, spacing: 12) { input(.bn); input(.seat) }
                     input(.ticketNumber)
                 }
                 section {
@@ -503,7 +499,6 @@ struct NativeRefuseView: View {
             }
             .buttonStyle(.plain)
             Text("Refuse").font(.system(size: 26, weight: .bold)).foregroundColor(ink).accessibilityAddTraits(.isHeader)
-            Text("Passengers refused boarding").font(.system(size: 14)).foregroundColor(muted)
         }
     }
 

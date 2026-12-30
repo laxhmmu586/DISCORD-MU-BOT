@@ -286,7 +286,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - 所有显示人名的地方（Updated by、Comment by、邮件记录）显示 **nickname**，没设 nickname 就显示全名（服务器 `/cbs-avatars` 提供）。
   - 长内容自动换行；History 里每一项单独一行。
 - **Report**：Reissue Report、Sales Report（下载用 iPhone 的分享菜单保存或发送），日期用一个「Date range」日历选开始和结束。
-- **Refuse**（1.1.2 用户要求，拒载旅客）：`NativeRefuse.swift`，在 Form 里，只在 app 里有（`/app-refuse.html`）。登录的员工都能填；记录在 Report 的 Refuse 里，和其他 Report 一样要批准过的设备才能看。护照扫描用 Vision 读照片页最下面两行（MRZ），校验位对、连续两次一样才填，不保存也不上传护照图。服务器是 `refuseReports.js`（记录在 reports.db，照片在 `data/refuse-photos/`；填表时最多 6 张，记录里可以再加，一共最多 10 张，每张最多 20 MB；正式服务器的 Nginx 要给 `/refuse-submissions` 和 `/refuse-report/photos` 设 `client_max_body_size 170m`，默认 1 MB 会返回 413），app 发布前要先部署服务器。
+- **Refuse**（1.1.2 用户要求，拒载旅客）：`NativeRefuse.swift`，在 Form 里，只在 app 里有（`/app-refuse.html`）。没有 BN 和座位（用户划掉了），拒载原因是自己写的框；登录的员工都能填；记录在 Report 的 Refuse 里，和其他 Report 一样要批准过的设备才能看。护照扫描用 Vision 读照片页最下面两行（MRZ），校验位对、连续两次一样才填，不保存也不上传护照图。服务器是 `refuseReports.js`（记录在 reports.db，照片在 `data/refuse-photos/`；填表时最多 6 张，记录里可以再加，一共最多 10 张，每张最多 20 MB；正式服务器的 Nginx 要给 `/refuse-submissions` 和 `/refuse-report/photos` 设 `client_max_body_size 170m`，默认 1 MB 会返回 413），app 发布前要先部署服务器。
 - **表格**（240、CBS Form、Miss FLT、PIR）：白色背景，深蓝按钮，去掉了 MUFC 那一行。
 - **Boarding Pass Box**：左上角用 App 图标。
 - **Profile**：只显示个人信息（没有 PBB Information 和 Emergency Procedure Notification 框）。

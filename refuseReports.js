@@ -13,7 +13,7 @@ function photoType(data){
 }
 function normalize(body){
  const row={key:String(body.id||'').toLowerCase(),date:String(body.date||''),flightNo:text(body.flightNo,10).toUpperCase().replace(/\s/g,''),passenger:text(body.passenger,160).toUpperCase(),
-  bn:text(body.bn,10).toUpperCase(),seat:text(body.seat,10).toUpperCase(),reason:text(body.reason,500),ticketNumber:text(body.ticketNumber,40).replace(/[\s-]/g,''),
+  reason:text(body.reason,500),ticketNumber:text(body.ticketNumber,40).replace(/[\s-]/g,''),
   passportNumber:text(body.passportNumber,20).toUpperCase().replace(/\s/g,''),nationality:text(body.nationality,3).toUpperCase(),birthDate:String(body.birthDate||''),passportExpiry:String(body.passportExpiry||''),remark:text(body.remark,1000)};
  if(!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(row.key))throw fail('Invalid form id.');
  if(!validDate(row.date))throw fail('A valid flight date is required.');
