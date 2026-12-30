@@ -44,8 +44,10 @@ function createSqliteStorage({db,onSave=()=>{}}) {
 }
 function registerAttendance(app, { employees, client, db, profiles, authenticate = require('./has/server/pbbAuth').authenticate, storage, renderCards = (...args) => require('./attendanceCards').renderCards(...args), channelId = process.env.ATTENDANCE_DISCORD_CHANNEL_ID || '1365021189998903418', now = () => new Date() }) {
   db.exec('CREATE TABLE IF NOT EXISTS attendance_delivery (reference TEXT PRIMARY KEY, data TEXT NOT NULL, sent INTEGER NOT NULL DEFAULT 0)');
+  // Schedule lives in the employee database (EP.DB), not in the database that stores the requests (pbb.db).
+  const scheduleDb=employees.db||db;
   const sqliteStorage=!storage;
-  storage ||= createSqliteStorage({db,onSave:record=>require('./has/server/scheduleRequests').applyAttendanceToSchedule({db,employees,record})});
+  storage ||= createSqliteStorage({db,onSave:record=>require('./has/server/scheduleRequests').applyAttendanceToSchedule({db:scheduleDb,employees,record})});
   const active = new Map();
   async function currentEmployee(req){let user;try{user=await authenticate(req);}catch{throw Object.assign(Error('Sign in required.'),{status:401});}const employee=profiles?.linked(user);if(!employee?.name)throw Object.assign(Error('Link your employee profile first.'),{status:403});return employee;}
   app.get('/attendance-api/history', async (req,res) => {
@@ -102,7 +104,7 @@ function registerAttendance(app, { employees, client, db, profiles, authenticate
       if(req.body?.employeeId&&req.body.employeeId!==employee.id)throw Object.assign(Error('You can only submit attendance for your own employee profile.'),{status:403});
       const record = { ...validate({...req.body,employeeId:employee.id}, employees), submittedAt: now().toISOString() };
       saved = await storage.save(record);
-      if(!sqliteStorage)require('./has/server/scheduleRequests').applyAttendanceToSchedule({db,employees,record:saved.record});
+      if(!sqliteStorage)require('./has/server/scheduleRequests').applyAttendanceToSchedule({db:scheduleDb,employees,record:saved.record});
     } catch (e) {
       if (!e.status) console.error('Attendance SQLite save failed:', e.message);
       return res.status(e.status || 503).json({ error: e.status ? e.message : 'Could not save your request. Please retry with this page open.' });
