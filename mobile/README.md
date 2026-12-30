@@ -36,24 +36,24 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 #### 下一版（1.1.2）
 - English:
   - Home: Baggage is now inside Form, next to 240. Form is at the right under FC Dashboard, and Broadcast is in the bottom row between Notes and Report. The Form page shows its forms as picture buttons, three in a row.
-  - Report: VIP, Authorization and INAD show each passenger as one line with the date and BN, and Details shows each sale as one line. Tap a line to see the flight, seat, bags, messages and remark.
+  - Report: VIP and INAD show each passenger as one line with the date and BN, and Details shows each sale as one line. Tap a line to see the flight, seat and bags.
   - Report: the Download CSV buttons are gone.
-  - Report: Details, VIP, Auth, INAD and the new DENIED are at the top; tap the squares (More) for Sales and Reissue.
+  - Report: Details, VIP, INAD, Sales and Reissue are at the top. Auth moved to the AUTH page on Home.
   - 240: the form now has four pages: scan the boarding pass, scan the passport, fill in the itinerary, then review everything before you submit.
-  - Form: new DENIED form for passengers denied boarding. Scan passport fills in the name, passport number, nationality, birth date and expiry; then take a photo of the record and of the ticket on the Eterm screen: the app turns them into text you can check and correct, and the photos are not saved. Last, choose Counter or Gate and write the reason, or Late and enter the time at the counter; attachments if needed. The records are in Report under DENIED, where you can add more photos.
-  - DENIED: after Submit the station manager gets a notification, opens it to see everything that was submitted, and can add a comment and tap Acknowledge (both optional). Report and Auth show who submitted the form, whether it was acknowledged, and the comment.
+  - Form: new DENIED form for passengers denied boarding. Scan passport fills in the name, passport number, nationality, birth date and expiry; then take a photo of the record and of the ticket on the Eterm screen: the app turns them into text you can check and correct, and the photos are not saved. Last, choose Counter or Gate and write the reason, or Late and enter the time at the counter; attachments if needed. The records are on the AUTH page (Home > Auth), where you can add more photos on an approved iPhone.
+  - DENIED: after Submit the station manager gets a notification, opens it to see everything that was submitted, and can add a comment and tap Acknowledge (both optional). The AUTH page shows who submitted the form, whether it was acknowledged, and the comment.
   - Report: Details shows the flight of each sale, found by its EMD number in the passenger records. A sale that is not found there still says Not recorded.
-  - Home: Auth opens the new AUTH page with the submitted DENIED forms, by month and by Counter, Late and Gate, with search. INVOL, ASVC and PSM/MSG of the Authorization Report are there too.
+  - Home: Auth opens the new AUTH page with the submitted DENIED forms, by month and by Counter, Late and Gate, with search. INVOL, ASVC and PSM/MSG of the Authorization Report are there too. On an iPhone approved for Report you can also write remarks and download the PDF.
 - 中文：
   - 首页：Baggage 移到 Form 里面，在 240 旁边。Form 在右边 FC Dashboard 下面，Broadcast 在最下面一排，Notes 和 Report 中间。Form 页改成图片按钮，一行三个。
-  - Report：VIP、Authorization 和 INAD 里每位旅客显示成一行，带日期和 BN；Details 里每笔销售也是一行。点一下可以看航班、座位、行李、MSG 和备注。
+  - Report：VIP 和 INAD 里每位旅客显示成一行，带日期和 BN；Details 里每笔销售也是一行。点一下可以看航班、座位和行李。
   - Report：去掉了 Download CSV 按钮。
-  - Report：最上面是 Details、VIP、Auth、INAD 和新的 DENIED，点四格按钮（More）可以看到 Sales 和 Reissue。
+  - Report：最上面是 Details、VIP、INAD、Sales 和 Reissue。Auth 移到首页的 AUTH 页。
   - 240：表格分成四页：扫登机牌、扫护照、填行程，最后一页核对全部资料再提交。
-  - Form：新增 DENIED 表格，登记被拒载的旅客。点 Scan passport 扫护照，会自动填姓名、护照号、国籍、生日和有效期；下一步拍 Eterm 屏幕上的 Record 和票面，app 会转成文字，可以核对和修改，照片不保存；最后选 Counter（在柜台）或 Gate（在登机口）写拒载原因，或选 Late（晚到柜台）填到柜台的时间，需要时加附件。记录在 Report 的 DENIED 里看，也可以在那里再加照片。
-  - DENIED：提交后只有站长会收到通知，点开能看到提交的全部资料，可以写 Comment，再点 Acknowledge（写不写、点不点都可以）。Report 和 Auth 里会显示谁提交的、站长有没有知晓，还有 Comment。
+  - Form：新增 DENIED 表格，登记被拒载的旅客。点 Scan passport 扫护照，会自动填姓名、护照号、国籍、生日和有效期；下一步拍 Eterm 屏幕上的 Record 和票面，app 会转成文字，可以核对和修改，照片不保存；最后选 Counter（在柜台）或 Gate（在登机口）写拒载原因，或选 Late（晚到柜台）填到柜台的时间，需要时加附件。记录在首页 Auth 的 DENIED 里看，批准过的 iPhone 可以在那里再加照片。
+  - DENIED：提交后只有站长会收到通知，点开能看到提交的全部资料，可以写 Comment，再点 Acknowledge（写不写、点不点都可以）。AUTH 页会显示谁提交的、站长有没有知晓，还有 Comment。
   - Report：Details 里会显示每笔销售的航班号，按 EMD 号从旅客记录里找；找不到的还是显示 Not recorded。
-  - 首页：点 Auth 打开新的 AUTH 页，按月份和 Counter、Late、Gate 看提交过的 DENIED 表单，可以搜索。Authorization Report 的 INVOL、ASVC 和 PSM/MSG 也在这里。
+  - 首页：点 Auth 打开新的 AUTH 页，按月份和 Counter、Late、Gate 看提交过的 DENIED 表单，可以搜索。Authorization Report 的 INVOL、ASVC 和 PSM/MSG 也在这里。批准过看 Report 的 iPhone 还可以写 Remark、下载 PDF。
 
 #### 1.1.1
 - English:
@@ -159,7 +159,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - **Briefing、Schedule、LBS、Report、Baggage 的图标横排在上面**：共用 `ChannelRow`（`NativeChannelRail.swift`），图标下面写简称，超过 7 个时图标小一号。没有左侧栏，也不能左右滑切换（用户 2026-12-27 要求去掉左侧栏）。
   - Briefing：一排在日期和 Arrival / Departure 下面、航班卡片上面。Flight、Duty、Time（出港是 Lead，即 Gate Lead）、资料弹窗、Default / Express / Clear。只显示前三个和九宫格（More），点九宫格展开其余的，再点九宫格或下面朝上的箭头收起（`ChannelRow(first: 3)`，用户 2026-12-28 要求）。Team 不在这一排，在 Duty 里 Team Assignment 上面的横条（`BriefingTeamBar`，人数、头像和右边的箭头，用户 2026-12-28 要求），点开就是底部的 Today's Team。打开名单或在 Duty 里输入人名时这一排收起，做完再出现。
   - Schedule：六个图标在最上面，下面是四个快捷按钮。
-  - Report（1.0.2 用户要求改成上面一排）：不用侧栏，报表的图标横排在顶部栏下面（`ChannelRow(first: 5)`）：Details、VIP、Auth、INAD、DENIED 和四格按钮，Sales 和 Reissue 在四格里（1.1.2 用户要求）；打开时先显示 Details。App 里没有 Download CSV（1.1.2 用户去掉）。旅客按用户的图做成一行一张卡片（`ReportPassengerCard`）：名字、BN、座位，点开才有航班、日期、行李、MSG 和备注；Reissue 的记录没有 BN 和座位，所以那里显示日期，没有返回箭头（用户去掉了；点 MUFC 或底部栏回 Flights），页面用满宽度。标题下面不放说明文字（用户划掉了）。
+  - Report（1.0.2 用户要求改成上面一排）：不用侧栏，报表的图标横排在顶部栏下面（`ChannelRow`）：Details、VIP、INAD、Sales、Reissue，没有四格按钮；Auth 和 DENIED 移到 AUTH 页（1.1.2 用户要求）；打开时先显示 Details。App 里没有 Download CSV（1.1.2 用户去掉）。旅客按用户的图做成一行一张卡片（`ReportPassengerCard`）：名字、BN、座位，点开才有航班、日期、行李、MSG 和备注；Reissue 的记录没有 BN 和座位，所以那里显示日期，没有返回箭头（用户去掉了；点 MUFC 或底部栏回 Flights），页面用满宽度。标题下面不放说明文字（用户划掉了）。
   - LBS：图标是图片（`Channel.art`），名字是用户给的。上面显示 Open、Rush、Shipment、Close 和九宫格，Add Bag、Miss Bag、Email、Chart 在九宫格里（`LBSChannel.all`、`shown`，用户 2026-12-28 要求），开合和 Briefing 一样。收起时如果当前页在九宫格里，水滴在九宫格上。打开案件时这一排也在；再点一次当前的图标会收起打开的案件。
 - **FedEx 账单和 Schedule 日期（2026-12-24 用户要求，还没在真机上试过）**：
   - LBS Shipment：FedEx 不再有 BDO。电脑上展开一条 FedEx 寄送，在「FedEx Invoice」框里填或改 Invoice # 和 Price（美元），已关闭的案件也能改；列表的 Shipment Details 显示 Invoice #，多一列 Price。App 只显示：卡片上方是日期（不带时间、不写寄送方式）和 Invoice #，原来 AHL 的位置是价格（没填显示「—」）。ADC / MBI 卡片上方也只有日期和 BDO。
@@ -299,8 +299,8 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - 所有显示人名的地方（Updated by、Comment by、邮件记录）显示 **nickname**，没设 nickname 就显示全名（服务器 `/cbs-avatars` 提供）。
   - 长内容自动换行；History 里每一项单独一行。
 - **Report**：Reissue Report、Sales Report（下载用 iPhone 的分享菜单保存或发送），日期用一个「Date range」日历选开始和结束。
-- **AUTH**（1.1.2 用户要求，照 LBS 的样子）：`NativeAuthPage.swift`，首页 Auth 打开，只在 app 里有（`/app-auth.html`）。只用来查看提交过的 DENIED 表单（填写在 Form 里）：选月份、搜索，三个高按钮 Counter、Late、Gate，点一位旅客看全部资料；没有 `kind` 的旧表单另有一个 No type 按钮，有才显示。Review 只有站长的（用户要求）。登录的员工都能看（用户要求），不用批准过的设备：`/refuse-list`；Report 里的还是要。上面四个图标（用户要求）：DENIED、INVOL、ASVC、PSM/MSG；后三个是 Report 的 Authorization（`/auth-list`，分组用 `ReportAuthorization`），直接显示名单，没有三个按钮；写 Remark 和下载 PDF 还在 Report。最上面四个图标是用户给的图片（`Auth…imageset`）；Counter、Late、Gate 的 SVG 在 `mobile/resources/form-icons`。
-- **DENIED**（1.1.2 用户要求，拒载旅客；原来叫 Refuse，代码、地址和数据库里还是 refuse）：`NativeRefuse.swift`，在 Form 里，只在 app 里有（`/app-refuse.html`）。没有 BN 和座位（用户划掉了），拒载原因是自己写的框；分四步（用户要求）：航班日期和旅客资料、Record 文字、票面文字、原因（第四页分三类，用户要求：Counter 和 Gate 写拒载原因；Late 填到柜台的时间 `counterTime`（机票信息就是第三页的票面文字，用户划掉了单独的框）；都不预选，存在 `kind`；旧版 app 没有 `kind`，只有原因），Record 和票面只能拍照、不能从相册选（用户划掉了），两种文字都必须有（用户要求只存文字、不存照片：`ScreenText` 在手机上用 Vision 识别屏幕照片，按位置排回原来的行和列，员工核对修改后才提交；卡号只留前四位和后四位，手机和服务器各遮一次，规则在 `hideCards`，两边要一起改），没有票号框；登录的员工都能填；记录在 Report 的 DENIED 里，和其他 Report 一样要批准过的设备才能看。护照扫描用 Vision 读照片页最下面两行（MRZ），校验位对、连续两次一样才填，不保存也不上传护照图。服务器是 `refuseReports.js`（记录在 reports.db，照片在 `data/refuse-photos/`；只有原因下面的附件存照片，填表时最多 4 张（可以不加），记录里可以再加，一共最多 10 张，每张最多 20 MB；正式服务器的 Nginx 要给 `/refuse-submissions` 和 `/refuse-report/photos` 设 `client_max_body_size 170m`，默认 1 MB 会返回 413），app 发布前要先部署服务器。
+- **AUTH**（1.1.2 用户要求，照 LBS 的样子）：`NativeAuthPage.swift`，首页 Auth 打开，只在 app 里有（`/app-auth.html`）。只用来查看提交过的 DENIED 表单（填写在 Form 里）：选月份、搜索，三个高按钮 Counter、Late、Gate，点一位旅客看全部资料；没有 `kind` 的旧表单另有一个 No type 按钮，有才显示。Review 只有站长的（用户要求）。登录的员工都能看（用户要求），不用批准过的设备：`/refuse-list`。上面四个图标（用户要求）：DENIED、INVOL、ASVC、PSM/MSG；后三个是 Report 的 Authorization（`/auth-list`，分组用 `ReportAuthorization`），直接显示名单，没有三个按钮；写 Remark、给 DENIED 加照片、下载 Authorization PDF 也从 Report 移到这里，权限和原来一样，只有批准过的设备才显示（`/desktop-access`）。最上面四个图标是用户给的图片（`Auth…imageset`）；Counter、Late、Gate 的 SVG 在 `mobile/resources/form-icons`。
+- **DENIED**（1.1.2 用户要求，拒载旅客；原来叫 Refuse，代码、地址和数据库里还是 refuse）：`NativeRefuse.swift`，在 Form 里，只在 app 里有（`/app-refuse.html`）。没有 BN 和座位（用户划掉了），拒载原因是自己写的框；分四步（用户要求）：航班日期和旅客资料、Record 文字、票面文字、原因（第四页分三类，用户要求：Counter 和 Gate 写拒载原因；Late 填到柜台的时间 `counterTime`（机票信息就是第三页的票面文字，用户划掉了单独的框）；都不预选，存在 `kind`；旧版 app 没有 `kind`，只有原因），Record 和票面只能拍照、不能从相册选（用户划掉了），两种文字都必须有（用户要求只存文字、不存照片：`ScreenText` 在手机上用 Vision 识别屏幕照片，按位置排回原来的行和列，员工核对修改后才提交；卡号只留前四位和后四位，手机和服务器各遮一次，规则在 `hideCards`，两边要一起改），没有票号框；登录的员工都能填；记录在 AUTH 页的 DENIED 里（1.1.2 起不在 Report）。护照扫描用 Vision 读照片页最下面两行（MRZ），校验位对、连续两次一样才填，不保存也不上传护照图。服务器是 `refuseReports.js`（记录在 reports.db，照片在 `data/refuse-photos/`；只有原因下面的附件存照片，填表时最多 4 张（可以不加），记录里可以再加，一共最多 10 张，每张最多 20 MB；正式服务器的 Nginx 要给 `/refuse-submissions` 和 `/refuse-report/photos` 设 `client_max_body_size 170m`，默认 1 MB 会返回 413），app 发布前要先部署服务器。
 - **表格**（240、CBS Form、Miss FLT、PIR）：白色背景，深蓝按钮，去掉了 MUFC 那一行。
 - **Boarding Pass Box**：左上角用 App 图标。
 - **Profile**：只显示个人信息（没有 PBB Information 和 Emergency Procedure Notification 框）。
