@@ -1,7 +1,7 @@
 /* Flight Control, Boarding panel (a1-boarding.js), as in the supplied mock-up: between the header and the
    timeline. While WARNING is shown the panel ends left of it. It takes no height itself: it lies on the empty
-   space above the rail (part of the timeline, z-index 8), so the cards stay exactly where they were. */
-.a1-boarding{--a1-b-left:clamp(48px,7.2vw,144px);position:relative;z-index:9;box-sizing:border-box;flex:none;height:0;width:calc(100% - var(--a1-b-left) - clamp(24px,12.9vw,260px));max-width:calc(clamp(700px,62vw,1080px) + 89px);margin:0 0 0 var(--a1-b-left);color:#f4fbff;font-family:'Segoe UI',Arial,sans-serif}
+   space above the rail (part of the timeline, z-index 8), so the cards stay where they were (lower windows: see the end of this file). */
+.a1-boarding{--a1-b-left:clamp(48px,7.2vw,144px);--a1-b-row:clamp(28px,calc((100svh - 657px) / 7),58px);position:relative;z-index:9;box-sizing:border-box;flex:none;height:0;width:calc(100% - var(--a1-b-left) - clamp(24px,12.9vw,260px));max-width:calc(clamp(700px,62vw,1080px) + 89px);margin:0 0 0 var(--a1-b-left);color:#f4fbff;font-family:'Segoe UI',Arial,sans-serif}
 .hero:has(>#warning-action:not([hidden]))>.a1-boarding{width:calc(100% - var(--a1-b-left) - max(44px,16vw) - 190px)}
 body.is-report-view .a1-boarding{display:none}
 .a1-boarding h2{display:flex;align-items:center;gap:12px;margin:0 0 8px;padding-left:4px;color:#f4fbff;font:600 clamp(18px,1.6vw,26px)/1.2 'Segoe UI',Arial,sans-serif;letter-spacing:.3px;text-transform:none}
@@ -10,21 +10,24 @@ body.is-report-view .a1-boarding{display:none}
 .a1-boarding.is-live .a1-boarding-light{background:#3dff9a;box-shadow:0 0 6px 1px #3dff9a,0 0 16px 4px #22e58499;animation:a1-boarding-breathe 2.4s ease-in-out infinite}
 @keyframes a1-boarding-breathe{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.3;transform:scale(.8)}}
 /* Each row is a dark glass pill; a number is white with a red bar before it, green once it is marked. */
-.a1-boarding-glass p,.a1-boarding-row{box-sizing:border-box;height:58px;border:1.5px solid #a9cbe04d;border-radius:29px;background:linear-gradient(180deg,#0b2036d9,#0a2a3dd9);box-shadow:inset 0 1px 0 #d9f1ff1f}
-.a1-boarding-glass p{margin:0;padding:0 26px;color:#c4dbe6;font-size:15px;line-height:55px}
+.a1-boarding-glass p,.a1-boarding-row{box-sizing:border-box;height:var(--a1-b-row);border:1.5px solid #a9cbe04d;border-radius:calc(var(--a1-b-row) / 2);background:linear-gradient(180deg,#0b2036d9,#0a2a3dd9);box-shadow:inset 0 1px 0 #d9f1ff1f}
+.a1-boarding-glass p{margin:0;padding:0 26px;color:#c4dbe6;font-size:15px;line-height:calc(var(--a1-b-row) - 3px)}
 .a1-boarding-glass p[hidden]{display:none}
-/* The rows scroll inside and end above the rail: at least two rows, more in taller windows. */
-.a1-boarding-rows{display:grid;gap:5px;max-height:max(121px,calc(100svh - 650px));overflow-y:auto;scrollbar-width:thin;scrollbar-color:#a9cbe080 transparent}
+/* Seven rows fit above the rail (owner's wish: 6 or 7 at once), lower ones in lower windows; more scroll. */
+.a1-boarding-rows{display:grid;gap:4px;max-height:max(calc(var(--a1-b-row) * 7 + 24px),calc(100svh - 633px));overflow-y:auto;scrollbar-width:thin;scrollbar-color:#a9cbe080 transparent}
 .a1-boarding-row{display:grid;grid-template-columns:repeat(10,minmax(0,1fr)) 54px;align-items:center;padding:0 14px 0 18px}
-.a1-boarding-row button{height:42px;margin:0;border:1px solid transparent;border-radius:10px;background:none;cursor:pointer;box-shadow:none}
-.a1-boarding-row .a1-boarding-bn{display:flex;align-items:center;gap:10px;padding:0 0 0 6px;color:#f4fbff;font:600 clamp(16px,1.6vw,26px)/1 'Segoe UI',Arial,sans-serif;font-variant-numeric:tabular-nums}
-.a1-boarding-bn::before{content:"";flex:none;width:6px;height:30px;border-radius:3px;background:#f2495a;box-shadow:0 0 7px #f2495a80}
+.a1-boarding-row button{height:calc(var(--a1-b-row) * .76);margin:0;border:1px solid transparent;border-radius:10px;background:none;cursor:pointer;box-shadow:none}
+.a1-boarding-row .a1-boarding-bn{display:flex;align-items:center;gap:10px;padding:0 0 0 6px;color:#f4fbff;font:600 min(clamp(16px,1.6vw,26px),calc(var(--a1-b-row) * .62))/1 'Segoe UI',Arial,sans-serif;font-variant-numeric:tabular-nums}
+.a1-boarding-bn::before{content:"";flex:none;width:6px;height:calc(var(--a1-b-row) * .54);border-radius:3px;background:#f2495a;box-shadow:0 0 7px #f2495a80}
 .a1-boarding-bn[aria-pressed="true"]::before{background:#43e07f;box-shadow:0 0 7px #43e07f80}
 .a1-boarding-row .a1-boarding-bn:hover{background:#ffffff14}
 .a1-boarding-row .a1-boarding-copy{grid-column:11;display:grid;place-items:center;border-color:#a9cbe033;background:#ffffff14;color:#f4fbff}
 .a1-boarding-row .a1-boarding-copy:hover{background:#ffffff2b}
 .a1-boarding-row .a1-boarding-copy.is-copied{color:#43e07f}
-.a1-boarding-copy svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.a1-boarding-copy svg{width:min(22px,calc(var(--a1-b-row) * .56));height:min(22px,calc(var(--a1-b-row) * .56));fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .a1-boarding-row button:focus-visible{outline:2px solid #9cf5ff;outline-offset:1px}
-/* Short windows: lower rows, so two of them fit above the rail. */
-@media(max-height:820px){.a1-boarding-glass p,.a1-boarding-row{height:56px}.a1-boarding-glass p{line-height:53px}.a1-boarding-rows{gap:4px;max-height:max(116px,calc(100svh - 650px))}.a1-boarding-bn::before{height:26px}}
+/* Lower windows: the timeline moves down over the space of its mirror image, which makes room for the rows;
+   up to 800 px high the header is higher too and six rows fit. */
+@media(max-height:880px){.a1-boarding{--a1-b-row:clamp(28px,calc((100svh - 597px) / 7),58px)}.a1-boarding-rows{max-height:calc(var(--a1-b-row) * 7 + 24px)}body:has(.timeline) .a1-boarding~.mission-stage{position:relative;top:60px}}
+@media(max-height:820px){body:has(.timeline) .a1-boarding~.mission-stage{top:80px}}
+@media(max-height:800px){.a1-boarding{--a1-b-row:clamp(28px,calc((100svh - 553px) / 6),58px)}.a1-boarding-rows{max-height:calc(var(--a1-b-row) * 6 + 20px)}}
