@@ -11,9 +11,9 @@ private enum AuthSection: String, CaseIterable {
 
     var art: String {
         switch self {
-        case .denied: return "FormDenied"
+        case .denied: return "AuthDenied"
         case .invol: return "AuthInvol"
-        case .asvc: return "AuthSeat"
+        case .asvc: return "AuthAsvc"
         case .psm: return "AuthMessage"
         }
     }
