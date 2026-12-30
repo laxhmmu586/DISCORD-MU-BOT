@@ -4,7 +4,8 @@
 // (LINE# on paper), fills in its number and types its count.
 /** LAKE 2026-12-30: the finished BCU goes to this Discord channel. */
 const CHANNEL_ID = '1252033117280010291';
-const SENDER = 'laxhmxh@hallmark-aviation.com';
+// LAXOPS mails from both: nearly every day from the first, now and then from the second.
+const SENDERS = ['laxhmxh@typeb.swissport.net', 'laxhmxh@hallmark-aviation.com'];
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 // LAKE 2026-12-30: read the mailbox three times a day, morning, afternoon and evening, not every minute.
 const READ_HOURS = [7, 14, 21];
@@ -218,7 +219,7 @@ function createStore({ db, now = Date.now }) {
 const header = (mail, name) => String((mail.payload?.headers || []).find(item => item.name.toLowerCase() === name)?.value || '');
 function isBcu(mail) {
   const from = header(mail, 'from').trim().toLowerCase();
-  return (from === SENDER || from.match(/<([^<>]+)>\s*$/)?.[1] === SENDER) && /\bBCU\b/i.test(header(mail, 'subject'));
+  return SENDERS.includes(from.match(/<([^<>]+)>\s*$/)?.[1] || from) && /\bBCU\b/i.test(header(mail, 'subject'));
 }
 function pdfParts(part, found = []) {
   if (part?.filename && (/\.pdf$/i.test(part.filename) || part.mimeType === 'application/pdf')) found.push(part);
@@ -240,7 +241,7 @@ function createMailReader({ store, getClient, read = readSheet, log = console, n
   const poll = () => running ||= readMail().finally(() => { running = null; });
   async function readMail() {
     const { gmail, userId } = await getClient(), api = gmail.users.messages;
-    const listed = await api.list({ userId, q: `from:${SENDER} subject:BCU has:attachment newer_than:7d`, maxResults: 50 }, { timeout: 30000 });
+    const listed = await api.list({ userId, q: `from:(${SENDERS.join(' OR ')}) subject:BCU has:attachment newer_than:7d`, maxResults: 50 }, { timeout: 30000 });
     // Gmail lists the newest first; a correction must come after the email it corrects.
     for (const { id } of [...(listed.data.messages || [])].reverse()) {
       if (store.known(id)) continue;
@@ -333,4 +334,4 @@ function register(app, { store, reader, send }) {
   }));
 }
 
-module.exports = { SENDER, CHANNEL_ID, createSender, readItems, toLines, parseSheet, readSheet, findDate, createStore, createMailReader, readSlot, register };
+module.exports = { SENDERS, CHANNEL_ID, createSender, readItems, toLines, parseSheet, readSheet, findDate, createStore, createMailReader, readSlot, register };

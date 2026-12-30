@@ -55,21 +55,22 @@ test('mail: reads each email once, only from LAXOPS, retries a failed download a
   const make = (id, subject, from = 'LAXHMXH <LAXHMXH@hallmark-aviation.com>') => ({ id, internalDate: String(received), payload: {
     headers: [{ name: 'From', value: from }, { name: 'Subject', value: subject }], parts: [{ filename: 'x.pdf', mimeType: 'application/pdf', body: { attachmentId: id } }] } });
   const mails = [make('fake', 'MU586 BCU 12-30-26', 'x <laxhmxh@hallmark-aviation.com.evil>'), make('good', 'MU586 BCU 12-30-26')];
-  let downloads = 0, offline = true, content = pdf;
+  let query = '', downloads = 0, offline = true, content = pdf;
   const getClient = () => ({ userId: 'me', gmail: { users: { messages: {
-    list: async () => ({ data: { messages: mails.map(({ id }) => ({ id })) } }),
+    list: async ({ q }) => { query = q; return { data: { messages: mails.map(({ id }) => ({ id })) } }; },
     get: async ({ id }) => ({ data: mails.find(item => item.id === id) }),
     attachments: { get: async () => { downloads++; if (offline) throw Error('network'); return { data: { data: content.toString('base64url') } }; } }
   } } } });
   const reader = createMailReader({ store, getClient, log: { error() {} } });
   await assert.rejects(reader.poll(), /network/);
+  assert.match(query, /from:\(laxhmxh@typeb\.swissport\.net OR laxhmxh@hallmark-aviation\.com\)/);
   offline = false;
   await reader.poll(); await reader.poll();
   assert.equal(downloads, 2);
   assert.equal(store.view('', '').sheet.date, '2026-12-30');
   assert.equal(store.known('fake'), false);
   content = Buffer.from('not a pdf');
-  mails.unshift({ ...make('bad', 'MU586 BCU 12-31-26'), internalDate: String(received + 1) });
+  mails.unshift({ ...make('bad', 'MU586 BCU  12-31-26', 'LAXHMXH <LAXHMXH@typeb.swissport.net>'), internalDate: String(received + 1) });
   await reader.poll();
   assert.match(store.view('', '').warning, /12-31-26/);
 });
