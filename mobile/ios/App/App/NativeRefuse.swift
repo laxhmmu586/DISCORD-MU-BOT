@@ -290,7 +290,7 @@ enum RefuseImage {
 // MARK: - Model
 
 private enum RefuseField: String, CaseIterable, Hashable {
-    case flightNo, passenger, bn, seat, ticketNumber, passportNumber, nationality, birthDate, passportExpiry, remark
+    case flightNo, passenger, bn, seat, ticketNumber, passportNumber, nationality, birthDate, passportExpiry, reason, remark
 
     var label: String {
         switch self {
@@ -303,6 +303,7 @@ private enum RefuseField: String, CaseIterable, Hashable {
         case .nationality: return "Nationality"
         case .birthDate: return "Date of birth"
         case .passportExpiry: return "Passport expiry"
+        case .reason: return "Reason"
         case .remark: return "Remark"
         }
     }
@@ -326,6 +327,7 @@ private enum RefuseField: String, CaseIterable, Hashable {
         case .passportNumber: return 20
         case .ticketNumber: return 40
         case .passenger: return 160
+        case .reason: return 500
         case .remark: return 1000
         }
     }
@@ -339,13 +341,10 @@ private struct RefusePhoto: Identifiable {
 
 @MainActor
 private final class RefuseModel: ObservableObject {
-    static let reasons = ["No valid visa", "Passport expired or not valid long enough", "Passport or travel document damaged",
-                          "Missing travel document", "No onward or return ticket", "Not fit to fly", "Unruly behaviour", "Other"]
     static let maxPhotos = 6
 
     @Published var date = Date()
     @Published var values: [RefuseField: String] = [.flightNo: "MU586"]
-    @Published var reason = ""
     @Published var photos: [RefusePhoto] = []
     @Published var error: String?
     @Published var sending = false
@@ -356,7 +355,7 @@ private final class RefuseModel: ObservableObject {
     func text(_ field: RefuseField) -> String { (values[field] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
 
     func set(_ field: RefuseField, _ value: String) {
-        values[field] = String((field == .remark ? value : value.uppercased()).prefix(field.limit))
+        values[field] = String((field == .remark || field == .reason ? value : value.uppercased()).prefix(field.limit))
     }
 
     func fill(_ passport: PassportDetails) {
@@ -385,8 +384,7 @@ private final class RefuseModel: ObservableObject {
         func matches(_ field: RefuseField, _ pattern: String) -> Bool { text(field).range(of: pattern, options: .regularExpression) != nil }
         if !matches(.flightNo, "^MU[0-9]{3,4}$") { return "Enter the flight number, for example MU586." }
         if text(.passenger).isEmpty { return "Enter the passenger name." }
-        if reason.isEmpty { return "Choose the reason." }
-        if reason == "Other", text(.remark).isEmpty { return "Write the reason in Remark." }
+        if text(.reason).isEmpty { return "Enter the reason." }
         if !text(.ticketNumber).isEmpty, !matches(.ticketNumber, "^[0-9]{3}[- ]?[0-9]{10}$") { return "A ticket number has 13 digits." }
         for field in [RefuseField.birthDate, .passportExpiry] where !text(field).isEmpty && !matches(field, "^[0-9]{4}-[0-9]{2}-[0-9]{2}$") {
             return "\(field.label): write it as YYYY-MM-DD."
@@ -400,7 +398,7 @@ private final class RefuseModel: ObservableObject {
         guard error == nil else { return }
         sending = true
         defer { sending = false }
-        var body: [String: Any] = ["id": id, "date": Self.ymd(date), "reason": reason,
+        var body: [String: Any] = ["id": id, "date": Self.ymd(date),
                                    "photos": photos.map { ["contentBase64": $0.data.base64EncodedString()] }]
         for field in RefuseField.allCases { body[field.rawValue] = text(field) }
         do {
@@ -408,7 +406,6 @@ private final class RefuseModel: ObservableObject {
             id = UUID().uuidString.lowercased()
             // The next passenger is mostly on the same flight.
             values = [.flightNo: text(.flightNo)]
-            reason = ""
             photos = []
             saved = true
         } catch NativeAPI.Failure.signedOut {
@@ -455,15 +452,8 @@ struct NativeRefuseView: View {
                     HStack(alignment: .top, spacing: 12) { input(.birthDate); input(.passportExpiry) }
                 }
                 section {
-                    reasonMenu
-                    labelled("Remark", required: model.reason == "Other") {
-                        TextField("", text: binding(.remark), axis: .vertical)
-                            .lineLimit(2...6)
-                            .focused($focus, equals: .remark)
-                            .foregroundColor(ink)
-                            .padding(13)
-                            .background(box)
-                    }
+                    longInput(.reason, required: true)
+                    longInput(.remark)
                     photoRow
                 }
                 if let error = model.error {
@@ -574,25 +564,17 @@ struct NativeRefuseView: View {
         }
     }
 
-    private var reasonMenu: some View {
-        labelled("Reason", required: true) {
-            Menu {
-                ForEach(RefuseModel.reasons, id: \.self) { reason in Button(reason) { model.reason = reason } }
-            } label: {
-                HStack {
-                    Text(model.reason.isEmpty ? "Choose" : model.reason)
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundColor(model.reason.isEmpty ? .css(0x9aabc4) : ink)
-                        .multilineTextAlignment(.leading)
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold)).foregroundColor(muted)
-                }
-                .padding(.horizontal, 13)
-                .frame(maxWidth: .infinity, minHeight: 48)
+    /// Reason and Remark: free text, grows with the lines.
+    private func longInput(_ field: RefuseField, required: Bool = false) -> some View {
+        labelled(field.label, required: required) {
+            TextField("", text: binding(field), axis: .vertical)
+                .lineLimit(2...6)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundColor(ink)
+                .focused($focus, equals: field)
+                .accessibilityLabel(field.label)
+                .padding(13)
                 .background(box)
-                .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Reason")
         }
     }
 
