@@ -553,8 +553,7 @@ private enum RefuseStep: Int, CaseIterable {
 private enum RefuseArrival: String, CaseIterable {
     case onTime, late
 
-    var title: String { self == .onTime ? "On time" : "Late" }
-    var detail: String { self == .onTime ? "At the counter in time, denied for another reason" : "At the counter after check-in closed" }
+    var title: String { self == .onTime ? "At Counter" : "Late" }
 }
 
 private struct RefusePhoto: Identifiable {
@@ -682,7 +681,7 @@ private final class RefuseModel: ObservableObject {
             if text(of: step).isEmpty { return "Take a photo of the ticket." }
         case .reason:
             switch arrival {
-            case nil: return "Choose On time or Late."
+            case nil: return "Choose At Counter or Late."
             case .onTime:
                 if text(.reason).isEmpty { return "Enter the reason." }
             case .late:
@@ -859,22 +858,18 @@ struct NativeRefuseView: View {
 
     private var arrivalChoice: some View {
         labelled("Arrival at the counter", required: true) {
-            HStack(alignment: .top, spacing: 12) {
+            HStack(spacing: 12) {
                 ForEach(RefuseArrival.allCases, id: \.self) { arrival in
                     let isOn = model.arrival == arrival
                     Button { focus = nil; model.choose(arrival) } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(arrival.title).font(.system(size: 17, weight: .bold))
-                                Spacer(minLength: 0)
-                                Image(systemName: isOn ? "checkmark.circle.fill" : "circle").font(.system(size: 18))
-                            }
-                            Text(arrival.detail).font(.system(size: 13)).multilineTextAlignment(.leading).opacity(0.85)
+                        HStack {
+                            Text(arrival.title).font(.system(size: 17, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
                             Spacer(minLength: 0)
+                            Image(systemName: isOn ? "checkmark.circle.fill" : "circle").font(.system(size: 18))
                         }
                         .foregroundColor(isOn ? .white : ink)
-                        .padding(13)
-                        .frame(maxWidth: .infinity, minHeight: 92, alignment: .topLeading)
+                        .padding(.horizontal, 13)
+                        .frame(maxWidth: .infinity, minHeight: 52)
                         .background(RoundedRectangle(cornerRadius: 14).fill(isOn ? Color.css(0x183d6a) : Color.white))
                         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.css(0x7896c5, 0.4), lineWidth: 1))
                         .contentShape(Rectangle())
@@ -884,7 +879,6 @@ struct NativeRefuseView: View {
                     .accessibilityAddTraits(isOn ? .isSelected : [])
                 }
             }
-            .fixedSize(horizontal: false, vertical: true)
         }
     }
 

@@ -42,7 +42,7 @@ function photoType(data){
 const LATE_REASON='Late arrival at the counter';
 function lateArrival(body){
  const arrival=String(body.arrival||'');
- if(!['','onTime','late'].includes(arrival))throw fail('Choose on time or late.');
+ if(!['','onTime','late'].includes(arrival))throw fail('Choose At Counter or Late.');
  if(arrival!=='late')return arrival?{arrival}:null;
  const counterTime=String(body.counterTime||''),ticketInfo=text(body.ticketInfo,500);
  if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(counterTime))throw fail('The time at the counter is required.');

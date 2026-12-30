@@ -241,7 +241,7 @@ private func reportShow(_ row: ReportJSON, _ keys: String...) -> String {
 private func refuseFacts(_ row: ReportJSON) -> [(label: String, value: String)] {
     switch reportText(row, "arrival") {
     case "late": return [("Arrival", "Late"), ("Counter", reportShow(row, "counterTime")), ("Ticket info", reportShow(row, "ticketInfo"))]
-    case "onTime": return [("Arrival", "On time"), ("Reason", reportShow(row, "reason"))]
+    case "onTime": return [("Arrival", "At Counter"), ("Reason", reportShow(row, "reason"))]
     default: return [("Reason", reportShow(row, "reason"))]
     }
 }
