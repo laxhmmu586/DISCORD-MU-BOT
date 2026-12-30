@@ -547,6 +547,14 @@ private enum RefuseStep: Int, CaseIterable {
     }
 }
 
+/// Denied at the counter or at the gate: the last page asks for the reason. Late: for the time at
+/// the counter; the ticket is on the page before. The names are those of the server.
+private enum RefuseKind: String, CaseIterable {
+    case counter, late, gate
+
+    var title: String { rawValue.capitalized }
+}
+
 private struct RefusePhoto: Identifiable {
     let id = UUID()
     let image: UIImage
@@ -565,6 +573,9 @@ private final class RefuseModel: ObservableObject {
     @Published var photos: [RefusePhoto] = []
     /// The text of the record and of the ticket.
     @Published var texts: [RefuseStep: String] = [:]
+    /// Nothing is chosen at first, and no time: neither may be sent by mistake.
+    @Published var kind: RefuseKind?
+    @Published var counterTime: Date?
     @Published var reading = false
     @Published var error: String?
     @Published var sending = false
@@ -614,6 +625,11 @@ private final class RefuseModel: ObservableObject {
         step == .ticket && text(of: step).range(of: "(?<![0-9])[0-9]{3}-?[0-9]{10}(?![0-9])", options: .regularExpression) == nil
     }
 
+    func choose(_ kind: RefuseKind) {
+        self.kind = kind
+        error = nil
+    }
+
     func remove(_ photo: RefusePhoto) {
         photos.removeAll { $0.id == photo.id }
     }
@@ -625,6 +641,11 @@ private final class RefuseModel: ObservableObject {
     private static func ymd(_ date: Date) -> String {
         let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+
+    private static func hourMinute(_ date: Date) -> String {
+        let parts = Calendar(identifier: .gregorian).dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
     }
 
     func next() {
@@ -653,7 +674,13 @@ private final class RefuseModel: ObservableObject {
         case .ticket:
             if text(of: step).isEmpty { return "Take a photo of the ticket." }
         case .reason:
-            if text(.reason).isEmpty { return "Enter the reason." }
+            switch kind {
+            case nil: return "Choose Counter, Late or Gate."
+            case .counter, .gate:
+                if text(.reason).isEmpty { return "Enter the reason." }
+            case .late:
+                if counterTime == nil { return "Enter the time at the counter." }
+            }
         }
         return nil
     }
@@ -670,6 +697,12 @@ private final class RefuseModel: ObservableObject {
             if let field = step.textField { body[field] = ScreenText.hideCards(texts[step, default: ""]) }
         }
         for field in RefuseField.allCases { body[field.rawValue] = text(field) }
+        body["kind"] = kind?.rawValue
+        // A reason written before Late was chosen is not sent.
+        if kind == .late {
+            body["reason"] = nil
+            body["counterTime"] = counterTime.map(Self.hourMinute)
+        }
         do {
             try await NativeAPI.request("/refuse-submissions", method: "POST", json: body).check("The form could not be saved.")
             id = UUID().uuidString.lowercased()
@@ -677,6 +710,8 @@ private final class RefuseModel: ObservableObject {
             values = [.flightNo: text(.flightNo)]
             photos = []
             texts = [:]
+            kind = nil
+            counterTime = nil
             step = .passenger
             saved = true
         } catch NativeAPI.Failure.signedOut {
@@ -709,11 +744,18 @@ struct NativeRefuseView: View {
                 case .record: section { textPage("Record") }
                 case .ticket: section { textPage("Ticket") }
                 case .reason:
-                    section {
-                        longInput(.reason, required: true)
-                        longInput(.remark)
+                    kindChoice
+                    if let kind = model.kind {
+                        section {
+                            if kind == .late {
+                                counterTime
+                            } else {
+                                longInput(.reason, required: true)
+                            }
+                            longInput(.remark)
+                        }
+                        section { attachments }
                     }
-                    section { attachments }
                 }
                 if let error = model.error {
                     Text(error).font(.system(size: 14, weight: .semibold)).foregroundColor(.css(0xb42318))
@@ -804,9 +846,60 @@ struct NativeRefuseView: View {
         }
     }
 
+    private var kindChoice: some View {
+        labelled("Type", required: true) {
+            HStack(spacing: 10) {
+                ForEach(RefuseKind.allCases, id: \.self) { kind in
+                    let isOn = model.kind == kind
+                    Button { focus = nil; model.choose(kind) } label: {
+                        Text(kind.title).font(.system(size: 17, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
+                            .foregroundColor(isOn ? .white : ink)
+                            .padding(.horizontal, 8)
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                            .background(RoundedRectangle(cornerRadius: 14).fill(isOn ? Color.css(0x183d6a) : Color.white))
+                            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.css(0x7896c5, 0.4), lineWidth: 1))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(model.sending)
+                    .accessibilityAddTraits(isOn ? .isSelected : [])
+                }
+            }
+        }
+    }
+
+    /// Empty until it is tapped, then the time of now, to be corrected.
+    private var counterTime: some View {
+        labelled("Time at the counter", required: true) {
+            if let time = model.counterTime {
+                DatePicker("", selection: Binding(get: { time }, set: { model.counterTime = $0 }), displayedComponents: .hourAndMinute)
+                    .labelsHidden()
+                    // 24 hours, as on the flights.
+                    .environment(\.locale, Locale(identifier: "en_GB"))
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                    .accessibilityLabel("Time at the counter")
+            } else {
+                Button { focus = nil; model.counterTime = Date() } label: {
+                    Label("Set time", systemImage: "clock")
+                        .font(.system(size: 16, weight: .medium)).foregroundColor(ink)
+                        .padding(.horizontal, 13)
+                        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                        .background(box)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
     private var scanButton: some View {
-        Button { focus = nil; scanning = true } label: {
-            Label("Scan passport", systemImage: "text.viewfinder")
+        wideButton("Scan passport", "text.viewfinder") { scanning = true }
+    }
+
+    /// A camera button over the whole width: Scan passport, and the photo of the record and the ticket.
+    private func wideButton(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button { focus = nil; action() } label: {
+            Label(title, systemImage: symbol)
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundColor(ink)
                 .frame(maxWidth: .infinity, minHeight: 50)
@@ -879,27 +972,28 @@ struct NativeRefuseView: View {
     private func textPage(_ label: String) -> some View {
         let step = model.step
         return VStack(alignment: .leading, spacing: 12) {
-            labelled(label, required: true) {
-                HStack(spacing: 10) {
-                    if model.reading {
-                        ProgressView("Reading…").frame(height: 76)
-                    } else {
-                        photoButtons(left: 1)
-                    }
-                    Spacer(minLength: 0)
-                    if !model.reading, !model.text(of: step).isEmpty {
-                        Button("Clear") { model.texts[step] = nil }
-                            .font(.system(size: 15, weight: .semibold)).foregroundColor(.css(0xb42318))
-                            .frame(minWidth: 44, minHeight: 44)
-                    }
+            HStack {
+                (Text(label) + Text(" *").foregroundColor(.css(0xdc2538)))
+                    .font(.system(size: 22, weight: .bold)).foregroundColor(ink)
+                Spacer(minLength: 0)
+                if !model.reading, !model.text(of: step).isEmpty {
+                    Button("Clear") { model.texts[step] = nil }
+                        .font(.system(size: 15, weight: .semibold)).foregroundColor(.css(0xb42318))
+                        .frame(minWidth: 44)
                 }
+            }
+            .frame(minHeight: 44)
+            if model.reading {
+                ProgressView("Reading…").frame(maxWidth: .infinity, minHeight: 50)
+            } else if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                // The camera only, no photo library. Another photo is added below the text.
+                wideButton(model.text(of: step).isEmpty ? "Take photo" : "Add another photo", "camera.fill") { showCamera = true }
             }
             if !model.text(of: step).isEmpty {
                 screen(Binding(get: { model.texts[step, default: ""] }, set: { model.texts[step] = String($0.prefix(RefuseModel.maxText)) }), label)
                 if model.lacksTicketNumber(step) {
                     Text("There is no 13-digit ticket number in this text.").font(.system(size: 13, weight: .semibold)).foregroundColor(.css(0xa15c00))
                 }
-                Text("Check the text and correct it here. The photo is not saved.").font(.system(size: 13)).foregroundColor(muted)
             }
         }
         .fixedSize(horizontal: false, vertical: true)

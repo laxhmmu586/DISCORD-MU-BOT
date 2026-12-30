@@ -232,12 +232,22 @@ struct ReportJSONParser {
 // MARK: Helpers (report.js / service-common.js)
 
 /// row.a || row.b || … as display text, "-" when every value is falsy (rowsTable's `|| "-"`).
-private func reportShow(_ row: ReportJSON, _ keys: String...) -> String {
+func reportShow(_ row: ReportJSON, _ keys: String...) -> String {
     for key in keys { if let value = row[key], value.truthy { return value.text } }
     return "-"
 }
 
-private func reportText(_ row: ReportJSON, _ keys: String...) -> String? {
+/// Why the passenger of a DENIED form did not board: late with the time at the counter, or the reason.
+func refuseFacts(_ row: ReportJSON) -> [(label: String, value: String)] {
+    switch reportText(row, "kind") {
+    case "late": return [("Type", "Late"), ("Time", reportShow(row, "counterTime"))]
+    case "counter": return [("Type", "Counter"), ("Reason", reportShow(row, "reason"))]
+    case "gate": return [("Type", "Gate"), ("Reason", reportShow(row, "reason"))]
+    default: return [("Reason", reportShow(row, "reason"))]
+    }
+}
+
+func reportText(_ row: ReportJSON, _ keys: String...) -> String? {
     for key in keys { if let value = row[key], value.truthy { return value.text } }
     return nil
 }
@@ -249,7 +259,7 @@ private func reportEncode(_ value: String) -> String {
     return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
 }
 
-private enum ReportDates {
+enum ReportDates {
     static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
     static var calendar: Calendar { Calendar(identifier: .gregorian) }
 
@@ -278,6 +288,15 @@ private enum ReportDates {
         let parts = iso.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3, (1...12).contains(parts[1]) else { return iso }
         return String(format: "%02d", parts[2]) + months[parts[1] - 1].uppercased() + String(format: "%02d", parts[0] % 100)
+    }
+
+    /// A server time as 29DEC26 14:05, on this phone's clock.
+    static func dayTime(_ iso: String) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let date = formatter.date(from: iso) else { return iso }
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        return syDate(ymd(date)) + String(format: " %02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
     }
 
     /// reportDateRange's checks.
@@ -517,7 +536,7 @@ private enum ReportAuthorization {
 }
 
 /// The day of a row as the airline writes it: 29DEC26.
-private func reportDay(_ row: ReportJSON) -> String {
+func reportDay(_ row: ReportJSON) -> String {
     reportText(row, "flightDate", "date", "displayDate").map(ReportDates.syDate) ?? "-"
 }
 
@@ -1228,22 +1247,24 @@ private struct ReportPassengerCard<Content: View>: View {
 }
 
 /// The text of an Eterm screen, as it was: a long line is reached by moving sideways.
-private struct ReportScreenText: View {
+struct ReportScreenText: View {
     let label: String
     let text: String
+    /// The label and Copy, on the dark report or the light review page.
+    var tint = Color.css(0xd3deff)
     @State private var copied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(label).font(.system(size: 13, weight: .semibold)).foregroundColor(.css(0xd3deff))
+                Text(label).font(.system(size: 13, weight: .semibold)).foregroundColor(tint)
                 Spacer(minLength: 0)
                 Button {
                     UIPasteboard.general.string = text
                     copied = true
                 } label: {
                     Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
-                        .font(.system(size: 13, weight: .semibold)).foregroundColor(.css(0xb7c5ee))
+                        .font(.system(size: 13, weight: .semibold)).foregroundColor(tint)
                         .frame(minHeight: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -1314,7 +1335,7 @@ private struct ReportRecordPhotos: View {
 }
 
 /// A photo of a Refuse record: small in the card, whole after a tap.
-private struct ReportPhoto: View {
+struct ReportPhoto: View {
     let path: String
     @State private var image: UIImage?
     @State private var failed = false
@@ -1354,6 +1375,176 @@ private struct ReportPhoto: View {
                 }
                 .accessibilityLabel("Close")
             }
+        }
+    }
+}
+
+/// Opened from the notification of a DENIED form: everything that was submitted. The station manager
+/// can add a comment and tap Acknowledge, which shows in Report and AUTH. Nobody else is asked.
+struct NativeRefuseReviewView: View {
+    @ObservedObject var nav: WebNavigator
+    let key: String
+    /// { row, canAcknowledge, mine: { acknowledgedAt, comment }, reviews }
+    @State private var answer: ReportJSON?
+    @State private var comment = ""
+    @State private var error: String?
+    @State private var sending = false
+    @FocusState private var writing: Bool
+
+    private let ink = Color.css(0x092352)
+    private let muted = Color.css(0x49658c)
+    private var row: ReportJSON? { answer?["row"] }
+    private var canAcknowledge: Bool { answer?["canAcknowledge"]?.truthy == true }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("DENIED").font(.system(size: 26, weight: .bold)).foregroundColor(ink).accessibilityAddTraits(.isHeader)
+                    Text(answer == nil || canAcknowledge ? "Review" : "For your information").font(.system(size: 15, weight: .semibold)).foregroundColor(muted)
+                }
+                if let row = row {
+                    details(row)
+                    if canAcknowledge { acknowledgement }
+                    if canClose { button("Close") { nav.load(path: "/flights.html") } }
+                } else if error == nil {
+                    ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
+                }
+                if let error = error {
+                    Text(error).font(.system(size: 14, weight: .semibold)).foregroundColor(.css(0xb42318))
+                        .fixedSize(horizontal: false, vertical: true)
+                    if row == nil { button("Try again") { Task { await load() } } }
+                }
+            }
+            .frame(maxWidth: 620)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 16)
+            .padding(.top, 20)
+            .padding(.bottom, 120)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.css(0xf8f7f3).ignoresSafeArea())
+        .environment(\.colorScheme, .light)
+        .task { if row == nil { await load() } }
+    }
+
+    @ViewBuilder private func details(_ row: ReportJSON) -> some View {
+        section {
+            Text(reportShow(row, "passenger")).font(.system(size: 20, weight: .bold)).foregroundColor(ink).textSelection(.enabled)
+            fact("Flight", reportShow(row, "flightNo") + " / " + reportDay(row))
+            fact("Ticket No.", reportShow(row, "ticketNumber"))
+            fact("Passport No.", reportShow(row, "passportNumber"))
+            fact("Nationality", reportShow(row, "nationality"))
+            fact("Date of birth", reportShow(row, "birthDate"))
+            fact("Expiry", reportShow(row, "passportExpiry"))
+        }
+        section {
+            ForEach(refuseFacts(row), id: \.label) { fact($0.label, $0.value) }
+            fact("Remark", reportShow(row, "remark"))
+        }
+        section {
+            if let text = reportText(row, "recordText") { ReportScreenText(label: "Record", text: text, tint: muted) }
+            if let text = reportText(row, "ticketText") { ReportScreenText(label: "Ticket", text: text, tint: muted) }
+        }
+        let photos = Int(row["photos"]?.amount ?? 0)
+        if photos > 0 {
+            section {
+                Text("Attachments (\(photos))").font(.system(size: 13, weight: .semibold)).foregroundColor(muted)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(0..<photos, id: \.self) { ReportPhoto(path: "/refuse-review/\(key)/photo/\($0)") }
+                    }
+                }
+            }
+        }
+        section {
+            fact("Submitted by", reportShow(row, "submittedBy"))
+            fact("Submitted at", reportText(row, "submittedAt").map(ReportDates.dayTime) ?? "-")
+        }
+    }
+
+    /// Close stands where Acknowledge was, or instead of it.
+    private var canClose: Bool { !canAcknowledge || mine("acknowledgedAt") != nil }
+
+    private func mine(_ field: String) -> String? { answer?["mine"].flatMap { reportText($0, field) } }
+
+    @ViewBuilder private var acknowledgement: some View {
+        if let at = mine("acknowledgedAt") {
+            section {
+                Label("Acknowledged · " + ReportDates.dayTime(at), systemImage: "checkmark.circle.fill")
+                    .font(.system(size: 16, weight: .bold)).foregroundColor(.css(0x1b7f4b))
+                if let text = mine("comment") { fact("Comment", text) }
+            }
+        } else {
+            section {
+                Text("Comment (optional)").font(.system(size: 13, weight: .semibold)).foregroundColor(muted)
+                TextField("", text: Binding(get: { comment }, set: { comment = String($0.prefix(500)) }), axis: .vertical)
+                    .lineLimit(3...8)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundColor(ink)
+                    .focused($writing)
+                    .disabled(sending)
+                    .accessibilityLabel("Comment")
+                    .padding(13)
+                    .background(RoundedRectangle(cornerRadius: 13).fill(Color.css(0xeaf2fd)))
+            }
+            button(sending ? "Saving…" : "Acknowledge") { writing = false; Task { await acknowledge() } }
+                .disabled(sending)
+                .opacity(sending ? 0.55 : 1)
+        }
+    }
+
+    private func section<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 12, content: content)
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 20).fill(Color.white.opacity(0.7)))
+            .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Color.white, lineWidth: 1))
+            .shadow(color: .css(0x2b60b8, 0.09), radius: 12, x: 0, y: 8)
+    }
+
+    private func fact(_ label: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(label).font(.system(size: 13, weight: .semibold)).foregroundColor(muted).frame(width: 96, alignment: .leading)
+            Text(value).font(.system(size: 16, weight: .medium)).foregroundColor(ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func button(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(Capsule().fill(LinearGradient(colors: [.css(0x183d6a), .css(0x0b2546)], startPoint: .top, endPoint: .bottom)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func load() async { await request("/refuse-review/\(key)") }
+
+    private func acknowledge() async {
+        guard !sending else { return }
+        sending = true
+        await request("/refuse-review/\(key)/acknowledge", method: "POST", body: ["comment": comment])
+        sending = false
+    }
+
+    private func request(_ path: String, method: String = "GET", body: [String: Any]? = nil) async {
+        error = nil
+        do {
+            let response = try await NativeAPI.request(path, method: method, json: body)
+            let read = ReportJSONParser.parse(response.body)
+            guard response.ok, let read = read, read["row"]?.truthy == true else {
+                throw NativeAPI.Failure.message(read.flatMap { reportText($0, "error") } ?? "The record could not be opened. Please try again.")
+            }
+            answer = read
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 }
@@ -1748,12 +1939,13 @@ struct NativeReportView: View {
     private func refuseCard(_ row: ReportJSON, id: String) -> some View {
         let passenger = ReportPassenger(id: id, row: row, indices: [])
         return ReportPassengerCard(name: passenger.name, facts: [reportShow(row, "flightNo"), reportDay(row)], isOpen: model.opened.contains(id), toggle: { toggle(id) }) {
-            fact("Reason", reportShow(row, "reason"))
+            refuseAwareness(row)
+            ForEach(refuseFacts(row), id: \.label) { fact($0.label, $0.value) }
             Group {
+                fact("Ticket", reportShow(row, "ticketNumber"))
                 fact("Passport", reportShow(row, "passportNumber") + "  ·  " + reportShow(row, "nationality"))
                 fact("Expiry", reportShow(row, "passportExpiry"))
                 fact("Birth", reportShow(row, "birthDate"))
-                fact("By", reportShow(row, "submittedBy"))
             }
             if let text = reportText(row, "recordText") { ReportScreenText(label: "Record", text: text) }
             if let text = reportText(row, "ticketText") { ReportScreenText(label: "Ticket", text: text) }
@@ -1762,6 +1954,33 @@ struct NativeReportView: View {
                 factLabel("Remark")
                 remarkField(id: id, passenger: passenger.name)
             }
+        }
+    }
+
+    /// Who submitted the form, and which of the reviewers acknowledged it.
+    private func refuseAwareness(_ row: ReportJSON) -> some View {
+        let reviews = row["reviews"]?.list ?? []
+        return VStack(alignment: .leading, spacing: 10) {
+            fact("By", reportShow(row, "submittedBy") + (reportText(row, "submittedAt").map { "\n" + ReportDates.dayTime($0) } ?? ""))
+            ForEach(reviews.indices, id: \.self) { index in
+                let review = reviews[index], at = reportText(review, "acknowledgedAt")
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    factLabel(index == 0 ? "Review" : "")
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text([reportShow(review, "role"), reportText(review, "name")].compactMap { $0 }.joined(separator: "  ·  "))
+                            .font(.system(size: 14)).foregroundColor(.css(0xf2f6ff))
+                        Label(at.map { "Acknowledged  ·  " + ReportDates.dayTime($0) } ?? "Not acknowledged yet", systemImage: at == nil ? "clock" : "checkmark.circle.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(.css(at == nil ? 0xffc978 : 0x6fe3a1))
+                        if let comment = reportText(review, "comment") {
+                            Text("“" + comment + "”").font(.system(size: 14)).foregroundColor(.css(0xd3deff))
+                                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+            Rectangle().fill(Color.css(0xa9c2ff, 0.2)).frame(height: 1)
         }
     }
 
@@ -1782,7 +2001,8 @@ struct NativeReportView: View {
         Text(label)
             .font(.system(size: 13, weight: .semibold))
             .foregroundColor(.css(0xd3deff))
-            .frame(width: 60, alignment: .leading)
+            .lineLimit(1)
+            .frame(width: 66, alignment: .leading)
     }
 
     private func authorizationOutput(_ rows: [ReportJSON]) -> some View {
