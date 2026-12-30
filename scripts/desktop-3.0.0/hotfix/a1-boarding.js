@@ -1,12 +1,12 @@
 // Flight Control, Boarding panel: the boarding numbers of m-board's Boarding tab, live, without infants.
-// Ten in a row in the order they were scanned: a new number only ever goes to the end, so a row that was
+// Fifteen in a row in the order they were scanned: a new number only ever goes to the end, so a row that was
 // already copied never changes. A click works on its row only: the number and those before it turn green, those
 // after it red. A click on the last green number turns the whole row red. Green is m-board's own "entered"
 // mark, so both show the same.
 (() => {
   const head = document.querySelector('.hero > .mission-head');
   if (!head || !window.setMufcFlight) return;
-  const PER_ROW = 10;
+  const PER_ROW = 15;
   const icon = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
   const COPY = icon('M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2 M9 3h6v4H9z');
   const DONE = icon('m5 12.5 4.5 4.5L19 7');
@@ -68,7 +68,7 @@
     const pitch = (rail.getBoundingClientRect().top - 12 - list.getBoundingClientRect().top) / count;
     const gap = pitch < 14 ? 1 : pitch < 24 ? 2 : 4, row = Math.min(list.firstChild.offsetHeight, pitch - gap);
     const largest = Math.min(26, Math.max(16, innerWidth * .016));
-    const font = Math.min(largest, row * (row < 16 ? .86 : row < 24 ? .74 : .62), panel.clientWidth / 30);
+    const font = Math.min(largest, row * (row < 16 ? .86 : row < 24 ? .74 : .62), panel.clientWidth / 44);
     panel.style.setProperty('--a1-b-fit', row + 'px');
     panel.style.setProperty('--a1-b-font', font + 'px');
     list.style.gap = gap + 'px';
