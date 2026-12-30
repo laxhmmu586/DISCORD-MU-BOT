@@ -106,3 +106,5 @@ The changed files come straight from `scripts/desktop-3.0.0/hotfix/`: `hotfix.ro
 | --- | --- | --- | --- | --- |
 | 1 | `3.1.4-1-warning-position` | 2026-12-30, 20:28 UTC | 2027-04-02 | WARNING at the right edge, halfway between the Telex card and the timeline (`a1-boarding.js`, `a1-boarding.css`, `a1-glass-header.css`). |
 | 2 | `3.1.4-2-warning-position` | 2026-12-30, 20:30 UTC | 2027-04-02 | WARNING further left, to the right of the Boarding rows. Same files; replaces sequence 1. |
+
+From sequence 3 on, `cbs.html` is in the hotfix too: it is not a file in the repo but the 3.1.4 page with the edits of `cbs-case-types.cjs`, written by `node scripts/desktop-3.0.0/hotfix/cbs-case-types.cjs <3.1.4 web folder> <hotfix.root>`. The next Core version must apply the same edits. Check: `node test/desktopCaseTypes.browser.cjs <3.1.4 web folder>`.
