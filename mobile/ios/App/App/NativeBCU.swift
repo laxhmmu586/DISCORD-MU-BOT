@@ -490,7 +490,6 @@ struct NativeBCUView: View {
 
     private func flight(_ sheet: BCUSheet) -> some View {
         HStack {
-            Spacer(minLength: 0)
             Menu {
                 ForEach(model.list, id: \.self) { ref in
                     Button(ref.flight + " · " + ref.day) { focus = nil; model.choose(ref) }
