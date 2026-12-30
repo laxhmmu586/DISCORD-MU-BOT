@@ -3,11 +3,12 @@ import UIKit
 
 // MARK: - Native Baggage
 //
-// Baggage only adds bags: Inbound, Outbound, No Tag and Departure Rush Bag, in a row at the top.
+// Baggage only adds bags: Inbound and No Tag, in a row at the top. Outbound and Departure Rush Bag are
+// in Bag Room (NativeBagRoomForms.swift).
 // Looking a bag up, updating and exchanging it are in LBS. A tag that is already known opens its
 // case there (cbs.html?bag=…, LBSModel.openBag).
-// Calls: GET /test-baggage/:tag, POST /test-baggage and POST /cbs-worldtracer-cases, with the bodies
-// of the website's baggage.js and baggage-rush.js. The look is the dark glass of the Report page.
+// Calls: GET /test-baggage/:tag and POST /test-baggage, with the bodies of the website's baggage.js.
+// The look is the dark glass of the Report page.
 
 // MARK: Guide (baggage-guide.js)
 
@@ -126,24 +127,24 @@ private func bagArial(_ size: CGFloat, bold: Bool = false) -> Font {
 private func bagAlpha(_ byte: UInt8) -> Double { Double(byte) / 255 }
 
 /// normalizeTestBagTag.
-private func bagNormalize(_ value: String) -> String {
+func bagNormalize(_ value: String) -> String {
     value.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().components(separatedBy: .whitespacesAndNewlines).joined()
 }
 
 /// isValidTestBagTag.
-private func bagValid(_ value: String) -> Bool {
+func bagValid(_ value: String) -> Bool {
     bagNormalize(value).range(of: #"^[A-Z0-9]{2}\d{6}$"#, options: .regularExpression) != nil
 }
 
 /// encodeURIComponent.
-private func bagEncode(_ value: String) -> String {
+func bagEncode(_ value: String) -> String {
     var allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
     allowed.insert(charactersIn: "-_.!~*'()")
     return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
 }
 
 /// ymdFromDate.
-private func bagToday() -> String {
+func bagToday() -> String {
     let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: Date())
     return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
 }
@@ -154,7 +155,7 @@ private func bagText(_ value: ReportJSON?) -> String {
 }
 
 /// reviewerDisplayName(auth.currentUser.email): the email of the signed-in user before "@".
-private func bagUserName() async -> String {
+func bagUserName() async -> String {
     guard let token = try? await NativeAuth.shared.token() else { return "MUFC" }
     let parts = token.split(separator: ".")
     guard parts.count > 1 else { return "MUFC" }
@@ -167,6 +168,29 @@ private func bagUserName() async -> String {
     return name.isEmpty ? "MUFC" : name
 }
 
+/// apiJson.
+func bagApi(_ path: String, body: [String: Any]? = nil) async throws -> ReportJSON {
+    let response = try await NativeAPI.request(path, method: body == nil ? "GET" : "POST", json: body)
+    let parsed = ReportJSONParser.parse(response.body)
+    guard response.ok else {
+        let detail = parsed?["error"].flatMap { $0.truthy ? ": " + $0.text : nil } ?? ""
+        throw NativeAPI.Failure.message("HTTP \(response.status) \(detail)")
+    }
+    guard let value = parsed else { throw NativeAPI.Failure.message("API returned non-JSON from \(NativeAPI.host).") }
+    return value
+}
+
+func bagExists(_ tag: String) async throws -> Bool {
+    try await bagApi("/test-baggage/\(bagEncode(tag))")["found"]?.truthy == true
+}
+
+@MainActor
+func bagMessage(_ error: Error, _ fallback: String) -> String {
+    if case NativeAPI.Failure.signedOut = error { WebNavigator.shared.nativeSignedOutLocally() }
+    let text = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+    return text.isEmpty ? fallback : text
+}
+
 // MARK: - Model
 
 private struct BagEntry {
@@ -174,32 +198,17 @@ private struct BagEntry {
     var date: String
     var bagType = "Passenger bag"
     var location = ""
-    var status = "Not load bags"
-    var comment = ""
-    var rushTagNumber = ""
-    var rushToWhere = ""
-    var akeNumber = ""
-    var worldTracerFileNumber = ""
-    /// Inbound: one tag. Outbound: the tag rows (first one has the + button).
-    var bagTags: [String] = [""]
+    var bagTag = ""
     var noTag = false
     var color = ""
     var type = ""
     var descriptors = ""
 }
 
-private struct BagRushFlight: Identifiable {
-    let id = UUID()
-    var flightDate = ""
-    var flightNumber = ""
-    var from = ""
-    var to = ""
-}
-
 @MainActor
 private final class BaggageModel: ObservableObject {
     /// The part of the page chosen at the top.
-    enum Section: Hashable { case inbound, outbound, noTag, rush }
+    enum Section: Hashable { case inbound, noTag }
 
     struct Saved {
         let title: String
@@ -212,37 +221,21 @@ private final class BaggageModel: ObservableObject {
     @Published var entry = BaggageModel.newEntry(.inbound)
     @Published var saved: Saved?
     /// The tag that is being looked up while it is typed.
-    @Published var checking = ""
+    @Published var checking = false
     @Published var formStatus = ""
     @Published var submitting = false
     @Published var accountName = "Account"
     @Published var accountAvatar: String?
     @Published var profileAllowed = false
 
-    // Departure Rush Bag (baggage-rush.js)
-    @Published var rushWorldTracer = ""
-    @Published var rushOriginal = ""
-    @Published var rushTag = ""
-    @Published var rushFlights: [BagRushFlight] = []
-    @Published var rushStatus = ""
-    @Published var rushStatusTone = 0 // 0 plain, 1 warn, 2 fail
-    @Published var rushSaving = false
-
     private var started = false
     /// What was filled in in the other parts of the page.
     private var drafts: [Section: BagEntry] = [:]
-    /// The bags still to add when one of several opened LBS; they are there again on the next visit.
-    private static var kept: (section: Section, entry: BagEntry)?
     private var lookup: Task<Void, Never>?
 
     func start() {
         guard !started else { return }
         started = true
-        if let kept = Self.kept {
-            Self.kept = nil
-            section = kept.section
-            entry = kept.entry
-        }
         Task { await loadProfile() }
     }
 
@@ -264,52 +257,21 @@ private final class BaggageModel: ObservableObject {
         accountName.split(whereSeparator: { $0.isWhitespace }).prefix(2).compactMap { $0.first.map(String.init) }.joined().uppercased()
     }
 
-    // MARK: API (apiJson)
-
-    private func api(_ path: String, body: [String: Any]? = nil) async throws -> ReportJSON {
-        let response = try await NativeAPI.request(path, method: body == nil ? "GET" : "POST", json: body)
-        let parsed = ReportJSONParser.parse(response.body)
-        guard response.ok else {
-            let detail = parsed?["error"].flatMap { $0.truthy ? ": " + $0.text : nil } ?? ""
-            throw NativeAPI.Failure.message("HTTP \(response.status) \(detail)")
-        }
-        guard let value = parsed else { throw NativeAPI.Failure.message("API returned non-JSON from \(NativeAPI.host).") }
-        return value
-    }
-
-    private func message(_ error: Error, _ fallback: String) -> String {
-        if case NativeAPI.Failure.signedOut = error { WebNavigator.shared.nativeSignedOutLocally() }
-        let text = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-        return text.isEmpty ? fallback : text
-    }
-
     // MARK: Parts of the page
 
-    var busy: Bool { submitting || rushSaving }
-
     private static func newEntry(_ section: Section) -> BagEntry {
-        var bag = BagEntry(flight: section == .outbound ? "MU578" : "MU583", date: bagToday())
-        bag.location = section == .outbound ? "" : "Office"
-        if section == .noTag {
-            bag.noTag = true
-            bag.bagTags = ["No Tag"]
-        }
-        return bag
+        BagEntry(flight: "MU583", date: bagToday(), location: "Office", noTag: section == .noTag)
     }
 
     func open(_ next: Section) {
-        guard !busy, next != section else { return }
+        guard !submitting, next != section else { return }
         lookup?.cancel()
-        checking = ""
-        if section != .rush, saved == nil { drafts[section] = entry }
+        checking = false
+        if saved == nil { drafts[section] = entry }
         saved = nil
         formStatus = ""
         section = next
-        if next == .rush {
-            if rushFlights.isEmpty { resetRushFlights() }
-        } else {
-            entry = drafts[next] ?? Self.newEntry(next)
-        }
+        entry = drafts[next] ?? Self.newEntry(next)
     }
 
     /// Another bag of the same flight.
@@ -324,222 +286,86 @@ private final class BaggageModel: ObservableObject {
 
     // MARK: A bag that is already there
 
-    func setTag(_ index: Int, _ value: String) {
-        guard entry.bagTags.indices.contains(index), entry.bagTags[index] != value else { return }
-        entry.bagTags[index] = value
+    func setTag(_ value: String) {
+        guard entry.bagTag != value else { return }
+        entry.bagTag = value
         formStatus = ""
         lookup?.cancel()
-        checking = ""
+        checking = false
         guard bagValid(value) else { return }
-        checking = value
+        checking = true
         lookup = Task {
             try? await Task.sleep(nanoseconds: 350_000_000)
             guard !Task.isCancelled else { return }
             // Without an answer the tag is looked up again on Submit.
-            let known = (try? await exists(value)) ?? false
-            guard !Task.isCancelled, checking == value else { return }
-            checking = ""
+            let known = (try? await bagExists(value)) ?? false
+            guard !Task.isCancelled else { return }
+            checking = false
             if known, !submitting { openInLBS(value) }
         }
     }
 
-    private func exists(_ tag: String) async throws -> Bool {
-        try await api("/test-baggage/\(bagEncode(tag))")["found"]?.truthy == true
-    }
-
-    /// Its case in LBS. The other tags of the form wait for the next visit.
+    /// Its case in LBS.
     func openInLBS(_ tag: String) {
-        if saved == nil {
-            var rest = entry
-            rest.bagTags.removeAll { $0 == tag || $0.isEmpty }
-            if !rest.bagTags.isEmpty { Self.kept = (section, rest) }
-        }
         WebNavigator.shared.load(path: "/cbs.html?bag=\(bagEncode(tag))")
     }
 
     // MARK: Create (renderTestAddForm)
 
-    /// Outbound "Type" drives which fields show (updateOutboundFields).
-    var needsLocation: Bool { entry.status != "Not load bags" }
-    var rushMode: Bool { entry.status == "Outbound rush" }
-
-    func setOutboundStatus(_ status: String) {
-        entry.status = status
-        if status == "Not load bags" { entry.location = "" }
-    }
-
     /// The form's required / pattern checks (the browser's constraint validation).
-    private func createProblem(outbound: Bool) -> String? {
+    private var problem: String? {
         if !entry.noTag {
-            for tag in entry.bagTags {
-                if tag.trimmingCharacters(in: .whitespaces).isEmpty { return "Please fill out the bag tag number." }
-                if tag.range(of: #"^[A-Z0-9]{2}[0-9]{6}$"#, options: .regularExpression) == nil { return "Use MU123456, B6123456, or 3U515289 format" }
-            }
-            if Set(entry.bagTags).count < entry.bagTags.count { return "The same bag tag is entered twice." }
+            if entry.bagTag.trimmingCharacters(in: .whitespaces).isEmpty { return "Please fill out the bag tag number." }
+            if !bagValid(entry.bagTag) { return "Use MU123456, B6123456, or 3U515289 format" }
         }
         if entry.date.isEmpty { return "Please fill out the date." }
-        if outbound {
-            if needsLocation, entry.location.trimmingCharacters(in: .whitespaces).isEmpty { return "Please fill out the current location." }
-            if rushMode {
-                if entry.rushTagNumber.isEmpty { return "Please fill out the rush tag number." }
-                if entry.rushToWhere.isEmpty { return "Please fill out Rush To where?" }
-                if entry.akeNumber.isEmpty { return "Please fill out the AKE number." }
-                if entry.bagTags.count > 1 { return "Each bag has its own rush tag. Please save rush bags one at a time." }
-            }
-        } else if entry.location.trimmingCharacters(in: .whitespaces).isEmpty {
-            return "Please fill out the current location."
-        }
+        if entry.location.trimmingCharacters(in: .whitespaces).isEmpty { return "Please fill out the current location." }
         return nil
     }
 
     func submitCreate() {
-        guard !submitting, section != .rush else { return }
-        let outbound = section == .outbound
-        if let problem = createProblem(outbound: outbound) { formStatus = problem; return }
+        guard !submitting else { return }
+        if let problem = problem { formStatus = problem; return }
         lookup?.cancel()
-        checking = ""
+        checking = false
         submitting = true
         formStatus = "Saving..."
         let bag = entry
         Task {
             defer { submitting = false }
-            var done: [String] = []
             do {
                 let user = await bagUserName()
-                let tags = bag.bagTags.map(bagNormalize)
-                if !bag.noTag {
-                    for tag in tags where try await exists(tag) {
-                        formStatus = ""
-                        openInLBS(tag)
-                        return
-                    }
+                let tag = bagNormalize(bag.bagTag)
+                if !bag.noTag, try await bagExists(tag) {
+                    formStatus = ""
+                    openInLBS(tag)
+                    return
                 }
-                var rushNote = ""
-                for tag in tags {
-                    let isRush = outbound && bag.status == "Outbound rush"
-                    var payload: [String: Any] = [
-                        "direction": outbound ? "outbound" : "inbound",
-                        "noTag": bag.noTag,
-                        "bagTag": bag.noTag ? "No Tag" : tag,
-                        "flight": bag.flight,
-                        "date": bag.date,
-                        "bagType": outbound ? "" : bag.bagType,
-                        "location": outbound && !needsLocation ? "" : bag.location,
-                        "status": outbound ? bag.status : "Bag location update",
-                        "comment": outbound ? bag.comment : "",
-                        "rushTagNumber": isRush ? bag.rushTagNumber : "",
-                        "rushToWhere": isRush ? bag.rushToWhere : "",
-                        "akeNumber": isRush ? bag.akeNumber : "",
-                        "worldTracerFileNumber": isRush ? bag.worldTracerFileNumber : "",
-                        "submittedBy": user,
-                    ]
-                    if bag.noTag {
-                        payload["bagIdentification"] = ["color": bag.color, "type": bag.type, "descriptors": bag.descriptors]
-                    }
-                    let data = try await api("/test-baggage", body: payload)
-                    done.append(tag)
-                    if isRush { rushNote = rushBagNote(data) }
+                var payload: [String: Any] = [
+                    "direction": "inbound",
+                    "noTag": bag.noTag,
+                    "bagTag": bag.noTag ? "No Tag" : tag,
+                    "flight": bag.flight,
+                    "date": bag.date,
+                    "bagType": bag.bagType,
+                    "location": bag.location,
+                    "status": "Bag location update",
+                    "comment": "",
+                    "rushTagNumber": "",
+                    "rushToWhere": "",
+                    "akeNumber": "",
+                    "worldTracerFileNumber": "",
+                    "submittedBy": user,
+                ]
+                if bag.noTag {
+                    payload["bagIdentification"] = ["color": bag.color, "type": bag.type, "descriptors": bag.descriptors]
                 }
+                _ = try await bagApi("/test-baggage", body: payload)
                 formStatus = ""
                 drafts[section] = nil
-                saved = bag.noTag ? Saved(title: "No Tag", text: "Saved to CBS On Hand.")
-                    : Saved(title: tags.joined(separator: ", "), text: "Saved \(tags.count) bag\(tags.count == 1 ? "" : "s") to LBS." + rushNote, tag: tags.count == 1 ? tags[0] : "")
+                saved = bag.noTag ? Saved(title: "No Tag", text: "Saved to CBS On Hand.") : Saved(title: tag, text: "Saved 1 bag to LBS.", tag: tag)
             } catch {
-                // What was saved must not be sent again: it would count as a bag that is already there.
-                if !bag.noTag { entry.bagTags.removeAll { done.contains($0) } }
-                formStatus = (done.isEmpty ? "" : "Saved \(done.joined(separator: ", ")). ") + message(error, "Save failed.")
-            }
-        }
-    }
-
-    /// The server also makes the LBS Rush Bag case of an Outbound rush bag and tells Discord.
-    private func rushBagNote(_ data: ReportJSON) -> String {
-        if let failure = data["rushBagError"], failure.truthy { return " The LBS Rush Bag case was not saved: \(failure.text)" }
-        guard let rush = data["rushBag"], rush.truthy else { return "" }
-        return (rush["created"]?.truthy == true ? " Added to LBS Rush Bag." : "") + discordNote(rush)
-    }
-
-    private func discordNote(_ result: ReportJSON) -> String {
-        if let failure = result["discordError"], failure.truthy { return " Discord notification failed: \(failure.text)" }
-        if result["discord"]?["sent"]?.truthy == true { return " Discord notification sent." }
-        if let reason = result["discord"]?["reason"], reason.truthy { return " \(reason.text)" }
-        return ""
-    }
-
-    // MARK: Departure Rush Bag (baggage-rush.js)
-
-    private func resetRushFlights() {
-        rushFlights = [BagRushFlight(flightDate: bagToday(), flightNumber: "MU586", from: "LAX", to: "PVG")]
-    }
-
-    func addRushFlight() {
-        guard !rushSaving, rushFlights.count < 20 else { return }
-        rushFlights.append(BagRushFlight())
-    }
-
-    func removeRushFlight(_ id: UUID) {
-        guard !rushSaving else { return }
-        if rushFlights.count > 1 { rushFlights.removeAll { $0.id == id } }
-        else if let index = rushFlights.indices.first { rushFlights[index] = BagRushFlight() }
-    }
-
-    /// The tag inputs keep only A–Z and 0–9, upper case.
-    func rushTagInput(_ value: String) -> String {
-        bagNormalize(value).replacingOccurrences(of: "[^A-Z0-9]", with: "", options: .regularExpression)
-    }
-
-    private var rushProblem: String? {
-        let pattern = #"^[A-Za-z0-9]{2}[0-9]{6}$"#
-        let hint = "Enter an airline code followed by 6 digits, for example DL123456, B6123456, or 3U515289"
-        if rushOriginal.isEmpty { return "Please fill out Original Tag Number." }
-        if rushOriginal.range(of: pattern, options: .regularExpression) == nil { return hint }
-        if rushTag.isEmpty { return "Please fill out RUSH Tag Number." }
-        if rushTag.range(of: pattern, options: .regularExpression) == nil { return hint }
-        for flight in rushFlights where [flight.flightDate, flight.flightNumber, flight.from, flight.to].contains(where: { $0.trimmingCharacters(in: .whitespaces).isEmpty }) {
-            return "Please fill out every RUSH Itinerary field."
-        }
-        return nil
-    }
-
-    func submitRush() {
-        guard !rushSaving else { return }
-        if let problem = rushProblem {
-            rushStatusTone = 2
-            rushStatus = problem
-            return
-        }
-        let payload: [String: Any] = [
-            "worldTracerFileNumber": rushWorldTracer.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
-            "originalTagNumber": bagNormalize(rushOriginal),
-            "rushTagNumber": bagNormalize(rushTag),
-            "flightRows": rushFlights.map { [
-                "flightDate": $0.flightDate,
-                "flightNumber": $0.flightNumber.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
-                "from": $0.from.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
-                "to": $0.to.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
-            ] },
-        ]
-        rushSaving = true
-        rushStatusTone = 0
-        rushStatus = "Saving case…"
-        Task {
-            defer { rushSaving = false }
-            do {
-                // The shared CBS endpoint persists the case and sends its Discord notification.
-                let result = try await api("/cbs-worldtracer-cases", body: payload)
-                guard result["record"]?.truthy == true, result["created"]?.truthy == true || result["updated"]?.truthy == true else {
-                    throw NativeAPI.Failure.message("Rush Bag save was not confirmed. Please check the case before trying again.")
-                }
-                rushWorldTracer = ""
-                rushOriginal = ""
-                rushTag = ""
-                resetRushFlights()
-                let text = (result["updated"]?.truthy == true ? "Rush Bag updated in LBS." : "Rush Bag saved to LBS.") + discordNote(result)
-                if result["discordError"]?.truthy == true { rushStatusTone = 1 }
-                rushStatus = text
-            } catch {
-                rushStatusTone = 2
-                rushStatus = message(error, "Rush Bag save failed. Please try again.")
+                formStatus = bagMessage(error, "Save failed.")
             }
         }
     }
@@ -611,12 +437,11 @@ struct NativeBaggageView: View {
     }
 
     private var channels: [Channel] {
-        func part(_ title: String, _ name: String, _ symbol: String, _ color: UInt32, _ section: BaggageModel.Section) -> Channel {
-            Channel(title: title, symbol: symbol, color: color, selected: model.section == section, shortTitle: name) { model.open(section) }
+        func part(_ title: String, _ symbol: String, _ color: UInt32, _ section: BaggageModel.Section) -> Channel {
+            Channel(title: title, symbol: symbol, color: color, selected: model.section == section, shortTitle: title) { model.open(section) }
         }
         return [
-            part("Inbound", "Inbound", "airplane.arrival", 0x1f8fb8, .inbound), part("Outbound", "Outbound", "airplane.departure", 0x2e9a5e, .outbound),
-            part("No Tag", "No Tag", "tag.slash.fill", 0x7a5af0, .noTag), part("Departure Rush Bag", "Rush Bag", "suitcase.fill", 0xe08a1e, .rush)
+            part("Inbound", "airplane.arrival", 0x1f8fb8, .inbound), part("No Tag", "tag.slash.fill", 0x7a5af0, .noTag)
         ]
     }
 
@@ -624,7 +449,7 @@ struct NativeBaggageView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 intro
-                if model.section == .rush { rushPanel } else if let saved = model.saved { savedCard(saved) } else { addCard }
+                if let saved = model.saved { savedCard(saved) } else { addCard }
             }
             .padding(.horizontal, 14)
             .padding(.top, 18)
@@ -639,34 +464,19 @@ struct NativeBaggageView: View {
     /// The height that the tab bar and its Scan button cover.
     private static let tabBar: CGFloat = 104
 
-    private struct FormAction {
-        let title: String
-        var status = ""
-        var tone = 0
-        var busy = false
-        let run: () -> Void
-    }
-
     private var submitButton: some View {
-        formButton(model.section == .rush
-            ? FormAction(title: "Create Case", status: model.rushStatus, tone: model.rushStatusTone, busy: model.rushSaving) { model.submitRush() }
-            : FormAction(title: "Submit", status: model.formStatus, busy: model.submitting) { model.submitCreate() })
-            .padding(.top, 18)
-    }
-
-    private func formButton(_ action: FormAction) -> some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         return VStack(alignment: .leading, spacing: 8) {
-            if !action.status.isEmpty {
-                Text(action.status)
+            if !model.formStatus.isEmpty {
+                Text(model.formStatus)
                     .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(action.tone == 2 ? .css(0xff9c93) : action.tone == 1 ? .css(0xf5c86b) : BagStyle.white)
+                    .foregroundColor(BagStyle.white)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Button(action: action.run) {
+            Button { model.submitCreate() } label: {
                 HStack(spacing: 8) {
-                    if action.busy { ProgressView().tint(IndigoButtonGlass.ink) }
-                    Text(action.title).font(.system(size: 17, weight: .bold))
+                    if model.submitting { ProgressView().tint(IndigoButtonGlass.ink) }
+                    Text("Submit").font(.system(size: 17, weight: .bold))
                 }
                 .foregroundColor(IndigoButtonGlass.ink)
                 .frame(maxWidth: .infinity, minHeight: 50)
@@ -674,9 +484,10 @@ struct NativeBaggageView: View {
                 .contentShape(shape)
             }
             .buttonStyle(.plain)
-            .disabled(action.busy)
-            .opacity(action.busy ? 0.55 : 1)
+            .disabled(model.submitting)
+            .opacity(model.submitting ? 0.55 : 1)
         }
+        .padding(.top, 18)
     }
 
     // MARK: Header (same as the native Report page)
@@ -743,14 +554,6 @@ struct NativeBaggageView: View {
 
     // MARK: Cards
 
-    private func glassCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 0, content: content)
-            .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(HomeGlass(radius: 22))
-            .shadow(color: .black.opacity(0.25), radius: 6, y: 5)
-    }
-
     private func fieldLabel(_ text: String) -> some View {
         Text(text.uppercased())
             .font(bagArial(11, bold: true))
@@ -812,11 +615,6 @@ struct NativeBaggageView: View {
             .padding(.horizontal, 13)
             .frame(minHeight: 44)
             .background(BagStyle.inputBox())
-    }
-
-    private func tagInput(_ text: Binding<String>, readOnly: Bool = false) -> some View {
-        input(text: Binding(get: { text.wrappedValue }, set: { text.wrappedValue = String(bagNormalize($0).prefix(8)) }),
-              characters: true, readOnly: readOnly)
     }
 
     /// <input list=…>: free text plus the list's suggestions.
@@ -895,61 +693,25 @@ struct NativeBaggageView: View {
 
     private var addCard: some View {
         let entry = $model.entry
-        let noTag = model.section == .noTag, outbound = model.section == .outbound
-        let flights = outbound ? ["MU586", "MU578"] : ["MU583", "MU577"]
+        let noTag = model.section == .noTag
         return reportCard {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 12) {
-                    field("Flight") { select(model.entry.flight, options: flights) { model.entry.flight = $0 } }
-                    if outbound {
-                        field("Date") { dateInput(entry.date) }
-                        field("Type") {
-                            select(model.entry.status, options: ["Not load bags", "Outbound rush", "Gate bag"]) { model.setOutboundStatus($0) }
+                    field("Flight") { select(model.entry.flight, options: ["MU583", "MU577"]) { model.entry.flight = $0 } }
+                    field("Bag tag number") {
+                        if noTag { input(text: .constant("No Tag"), readOnly: true) } else { bagTagInput }
+                    }
+                    field("Date") { dateInput(entry.date) }
+                    field("Bag type") {
+                        select(model.entry.bagType, options: noTag ? ["Passenger bag", "Inbound rush"] : ["Passenger bag", "Inbound rush", "Co-mail"]) {
+                            model.entry.bagType = $0
                         }
-                        if model.needsLocation {
-                            field("Current location") { suggestInput(entry.location, options: ["Office", "Transfer", "CBS"]) }
-                        }
-                        ForEach(model.entry.bagTags.indices, id: \.self) { index in
-                            HStack(alignment: .bottom, spacing: 8) {
-                                field("Bag tag number") {
-                                    bagTagInput(index)
-                                }
-                                squareButton(index == 0 ? "+" : "−") {
-                                    if index == 0 { model.entry.bagTags.append("") } else if model.entry.bagTags.indices.contains(index) { model.entry.bagTags.remove(at: index) }
-                                }
-                                .accessibilityLabel(index == 0 ? "Add another bag tag" : "Remove bag tag")
-                            }
-                        }
-                        if model.rushMode {
-                            field("Rush tag number") { tagInput(entry.rushTagNumber) }
-                            field("Rush To where?") { input("PVG", text: entry.rushToWhere, characters: true) }
-                            field("AKE number?") { input(text: entry.akeNumber) }
-                            field("Option: world tracer file #") { input(text: entry.worldTracerFileNumber) }
-                        }
-                        field("Comment") {
-                            suggestInput(entry.comment, options: ["Expected", "Not Received", "Force loaded", "Gate Bag",
-                                                                  "Bag Delete and Add back", "Passenger Showed Up, but baggage not received"])
-                        }
-                    } else {
-                        field("Bag tag number") {
-                            if noTag {
-                                input(text: .constant("No Tag"), readOnly: true)
-                            } else {
-                                bagTagInput(0)
-                            }
-                        }
-                        field("Date") { dateInput(entry.date) }
-                        field("Bag type") {
-                            select(model.entry.bagType, options: noTag ? ["Passenger bag", "Inbound rush"] : ["Passenger bag", "Inbound rush", "Co-mail"]) {
-                                model.entry.bagType = $0
-                            }
-                        }
-                        field("Current location") { suggestInput(entry.location, options: ["Office", "Transfer", "CBS"], readOnly: noTag) }
-                        if noTag {
-                            pickerField("color", "Color", value: model.entry.color, items: BaggageGuide.colors)
-                            pickerField("type", "Baggage type", value: model.entry.type, items: BaggageGuide.types)
-                            pickerField("descriptors", "Descriptive elements", value: model.entry.descriptors, items: BaggageGuide.descriptors)
-                        }
+                    }
+                    field("Current location") { suggestInput(entry.location, options: ["Office", "Transfer", "CBS"], readOnly: noTag) }
+                    if noTag {
+                        pickerField("color", "Color", value: model.entry.color, items: BaggageGuide.colors)
+                        pickerField("type", "Baggage type", value: model.entry.type, items: BaggageGuide.types)
+                        pickerField("descriptors", "Descriptive elements", value: model.entry.descriptors, items: BaggageGuide.descriptors)
                     }
                 }
                 submitButton
@@ -958,28 +720,11 @@ struct NativeBaggageView: View {
     }
 
     /// Looked up as soon as it is complete: a bag that is already there opens in LBS.
-    private func bagTagInput(_ index: Int) -> some View {
-        let tag = model.entry.bagTags.indices.contains(index) ? model.entry.bagTags[index] : ""
-        return input("MU123456", text: Binding(get: { model.entry.bagTags.indices.contains(index) ? model.entry.bagTags[index] : "" },
-                                               set: { model.setTag(index, String(bagNormalize($0).prefix(8))) }), characters: true)
+    private var bagTagInput: some View {
+        input("MU123456", text: Binding(get: { model.entry.bagTag }, set: { model.setTag(String(bagNormalize($0).prefix(8))) }), characters: true)
             .overlay(alignment: .trailing) {
-                if !tag.isEmpty, model.checking == tag { ProgressView().tint(.white).padding(.trailing, 13) }
+                if model.checking { ProgressView().tint(.white).padding(.trailing, 13) }
             }
-    }
-
-    private func squareButton(_ title: String, action: @escaping () -> Void) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        return Button(action: action) {
-            Text(title)
-                .font(bagArial(24, bold: true))
-                .foregroundColor(.white)
-                .frame(width: 40, height: 40)
-                .background(shape.fill(Color.css(0x1c2c62)))
-                .overlay(shape.strokeBorder(Color.css(0x7a95de, bagAlpha(0x66)), lineWidth: 1))
-                .contentShape(shape)
-        }
-        .buttonStyle(.plain)
-        .padding(.bottom, 2)
     }
 
     // MARK: No Tag identification (baggage-identification-picker.js)
@@ -1174,91 +919,6 @@ struct NativeBaggageView: View {
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
-        }
-    }
-
-    // MARK: Departure Rush Bag (#departure-rush-panel)
-
-    private func rushLabel(_ text: String) -> some View {
-        Text(text.uppercased())
-            .font(bagArial(12, bold: true))
-            .tracking(0.6)
-            .foregroundColor(BagStyle.label)
-    }
-
-    private func rushInput(_ label: String, _ text: Binding<String>, placeholder: String = "", tag: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            rushLabel(label)
-            TextField(placeholder, text: tag ? Binding(get: { text.wrappedValue }, set: { text.wrappedValue = String(model.rushTagInput($0).prefix(8)) }) : text)
-                .font(bagArial(14, bold: true))
-                .foregroundColor(.css(0xf2f6ff))
-                .textInputAutocapitalization(.characters)
-                .autocorrectionDisabled()
-                .disabled(model.rushSaving)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 44)
-                .background(BagStyle.inputBox())
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var rushPanel: some View {
-        glassCard {
-            VStack(alignment: .leading, spacing: 14) {
-                rushInput("Original Tag Number", $model.rushOriginal, placeholder: "MU123456", tag: true)
-                rushInput("RUSH Tag Number", $model.rushTag, placeholder: "MU123456", tag: true)
-                rushInput("WorldTracer File Number (Optional)", $model.rushWorldTracer, placeholder: "Can be added later")
-                itinerary
-                submitButton
-            }
-        }
-    }
-
-    private var itinerary: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("RUSH Itinerary")
-                .font(.system(size: 17, weight: .bold))
-                .foregroundColor(.white)
-            ForEach($model.rushFlights) { $flight in
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 8) {
-                        dateInput($flight.flightDate)
-                        if model.rushFlights.count > 1 {
-                            Button { model.removeRushFlight(flight.id) } label: {
-                                Image(systemName: "trash.fill")
-                                    .font(.system(size: 15, weight: .semibold))
-                                    .foregroundColor(.css(0xff9c93))
-                                    .frame(width: 44, height: 44)
-                                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.css(0xd8383d, 0.2)))
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Remove flight")
-                        }
-                    }
-                    HStack(alignment: .bottom, spacing: 8) {
-                        rushInput("Flight", $flight.flightNumber, placeholder: "MU586").layoutPriority(1)
-                        rushInput("From", $flight.from, placeholder: "LAX").frame(width: 84)
-                        rushInput("To", $flight.to, placeholder: "PVG").frame(width: 84)
-                    }
-                }
-                .disabled(model.rushSaving)
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.css(0x050c33, bagAlpha(0x55))))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.css(0xa9c2ff, bagAlpha(0x33)), lineWidth: 1))
-            }
-            Button { model.addRushFlight() } label: {
-                Text("+ Add Flight")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(BagStyle.white)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(Capsule().fill(Color.css(0x1c2c62)))
-                    .overlay(Capsule().strokeBorder(Color.css(0x8fb4ff, 0.6), lineWidth: 1))
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .disabled(model.rushSaving || model.rushFlights.count >= 20)
-            .opacity(model.rushSaving || model.rushFlights.count >= 20 ? 0.55 : 1)
         }
     }
 }

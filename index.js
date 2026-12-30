@@ -1387,6 +1387,11 @@ const ldmCpmMailService = ldmCpmMail.createService({
   getClient: require('./googleDrive').getNextDayInfoGmailClient,
   channel: () => client.channels.fetch(ldmCpmMail.CHANNEL_ID)
 });
+// Bag Room: the daily BCU email of LAXOPS, read into the app's BCU page.
+const bcu = require('./bcu');
+const bcuStore = bcu.createStore({ db: pbbService.store.db });
+const bcuMail = bcu.createMailReader({ store: bcuStore, getClient: require('./googleDrive').getNextDayInfoGmailClient });
+bcu.register(app, { store: bcuStore, reader: bcuMail, send: bcu.createSender({ store: bcuStore, channel: () => client.channels.fetch(bcu.CHANNEL_ID) }) });
 const briefingAutoArchive = require('./briefingAutoArchive').createAutoArchive({db:pbbService.employees.db,briefing:pbbService.briefing,client,reserveDriveId:require('./googleDrive').reserveBriefingArchiveId,uploadDrive:require('./googleDrive').uploadBriefingArchive});
 const cbsAutoReply = require('./cbsAutoReply').createService({ db:pbbService.store.db, getClient:require('./googleDrive').getNextDayInfoGmailClient });
 require('./feedback').registerFeedback(app, { client, employees:pbbService.employees, db:pbbService.store.db });
@@ -1435,6 +1440,7 @@ client.once(
     // Explicit cutover switch prevents duplicate posts while the Apps Script is still active.
     if (process.env.ETAB_ADVISORY_ENABLED === 'true') etabService.start();
     ldmCpmMailService.start();
+    bcuMail.start();
     refreshWchcAlerts().catch((err) => console.error('WCHC alert refresh failed:', err));
     setInterval(() => refreshWchcAlerts().catch((err) => console.error('WCHC alert refresh failed:', err)), 60 * 1000);
   }
