@@ -3,7 +3,7 @@ import SwiftUI
 // AUTH (home > Auth, only in the app), in the look of LBS: the submitted DENIED forms, to read. The
 // form itself is under Form (NativeRefuse.swift). The second icon is the place of Report's
 // Authorization Report, which moves here later; until then it opens Report.
-// Same API as Report, so it needs an approved device too.
+// Every signed-in employee may read them (/refuse-list), without the approved device Report needs.
 
 private enum AuthKind: String, CaseIterable {
     case counter, late, gate
@@ -48,7 +48,7 @@ private final class AuthModel: ObservableObject {
         refreshing = true
         defer { if run == generation { refreshing = false } }
         do {
-            let answer = try await NativeAPI.request("/refuse-report?from=\(month)-01&to=\(Self.lastDay(of: month))").check("The DENIED forms could not be loaded.")
+            let answer = try await NativeAPI.request("/refuse-list?from=\(month)-01&to=\(Self.lastDay(of: month))").check("The DENIED forms could not be loaded.")
             guard run == generation else { return }
             guard let list = ReportJSONParser.parse(answer.body)?["rows"] else { throw NativeAPI.Failure.message("The DENIED forms could not be read.") }
             rows = list.list
@@ -328,7 +328,7 @@ private struct AuthDeniedCard: View {
             panel("Attachments (\(photos))") {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        ForEach(0..<photos, id: \.self) { ReportPhoto(path: "/refuse-report/photo/\(row.authKey)/\($0)") }
+                        ForEach(0..<photos, id: \.self) { ReportPhoto(path: "/refuse-list/\(row.authKey)/photo/\($0)") }
                     }
                 }
             }

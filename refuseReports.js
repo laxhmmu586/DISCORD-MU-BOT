@@ -1,6 +1,7 @@
 'use strict';
 // Refuse: passengers we did not let board. Staff fill in the form in the app (sign-in only);
-// the records hold passport details, so reading them needs an approved device (desktopProtection.js).
+// reading them in Report needs an approved device (desktopProtection.js). In AUTH and in a review every
+// reader is signed in, without one.
 const fs=require('node:fs'),path=require('node:path');
 const MAX_PHOTOS=6,MAX_RECORD_PHOTOS=10,MAX_BYTES=20*1024*1024,MAX_TEXT=8000;
 const fail=(message,status=400)=>Object.assign(Error(message),{status});
@@ -187,6 +188,15 @@ function mount(app,{auth=require('./has/server/pbbAuth'),nameOf=()=>'',push,revi
  app.get('/refuse-review/:key',reader((req,res,person)=>res.json(answer(req.params.key,person))));
  app.post('/refuse-review/:key/acknowledge',reader((req,res,person)=>{if(!person.reviews)throw fail('This copy is for reading only.',403);local().acknowledge(req.params.key,person,req.body?.comment);res.json(answer(req.params.key,person));}));
  app.get('/refuse-review/:key/photo/:index',reader((req,res)=>sendPhoto(res,local().photo(req.params.key,req.params.index))));
+ // The AUTH page of the app: every signed-in employee reads the forms there, without an approved device.
+ // One stretch of dates at a time, and of the reviews only the station manager's.
+ app.get('/refuse-list',handler((req,res)=>{
+  const from=String(req.query.from||''),to=String(req.query.to||'');
+  if(!from||!to)throw fail('Choose the dates.');
+  res.json({rows:local().query({from,to}).map(row=>({...row,reviews:row.reviews.filter(review=>review.role==='Station Manager')}))});
+ },true));
+ // A photo cannot be masked for the App Store review account.
+ app.get('/refuse-list/:key/photo/:index',handler((req,res)=>{if(req.reviewAccount)throw fail('Photo not found.',404);sendPhoto(res,local().photo(req.params.key,req.params.index));},true));
  app.get('/refuse-report',handler((req,res)=>res.json({rows:local().query({from:String(req.query.from||''),to:String(req.query.to||''),flight:String(req.query.flight||'')})})));
  app.post('/refuse-report/remark',handler((req,res,user)=>res.json(local().remark(req.body?.key,req.body?.remark,user.uid))));
  app.post('/refuse-report/photos',handler((req,res)=>res.json(local().addPhotos(req.body?.key,req.body?.photos))));

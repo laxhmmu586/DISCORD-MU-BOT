@@ -108,6 +108,13 @@ test('DENIED: reviewers are told once and acknowledge each for themselves, a cop
  const [row]=(await (await call('/refuse-report','device')).json()).rows;
  assert.deepEqual(row.reviews.map(r=>[r.role,r.name,Boolean(r.acknowledgedAt),r.comment]),[['Station Manager','kk@mu.com',true,'Noted.\nThanks'],['Business Manager','Test Manager',true,''],['Supervisor','Test Supervisor',false,'']]);
  assert.equal((await call('/refuse-review/nope','kk')).status,404);
+ // AUTH: every employee, without an approved device; the station manager's review only.
+ const list='/refuse-list?from=2026-12-01&to=2026-12-31',photo='/refuse-list/'+id+'/photo/0';
+ for(const [user,status] of [[null,401],['device',401],['fake',403],['agent',200],['away',200],['copy',200]]){assert.equal((await call(list,user)).status,status,String(user));assert.equal((await call(photo,user)).status,status,String(user));}
+ const listed=(await (await call(list,'agent')).json()).rows;
+ assert.deepEqual(listed.map(r=>[r.key,r.passportNumber]),[[id,'E12345678']]);assert.deepEqual(listed[0].reviews.map(r=>[r.role,r.comment]),[['Station Manager','Noted.\nThanks']]);
+ assert.deepEqual((await (await call('/refuse-list?from=2026-11-01&to=2026-11-30','agent')).json()).rows,[]);
+ for(const dates of ['','?from=2026-12-01','?from=2026-12-31&to=2026-12-01'])assert.equal((await call('/refuse-list'+dates,'agent')).status,400,dates);
  // A form of their own: the other two only, whichever login they use.
  sent.length=0;const own='2f8fad5b-d9cb-469f-a165-70867728950e';await call('/refuse-submissions','bm',{...form,id:own});await push.flush();await new Promise(r=>setTimeout(r,80));
  assert.deepEqual(sent.map(item=>item.token).sort(),['copy','kk','sup']);
