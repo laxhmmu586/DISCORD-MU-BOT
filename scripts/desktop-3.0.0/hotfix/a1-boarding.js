@@ -1,7 +1,7 @@
 // Flight Control, Boarding panel: the boarding numbers of m-board's Boarding tab, live, without infants.
 // Ten in a row in the order they were scanned: a new number only ever goes to the end, so a row that was
-// already copied never changes. A click turns one number green or back; it is m-board's own "entered"
-// mark, so both show the same.
+// already copied never changes. A click turns one number green or back; on the last number of a row it turns
+// the whole row green. Green is m-board's own "entered" mark, so both show the same.
 (() => {
   const head = document.querySelector('.hero > .mission-head');
   if (!head || !window.setMufcFlight) return;
@@ -70,19 +70,21 @@
 
   async function toggle(row) {
     if (saving.has(row.rowNumber)) return;
-    const entered = !row.entered, from = flight;
-    saving.set(row.rowNumber, entered);
+    const entered = !row.entered, from = flight, index = rows.indexOf(row);
+    const line = rows.slice(index - index % PER_ROW, index - index % PER_ROW + PER_ROW);
+    const changed = entered && row === line.at(-1) ? line.filter((item) => !item.entered && !saving.has(item.rowNumber)) : [row];
+    const rowNumbers = changed.map((item) => item.rowNumber);
+    for (const number of rowNumbers) saving.set(number, entered);
     status.textContent = '';
     render();
     try {
-      const response = await fetch(`${api}/cbs-scan/records/entered?${flight}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rowNumbers: [row.rowNumber], entered }) });
+      const response = await fetch(`${api}/cbs-scan/records/entered?${flight}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rowNumbers, entered }) });
       if (!response.ok) throw new Error('Not saved');
-      const current = rows.find((item) => item.rowNumber === row.rowNumber);
-      if (current) current.entered = entered;
+      for (const item of rows) if (rowNumbers.includes(item.rowNumber)) item.entered = entered;
     } catch {
-      if (from === flight) status.textContent = `BN ${row.bn} was not saved. Please try again.`;
+      if (from === flight) status.textContent = `BN ${changed.map((item) => item.bn).join(', ')} not saved. Please try again.`;
     } finally {
-      saving.delete(row.rowNumber);
+      for (const number of rowNumbers) saving.delete(number);
       render();
     }
   }
