@@ -27,6 +27,8 @@ body:has(.timeline) .hero>#warning-action{right:calc(max(44px,16vw) - 10px)!impo
 body:has(.timeline) .hero>#warning-action::before{content:""!important;inset:-6.34%!important;border-radius:0!important;background:url("/a1-warning-glass.svg") center/100% 100% no-repeat!important;-webkit-mask:none!important;mask:none!important;animation:none!important;pointer-events:none!important}
 body:has(.timeline) .hero>#warning-action::after,body:has(.timeline) .hero>#warning-action>:is(.detail-action-icon,.detail-action-label,.warning-open){display:none!important}
 body:has(.timeline) .hero>#warning-action>.detail-action-badge{position:absolute!important;left:0!important;right:0!important;top:63%!important;width:auto!important;height:auto!important;margin:0!important;transform:translateY(-50%)!important;color:#fff!important;font:700 45px/1 Arial,Helvetica,sans-serif!important;text-align:center!important;text-shadow:none!important}
+/* Short windows: a little smaller and higher, between the Telex card and the rail instead of over the rail. */
+@media(max-height:800px){body:has(.timeline) .hero>#warning-action{top:180px!important;width:150px!important;height:150px!important}body:has(.timeline) .hero>#warning-action>.detail-action-badge{font-size:40px!important}}
 body:has(.timeline) .hero>#warning-action:hover{filter:brightness(1.12)}
 body:has(.timeline) .hero>#warning-action:focus-visible{outline-offset:6px!important}
 /* All cards stand in one row, where the bottom row always was, at their usual size (owner's choice): when
