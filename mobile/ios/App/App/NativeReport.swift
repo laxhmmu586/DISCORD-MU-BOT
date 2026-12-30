@@ -237,6 +237,15 @@ private func reportShow(_ row: ReportJSON, _ keys: String...) -> String {
     return "-"
 }
 
+/// Why the passenger of a DENIED form did not board: late with the time and the ticket information, or the reason.
+private func refuseFacts(_ row: ReportJSON) -> [(label: String, value: String)] {
+    switch reportText(row, "arrival") {
+    case "late": return [("Arrival", "Late"), ("Counter", reportShow(row, "counterTime")), ("Ticket info", reportShow(row, "ticketInfo"))]
+    case "onTime": return [("Arrival", "On time"), ("Reason", reportShow(row, "reason"))]
+    default: return [("Reason", reportShow(row, "reason"))]
+    }
+}
+
 private func reportText(_ row: ReportJSON, _ keys: String...) -> String? {
     for key in keys { if let value = row[key], value.truthy { return value.text } }
     return nil
@@ -1430,7 +1439,7 @@ struct NativeRefuseReviewView: View {
             fact("Expiry", reportShow(row, "passportExpiry"))
         }
         section {
-            fact("Reason", reportShow(row, "reason"))
+            ForEach(refuseFacts(row), id: \.label) { fact($0.label, $0.value) }
             fact("Remark", reportShow(row, "remark"))
         }
         section {
@@ -1931,7 +1940,7 @@ struct NativeReportView: View {
         let passenger = ReportPassenger(id: id, row: row, indices: [])
         return ReportPassengerCard(name: passenger.name, facts: [reportShow(row, "flightNo"), reportDay(row)], isOpen: model.opened.contains(id), toggle: { toggle(id) }) {
             refuseAwareness(row)
-            fact("Reason", reportShow(row, "reason"))
+            ForEach(refuseFacts(row), id: \.label) { fact($0.label, $0.value) }
             Group {
                 fact("Ticket", reportShow(row, "ticketNumber"))
                 fact("Passport", reportShow(row, "passportNumber") + "  ·  " + reportShow(row, "nationality"))

@@ -58,6 +58,18 @@ test('Refuse forms are saved once, validated, listed and remarked',async t=>{
  assert.equal((await rows(''))[0].photos,5);
  for(const url of [`/refuse-report/photo/${id}/5`,`/refuse-report/photo/..%2Freports.db/0`])assert.equal((await call(url,{device:true})).status,404);
 });
+test('DENIED: on time has a reason, late has the time at the counter and the ticket information',()=>{
+ const {normalize}=require('../refuseReports'),late={...form,arrival:'late',reason:undefined,counterTime:'10:52',ticketInfo:' 781-1234567890, MU586 / 29DEC26 '};
+ const row=normalize(late);
+ assert.deepEqual([row.arrival,row.counterTime,row.ticketInfo,row.reason],['late','10:52','781-1234567890, MU586 / 29DEC26','Late arrival at the counter']);
+ assert.equal(normalize({...late,ticketInfo:'CC 4111111111111111'}).ticketInfo,'CC 4111XXXXXXXX1111');
+ for(const bad of [{counterTime:''},{counterTime:'24:00'},{counterTime:'9:5'},{ticketInfo:' '},{arrival:'soon'}])assert.throws(()=>normalize({...late,...bad}),{status:400},JSON.stringify(bad));
+ const onTime=normalize({...form,arrival:'onTime',counterTime:'10:52',ticketInfo:'x'});
+ assert.deepEqual([onTime.arrival,onTime.reason,onTime.counterTime,onTime.ticketInfo],['onTime','No valid visa',undefined,undefined]);
+ assert.throws(()=>normalize({...form,arrival:'onTime',reason:''}),{status:400});
+ assert.equal(normalize(form).arrival,undefined,'the app of build 404');
+ const {mask,ALL_WORDS}=require('../reviewAccount');assert.doesNotMatch(JSON.stringify(mask({rows:[row]},ALL_WORDS)),/1234567890/);
+});
 test('DENIED: reviewers are told once and acknowledge each for themselves, a copy can only be read',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'mufc-denied-')),Database=require('better-sqlite3'),{createPushService}=require('../has/server/approvalPush'),{createReviewers}=require('../deniedReviewers');
  delete require.cache[require.resolve('../reportSqlite')];process.env.REPORT_SQLITE_PATH=path.join(dir,'reports.db');

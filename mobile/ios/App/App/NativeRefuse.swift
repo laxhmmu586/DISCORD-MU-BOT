@@ -496,7 +496,7 @@ enum ScreenText {
 // MARK: - Model
 
 private enum RefuseField: String, CaseIterable, Hashable {
-    case flightNo, passenger, passportNumber, nationality, birthDate, passportExpiry, reason, remark
+    case flightNo, passenger, passportNumber, nationality, birthDate, passportExpiry, reason, ticketInfo, remark
 
     var label: String {
         switch self {
@@ -507,6 +507,7 @@ private enum RefuseField: String, CaseIterable, Hashable {
         case .birthDate: return "Date of birth"
         case .passportExpiry: return "Passport expiry"
         case .reason: return "Reason"
+        case .ticketInfo: return "Ticket information"
         case .remark: return "Remark"
         }
     }
@@ -527,7 +528,7 @@ private enum RefuseField: String, CaseIterable, Hashable {
         case .nationality: return 3
         case .passportNumber: return 20
         case .passenger: return 160
-        case .reason: return 500
+        case .reason, .ticketInfo: return 500
         case .remark: return 1000
         }
     }
@@ -545,6 +546,15 @@ private enum RefuseStep: Int, CaseIterable {
         case .passenger, .reason: return nil
         }
     }
+}
+
+/// Whether the passenger was at the counter in time: the last page asks for the reason, or for the
+/// time at the counter and the ticket information. The names are those of the server.
+private enum RefuseArrival: String, CaseIterable {
+    case onTime, late
+
+    var title: String { self == .onTime ? "On time" : "Late" }
+    var detail: String { self == .onTime ? "At the counter in time, denied for another reason" : "At the counter after check-in closed" }
 }
 
 private struct RefusePhoto: Identifiable {
@@ -565,6 +575,9 @@ private final class RefuseModel: ObservableObject {
     @Published var photos: [RefusePhoto] = []
     /// The text of the record and of the ticket.
     @Published var texts: [RefuseStep: String] = [:]
+    /// Nothing is chosen at first, and no time: neither may be sent by mistake.
+    @Published var arrival: RefuseArrival?
+    @Published var counterTime: Date?
     @Published var reading = false
     @Published var error: String?
     @Published var sending = false
@@ -575,7 +588,7 @@ private final class RefuseModel: ObservableObject {
     func text(_ field: RefuseField) -> String { (values[field] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
 
     func set(_ field: RefuseField, _ value: String) {
-        values[field] = String((field == .remark || field == .reason ? value : value.uppercased()).prefix(field.limit))
+        values[field] = String(([.remark, .reason, .ticketInfo].contains(field) ? value : value.uppercased()).prefix(field.limit))
     }
 
     func fill(_ passport: PassportDetails) {
@@ -614,6 +627,16 @@ private final class RefuseModel: ObservableObject {
         step == .ticket && text(of: step).range(of: "(?<![0-9])[0-9]{3}-?[0-9]{10}(?![0-9])", options: .regularExpression) == nil
     }
 
+    /// Late: the ticket number of the ticket page is filled in, the rest is written by staff.
+    func choose(_ arrival: RefuseArrival) {
+        self.arrival = arrival
+        error = nil
+        let ticket = text(of: .ticket)
+        guard arrival == .late, text(.ticketInfo).isEmpty,
+              let number = ticket.range(of: "(?<![0-9])[0-9]{3}-?[0-9]{10}(?![0-9])", options: .regularExpression) else { return }
+        set(.ticketInfo, String(ticket[number]))
+    }
+
     func remove(_ photo: RefusePhoto) {
         photos.removeAll { $0.id == photo.id }
     }
@@ -625,6 +648,11 @@ private final class RefuseModel: ObservableObject {
     private static func ymd(_ date: Date) -> String {
         let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+
+    private static func hourMinute(_ date: Date) -> String {
+        let parts = Calendar(identifier: .gregorian).dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
     }
 
     func next() {
@@ -653,7 +681,14 @@ private final class RefuseModel: ObservableObject {
         case .ticket:
             if text(of: step).isEmpty { return "Take a photo of the ticket." }
         case .reason:
-            if text(.reason).isEmpty { return "Enter the reason." }
+            switch arrival {
+            case nil: return "Choose On time or Late."
+            case .onTime:
+                if text(.reason).isEmpty { return "Enter the reason." }
+            case .late:
+                if counterTime == nil { return "Enter the time at the counter." }
+                if text(.ticketInfo).isEmpty { return "Enter the ticket information." }
+            }
         }
         return nil
     }
@@ -670,6 +705,14 @@ private final class RefuseModel: ObservableObject {
             if let field = step.textField { body[field] = ScreenText.hideCards(texts[step, default: ""]) }
         }
         for field in RefuseField.allCases { body[field.rawValue] = text(field) }
+        body["arrival"] = arrival?.rawValue
+        // What was written for the other choice is not sent.
+        if arrival == .late {
+            body["reason"] = nil
+            body["counterTime"] = counterTime.map(Self.hourMinute)
+        } else {
+            body["ticketInfo"] = nil
+        }
         do {
             try await NativeAPI.request("/refuse-submissions", method: "POST", json: body).check("The form could not be saved.")
             id = UUID().uuidString.lowercased()
@@ -677,6 +720,8 @@ private final class RefuseModel: ObservableObject {
             values = [.flightNo: text(.flightNo)]
             photos = []
             texts = [:]
+            arrival = nil
+            counterTime = nil
             step = .passenger
             saved = true
         } catch NativeAPI.Failure.signedOut {
@@ -709,11 +754,19 @@ struct NativeRefuseView: View {
                 case .record: section { textPage("Record") }
                 case .ticket: section { textPage("Ticket") }
                 case .reason:
-                    section {
-                        longInput(.reason, required: true)
-                        longInput(.remark)
+                    arrivalChoice
+                    if let arrival = model.arrival {
+                        section {
+                            if arrival == .onTime {
+                                longInput(.reason, required: true)
+                            } else {
+                                counterTime
+                                longInput(.ticketInfo, required: true)
+                            }
+                            longInput(.remark)
+                        }
+                        section { attachments }
                     }
-                    section { attachments }
                 }
                 if let error = model.error {
                     Text(error).font(.system(size: 14, weight: .semibold)).foregroundColor(.css(0xb42318))
@@ -804,6 +857,61 @@ struct NativeRefuseView: View {
         }
     }
 
+    private var arrivalChoice: some View {
+        labelled("Arrival at the counter", required: true) {
+            HStack(alignment: .top, spacing: 12) {
+                ForEach(RefuseArrival.allCases, id: \.self) { arrival in
+                    let isOn = model.arrival == arrival
+                    Button { focus = nil; model.choose(arrival) } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(arrival.title).font(.system(size: 17, weight: .bold))
+                                Spacer(minLength: 0)
+                                Image(systemName: isOn ? "checkmark.circle.fill" : "circle").font(.system(size: 18))
+                            }
+                            Text(arrival.detail).font(.system(size: 13)).multilineTextAlignment(.leading).opacity(0.85)
+                            Spacer(minLength: 0)
+                        }
+                        .foregroundColor(isOn ? .white : ink)
+                        .padding(13)
+                        .frame(maxWidth: .infinity, minHeight: 92, alignment: .topLeading)
+                        .background(RoundedRectangle(cornerRadius: 14).fill(isOn ? Color.css(0x183d6a) : Color.white))
+                        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.css(0x7896c5, 0.4), lineWidth: 1))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(model.sending)
+                    .accessibilityAddTraits(isOn ? .isSelected : [])
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// Empty until it is tapped, then the time of now, to be corrected.
+    private var counterTime: some View {
+        labelled("Time at the counter", required: true) {
+            if let time = model.counterTime {
+                DatePicker("", selection: Binding(get: { time }, set: { model.counterTime = $0 }), displayedComponents: .hourAndMinute)
+                    .labelsHidden()
+                    // 24 hours, as on the flights.
+                    .environment(\.locale, Locale(identifier: "en_GB"))
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                    .accessibilityLabel("Time at the counter")
+            } else {
+                Button { focus = nil; model.counterTime = Date() } label: {
+                    Label("Set time", systemImage: "clock")
+                        .font(.system(size: 16, weight: .medium)).foregroundColor(ink)
+                        .padding(.horizontal, 13)
+                        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                        .background(box)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
     private var scanButton: some View {
         Button { focus = nil; scanning = true } label: {
             Label("Scan passport", systemImage: "text.viewfinder")
@@ -861,7 +969,7 @@ struct NativeRefuseView: View {
         }
     }
 
-    /// Reason and Remark: free text, grows with the lines.
+    /// Reason, ticket information and Remark: free text, grows with the lines.
     private func longInput(_ field: RefuseField, required: Bool = false) -> some View {
         labelled(field.label, required: required) {
             TextField("", text: binding(field), axis: .vertical)
@@ -884,7 +992,7 @@ struct NativeRefuseView: View {
                     if model.reading {
                         ProgressView("Reading…").frame(height: 76)
                     } else {
-                        photoButtons(left: 1)
+                        cameraButton
                     }
                     Spacer(minLength: 0)
                     if !model.reading, !model.text(of: step).isEmpty {
@@ -957,11 +1065,16 @@ struct NativeRefuseView: View {
         .accessibilityLabel("Remove photo")
     }
 
-    @ViewBuilder private func photoButtons(left: Int) -> some View {
+    /// Record and Ticket have the camera only, the attachments the photo library too.
+    @ViewBuilder private var cameraButton: some View {
         if UIImagePickerController.isSourceTypeAvailable(.camera) {
             Button { focus = nil; showCamera = true } label: { photoTile("camera.fill") }
                 .buttonStyle(.plain).disabled(model.sending).accessibilityLabel("Take photo")
         }
+    }
+
+    @ViewBuilder private func photoButtons(left: Int) -> some View {
+        cameraButton
         PhotosPicker(selection: $picked, maxSelectionCount: left, matching: .images, preferredItemEncoding: .compatible) {
             photoTile("photo.on.rectangle")
         }

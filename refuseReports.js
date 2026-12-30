@@ -37,10 +37,24 @@ function photoType(data){
  if(data.subarray(0,4).equals(Buffer.from([0x89,0x50,0x4e,0x47])))return 'image/png';
  return '';
 }
+// The form has two kinds: at the counter on time, with a reason; or late, with the time at the counter
+// and the ticket information. A form of an app before that has no kind, and a reason.
+const LATE_REASON='Late arrival at the counter';
+function lateArrival(body){
+ const arrival=String(body.arrival||'');
+ if(!['','onTime','late'].includes(arrival))throw fail('Choose on time or late.');
+ if(arrival!=='late')return arrival?{arrival}:null;
+ const counterTime=String(body.counterTime||''),ticketInfo=text(body.ticketInfo,500);
+ if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(counterTime))throw fail('The time at the counter is required.');
+ if(!ticketInfo)throw fail('The ticket information is required.');
+ return {arrival,counterTime,ticketInfo:hideCards(ticketInfo),reason:LATE_REASON};
+}
 function normalize(body){
  const row={key:String(body.id||'').toLowerCase(),date:String(body.date||''),flightNo:text(body.flightNo,10).toUpperCase().replace(/\s/g,''),passenger:text(body.passenger,160).toUpperCase(),
   reason:text(body.reason,500),ticketNumber:text(body.ticketNumber,40).replace(/[\s-]/g,''),
   passportNumber:text(body.passportNumber,20).toUpperCase().replace(/\s/g,''),nationality:text(body.nationality,3).toUpperCase(),birthDate:String(body.birthDate||''),passportExpiry:String(body.passportExpiry||''),remark:text(body.remark,1000)};
+ const late=lateArrival(body);
+ if(late)Object.assign(row,late);
  if(!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(row.key))throw fail('Invalid form id.');
  if(!validDate(row.date))throw fail('A valid flight date is required.');
  if(!/^MU\d{3,4}$/.test(row.flightNo))throw fail('Invalid flight number.');
