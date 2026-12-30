@@ -59,28 +59,19 @@
     }
     fit();
   }
-  // Every number is on screen, nothing scrolls: when the rows no longer fit above the timeline they get lower,
-  // and when they would get too small to read they go on in a second (third, fourth) column.
+  // Every number is on screen in one column, nothing scrolls (owner's wish): the more rows there are, the
+  // lower they get and the smaller the numbers, so that the last one still ends above the timeline.
   function fit() {
     const rail = document.querySelector('.a1-rail'), count = list.children.length;
     if (!rail || !count || !panel.offsetWidth) return;
     for (const name of ['--a1-b-fit', '--a1-b-font']) panel.style.removeProperty(name);
-    const height = rail.getBoundingClientRect().top - 12 - list.getBoundingClientRect().top;
-    const full = list.firstChild.offsetHeight, largest = Math.min(26, Math.max(16, innerWidth * .016));
-    let best;
-    for (let columns = 1; columns <= Math.min(4, count); columns++) {
-      panel.classList.toggle('is-wide', columns > 1);
-      const lines = Math.ceil(count / columns), pitch = height / lines, gap = pitch < 24 ? 2 : 4;
-      const row = Math.min(full, pitch - gap), width = (panel.clientWidth - (columns - 1) * 10) / columns;
-      const font = Math.min(largest, row * (row < 24 ? .74 : .62), width / 30);
-      if (!best || font > best.font) best = { columns, lines, gap, row, font };
-      if (font >= 15) break;
-    }
-    panel.classList.toggle('is-wide', best.columns > 1);
-    panel.style.setProperty('--a1-b-fit', best.row + 'px');
-    panel.style.setProperty('--a1-b-font', best.font + 'px');
-    list.style.gridTemplateRows = `repeat(${best.lines}, auto)`;
-    list.style.rowGap = best.gap + 'px';
+    const pitch = (rail.getBoundingClientRect().top - 12 - list.getBoundingClientRect().top) / count;
+    const gap = pitch < 14 ? 1 : pitch < 24 ? 2 : 4, row = Math.min(list.firstChild.offsetHeight, pitch - gap);
+    const largest = Math.min(26, Math.max(16, innerWidth * .016));
+    const font = Math.min(largest, row * (row < 16 ? .86 : row < 24 ? .74 : .62), panel.clientWidth / 30);
+    panel.style.setProperty('--a1-b-fit', row + 'px');
+    panel.style.setProperty('--a1-b-font', font + 'px');
+    list.style.gap = gap + 'px';
   }
   function show(data) {
     rows = (data.rows || []).filter((row) => row.bn).map((row) => ({ ...row, bn: String(row.bn).padStart(3, '0') }));

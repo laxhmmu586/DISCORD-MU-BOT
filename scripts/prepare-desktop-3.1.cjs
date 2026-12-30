@@ -1,12 +1,12 @@
 'use strict';
-// BASE_APP(MUFC 3.0.0, 3.1.0 or 3.1.1 app dir) OUTPUT(new dir) ASAR_MODULE RCEDIT_MODULE
-// 3.1.2 = 3.0.0 + every page change of hotfix.cjs (Boarding panel included) + the new MUFC icon + the
+// BASE_APP(MUFC 3.0.0, 3.1.0, 3.1.1 or 3.1.2 app dir) OUTPUT(new dir) ASAR_MODULE RCEDIT_MODULE
+// 3.1.3 = 3.0.0 + every page change of hotfix.cjs (Boarding panel included) + the new MUFC icon + the
 // parser fix for passengers shown under a wrong boarding number (PR 2184). The parsers are Core files,
 // so a hotfix cannot carry them. From 3.1.x only the Boarding panel changes. Writes OUTPUT/release-app, OUTPUT/electron-builder.json and
 // OUTPUT/verification.json; docs/desktop-3.0.0.md has the installer command.
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict'), crypto = require('node:crypto');
 const hotfix = require('./desktop-3.0.0/hotfix.cjs');
-const VERSION = '3.1.2', BASE = '3.0.0', PREVIOUS = ['3.1.0', '3.1.1'], PANEL = ['a1-boarding.css', 'a1-boarding.js'], REPO = path.join(__dirname, '..'), ART = path.join(__dirname, 'desktop-3.0.0/assets');
+const VERSION = '3.1.3', BASE = '3.0.0', PREVIOUS = ['3.1.0', '3.1.1', '3.1.2'], PANEL = ['a1-boarding.css', 'a1-boarding.js'], REPO = path.join(__dirname, '..'), ART = path.join(__dirname, 'desktop-3.0.0/assets');
 const OLD_ICON = 'MUFC-icon-2.0.9.ico', ICON = 'MUFC-icon-3.1.0.ico';
 const COPIES = {
   'src/flight-context.js': path.join(REPO, 'flightContext.js'), 'legacy/syParser.js': path.join(REPO, 'syParser.js'),
