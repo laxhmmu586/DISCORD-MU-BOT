@@ -1704,7 +1704,7 @@ struct NativePageView: View {
         case .transit240: NativeTransit240View(nav: nav)
         case .missFlight: NativeMissFlightView(nav: nav)
         case .refuse:
-            // From a notification to the station manager (NativePushCenter); else the form.
+            // From the notification of a submitted form (NativePushCenter); else the form.
             if let key = nav.nativeQuery["review"] { NativeRefuseReviewView(nav: nav, key: key) } else { NativeRefuseView(nav: nav) }
         case .cbsForm: NativeCBSFormView(nav: nav)
         case .pirForm: NativePIRFormView(nav: nav)

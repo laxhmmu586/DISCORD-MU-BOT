@@ -1369,12 +1369,14 @@ private struct ReportPhoto: View {
     }
 }
 
-/// The station manager's page, opened from the notification of a DENIED form: everything that was
-/// submitted, an optional comment and Acknowledge. Both show in Report.
+/// Opened from the notification of a DENIED form: everything that was submitted. The station manager,
+/// the Business Manager and the Supervisor can add a comment and tap Acknowledge, which shows in
+/// Report; the other @mu.com logins get a copy they can only close. The server says which it is.
 struct NativeRefuseReviewView: View {
     @ObservedObject var nav: WebNavigator
     let key: String
-    @State private var row: ReportJSON?
+    /// { row, canAcknowledge, mine: { acknowledgedAt, comment }, reviews }
+    @State private var answer: ReportJSON?
     @State private var comment = ""
     @State private var error: String?
     @State private var sending = false
@@ -1382,17 +1384,20 @@ struct NativeRefuseReviewView: View {
 
     private let ink = Color.css(0x092352)
     private let muted = Color.css(0x49658c)
+    private var row: ReportJSON? { answer?["row"] }
+    private var canAcknowledge: Bool { answer?["canAcknowledge"]?.truthy == true }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("DENIED").font(.system(size: 26, weight: .bold)).foregroundColor(ink).accessibilityAddTraits(.isHeader)
-                    Text("Review").font(.system(size: 15, weight: .semibold)).foregroundColor(muted)
+                    Text(answer == nil || canAcknowledge ? "Review" : "For your information").font(.system(size: 15, weight: .semibold)).foregroundColor(muted)
                 }
                 if let row = row {
                     details(row)
-                    acknowledgement(row)
+                    if canAcknowledge { acknowledgement }
+                    if canClose { button("Close") { nav.load(path: "/flights.html") } }
                 } else if error == nil {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
                 }
@@ -1449,12 +1454,17 @@ struct NativeRefuseReviewView: View {
         }
     }
 
-    @ViewBuilder private func acknowledgement(_ row: ReportJSON) -> some View {
-        if let at = reportText(row, "acknowledgedAt") {
+    /// Close stands where Acknowledge was, or instead of it.
+    private var canClose: Bool { !canAcknowledge || mine("acknowledgedAt") != nil }
+
+    private func mine(_ field: String) -> String? { answer?["mine"].flatMap { reportText($0, field) } }
+
+    @ViewBuilder private var acknowledgement: some View {
+        if let at = mine("acknowledgedAt") {
             section {
                 Label("Acknowledged · " + ReportDates.dayTime(at), systemImage: "checkmark.circle.fill")
                     .font(.system(size: 16, weight: .bold)).foregroundColor(.css(0x1b7f4b))
-                if let text = reportText(row, "managerComment") { fact("Comment", text) }
+                if let text = mine("comment") { fact("Comment", text) }
             }
         } else {
             section {
@@ -1519,11 +1529,11 @@ struct NativeRefuseReviewView: View {
         error = nil
         do {
             let response = try await NativeAPI.request(path, method: method, json: body)
-            let answer = ReportJSONParser.parse(response.body)
-            guard response.ok, let read = answer?["row"], read.truthy else {
-                throw NativeAPI.Failure.message(answer.flatMap { reportText($0, "error") } ?? "The record could not be opened. Please try again.")
+            let read = ReportJSONParser.parse(response.body)
+            guard response.ok, let read = read, read["row"]?.truthy == true else {
+                throw NativeAPI.Failure.message(read.flatMap { reportText($0, "error") } ?? "The record could not be opened. Please try again.")
             }
-            row = read
+            answer = read
         } catch {
             self.error = error.localizedDescription
         }
@@ -1938,19 +1948,29 @@ struct NativeReportView: View {
         }
     }
 
-    /// Who submitted the form, and whether the station manager knows of it.
+    /// Who submitted the form, and which of the reviewers acknowledged it.
     private func refuseAwareness(_ row: ReportJSON) -> some View {
-        let at = reportText(row, "acknowledgedAt")
+        let reviews = row["reviews"]?.list ?? []
         return VStack(alignment: .leading, spacing: 10) {
             fact("By", reportShow(row, "submittedBy") + (reportText(row, "submittedAt").map { "\n" + ReportDates.dayTime($0) } ?? ""))
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                factLabel("Manager")
-                Label(at.map { "Acknowledged  ·  " + ReportDates.dayTime($0) } ?? "Not acknowledged yet", systemImage: at == nil ? "clock" : "checkmark.circle.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(.css(at == nil ? 0xffc978 : 0x6fe3a1))
-                Spacer(minLength: 0)
+            ForEach(reviews.indices, id: \.self) { index in
+                let review = reviews[index], at = reportText(review, "acknowledgedAt")
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    factLabel(index == 0 ? "Review" : "")
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text([reportShow(review, "role"), reportText(review, "name")].compactMap { $0 }.joined(separator: "  ·  "))
+                            .font(.system(size: 14)).foregroundColor(.css(0xf2f6ff))
+                        Label(at.map { "Acknowledged  ·  " + ReportDates.dayTime($0) } ?? "Not acknowledged yet", systemImage: at == nil ? "clock" : "checkmark.circle.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(.css(at == nil ? 0xffc978 : 0x6fe3a1))
+                        if let comment = reportText(review, "comment") {
+                            Text("“" + comment + "”").font(.system(size: 14)).foregroundColor(.css(0xd3deff))
+                                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
             }
-            if let comment = reportText(row, "managerComment") { fact("Comment", comment) }
             Rectangle().fill(Color.css(0xa9c2ff, 0.2)).frame(height: 1)
         }
     }

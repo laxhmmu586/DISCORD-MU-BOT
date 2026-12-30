@@ -262,7 +262,7 @@ final class NativePushCenter: NSObject, ObservableObject {
         let url = data["url"] as? String ?? ""
         let type = data["eventType"] as? String ?? data["type"] as? String ?? ""
         let request = data["requestId"] as? String ?? ""
-        // A DENIED form for the station manager.
+        // A submitted DENIED form.
         if url == "/app-refuse.html", type == "denied_review", request.range(of: "^[a-f0-9-]{36}$", options: .regularExpression) != nil {
             return url + "?review=" + request
         }

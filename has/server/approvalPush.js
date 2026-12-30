@@ -7,7 +7,7 @@ function createPushService({db,env=process.env,send}){
  CREATE TABLE IF NOT EXISTS approval_push_outbox(event_key TEXT PRIMARY KEY,source TEXT NOT NULL,request_id TEXT NOT NULL,stage TEXT NOT NULL,uid TEXT NOT NULL,payload TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',created_at TEXT NOT NULL,error TEXT);
  CREATE TABLE IF NOT EXISTS approval_push_delivery(event_key TEXT NOT NULL,token_id TEXT NOT NULL,status TEXT NOT NULL,error TEXT,PRIMARY KEY(event_key,token_id));`);
  for(const device of db.prepare('SELECT token_id,platform,user_agent FROM notification_tokens WHERE enabled=1').all())if(!isMobileDevice(device))db.prepare('UPDATE notification_tokens SET enabled=0 WHERE token_id=?').run(device.token_id);
- db.exec('CREATE TABLE IF NOT EXISTS notification_roles(role TEXT PRIMARY KEY,uid TEXT NOT NULL)');
+ db.exec('CREATE TABLE IF NOT EXISTS notification_viewers(uid TEXT PRIMARY KEY,email TEXT NOT NULL)');
  const resolvers=new Map(),filters=new Map();let running=false,client;
  const configured=()=>Boolean(env.FCM_VAPID_PUBLIC_KEY&&env.FCM_VAPID_PUBLIC_KEY!=='PASTE_YOUR_FIREBASE_WEB_PUSH_PUBLIC_KEY_HERE');
  const transmit=send|| (async(token,data,platform)=>{
@@ -33,14 +33,15 @@ function createPushService({db,env=process.env,send}){
    db.prepare("UPDATE approval_push_outbox SET status='processed' WHERE event_key=?").run(job.event_key);
   }
  }finally{running=false;}}
- // The station manager has no employee record: the sign-in is remembered when its phone registers.
- const stationManager=uid=>{if(uid)db.prepare("INSERT INTO notification_roles VALUES('station_manager',?) ON CONFLICT(role) DO UPDATE SET uid=excluded.uid WHERE uid<>excluded.uid").run(uid);return db.prepare("SELECT uid FROM notification_roles WHERE role='station_manager'").get()?.uid||'';};
- const service={db,resolvers,filters,enqueue,flush,configured,stationManager,close(){clearInterval(timer);services.delete(db);}};
+ // Listed @mu.com logins have no employee record: they are remembered when they register a phone.
+ const addViewer=user=>db.prepare('INSERT INTO notification_viewers VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET email=excluded.email WHERE email<>excluded.email').run(user.uid,user.email);
+ const viewers=()=>db.prepare('SELECT uid,email FROM notification_viewers ORDER BY rowid').all();
+ const service={db,resolvers,filters,enqueue,flush,configured,addViewer,viewers,close(){clearInterval(timer);services.delete(db);}};
  const timer=setInterval(()=>flush().catch(()=>console.error('Approval push processing failed')),5000);timer.unref();services.set(db,service);return service;
 }
-function registerPush(app,{employees,profiles,authenticate,isStationManager=require('../../refuseReports').isStationManager,env=process.env}){
+function registerPush(app,{employees,profiles,authenticate,isEmployee=require('./pbbAuth').isEmployee,env=process.env}){
  const service=createPushService({db:employees.db,env}),db=employees.db;
- app.use('/notification-api',require('express').json({limit:'8kb'}),async(req,res,next)=>{res.set('Cache-Control','private, no-store');try{req.pushUser=await authenticate(req);if(isStationManager(req.pushUser))service.stationManager(req.pushUser.uid);else if(!profiles.linked(req.pushUser))return res.status(403).json({error:'Link your employee profile first.'});next();}catch{res.status(401).json({error:'Sign in required.'});}});
+ app.use('/notification-api',require('express').json({limit:'8kb'}),async(req,res,next)=>{res.set('Cache-Control','private, no-store');try{req.pushUser=await authenticate(req);if(!profiles.linked(req.pushUser)){if(!require('../../deniedReviewers').isMu(req.pushUser.email)||!isEmployee(req.pushUser))return res.status(403).json({error:'Link your employee profile first.'});service.addViewer(req.pushUser);}next();}catch{res.status(401).json({error:'Sign in required.'});}});
  app.get('/notification-api/config',(req,res)=>res.json({vapidKey:env.FCM_VAPID_PUBLIC_KEY||'',configured:service.configured()}));
  app.get('/notification-api/device',(req,res)=>{
   const deviceId=req.query.deviceId;
