@@ -574,7 +574,7 @@ struct AppTab: Identifiable {
     var id: String { path }
 
     static let all = [
-        AppTab(title: "Flights", icon: "airplane", path: "/flights.html", matches: ["/flights.html", "/flights", "/index.html", "/index", "/baggage.html", "/baggage", "/forms.html", "/app-refuse.html", "/app-notes.html", "/app-broadcast.html"]),
+        AppTab(title: "Flights", icon: "airplane", path: "/flights.html", matches: ["/flights.html", "/flights", "/index.html", "/index", "/baggage.html", "/baggage", "/forms.html", "/app-refuse.html", "/app-auth.html", "/app-notes.html", "/app-broadcast.html"]),
         AppTab(title: "Briefing", icon: "list.clipboard", path: "/briefing", matches: ["/briefing", "/briefing.html"]),
         AppTab(title: "Schedule", icon: "calendar.day.timeline.left", path: "/schedule.html", matches: ["/schedule.html", "/schedule"]),
         AppTab(title: "LBS", icon: "suitcase.fill", path: "/cbs.html", matches: ["/cbs.html", "/cbs", "/lbs", "/lbs.html"])
@@ -892,7 +892,6 @@ struct NativeFlightsView: View {
     /// The Jet Bridge checklist of HAS Station.
     private static let jetBridge = URL(string: "https://has-station.com/has-pbb.html")!
     @State private var showJetBridge = false
-    @State private var showAuthNote = false
 
     private let gap: CGFloat = 12
 
@@ -936,7 +935,6 @@ struct NativeFlightsView: View {
         .onDisappear { model.stop() }
         .sheet(item: $syFlight) { flight in FlightSYView(flight: flight) }
         .fullScreenCover(isPresented: $showJetBridge) { SafariPage(url: Self.jetBridge).ignoresSafeArea() }
-        .alert("Auth is not available yet", isPresented: $showAuthNote) { Button("OK", role: .cancel) {} }
     }
 
     private var backdrop: some View {
@@ -1149,7 +1147,7 @@ struct NativeFlightsView: View {
                             // 240, Baggage, CBS Form, Miss FLT and DENIED are chosen there.
                             HomeCard("Form", picture: "HomeForm", scale: scale) { nav.load(path: "/forms.html") }
                             // Only the place for now: what it opens is not decided yet.
-                            HomeCard("Auth", picture: "HomeAuth", scale: scale) { showAuthNote = true }
+                            HomeCard("Auth", picture: "HomeAuth", scale: scale) { nav.load(path: "/app-auth.html") }
                         }
                         .frame(height: 84 * scale)
                     }
@@ -1598,7 +1596,7 @@ private struct ThinkingLabel: View {
 
 /// Pages of the site that have a native SwiftUI version in the app.
 enum NativePage: Hashable {
-    case flights, dashboard, boarding, bab, forms, notes, broadcast, transit240, missFlight, refuse, cbsForm
+    case flights, dashboard, boarding, bab, forms, notes, broadcast, transit240, missFlight, refuse, auth, cbsForm
     case briefing, schedule, readSign, lbs, baggage, report, box, pirForm, profile
 
     init?(path: String) {
@@ -1610,6 +1608,7 @@ enum NativePage: Hashable {
         case "/box.html", "/box": self = .box
         case "/forms.html": self = .forms // only in the app
         case "/app-refuse.html": self = .refuse // only in the app
+        case "/app-auth.html": self = .auth // only in the app
         case "/app-notes.html": self = .notes // only in the app
         case "/app-broadcast.html": self = .broadcast // only in the app
         case "/240.html", "/240": self = .transit240
@@ -1651,7 +1650,10 @@ struct NativePageView: View {
         case .broadcast: NativeNotesView(nav: nav, book: .broadcast)
         case .transit240: NativeTransit240View(nav: nav)
         case .missFlight: NativeMissFlightView(nav: nav)
-        case .refuse: NativeRefuseView(nav: nav)
+        case .refuse:
+            // From the notification of a submitted form (NativePushCenter); else the form.
+            if let key = nav.nativeQuery["review"] { NativeRefuseReviewView(nav: nav, key: key) } else { NativeRefuseView(nav: nav) }
+        case .auth: NativeAuthPageView(nav: nav)
         case .cbsForm: NativeCBSFormView(nav: nav)
         case .pirForm: NativePIRFormView(nav: nav)
         case .briefing: NativeBriefingView(nav: nav)

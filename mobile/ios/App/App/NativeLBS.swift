@@ -222,7 +222,7 @@ private func lbsCurrentUpdater() async -> String {
 
 // MARK: Dates (new Date(value) and toLocale… in en-US)
 
-private enum LBSDate {
+enum LBSDate {
     private static func formatter(_ format: String, utc: Bool = false) -> DateFormatter {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -2589,7 +2589,7 @@ private final class LBSModel: ObservableObject {
 
 // MARK: - Look (cbs.html + cbs-report.css + the app's mufc-lbs rules at 390 px)
 
-private enum LBSStyle {
+enum LBSStyle {
     static func arial(_ size: CGFloat) -> Font { .custom("Arial-BoldMT", fixedSize: size) }
     static func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight) }
     static let ink = Color.css(0x0f1f44)
@@ -2606,14 +2606,21 @@ struct LBSArt: View {
     var size: CGFloat
 
     var body: some View {
-        // Cached (SchedImages), so the icons of the row are there at once.
-        SchedImage(url: LBSStyle.icon(name))
+        Group {
+            // A capital letter: a picture in the app itself (AUTH). The icons of LBS are on the site.
+            if name.first?.isUppercase == true {
+                Image(name).resizable().scaledToFit()
+            } else {
+                // Cached (SchedImages), so the icons of the row are there at once.
+                SchedImage(url: LBSStyle.icon(name))
+            }
+        }
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }
 }
 
-private struct LBSPanel<Content: View>: View {
+struct LBSPanel<Content: View>: View {
     var padding: CGFloat = 16
     var radius: CGFloat = 20
     var border: Color = .css(0xe6ecf7)
@@ -3293,7 +3300,7 @@ struct NativeLBSView: View {
 // MARK: - Case cards
 
 /// The ticket header: icon, bag tag(s), case type and the arrow; tap opens the case.
-private struct LBSCardHead<Tags: View>: View {
+struct LBSCardHead<Tags: View>: View {
     let art: String
     var type = ""
     let open: Bool
@@ -3334,7 +3341,7 @@ private struct LBSTagText: View {
 }
 
 /// The rows under the header (label | value).
-private struct LBSSummaryRow<Value: View>: View {
+struct LBSSummaryRow<Value: View>: View {
     let label: String
     var last = false
     @ViewBuilder var value: () -> Value
@@ -3351,7 +3358,7 @@ private struct LBSSummaryRow<Value: View>: View {
     }
 }
 
-private struct LBSTicket<Head: View, Rows: View>: View {
+struct LBSTicket<Head: View, Rows: View>: View {
     let open: Bool
     @ViewBuilder var head: () -> Head
     @ViewBuilder var rows: () -> Rows
@@ -5191,7 +5198,7 @@ private struct LBSPhotoView: View {
 }
 
 /// .sheet-detail-grid: small label over the value.
-private struct LBSFieldGrid: View {
+struct LBSFieldGrid: View {
     let fields: [(String, String)]
     let columns: Int
 
