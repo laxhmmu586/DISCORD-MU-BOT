@@ -35,12 +35,12 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 
 #### 下一版（1.1.2）
 - English:
-  - Report: VIP, Authorization and INAD show each passenger as one line with BN and seat. Tap a passenger to see the flight, bags, messages and remark.
+  - Report: VIP, Authorization and INAD show each passenger as one line with the date and BN, and Details shows each sale as one line. Tap a line to see the flight, seat, bags, messages and remark.
   - Report: the Download CSV buttons are gone.
   - Report: Details, VIP, Auth, INAD and the new DENIED are at the top; tap the squares (More) for Sales and Reissue.
   - Form: new DENIED form for passengers denied boarding. Scan passport fills in the name, passport number, nationality, birth date and expiry; then take a photo of the record and of the ticket on the Eterm screen: the app turns them into text you can check and correct, and the photos are not saved. Write the reason, with attachments if needed. The records are in Report under DENIED, where you can add more photos.
 - 中文：
-  - Report：VIP、Authorization 和 INAD 里每位旅客显示成一行，带 BN 和座位。点一下旅客，可以看航班、行李、MSG 和备注。
+  - Report：VIP、Authorization 和 INAD 里每位旅客显示成一行，带日期和 BN；Details 里每笔销售也是一行。点一下可以看航班、座位、行李、MSG 和备注。
   - Report：去掉了 Download CSV 按钮。
   - Report：最上面是 Details、VIP、Auth、INAD 和新的 DENIED，点四格按钮（More）可以看到 Sales 和 Reissue。
   - Form：新增 DENIED 表格，登记被拒载的旅客。点 Scan passport 扫护照，会自动填姓名、护照号、国籍、生日和有效期；下一步拍 Eterm 屏幕上的 Record 和票面，app 会转成文字，可以核对和修改，照片不保存；最后写原因，需要时加附件。记录在 Report 的 DENIED 里看，也可以在那里再加照片。

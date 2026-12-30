@@ -606,15 +606,9 @@ private final class RefuseModel: ObservableObject {
 
     func text(of step: RefuseStep) -> String { texts[step, default: ""].trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    /// What looks wrong in the text; it does not stop the form.
-    func doubt(about step: RefuseStep) -> String? {
-        let found = text(of: step)
-        guard !found.isEmpty else { return nil }
-        if step == .record {
-            let passport = text(.passportNumber)
-            return passport.isEmpty || found.uppercased().contains(passport) ? nil : "Passport number \(passport) is not in this text."
-        }
-        return found.range(of: "(?<![0-9])[0-9]{3}-?[0-9]{10}(?![0-9])", options: .regularExpression) == nil ? "There is no 13-digit ticket number in this text." : nil
+    /// It does not stop the form.
+    func lacksTicketNumber(_ step: RefuseStep) -> Bool {
+        step == .ticket && text(of: step).range(of: "(?<![0-9])[0-9]{3}-?[0-9]{10}(?![0-9])", options: .regularExpression) == nil
     }
 
     func remove(_ photo: RefusePhoto) {
@@ -899,8 +893,8 @@ struct NativeRefuseView: View {
             }
             if !model.text(of: step).isEmpty {
                 screen(Binding(get: { model.texts[step, default: ""] }, set: { model.texts[step] = String($0.prefix(RefuseModel.maxText)) }), label)
-                if let doubt = model.doubt(about: step) {
-                    Text(doubt).font(.system(size: 13, weight: .semibold)).foregroundColor(.css(0xa15c00))
+                if model.lacksTicketNumber(step) {
+                    Text("There is no 13-digit ticket number in this text.").font(.system(size: 13, weight: .semibold)).foregroundColor(.css(0xa15c00))
                 }
                 Text("Check the text and correct it here. The photo is not saved.").font(.system(size: 13)).foregroundColor(muted)
             }
