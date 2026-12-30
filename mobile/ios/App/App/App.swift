@@ -892,7 +892,8 @@ struct NativeFlightsView: View {
     /// The Jet Bridge checklist of HAS Station.
     private static let jetBridge = URL(string: "https://has-station.com/has-pbb.html")!
     @State private var showJetBridge = false
-    @State private var showAuthNote = false
+    /// The card that was tapped but opens nothing yet.
+    @State private var notReady: String?
 
     private let gap: CGFloat = 12
 
@@ -936,7 +937,9 @@ struct NativeFlightsView: View {
         .onDisappear { model.stop() }
         .sheet(item: $syFlight) { flight in FlightSYView(flight: flight) }
         .fullScreenCover(isPresented: $showJetBridge) { SafariPage(url: Self.jetBridge).ignoresSafeArea() }
-        .alert("Auth is not available yet", isPresented: $showAuthNote) { Button("OK", role: .cancel) {} }
+        .alert("\(notReady ?? "This") is not available yet", isPresented: Binding(get: { notReady != nil }, set: { if !$0 { notReady = nil } })) {
+            Button("OK", role: .cancel) {}
+        }
     }
 
     private var backdrop: some View {
@@ -1146,10 +1149,9 @@ struct NativeFlightsView: View {
                     VStack(spacing: gap) {
                         dashboardCard
                         HStack(spacing: gap) {
-                            // 240, Baggage, CBS Form, Miss FLT and DENIED are chosen there.
-                            HomeCard("Form", picture: "HomeForm", scale: scale) { nav.load(path: "/forms.html") }
-                            // Only the place for now: what it opens is not decided yet.
-                            HomeCard("Auth", picture: "HomeAuth", scale: scale) { showAuthNote = true }
+                            // Only the places for now: what these two open is not decided yet.
+                            HomeCard("Bag Room", picture: "HomeBagRoom", scale: scale) { notReady = "Bag Room" }
+                            HomeCard("Auth", picture: "HomeAuth", scale: scale) { notReady = "Auth" }
                         }
                         .frame(height: 84 * scale)
                     }
@@ -1161,6 +1163,8 @@ struct NativeFlightsView: View {
                 // Broadcast is in Notes.
                 HomeCard("Notes", picture: "HomeNotes", scale: scale) { nav.load(path: "/app-notes.html") }
                 HomeCard("Report", picture: "HomeReport", scale: scale) { nav.load(path: "/report.html") }
+                // 240, Baggage, CBS Form, Miss FLT and DENIED are chosen there.
+                HomeCard("Form", picture: "HomeForm", scale: scale) { nav.load(path: "/forms.html") }
             }
             .frame(height: 84 * scale)
         }

@@ -35,7 +35,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 
 #### 下一版（1.1.2）
 - English:
-  - Home: Baggage is now inside Form, next to 240. Form is at the right under FC Dashboard, and the bottom row is Notes and Report. The Form page shows its forms as picture buttons, three in a row.
+  - Home: Baggage is now inside Form, next to 240. The bottom row is Notes, Report and Form. The Form page shows its forms as picture buttons, three in a row.
   - Notes: Broadcast is now inside Notes. Tap Notes on the home page, then Broadcast at the top. Everything in it is as before, and the page opens with the one you used last.
   - Report: VIP, Authorization and INAD show each passenger as one line with the date and BN, and Details shows each sale as one line. Tap a line to see the flight, seat, bags, messages and remark.
   - Report: the Download CSV buttons are gone.
@@ -44,7 +44,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Form: new DENIED form for passengers denied boarding. Scan passport fills in the name, passport number, nationality, birth date and expiry; then take a photo of the record and of the ticket on the Eterm screen: the app turns them into text you can check and correct, and the photos are not saved. Write the reason, with attachments if needed. The records are in Report under DENIED, where you can add more photos.
   - Report: Details shows the flight of each sale, found by its EMD number in the passenger records. A sale that is not found there still says Not recorded.
 - 中文：
-  - 首页：Baggage 移到 Form 里面，在 240 旁边。Form 在右边 FC Dashboard 下面，最下面一排是 Notes 和 Report。Form 页改成图片按钮，一行三个。
+  - 首页：Baggage 移到 Form 里面，在 240 旁边。最下面一排是 Notes、Report 和 Form。Form 页改成图片按钮，一行三个。
   - Notes：Broadcast 合并到 Notes 里面。在首页点 Notes，再点最上面的 Broadcast。内容和用法不变，下次打开是上次用的那一个。
   - Report：VIP、Authorization 和 INAD 里每位旅客显示成一行，带日期和 BN；Details 里每笔销售也是一行。点一下可以看航班、座位、行李、MSG 和备注。
   - Report：去掉了 Download CSV 按钮。
@@ -131,7 +131,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - 卡片在高的手机上会变高（总高 288 到 410），填掉航班和卡片之间的空白（用户说「这里空太多了」）；两班航班加任务时仍然不用滚动。
   - Arrival Time / Gate Time 不在用户的图里，有任务时才显示在日期下面。
   - 底部栏（`MUFCTabBar`）在深色页面是同样的深靛蓝玻璃；在白色页面（Briefing、Schedule、LBS 等，`NativePage.isLight`）用以前的白色玻璃，因为用户说这些页面色调偏白；图标还是 app 原来的，不要换成素材包里的线条图标（用户以前说很奇怪）。Form 页用同一张背景和卡片。
-  - 1.1.2 用户要求的位置：FC Dashboard 下面是 Form 和 Auth，最下面一排是 Notes、Report（用户后来要求 Broadcast 合并到 Notes，首页不再有它的按钮）。Auth 暂时只占位置（点了提示还不能用），用途等用户说。Form 页和首页用同一种卡片（`HomeCard`），一行三个，没有小字：240、Baggage、CBS Form、Miss FLT、DENIED。新图标的 SVG 在 `mobile/resources/form-icons`。
+  - 1.1.2 用户要求的位置：FC Dashboard 下面是 Bag Room 和 Auth，最下面一排是 Notes、Report、Form（Broadcast 合并到 Notes，首页不再有它的按钮）。Bag Room 和 Auth 暂时只占位置（点了提示还不能用），用途等用户说；Bag Room 的图标抠自用户给的图。Form 页和首页用同一种卡片（`HomeCard`），一行三个，没有小字：240、Baggage、CBS Form、Miss FLT、DENIED。新图标的 SVG 在 `mobile/resources/form-icons`。
 - **Baggage、Report、Notes、Broadcast（1.1.0，用户说这四个里面的风格没变）**：和首页同一张靛蓝背景（`IndigoBackdrop`，压暗以便看清字）、同一种玻璃卡片（`HomeGlass`），主按钮是登录页的冰蓝色（`IndigoButtonGlass`）。选行李类型的窗口和 Report 的日历也是深靛蓝。
 - **LBS 案件的照片和进度条（1.1.0，用户要求）**：
   - 照片（`LBSRecordsCard`、`LBSPhotoCase`，服务器 `cbsCasePhotos.js`）：`/cbs-case-photos` 读、加、删，图片在服务器的 `data/cbs-photos`，清单在 `cbs.db` 的 `cbs_case_photos` 表，不写进案件本身，所以网页和客户端现在看不到。每个案件最多 20 张；app 先压到 680 KB 以下，因为 nginx 对这个地址只收 1 MB。审核账号看不到照片。**先部署服务器，再发 app。**
