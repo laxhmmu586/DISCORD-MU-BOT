@@ -350,7 +350,9 @@ enum ScreenText {
         for index in words.indices.dropFirst() {
             var spaces = 1
             if let before = boxes[index - 1], let box = boxes[index], let letter = median(letters), letter > 0 {
-                spaces = min(60, max(1, Int(((box.minX - before.maxX) / letter).rounded())))
+                let gap = (box.minX - before.maxX) / letter
+                // The boxes are a little wider than the words. After a stroke the reader sees spaces that are not there.
+                spaces = gap < 0.55 && words[index - 1].hasSuffix("/") ? 0 : min(60, max(1, Int((gap + 0.6).rounded())))
             }
             text += String(repeating: " ", count: spaces) + words[index]
         }
@@ -386,7 +388,9 @@ enum ScreenText {
 
         let all = lines.flatMap { $0 }
         let letter = max(1, median(all.filter { $0.text.count >= 4 }.map { $0.width / CGFloat($0.text.count) }) ?? height * 0.6)
-        let start = all.map(\.left.x).min() ?? 0
+        // The left edge of the screen: seen from the side it leans.
+        let edge = margin(lines.map { $0[0].left }, letter)
+        let start = lines.map { $0[0].left.x - edge * $0[0].left.y }.min() ?? 0
         let pitch = median(zip(lines.dropFirst(), lines).map { $0[0].left.y - $1[0].left.y }) ?? height
         var rows: [String] = []
         var y: CGFloat?
@@ -398,13 +402,30 @@ enum ScreenText {
             y = line[0].left.y
             var row = ""
             for piece in line {
-                let column = max(0, Int(((piece.left.x - start) / letter).rounded()))
+                let column = max(0, Int(((piece.left.x - edge * line[0].left.y - start) / letter - 0.15).rounded()))
                 let target = row.isEmpty ? column : max(column, row.count + 1)
                 row += String(repeating: " ", count: min(120, max(0, target - row.count))) + piece.text
             }
             rows.append(row)
         }
         return rows.joined(separator: "\n")
+    }
+
+    /// How far the left edge moves to the side for each step down: the line through two line starts
+    /// that most others start on, with none to the left of it.
+    private static func margin(_ starts: [CGPoint], _ letter: CGFloat) -> CGFloat {
+        var best: (slope: CGFloat, count: Int) = (0, 0)
+        for (index, a) in starts.enumerated() {
+            for b in starts[(index + 1)...] where abs(b.y - a.y) > 1 {
+                let slope = (b.x - a.x) / (b.y - a.y)
+                guard abs(slope) < 0.3 else { continue }
+                let offsets = starts.map { $0.x - a.x - slope * ($0.y - a.y) }
+                guard !offsets.contains(where: { $0 < -letter * 0.6 }) else { continue }
+                let count = offsets.filter { $0 < letter * 0.4 }.count
+                if count > best.count || count == best.count && abs(slope) < abs(best.slope) { best = (slope, count) }
+            }
+        }
+        return best.count >= 3 ? best.slope : 0
     }
 
     /// The title, menus and buttons of the Eterm window are not part of the text.
@@ -415,7 +436,7 @@ enum ScreenText {
         var rest = Array(lines[(menu + 1)...])
         if let next = rest.first {
             let buttons = words(next)
-            if buttons.count >= 3, buttons.allSatisfy({ $0.count <= 3 }) { rest.removeFirst() }
+            if buttons.joined().contains("123456") || buttons.count >= 3 && buttons.allSatisfy({ $0.count <= 3 }) { rest.removeFirst() }
         }
         return rest
     }
@@ -424,7 +445,7 @@ enum ScreenText {
 
     /// Eterm writes capitals only, and a zero with a stroke; a ticket number has digits only.
     private static func tidy(_ text: String) -> String {
-        replace("(?<![0-9])781-?[0-9OQDILSB]{10}(?![0-9A-Z])", in: text.uppercased().replacingOccurrences(of: "Ø", with: "0")) { run in
+        replace("(?<![0-9])781-?[0-9OQDILSB]{10}(?![0-9A-Z])", in: text.uppercased().replacingOccurrences(of: "Ø", with: "0").replacingOccurrences(of: "›", with: ">")) { run in
             String(run.map { digits[$0] ?? $0 })
         }
     }
