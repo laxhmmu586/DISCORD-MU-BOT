@@ -2,7 +2,7 @@
 // Refuse: passengers we did not let board. Staff fill in the form in the app (sign-in only);
 // the records hold passport details, so reading them needs an approved device (desktopProtection.js).
 const fs=require('node:fs'),path=require('node:path');
-const MAX_PHOTOS=6,MAX_RECORD_PHOTOS=10,MAX_BYTES=8*1024*1024;
+const MAX_PHOTOS=6,MAX_RECORD_PHOTOS=10,MAX_BYTES=20*1024*1024;
 const fail=(message,status=400)=>Object.assign(Error(message),{status});
 const text=(value,max)=>String(value??'').replace(/[\u0000-\u001f\u007f]+/g,' ').trim().slice(0,max);
 const validDate=d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&!Number.isNaN(Date.parse(d+'T12:00:00Z'))&&new Date(d+'T12:00:00Z').toISOString().slice(0,10)===d;
@@ -26,7 +26,7 @@ function normalize(body){
 function readPhotos(input){
  if(input===undefined||input===null)return [];
  if(!Array.isArray(input)||input.length>MAX_PHOTOS)throw fail(`Use no more than ${MAX_PHOTOS} photos.`);
- return input.map(item=>{const data=Buffer.from(String(item?.contentBase64||''),'base64');if(!data.length||data.length>MAX_BYTES||!photoType(data))throw fail('Photos must be JPEG or PNG, 8 MB each at most.');return data;});
+ return input.map(item=>{const data=Buffer.from(String(item?.contentBase64||''),'base64');if(!data.length||data.length>MAX_BYTES||!photoType(data))throw fail('Photos must be JPEG or PNG, 20 MB each at most.');return data;});
 }
 function createStore(db,folder){
  db.exec(`CREATE TABLE IF NOT EXISTS refuse_reports(key TEXT PRIMARY KEY,date TEXT NOT NULL,flight TEXT NOT NULL,data TEXT NOT NULL,remark TEXT NOT NULL DEFAULT '',photos INTEGER NOT NULL DEFAULT 0,actor TEXT NOT NULL,submitted_by TEXT NOT NULL,submitted_at TEXT NOT NULL);

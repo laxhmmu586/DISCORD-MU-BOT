@@ -4,6 +4,7 @@ const jpeg=Buffer.from([0xff,0xd8,0xff,0xe0,1,2,3]).toString('base64');
 const form={id,date:'2026-12-29',flightNo:'mu586',passenger:'Chen/Haoyang',bn:'12',seat:'31a',reason:'No valid visa',ticketNumber:'781-1234567890',passportNumber:'E12345678',nationality:'CHN',birthDate:'1990-01-02',passportExpiry:'2030-01-02',remark:'',photos:[{contentBase64:jpeg}]};
 test('Refuse: reading needs an approved device, filling in only a sign-in',()=>{
  assert.match(fs.readFileSync(path.join(__dirname,'..','index.js'),'utf8'),/require\('\.\/refuseReports'\)\.mount\(app\)/);
+ assert.match(fs.readFileSync(path.join(__dirname,'..','index.js'),'utf8'),/\['\/refuse-submissions', '\/refuse-report\/photos'\], express\.json\(\{limit:'170mb',verify:desktopProtection\.captureBody\}\)/);
  const {privateApi}=require('../desktopProtection');
  for(const p of ['/refuse-report','/refuse-report/remark','/refuse-report/photos','/refuse-report/photo/x/0'])assert.equal(privateApi(p),true,p);
  assert.equal(privateApi('/refuse-submissions'),false);
