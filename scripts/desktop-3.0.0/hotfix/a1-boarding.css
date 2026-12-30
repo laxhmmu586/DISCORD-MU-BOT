@@ -1,7 +1,7 @@
 /* Flight Control, Boarding panel (a1-boarding.js), as in the supplied mock-up: between the header and the
    timeline. While WARNING is shown the panel ends left of it. It takes no height itself: it lies on the empty
    space above the rail (part of the timeline, z-index 8), so the cards stay exactly where they were. */
-.a1-boarding{--a1-b-left:clamp(48px,7.2vw,144px);position:relative;z-index:9;box-sizing:border-box;flex:none;height:0;width:calc(100% - var(--a1-b-left) - clamp(24px,5vw,96px));max-width:1500px;margin:0 0 0 var(--a1-b-left);color:#f4fbff;font-family:'Segoe UI',Arial,sans-serif}
+.a1-boarding{--a1-b-left:clamp(48px,7.2vw,144px);position:relative;z-index:9;box-sizing:border-box;flex:none;height:0;width:calc(100% - var(--a1-b-left) - clamp(24px,12.9vw,260px));max-width:1400px;margin:0 0 0 var(--a1-b-left);color:#f4fbff;font-family:'Segoe UI',Arial,sans-serif}
 .hero:has(>#warning-action:not([hidden]))>.a1-boarding{width:calc(100% - var(--a1-b-left) - max(44px,16vw) - 190px)}
 body.is-report-view .a1-boarding{display:none}
 .a1-boarding h2{display:flex;align-items:center;gap:12px;margin:0 0 8px;padding-left:4px;color:#f4fbff;font:600 clamp(18px,1.6vw,26px)/1.2 'Segoe UI',Arial,sans-serif;letter-spacing:.3px;text-transform:none}
@@ -9,20 +9,22 @@ body.is-report-view .a1-boarding{display:none}
 .a1-boarding-light{flex:none;width:12px;height:12px;border-radius:50%;background:#7d93a6}
 .a1-boarding.is-live .a1-boarding-light{background:#3dff9a;box-shadow:0 0 6px 1px #3dff9a,0 0 16px 4px #22e58499;animation:a1-boarding-breathe 2.4s ease-in-out infinite}
 @keyframes a1-boarding-breathe{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.3;transform:scale(.8)}}
-.a1-boarding-glass{border:1.5px solid #4fd3e4b3;border-radius:20px;background:linear-gradient(160deg,#0d4a5ccc,#062a40d9 45%,#07364bd9);box-shadow:0 0 18px #29c8e640,inset 0 0 22px #37d5e626,0 14px 30px #0006;overflow:hidden}
-.a1-boarding-glass p{margin:0;padding:16px 22px;color:#c4dbe6;font-size:15px}
+/* Each row is a dark glass pill; a number is white with a red bar before it, green once it is marked. */
+.a1-boarding-glass p,.a1-boarding-row{box-sizing:border-box;height:62px;border:1.5px solid #a9cbe04d;border-radius:31px;background:linear-gradient(180deg,#0b2036d9,#0a2a3dd9);box-shadow:inset 0 1px 0 #d9f1ff1f}
+.a1-boarding-glass p{margin:0;padding:0 26px;color:#c4dbe6;font-size:15px;line-height:59px}
+.a1-boarding-glass p[hidden]{display:none}
 /* The rows scroll inside and end above the rail: at least two rows, more in taller windows. */
-.a1-boarding-rows{max-height:max(106px,calc(100svh - 650px));overflow-y:auto;padding:0 14px;scrollbar-width:thin;scrollbar-color:#4fd3e499 transparent}
-.a1-boarding-rows:empty{display:none}
-.a1-boarding-row{display:grid;grid-template-columns:repeat(10,minmax(0,1fr)) 48px;align-items:center;gap:6px;padding:6px 0}
-.a1-boarding-row+.a1-boarding-row{border-top:1px solid #9fd8e640}
-.a1-boarding-row button{height:40px;margin:0;border:1px solid transparent;border-radius:11px;background:none;cursor:pointer;box-shadow:none}
-.a1-boarding-row .a1-boarding-bn{position:relative;padding:0;color:#ff7b7b;font:700 clamp(16px,1.45vw,24px)/1 'Segoe UI',Arial,sans-serif;font-variant-numeric:tabular-nums}
-.a1-boarding-bn+.a1-boarding-bn::before{content:"";position:absolute;left:-4px;top:4px;bottom:4px;width:1px;background:#9fd8e640}
+.a1-boarding-rows{display:grid;gap:8px;max-height:max(124px,calc(100svh - 650px));overflow-y:auto;scrollbar-width:thin;scrollbar-color:#a9cbe080 transparent}
+.a1-boarding-row{display:grid;grid-template-columns:repeat(10,minmax(0,1fr)) 54px;align-items:center;padding:0 14px 0 18px}
+.a1-boarding-row button{height:42px;margin:0;border:1px solid transparent;border-radius:10px;background:none;cursor:pointer;box-shadow:none}
+.a1-boarding-row .a1-boarding-bn{display:flex;align-items:center;gap:10px;padding:0 0 0 6px;color:#f4fbff;font:600 clamp(16px,1.6vw,26px)/1 'Segoe UI',Arial,sans-serif;font-variant-numeric:tabular-nums}
+.a1-boarding-bn::before{content:"";flex:none;width:6px;height:30px;border-radius:3px;background:#f2495a;box-shadow:0 0 7px #f2495a80}
+.a1-boarding-bn[aria-pressed="true"]::before{background:#43e07f;box-shadow:0 0 7px #43e07f80}
 .a1-boarding-row .a1-boarding-bn:hover{background:#ffffff14}
-.a1-boarding-row .a1-boarding-bn[aria-pressed="true"]{border-color:#2fbf82;background:linear-gradient(#0a6a4b,#07513d);color:#6dffae}
-.a1-boarding-row .a1-boarding-copy{grid-column:11;display:grid;place-items:center;border-color:#7fc7da80;background:linear-gradient(#2a6a80,#123f55);color:#f4fbff}
-.a1-boarding-row .a1-boarding-copy:hover{background:linear-gradient(#347f98,#185069)}
-.a1-boarding-row .a1-boarding-copy.is-copied{border-color:#2fbf82;color:#6dffae}
+.a1-boarding-row .a1-boarding-copy{grid-column:11;display:grid;place-items:center;border-color:#a9cbe033;background:#ffffff14;color:#f4fbff}
+.a1-boarding-row .a1-boarding-copy:hover{background:#ffffff2b}
+.a1-boarding-row .a1-boarding-copy.is-copied{color:#43e07f}
 .a1-boarding-copy svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .a1-boarding-row button:focus-visible{outline:2px solid #9cf5ff;outline-offset:1px}
+/* Short windows: lower rows, so two of them fit above the rail. */
+@media(max-height:820px){.a1-boarding-glass p,.a1-boarding-row{height:56px}.a1-boarding-glass p{line-height:53px}.a1-boarding-rows{gap:6px;max-height:max(118px,calc(100svh - 650px))}.a1-boarding-bn::before{height:26px}}
