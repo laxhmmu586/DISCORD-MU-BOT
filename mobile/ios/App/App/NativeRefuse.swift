@@ -994,7 +994,6 @@ struct NativeRefuseView: View {
                 if model.lacksTicketNumber(step) {
                     Text("There is no 13-digit ticket number in this text.").font(.system(size: 13, weight: .semibold)).foregroundColor(.css(0xa15c00))
                 }
-                Text("Check the text and correct it here. The photo is not saved.").font(.system(size: 13)).foregroundColor(muted)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
