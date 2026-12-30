@@ -49,7 +49,7 @@ enum PassportMRZ {
         return out
     }
 
-    /// P<CHNCHEN<<HAOYANG<<<…
+    /// P<CHNTESTING<<SAMPLE<<<…
     private static func first(_ line: String) -> (surname: String, given: String)? {
         guard line.hasPrefix("P"), line.contains("<<") else { return nil }
         let parts = letters(String(line.dropFirst(5))).components(separatedBy: "<<")

@@ -4,6 +4,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const types = ['vip', 'psmMsg', 'inad', 'salesDetails'];
+const joined=values=>values.map(v=>String(v||'').trim().toUpperCase()).join('|');
+// One Authorization Report row for each passenger: seat, bags and messages may change during the day.
+// An involuntary upgrade has a row of its own, and so has each ASVC detail (its EMD numbers).
+function authorizationIdentity(row){
+  const type=String(row.type||'').trim().toUpperCase();
+  return joined([row.date||row.flightDate,row.flightNo,row.passenger,row.bn,['','PSM','MSG'].includes(type)?'PSM/MSG':type,type==='ASVC SEAT/PDUG'?row.detail:'']);
+}
 class ReportStore {
   constructor(filename) {
     if (filename !== ':memory:') fs.mkdirSync(path.dirname(filename), {recursive:true});
@@ -16,6 +23,41 @@ class ReportStore {
       CREATE TABLE IF NOT EXISTS report_sources(key TEXT PRIMARY KEY,hash TEXT NOT NULL,checked_at TEXT NOT NULL);
       INSERT OR IGNORE INTO report_meta VALUES('revision','0');`);
     if(!this.db.prepare('PRAGMA table_info(report_records)').all().some(c=>c.name==='identity'))this.db.exec("ALTER TABLE report_records ADD COLUMN identity TEXT NOT NULL DEFAULT ''; CREATE INDEX IF NOT EXISTS report_identity ON report_records(type,identity);");
+    this.mergeAuthorization();
+  }
+  // Once: rows saved before the identity above. The newest of a passenger stays, with the remarks of all;
+  // what is replaced goes to report_repair_backup.
+  mergeAuthorization() {
+    if(this.db.prepare("SELECT 1 FROM report_meta WHERE key='psmMsgMerged'").get())return;
+    this.db.transaction(()=>{
+      this.db.exec('CREATE TABLE IF NOT EXISTS report_repair_backup(type TEXT,key TEXT,data TEXT,repaired_at TEXT,PRIMARY KEY(type,key))');
+      const now=new Date().toISOString(),groups=new Map();
+      const backup=this.db.prepare("INSERT OR IGNORE INTO report_repair_backup VALUES('psmMsg',?,?,?)");
+      const remove=this.db.prepare("DELETE FROM report_records WHERE type='psmMsg' AND key=?");
+      const update=this.db.prepare("UPDATE report_records SET data=?,identity=? WHERE type='psmMsg' AND key=?");
+      for(const {key,data} of this.db.prepare("SELECT key,data FROM report_records WHERE type='psmMsg' ORDER BY rowid").all()){
+        const row=JSON.parse(data),identity=row.passenger?authorizationIdentity(row):key;
+        if(!groups.has(identity))groups.set(identity,[]);
+        groups.get(identity).push({key,data,row});
+      }
+      let removed=0;
+      for(const [identity,list] of groups){
+        list.sort((a,b)=>String(a.row.recordedAt||'').localeCompare(String(b.row.recordedAt||'')));
+        const last=list[list.length-1];
+        if(list.length>1){
+          for(const item of list)backup.run(item.key,item.data,now);
+          for(const item of list.slice(0,-1)){remove.run(item.key);removed++;}
+          last.row.remark=[...new Set(list.map(item=>String(item.row.remark||'').trim()).filter(Boolean))].join(' / ');
+          // A later screen without bag tags does not take the known ones away.
+          last.row.bags=last.row.bags||list.map(item=>item.row.bags).filter(Boolean).pop()||'';
+          last.row.recordedAt=list.find(item=>item.row.recordedAt)?.row.recordedAt||last.row.recordedAt;
+          last.data=JSON.stringify(last.row);
+        }
+        update.run(last.data,identity,last.key);
+      }
+      this.db.prepare("INSERT INTO report_meta VALUES('psmMsgMerged',?)").run(now);
+      if(removed)this.bump('psmMsg');
+    })();
   }
   ready() { if (!this.db.prepare("SELECT 1 FROM report_meta WHERE key='imported'").get()) throw Error('Report database import has not been verified.'); }
   revision(type) {return this.db.prepare('SELECT value FROM report_meta WHERE key=?').get(type?'revision:'+type:'revision')?.value||'0';}
@@ -34,11 +76,11 @@ class ReportStore {
         if (String(input.key||'').startsWith('__SCAN__') || input.passenger==='__SCAN_COMPLETE__') continue;
         const row={...input};
         let key=String(row.key || [row.flightDate||row.date,row.flightNo,row.passenger].join('|')).trim().toUpperCase();
-        const identity=(type==='salesDetails'?[row.date,row.emd,row.type,row.flightNo,row.reportDate]:type==='inad'?[row.date,row.flightNo,row.passenger,row.bn,row.service]:[key]).map(v=>String(v||'').trim().toUpperCase()).join('|');
+        const identity=type==='psmMsg'&&row.passenger?authorizationIdentity(row):joined(type==='salesDetails'?[row.date,row.emd,row.type,row.flightNo,row.reportDate]:type==='inad'?[row.date,row.flightNo,row.passenger,row.bn,row.service]:[key]);
         let old=get.get(type,key);
-        if(!old&&!importing&&['salesDetails','inad'].includes(type)){const matches=matching.all(type,identity);if(matches.length===1){old=matches[0];key=old.key;row.key=key;}}
+        if(!old&&!importing&&['salesDetails','inad','psmMsg'].includes(type)){const matches=matching.all(type,identity);if(matches.length===1){old=matches[0];key=old.key;row.key=key;}}
         const previous=old?JSON.parse(old.data):null;
-        if (previous) {row.recordedAt=previous.recordedAt; if(type==='psmMsg')row.remark=previous.remark||'';}
+        if (previous) {row.recordedAt=previous.recordedAt; if(type==='psmMsg'){row.remark=previous.remark||'';if(!row.bags&&previous.bags)row.bags=previous.bags;}}
         const data=JSON.stringify(row);
         if (old?.data===data) continue;
         put.run(type,key,row.date||'',row.flightNo||'',data,identity);
