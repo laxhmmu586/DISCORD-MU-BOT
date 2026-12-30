@@ -1492,13 +1492,14 @@ struct NativeReportView: View {
     // MARK: The reports, in a row under the header
 
     private var channels: [Channel] {
-        func report(_ mode: ReportModel.Mode, _ name: String, _ symbol: String, _ color: UInt32) -> Channel {
-            Channel(title: mode.title, symbol: symbol, color: color, selected: model.mode == mode, shortTitle: name) { model.select(mode) }
+        func report(_ mode: ReportModel.Mode, _ name: String, _ symbol: String, _ color: UInt32, drawing: AnyShape? = nil) -> Channel {
+            Channel(title: mode.title, symbol: symbol, color: color, selected: model.mode == mode, shortTitle: name, drawing: drawing) { model.select(mode) }
         }
         // The first five stay on the page, the grid opens the others.
         return [
             report(.salesDetails, "Details", "chart.bar.fill", 0x2f79e6), report(.vip, "VIP", "star.fill", 0xd9971e),
-            report(.psm, "Auth", "checkmark.shield.fill", 0x7a5af0), report(.inad, "INAD", "person.fill.xmark", 0xd8383d),
+            report(.psm, "Auth", "checkmark.shield.fill", 0x7a5af0),
+            report(.inad, "INAD", "person.fill.xmark", 0xd8383d, drawing: AnyShape(PassportOfficerShape())),
             report(.refuse, "Refuse", "nosign", 0xb5476b),
             report(.sales, "Sales", "dollarsign.circle.fill", 0x2e9a5e), report(.reissue, "Reissue", "arrow.triangle.2.circlepath", 0x1f8fb8)
         ]
