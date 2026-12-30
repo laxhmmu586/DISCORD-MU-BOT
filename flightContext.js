@@ -49,10 +49,35 @@ function sections(log) {
   }
   return result.sort((a,b) => a.ts-b.ts || a.file-b.file || a.seq-b.seq);
 }
+// Same rule as splitLogicalSections in syParser.js: these lines continue the query above them.
+function startsQuery(text) {
+  const line = text.split('\n').find(row => row.trim()) || '';
+  return /^>\s*[A-Z0-9*\/]/i.test(line) && !/^>\s*(?:(?:SY|PR)\s*:|(?:PN|PF)\d*(?![A-Z0-9*\/])|ACCEPTED(?![A-Z0-9*]))/i.test(line);
+}
 function scopedLog(log, flightNo, flightDate = '') {
   if (!SUPPORTED_FLIGHTS.includes(flightNo)) throw new Error('Choose MU586, MU9586, MU578 or MU9578.');
-  return sections(log).filter(s => s.global || (s.flightNo === flightNo && (!flightDate || s.flightDate === flightDate)))
-    .map(s => (s.stamp ? s.stamp+'\n' : '')+s.text).join('\n');
+  const selected = s => s.global || (s.flightNo === flightNo && (!flightDate || s.flightDate === flightDate));
+  const raw = s => (s.stamp ? s.stamp+'\n' : '')+s.text;
+  // What a screen is about, e.g. "PR:MU586/08OCT26*LAX,BN014". Pages often repeat it.
+  const subject = s => s.text.match(/(?:^|\n)\s*(?:>\s*)?((?:SY|PR|PD|BND):)\s*(\S+)/i)?.slice(1).join('').toUpperCase() || '';
+  const parts = [], queries = new Map();
+  for (const s of sections(log)) {
+    const key = subject(s);
+    if (startsQuery(s.text)) {
+      const query = { kept:Boolean(selected(s)), text:raw(s) };
+      queries.set(s.file, query); queries.set(s.file+key, query);
+      if (query.kept) parts.push(query);
+      continue;
+    }
+    if (!selected(s)) continue;
+    // The parsers add a page (>PN) to the query above it. With several terminals in one log that can be
+    // another terminal's query, so a page stays with the query of its own terminal.
+    const query = queries.get(s.file+key);
+    if (query?.kept) query.text += '\n'+raw(s);
+    // Without its query, a page must not be added to whatever stands above it.
+    else parts.push({ text:(parts.length ? '> CONTINUED\n' : '')+raw(s) });
+  }
+  return parts.map(part => part.text).join('\n');
 }
 function operationalDate(now = new Date()) {
   const parts=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'America/Los_Angeles',day:'2-digit',month:'short',year:'2-digit'}).formatToParts(now).map(p=>[p.type,p.value]));
