@@ -9,6 +9,7 @@ import Vision
 // What is typed saves by itself; without a connection it waits on this phone. The rows stand in groups
 // that open and close (LAKE's picture, 2026-12-30). The paper's LINE#
 // column is Bag here, a button to tick. The look is that of LBS (LBSStyle).
+// The paper plane posts the sheet to Discord as a picture that looks like the paper: POST /cbs-bcu/send.
 // The icons at the top also open Add Rush and Unload Bag (NativeBagRoomForms.swift).
 
 private struct BCURow: Decodable, Identifiable {
@@ -30,6 +31,8 @@ private struct BCUSheet: Decodable {
     let preparedBy: String
     let notes: [String]
     let revision: Int
+    /// When it was last posted to Discord.
+    let sent: String?
     let rows: [BCURow]
     var ref: BCURef { BCURef(date: date, flight: flight) }
 
@@ -137,6 +140,8 @@ private final class BCUModel: ObservableObject {
     @Published private(set) var loadError: String?
     @Published private(set) var saveError: String?
     @Published private(set) var refreshing = false
+    @Published private(set) var sendingToDiscord = false
+    @Published var sendError: String?
     /// Shown over the server's values until they are saved.
     @Published private var changes = BCUPending.read() { didSet { BCUPending.write(changes) } }
     /// The sheet on screen, or on its way there.
@@ -269,6 +274,34 @@ private final class BCUModel: ObservableObject {
         current = answer.sheet?.ref
     }
 
+    // MARK: Discord
+
+    /// What is still empty on the containers, for the question before it is sent.
+    var missing: String {
+        let containers = (sheet?.rows ?? []).filter { !$0.type.isEmpty }
+        let parts = [("not ticked", containers.filter { !checked($0) }.count), ("without a number", containers.filter { uld($0).isEmpty }.count),
+                     ("without a count", containers.filter { count($0) == nil }.count)]
+        return parts.filter { $0.1 > 0 }.map { "\($0.1) \($0.0)" }.joined(separator: ", ")
+    }
+
+    func sendToDiscord() async {
+        guard let ref = sheet?.ref, !sendingToDiscord else { return }
+        sendingToDiscord = true
+        defer { sendingToDiscord = false }
+        // The server draws what it has: the last ticks and counts must be there first.
+        saveTask?.cancel()
+        while sending { try? await Task.sleep(nanoseconds: 100_000_000) }
+        await saveAll()
+        guard !saving else { sendError = "The last changes are not saved yet, so it was not sent. Try again."; return }
+        do {
+            let response = try await NativeAPI.request("/cbs-bcu/send", method: "POST", json: ["date": ref.date, "flight": ref.flight], timeout: 60)
+                .check("BCU could not be sent.")
+            show(try JSONDecoder().decode(BCUAnswer.self, from: response.body))
+        } catch {
+            if !signedOut(error) { sendError = error.localizedDescription }
+        }
+    }
+
     private func signedOut(_ error: Error) -> Bool {
         guard case NativeAPI.Failure.signedOut = error else { return false }
         WebNavigator.shared.nativeSignedOutLocally()
@@ -339,6 +372,8 @@ struct NativeBCUView: View {
     @State private var part = Part.bcu
     @FocusState private var focus: BCUInput?
     @State private var scanning: BCURow?
+    /// The question before the sheet goes to Discord.
+    @State private var asking = false
     /// The groups that are open.
     @State private var open = Set<String>()
     @Environment(\.scenePhase) private var scenePhase
@@ -505,7 +540,53 @@ struct NativeBCUView: View {
                 .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.css(0xcfdaea)))
             }
             Spacer(minLength: 0)
+            if let sent = sheet.sent.flatMap(Self.time) {
+                Label("Sent " + sent, systemImage: "checkmark.circle.fill")
+                    .font(LBSStyle.font(12, .semibold)).foregroundColor(.css(0x067647)).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            sendButton
         }
+        .alert("Send BCU to Discord?", isPresented: $asking) {
+            Button("Send") { Task { await model.sendToDiscord() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(model.missing.isEmpty ? "All containers are filled in." : "Containers: " + model.missing + ".")
+        }
+        .background(Color.clear.alert("Not sent", isPresented: Binding(get: { model.sendError != nil }, set: { if !$0 { model.sendError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(model.sendError ?? "")
+        })
+    }
+
+    /// The paper plane (LAKE, 2026-12-30): the sheet as a picture to Discord.
+    private var sendButton: some View {
+        Button { focus = nil; asking = true } label: {
+            ZStack {
+                if model.sendingToDiscord {
+                    ProgressView()
+                } else {
+                    Image(systemName: "paperplane.fill").font(.system(size: 18, weight: .semibold)).foregroundColor(LBSStyle.blue)
+                }
+            }
+            .frame(width: 48, height: 42)
+            .background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.css(0xcfdaea)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(model.sendingToDiscord)
+        .accessibilityLabel(model.sheet?.sent == nil ? "Send to Discord" : "Send to Discord again")
+    }
+
+    /// "Dec 30, 11:52 AM"
+    private static func time(_ iso: String) -> String? {
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "MMM d, h:mm a"
+        return parser.date(from: iso).map { formatter.string(from: $0) }
     }
 
     // MARK: Table

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const Database = require('better-sqlite3');
-const { readSheet, findDate, createStore, createMailReader, readSlot, register } = require('../bcu');
+const { createSender, readSheet, findDate, createStore, createMailReader, readSlot, register } = require('../bcu');
 
 // A made-up sheet with the layout of the real one.
 const pdf = fs.readFileSync(path.join(__dirname, 'fixtures/bcu-sample.pdf'));
@@ -92,6 +92,26 @@ test('the mailbox is read at 7, 14 and 21 in Los Angeles, once each, and again a
   assert.equal(lists, 3);
   await reader.readNow(); await reader.readNow();
   assert.equal(lists, 4);
+});
+
+test('the finished sheet goes to Discord once as a picture, with what was filled in', async () => {
+  const store = createStore({ db: new Database(':memory:') }), sent = [];
+  store.accept('a', received, mail.subject, await readSheet(pdf, mail));
+  store.mark({ date: '2026-12-30', flight: 'MU586', key: 'BY#1', checked: true, uld: '40148MU', count: 30 }, '');
+  let down = true;
+  const send = createSender({ store, channel: async () => ({ send: async message => { if (down) throw Error('discord'); sent.push(message); } }) });
+  await assert.rejects(send('2026-12-30', 'MU586', 'a@b.c'), /discord/);
+  assert.equal(store.view('', '').sheet.sent, null);
+  down = false;
+  await Promise.all([send('2026-12-30', 'MU586', 'a@b.c'), send('2026-12-30', 'MU586', 'a@b.c')]);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].content, '**BCU MU586 30DEC**');
+  assert.equal(sent[0].files[0].name, 'BCU-MU586-30DEC.png');
+  assert.equal(sent[0].files[0].attachment.subarray(1, 4).toString(), 'PNG');
+  assert.ok(store.view('', '').sheet.sent);
+  await assert.rejects(send('', '', ''), { status: 409 });
+  const svg = require('../bcuImage').sheetSvg({ ...store.view('', '').sheet, gate: '<1&2>' });
+  for (const text of ['40148MU', '30-Dec', 'PLS LOAD MINIMUM 01 BAG', '&#60;1&#38;2&#62;']) assert.ok(svg.includes(text), text);
 });
 
 test('the calls are behind the approved-device guard and open to an LBS iPhone', async () => {
