@@ -1,7 +1,7 @@
 // Flight Control, Boarding panel: the boarding numbers of m-board's Boarding tab, live, without infants.
 // Ten in a row in the order they were scanned: a new number only ever goes to the end, so a row that was
-// already copied never changes. A click turns one number green or back; on the last number of a row it turns
-// the whole row green. Green is m-board's own "entered" mark, so both show the same.
+// already copied never changes. A click marks how far its row has come: that number and those before it turn
+// green, those after it red. The same click again turns the whole row red. Other rows stay. Green is m-board's own "entered" mark, so both show the same.
 (() => {
   const head = document.querySelector('.hero > .mission-head');
   if (!head || !window.setMufcFlight) return;
@@ -68,25 +68,38 @@
     render();
   }
 
-  async function toggle(row) {
-    if (saving.has(row.rowNumber)) return;
-    const entered = !row.entered, from = flight, index = rows.indexOf(row);
-    const line = rows.slice(index - index % PER_ROW, index - index % PER_ROW + PER_ROW);
-    const changed = entered && row === line.at(-1) ? line.filter((item) => !item.entered && !saving.has(item.rowNumber)) : [row];
+  // Saves one state for some numbers; returns the numbers that were not saved.
+  async function save(changed, entered) {
+    if (!changed.length) return [];
     const rowNumbers = changed.map((item) => item.rowNumber);
-    for (const number of rowNumbers) saving.set(number, entered);
-    status.textContent = '';
-    render();
     try {
       const response = await fetch(`${api}/cbs-scan/records/entered?${flight}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rowNumbers, entered }) });
       if (!response.ok) throw new Error('Not saved');
       for (const item of rows) if (rowNumbers.includes(item.rowNumber)) item.entered = entered;
+      return [];
     } catch {
-      if (from === flight) status.textContent = `BN ${changed.map((item) => item.bn).join(', ')} not saved. Please try again.`;
-    } finally {
-      for (const number of rowNumbers) saving.delete(number);
-      render();
+      return changed;
     }
+  }
+  async function mark(row) {
+    const from = flight, index = rows.indexOf(row), at = index % PER_ROW;
+    const line = rows.slice(index - at, index - at + PER_ROW);
+    if (line.some((item) => saving.has(item.rowNumber))) return;
+    const again = line.every((item, place) => Boolean(item.entered) === (place <= at));
+    const green = [], red = [];
+    line.forEach((item, place) => {
+      const entered = !again && place <= at;
+      if (Boolean(item.entered) !== entered) (entered ? green : red).push(item);
+    });
+    for (const item of green) saving.set(item.rowNumber, true);
+    for (const item of red) saving.set(item.rowNumber, false);
+    status.textContent = '';
+    render();
+    const failed = (await Promise.all([save(green, true), save(red, false)])).flat();
+    if (from !== flight) return; // another day is shown now, with its own rows
+    for (const item of [...green, ...red]) saving.delete(item.rowNumber);
+    if (failed.length) status.textContent = `BN ${failed.map((item) => item.bn).join(', ')} not saved. Please try again.`;
+    render();
   }
   async function copyRow(button) {
     const index = [...list.children].indexOf(button.parentElement);
@@ -106,7 +119,7 @@
     if (!button) return;
     if (button.classList.contains('a1-boarding-copy')) { copyRow(button); return; }
     const row = rows.find((item) => String(item.rowNumber) === button.dataset.row);
-    if (row) toggle(row);
+    if (row) mark(row);
   });
 
   // The light breathes green while the numbers are live and is grey while the connection is lost.
