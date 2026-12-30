@@ -999,6 +999,8 @@ app.use('/read-sign-api', express.json({limit:'15mb'}));
 app.use('/feedback-api', express.json({limit:'24kb'}));
 // Attachments travel as base64: 90 MB of files (30 MB each) is about 120 MB of JSON.
 app.use(['/contact-form-submissions', '/transit-240'], express.json({limit:'130mb'}));
+// Refuse photos: six of 20 MB are about 160 MB of JSON. Nginx needs client_max_body_size 170m on both.
+app.use(['/refuse-submissions', '/refuse-report/photos'], express.json({limit:'170mb',verify:desktopProtection.captureBody}));
 const largeAttachments = require('./largeAttachments').createLargeAttachments();
 largeAttachments.mount(app);
 
@@ -4752,6 +4754,7 @@ app.post('/test-baggage/:bagTag/update', async (req, res) => {
 });
 
 require('./reissueReports').mount(app);
+require('./refuseReports').mount(app);
 app.get('/reports/version', (req,res)=>{try{const db=require('./reportSqlite').local();db.ready();res.set('Cache-Control','no-store');res.json({revision:db.revision(),modules:Object.fromEntries(require('./reportSqlite').types.map(type=>[type,db.revision(type)]))});}catch(err){res.status(503).json({error:err.message});}});
 
 app.get('/vip-report', async (req, res) => {

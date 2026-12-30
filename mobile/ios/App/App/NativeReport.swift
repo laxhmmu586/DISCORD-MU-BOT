@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import PhotosUI
 
 // MARK: - Native Report Center
 //
@@ -10,7 +11,7 @@ import UIKit
 
 // MARK: Ordered JSON
 
-/// JSON that keeps the server's key order (report.js builds CSV columns from Object.keys order).
+/// JSON that keeps the server's key order.
 indirect enum ReportJSON: Equatable {
     case null
     case bool(Bool)
@@ -297,19 +298,6 @@ private func reportMoney(_ value: Double) -> String {
     return formatter.string(from: NSNumber(value: value)) ?? String(format: "%.2f", value)
 }
 
-/// reportRowsToCsv: every key of every row (first-seen order), all values quoted.
-private func reportCSV(_ rows: [ReportJSON]) -> String {
-    guard !rows.isEmpty else { return "" }
-    var keys: [String] = []
-    for row in rows { for pair in row.pairs where !keys.contains(pair.key) { keys.append(pair.key) } }
-    func esc(_ value: String) -> String { "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }
-    func cell(_ value: ReportJSON?) -> String {
-        guard let value = value, value != .null else { return "" }
-        return value.text
-    }
-    return ([keys.map(esc).joined(separator: ",")] + rows.map { row in keys.map { esc(cell(row[$0])) }.joined(separator: ",") }).joined(separator: "\n")
-}
-
 private func reportTicket(_ value: ReportJSON?) -> String {
     guard let value = value, value != .null else { return "" }
     let text = value.text
@@ -528,6 +516,44 @@ private enum ReportAuthorization {
     }
 }
 
+/// The rows of one passenger on one flight, as one card (row indexes, in the order of the report).
+private struct ReportPassenger: Identifiable {
+    let id: String
+    let row: ReportJSON
+    var indices: [Int]
+
+    var name: String { reportShow(row, "passenger") }
+    /// BN and seat, in the head of the card.
+    var place: [String] {
+        let seat = reportText(row, "seat")
+        return ["BN " + reportShow(row, "bn"), seat ?? "Seat -"]
+    }
+    /// The flight and its date, inside the card.
+    var flight: String {
+        [reportText(row, "flightNo", "flight"), reportText(row, "displayDate", "flightDate", "date")].compactMap { $0 }.joined(separator: "  ·  ")
+    }
+
+    /// `rows` and `indices` belong together; `prefix` keeps the ids of two sections apart.
+    static func list(_ rows: [ReportJSON], _ indices: [Int], prefix: String) -> [ReportPassenger] {
+        var list: [ReportPassenger] = []
+        var places: [String: Int] = [:]
+        for index in indices {
+            let row = rows[index]
+            // A row without a name stays a card of its own.
+            let name = reportText(row, "passenger") ?? "#\(index)"
+            let id = [prefix, name, reportShow(row, "flightNo", "flight"), reportShow(row, "flightDate", "date"),
+                      reportShow(row, "bn"), reportShow(row, "seat")].joined(separator: "|")
+            if let place = places[id] {
+                list[place].indices.append(index)
+            } else {
+                places[id] = list.count
+                list.append(ReportPassenger(id: id, row: row, indices: [index]))
+            }
+        }
+        return list
+    }
+}
+
 // MARK: Share sheet
 
 @MainActor
@@ -559,12 +585,6 @@ private struct ReportSalesRow: Identifiable {
     var fileName = ""
     var downloadUrl = ""
     var id: String { flightNo + "|" + flightDate }
-
-    var json: ReportJSON {
-        .object([ReportPair(key: "date", value: .string(date)), ReportPair(key: "flightNo", value: .string(flightNo)),
-                 ReportPair(key: "flightDate", value: .string(flightDate)), ReportPair(key: "salesAvailable", value: .string(salesAvailable)),
-                 ReportPair(key: "fileName", value: .string(fileName)), ReportPair(key: "downloadUrl", value: .string(downloadUrl))])
-    }
 }
 
 private struct ReportAlert: Identifiable {
@@ -575,7 +595,7 @@ private struct ReportAlert: Identifiable {
 @MainActor
 private final class ReportModel: ObservableObject {
     enum Mode: String, CaseIterable, Identifiable {
-        case sales, salesDetails, vip, psm, inad, reissue
+        case sales, salesDetails, vip, psm, inad, refuse, reissue
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -584,6 +604,7 @@ private final class ReportModel: ObservableObject {
             case .vip: return "VIP Report"
             case .psm: return "Authorization Report"
             case .inad: return "INAD Report"
+            case .refuse: return "DENIED Report"
             case .reissue: return "Reissue Report"
             }
         }
@@ -597,6 +618,7 @@ private final class ReportModel: ObservableObject {
         case vip([ReportJSON])
         case psm([ReportJSON])
         case inad([ReportJSON])
+        case refuse([ReportJSON])
         case reissue([ReportJSON])
     }
 
@@ -609,16 +631,18 @@ private final class ReportModel: ObservableObject {
     @Published var keyword = ""
     @Published var warning: String?
     @Published var output: Output = .muted("Choose a report type to continue.")
-    @Published var csvText = ""
-    @Published var csvEnabled = false
-    @Published var csvName = "report.csv"
     @Published var pdfRows: [ReportJSON] = []
     @Published var pdfName = "authorization-report.pdf"
-    /// Remark inputs ("p<row>" Authorization Report, "r<row>" Reissue Report).
+    /// Remark inputs ("p<row>" Authorization Report, "r<row>" Reissue Report, "f<row>" Refuse Report).
     @Published var remarkText: [String: String] = [:]
     @Published var remarkSaving: Set<String> = []
     @Published var remarkFailed: Set<String> = []
     @Published var preparing: Set<String> = []
+    /// Refuse: photos in a record, by its key, and the records that are getting more.
+    @Published var photoCounts: [String: Int] = [:]
+    @Published var addingPhotos: Set<String> = []
+    /// The passengers whose card is open.
+    @Published var opened: Set<String> = []
     @Published var alert: ReportAlert?
     @Published var accountName = "Account"
     @Published var accountAvatar: String?
@@ -637,7 +661,7 @@ private final class ReportModel: ObservableObject {
     func start(mode query: String?) {
         guard !started else { return }
         started = true
-        let initial = Mode(rawValue: query ?? "").flatMap { [.vip, .psm, .inad, .salesDetails].contains($0) ? $0 : nil } ?? .sales
+        let initial = Mode(rawValue: query ?? "").flatMap { [.sales, .vip, .psm, .inad, .refuse, .salesDetails].contains($0) ? $0 : nil } ?? .salesDetails
         select(initial)
         Task { await loadProfile() }
     }
@@ -680,6 +704,7 @@ private final class ReportModel: ObservableObject {
         switch next {
         case .vip: setOutput(.muted("Loading VIP Report..."))
         case .inad: setOutput(.muted("Loading INAD Report..."))
+        case .refuse: setOutput(.muted("Loading DENIED Report..."))
         case .psm: setOutput(.muted("Choose a flight date range, then search Authorization Report."))
         case .salesDetails: setOutput(.muted("Choose a date range, then search Sales Details totals by Type."))
         default: setOutput(.muted("Choose a date, then download Sales Report."))
@@ -688,8 +713,7 @@ private final class ReportModel: ObservableObject {
     }
 
     var runTitle: String { mode == .sales ? "Download" : "Search" }
-    var showsKeyword: Bool { mode == .vip || mode == .inad }
-    var showsCSV: Bool { mode != .sales }
+    var showsKeyword: Bool { mode == .vip || mode == .inad || mode == .refuse }
     var showsPDF: Bool { mode == .psm }
 
     var rangeText: String {
@@ -698,6 +722,10 @@ private final class ReportModel: ObservableObject {
             return ReportDates.nice(start) + " – " + ReportDates.nice(end)
         }
         return ReportDates.nice(start)
+    }
+
+    func toggle(_ id: String) {
+        if opened.remove(id) == nil { opened.insert(id) }
     }
 
     func setRange(_ start: Date, _ end: Date) {
@@ -714,6 +742,8 @@ private final class ReportModel: ObservableObject {
     private func setOutput(_ next: Output) {
         output = next
         outputGeneration += 1
+        opened = []
+        photoCounts = [:]
         remarkTimers.values.forEach { $0.cancel() }
         remarkTimers = [:]
         remarkText = [:]
@@ -724,9 +754,6 @@ private final class ReportModel: ObservableObject {
     }
 
     private func resetFiles() {
-        csvText = ""
-        csvEnabled = false
-        csvName = "report.csv"
         pdfRows = []
         pdfName = "authorization-report.pdf"
     }
@@ -737,6 +764,11 @@ private final class ReportModel: ObservableObject {
 
     private func matchesFlight(_ row: ReportJSON) -> Bool {
         matchesFlight(reportText(row, "flightNo", "flight") ?? "")
+    }
+
+    /// The rows with the filter text in any column.
+    private func matching(_ needle: String, _ rows: [ReportJSON]) -> [ReportJSON] {
+        needle.isEmpty ? rows : rows.filter { row in row.pairs.contains { ($0.value.truthy ? $0.value.text : "").uppercased().contains(needle) } }
     }
 
     private var filters: String {
@@ -793,6 +825,7 @@ private final class ReportModel: ObservableObject {
         case .salesDetails: setOutput(.muted("Loading Sales Details for \(from)\(span)..."))
         case .psm: setOutput(.muted("Loading Authorization Report for \(from)\(span)..."))
         case .inad: setOutput(.muted("Loading INAD Report..."))
+        case .refuse: setOutput(.muted("Loading DENIED Report..."))
         default: setOutput(.muted("Loading VIP Report..."))
         }
         resetFiles()
@@ -805,18 +838,18 @@ private final class ReportModel: ObservableObject {
         var sales: [ReportSalesRow] = []
         var errors: [String] = []
         var failed = false
+        let needle = keyword.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         do {
             switch type {
             case .vip:
-                let needle = keyword.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-                rows = try await read("/vip-report?\(filters)")["rows"]?.list ?? []
-                if !needle.isEmpty {
-                    rows = rows.filter { row in row.pairs.contains { ($0.value.truthy ? $0.value.text : "").uppercased().contains(needle) } }
-                }
+                rows = matching(needle, try await read("/vip-report?\(filters)")["rows"]?.list ?? [])
             case .psm:
                 rows = try await read("/psm-report?\(filters)")["rows"]?.list ?? []
             case .inad:
                 rows = try await read("/inad-report?\(filters)")["rows"]?.list ?? []
+            case .refuse:
+                // Not in /reports/version: always read again.
+                rows = matching(needle, try await apiJSON("/refuse-report?\(filters)")["rows"]?.list ?? [])
             case .salesDetails:
                 let data = try await read("/sales-details-report?\(filters)")
                 rows = data["rows"]?.list ?? []
@@ -849,14 +882,10 @@ private final class ReportModel: ObservableObject {
         switch type {
         case .sales:
             setOutput(.sales(sales))
-            let downloadable = sales.filter { !$0.downloadUrl.isEmpty }
-            setCSV(downloadable.map { $0.json }, name: "sales-report-\(from).csv")
         case .salesDetails:
             setOutput(.salesDetails(rows))
-            setCSV(rows, name: "sales-details-\(from)\(suffix).csv")
         case .vip:
             setOutput(.vip(rows))
-            setCSV(rows, name: "vip-report.csv")
         case .psm:
             setOutput(.psm(rows))
             for (index, row) in rows.enumerated() {
@@ -864,21 +893,23 @@ private final class ReportModel: ObservableObject {
                 remarkText[id] = reportText(row, "remark") ?? ""
                 remarkKeys[id] = row["key"].flatMap { $0.truthy ? $0.text : nil } ?? ""
             }
-            setCSV(rows, name: "authorization-report-\(from)\(suffix).csv")
         case .inad:
             setOutput(.inad(rows))
-            setCSV(rows, name: "inad-report.csv")
+        case .refuse:
+            setOutput(.refuse(rows))
+            for (index, row) in rows.enumerated() {
+                let id = "f\(index)"
+                remarkText[id] = reportText(row, "remark") ?? ""
+                remarkSaved[id] = remarkText[id]
+                let key = reportText(row, "key") ?? ""
+                remarkKeys[id] = key
+                photoCounts[key] = Int(reportText(row, "photos") ?? "") ?? 0
+            }
         case .reissue:
             break
         }
         pdfRows = type == .psm ? rows : []
         pdfName = "authorization-report-\(from)\(suffix).pdf"
-    }
-
-    private func setCSV(_ rows: [ReportJSON], name: String) {
-        csvEnabled = !rows.isEmpty
-        csvText = reportCSV(rows)
-        csvName = name
     }
 
     /// salesReportRows: is there a Sales Report file for this flight and day?
@@ -926,19 +957,6 @@ private final class ReportModel: ObservableObject {
                     remarkSaved[id] = remark
                     remarkKeys[id] = row["key"].map { $0 == .null ? "" : $0.text } ?? ""
                 }
-                csvEnabled = !rows.isEmpty
-                csvText = (["Date,Passenger,Old Ticket,New Ticket,Locator,Issued,Remark"] + rows.map { row -> String in
-                    let cells: [String] = [
-                        row["date"].flatMap { $0.truthy ? $0.text : nil } ?? "",
-                        row["passenger"].flatMap { $0.truthy ? $0.text : nil } ?? "",
-                        reportTicket(row["oldTicket"]), reportTicket(row["newTicket"]),
-                        row["locator"].flatMap { $0.truthy ? $0.text : nil } ?? "",
-                        row["issuedAt"].flatMap { $0.truthy ? $0.text : nil } ?? "",
-                        row["remark"].flatMap { $0.truthy ? $0.text : nil } ?? ""
-                    ]
-                    return cells.map { "\"" + $0.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }.joined(separator: ",")
-                }).joined(separator: "\n")
-                csvName = "reissue-report-" + from + (to != from ? "_" + to : "") + ".csv"
             } catch NativeAPI.Failure.signedOut {
                 WebNavigator.shared.nativeSignedOutLocally()
             } catch {
@@ -973,7 +991,7 @@ private final class ReportModel: ObservableObject {
         remarkTimers[id] = nil
         let value = remarkText[id] ?? ""
         let key = remarkKeys[id] ?? ""
-        let path = id.hasPrefix("p") ? "/psm-report/remark" : "/reissue-report/remark"
+        let path = id.hasPrefix("p") ? "/psm-report/remark" : id.hasPrefix("f") ? "/refuse-report/remark" : "/reissue-report/remark"
         let owner = outputGeneration
         let prior = remarkQueues[id]
         remarkQueues[id] = Task { [weak self] in
@@ -1000,12 +1018,26 @@ private final class ReportModel: ObservableObject {
         }
     }
 
-    // MARK: Downloads (share sheet)
+    // MARK: Photos of a Refuse record
 
-    func downloadCSV() {
-        guard !csvText.isEmpty else { return }
-        ReportShare.present(Data(csvText.utf8), name: csvName.isEmpty ? "report.csv" : csvName)
+    static let maxRecordPhotos = 10
+
+    func addPhotos(_ images: [UIImage], to key: String) async {
+        let photos = images.compactMap { RefuseImage.jpeg($0) }.map { ["contentBase64": $0.base64EncodedString()] }
+        guard !photos.isEmpty, !addingPhotos.contains(key) else { return }
+        addingPhotos.insert(key)
+        defer { addingPhotos.remove(key) }
+        do {
+            let data = try await apiJSON("/refuse-report/photos", method: "POST", body: ["key": key, "photos": photos])
+            if photoCounts[key] != nil, let count = Int(reportText(data, "photos") ?? "") { photoCounts[key] = count }
+        } catch NativeAPI.Failure.signedOut {
+            WebNavigator.shared.nativeSignedOutLocally()
+        } catch {
+            alert = ReportAlert(message: error.localizedDescription)
+        }
     }
+
+    // MARK: Downloads (share sheet)
 
     func downloadPDF() {
         guard !pdfRows.isEmpty else { return }
@@ -1069,21 +1101,17 @@ private enum ReportMeasure {
 }
 
 /// .data-table: header row, then rows with a hairline under each; scrolls sideways when wide.
-private struct ReportTable<Extra: View>: View {
+private struct ReportTable: View {
     let headers: [String]
     let rows: [[String]]
     let available: CGFloat
-    var extraHeader: String?
-    var extraWidth: CGFloat = 230
-    @ViewBuilder var extra: (Int) -> Extra
 
     private var widths: [CGFloat] {
-        var natural = headers.indices.map { column -> CGFloat in
+        let natural = headers.indices.map { column -> CGFloat in
             let head = ReportMeasure.width(headers[column].uppercased(), size: 11, bold: true, tracking: 0.8)
             let cells = rows.map { ReportMeasure.width($0[column], size: 12, bold: false) }.max() ?? 0
             return min(200, max(head, cells)) + 24
         }
-        if extraHeader != nil { natural.append(extraWidth) }
         let total = natural.reduce(0, +)
         guard total < available, total > 0 else { return natural }
         return natural.map { $0 * available / total }
@@ -1097,7 +1125,6 @@ private struct ReportTable<Extra: View>: View {
                     ForEach(headers.indices, id: \.self) { column in
                         head(headers[column], width: widths[column])
                     }
-                    if let extraHeader = extraHeader { head(extraHeader, width: widths[headers.count]) }
                 }
                 .overlay(Rectangle().fill(Color.css(0x6f86c8, reportAlpha(0x66))).frame(height: 1), alignment: .bottom)
                 ForEach(rows.indices, id: \.self) { index in
@@ -1109,11 +1136,6 @@ private struct ReportTable<Extra: View>: View {
                                 .fixedSize(horizontal: false, vertical: true)
                                 .padding(10)
                                 .frame(width: widths[column], alignment: .topLeading)
-                        }
-                        if extraHeader != nil {
-                            extra(index)
-                                .padding(10)
-                                .frame(width: widths[headers.count], alignment: .topLeading)
                         }
                     }
                     .overlay(Rectangle().fill(Color.css(0x6f86c8, reportAlpha(0x22))).frame(height: 1), alignment: .bottom)
@@ -1133,27 +1155,208 @@ private struct ReportTable<Extra: View>: View {
     }
 }
 
-/// The 52 pt buttons: ice blue for the search, indigo glass for the downloads.
+/// The 44 pt buttons: ice blue for the search, indigo glass for the downloads.
 private struct ReportGlowButton: View {
     let title: String
-    var size: CGFloat = 13
     var disabled = false
     var primary = false
     let action: () -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         Button(action: action) {
             Text(title)
-                .font(reportArial(size, bold: true))
+                .font(reportArial(primary ? 16 : 14, bold: true))
                 .foregroundColor(primary ? IndigoButtonGlass.ink : .white)
-                .frame(maxWidth: .infinity, minHeight: 52)
-                .background { if primary { IndigoButtonGlass(radius: 18) } else { HomeGlass(radius: 18) } }
-                .contentShape(shape)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background { if primary { IndigoButtonGlass(radius: 20) } else { HomeGlass(radius: 20) } }
+                .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(.plain)
         .disabled(disabled)
         .opacity(disabled ? 0.55 : 1)
+    }
+}
+
+/// One passenger: name, BN and seat; a tap opens and closes the rest.
+private struct ReportPassengerCard<Content: View>: View {
+    let name: String
+    let facts: [String]
+    let isOpen: Bool
+    let toggle: () -> Void
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button(action: toggle) {
+                HStack(spacing: 8) {
+                    Text(name)
+                        .font(.system(size: 17, weight: .bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                    Spacer(minLength: 0)
+                    HStack(spacing: 8) {
+                        ForEach(facts.indices, id: \.self) { index in
+                            if index > 0 { Rectangle().fill(Color.css(0xa9c2ff, 0.5)).frame(width: 1, height: 13) }
+                            Text(facts[index]).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                        }
+                    }
+                    .fixedSize()
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 14, weight: .bold))
+                        .rotationEffect(.degrees(isOpen ? 180 : 0))
+                        .frame(width: 20)
+                }
+                .foregroundColor(.css(0xf5f8ff))
+                .padding(.horizontal, 13)
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(([name] + facts).joined(separator: ", "))
+            .accessibilityValue(isOpen ? "Open" : "Closed")
+            if isOpen {
+                VStack(alignment: .leading, spacing: 10, content: content)
+                    .padding(.top, 12)
+                    .padding(.bottom, 14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .overlay(Rectangle().fill(Color.css(0xa9c2ff, 0.2)).frame(height: 1), alignment: .top)
+                    .padding(.horizontal, 13)
+            }
+        }
+        .background(HomeGlass(radius: 16))
+    }
+}
+
+/// The text of an Eterm screen, as it was: a long line is reached by moving sideways.
+private struct ReportScreenText: View {
+    let label: String
+    let text: String
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(label).font(.system(size: 13, weight: .semibold)).foregroundColor(.css(0xd3deff))
+                Spacer(minLength: 0)
+                Button {
+                    UIPasteboard.general.string = text
+                    copied = true
+                } label: {
+                    Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 13, weight: .semibold)).foregroundColor(.css(0xb7c5ee))
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Copy \(label) text")
+            }
+            ScrollView(.horizontal) {
+                Text(text)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundColor(.css(0x4be36b))
+                    .fixedSize()
+                    .textSelection(.enabled)
+                    .padding(10)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.css(0x10151c))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+    }
+}
+
+/// The photos of a Refuse record, and the camera and photo library to add more.
+private struct ReportRecordPhotos: View {
+    @ObservedObject var model: ReportModel
+    let key: String
+    @State private var showCamera = false
+    @State private var picked: [PhotosPickerItem] = []
+
+    var body: some View {
+        let count = model.photoCounts[key] ?? 0
+        // The server takes six at a time.
+        let left = min(6, ReportModel.maxRecordPhotos - count)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(0..<count, id: \.self) { ReportPhoto(path: "/refuse-report/photo/\(key)/\($0)") }
+                if model.addingPhotos.contains(key) {
+                    ProgressView().frame(width: 84, height: 84)
+                } else if left > 0 {
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                        Button { showCamera = true } label: { tile("camera.fill") }
+                            .buttonStyle(.plain).accessibilityLabel("Take photo")
+                    }
+                    PhotosPicker(selection: $picked, maxSelectionCount: left, matching: .images, preferredItemEncoding: .compatible) {
+                        tile("photo.on.rectangle")
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("Choose photos")
+                }
+            }
+        }
+        .onChange(of: picked) { items in
+            guard !items.isEmpty else { return }
+            picked = []
+            Task { await model.addPhotos(await RefuseImage.load(items), to: key) }
+        }
+        .fullScreenCover(isPresented: $showCamera) {
+            MissFlightCameraPicker(onImage: { image in Task { await model.addPhotos([image], to: key) } }, onDone: { showCamera = false })
+                .ignoresSafeArea()
+        }
+    }
+
+    private func tile(_ symbol: String) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return Image(systemName: symbol).font(.system(size: 22)).foregroundColor(.css(0xb7c5ee))
+            .frame(width: 84, height: 84)
+            .background(shape.fill(Color.css(0x050c33, 0.6)))
+            .overlay(shape.strokeBorder(Color.css(0xa9c2ff, 0.3), lineWidth: 1))
+            .contentShape(Rectangle())
+    }
+}
+
+/// A photo of a Refuse record: small in the card, whole after a tap.
+private struct ReportPhoto: View {
+    let path: String
+    @State private var image: UIImage?
+    @State private var failed = false
+    @State private var isOpen = false
+
+    var body: some View {
+        Button { if image != nil { isOpen = true } } label: {
+            ZStack {
+                Color.css(0x050c33, 0.6)
+                if let image = image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else if failed {
+                    Image(systemName: "exclamationmark.triangle").foregroundColor(.css(0xb7c5ee))
+                } else {
+                    ProgressView()
+                }
+            }
+            .frame(width: 84, height: 84)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Photo")
+        .task {
+            guard image == nil else { return }
+            image = (try? await NativeAPI.request(path)).flatMap { $0.ok ? UIImage(data: $0.body) : nil }
+            failed = image == nil
+        }
+        .fullScreenCover(isPresented: $isOpen) {
+            ZStack(alignment: .topTrailing) {
+                Color.black.ignoresSafeArea()
+                if let image = image {
+                    Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                Button { isOpen = false } label: {
+                    Image(systemName: "xmark").font(.system(size: 17, weight: .bold)).foregroundColor(.white).frame(width: 52, height: 52)
+                }
+                .accessibilityLabel("Close")
+            }
+        }
     }
 }
 
@@ -1177,7 +1380,7 @@ struct NativeReportView: View {
                 IndigoBackdrop().ignoresSafeArea()
                 VStack(spacing: 0) {
                     header
-                    ChannelRow(channels: channels, theme: .dark)
+                    ChannelRow(channels: channels, theme: .dark, first: 5)
                     ScrollView { shell(width: proxy.size.width) }
                 }
                 if calendar != nil { calendarSheet }
@@ -1244,112 +1447,74 @@ struct NativeReportView: View {
         .overlay(Circle().strokeBorder(Color.css(0x9db6f2), lineWidth: 1))
     }
 
-    // MARK: Intro and the report card
+    // MARK: The page under the icons
 
     private func shell(width: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            intro
-            reportCard(content: width - (28 + 36) - 2)
+        VStack(alignment: .leading, spacing: 10) {
+            form
+            if model.showsPDF {
+                ReportGlowButton(title: "Download Report", disabled: model.pdfRows.isEmpty) { model.downloadPDF() }
+            }
+            HStack(spacing: 10) {
+                Text(model.mode.title)
+                    .font(reportArial(17, bold: true))
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+                flightMenu
+            }
+            output(width: width - 28)
         }
         .padding(.horizontal, 14)
-        .padding(.top, 18)
+        .padding(.top, 12)
         .padding(.bottom, 110)
-    }
-
-    private var intro: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("REPORTS")
-                .font(reportArial(10))
-                .tracking(2.5)
-                .foregroundColor(.css(0xa3b3df))
-            NativeTitle(nav: nav) {
-                Text("Report Center")
-                    .font(reportArial(27, bold: true))
-                    .tracking(-1)
-                    .foregroundColor(.css(0xeff5ff))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(.top, 10)
-        }
-        .padding(.bottom, 18)
-    }
-
-    private func reportCard(content: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(model.mode.title)
-                .font(reportArial(20, bold: true))
-                .foregroundColor(.white)
-                .lineSpacing(8)
-                .padding(.bottom, 18)
-            form
-                .padding(.bottom, 18)
-            fileButtons
-                .padding(.bottom, 14)
-            output(width: content)
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(HomeGlass(radius: 28))
-        .shadow(color: .black.opacity(reportAlpha(0x59)), radius: 22, y: 22)
     }
 
     // MARK: The reports, in a row under the header
 
     private var channels: [Channel] {
-        func report(_ mode: ReportModel.Mode, _ name: String, _ symbol: String, _ color: UInt32) -> Channel {
-            Channel(title: mode.title, symbol: symbol, color: color, selected: model.mode == mode, shortTitle: name) { model.select(mode) }
+        func report(_ mode: ReportModel.Mode, _ name: String, _ symbol: String, _ color: UInt32, drawing: AnyShape? = nil) -> Channel {
+            Channel(title: mode.title, symbol: symbol, color: color, selected: model.mode == mode, shortTitle: name, drawing: drawing) { model.select(mode) }
         }
+        // The first five stay on the page, the grid opens the others.
         return [
-            report(.sales, "Sales", "dollarsign.circle.fill", 0x2e9a5e), report(.salesDetails, "Details", "chart.bar.fill", 0x2f79e6),
-            report(.reissue, "Reissue", "arrow.triangle.2.circlepath", 0x1f8fb8), report(.vip, "VIP", "star.fill", 0xd9971e),
-            report(.psm, "Auth", "checkmark.shield.fill", 0x7a5af0), report(.inad, "INAD", "person.fill.xmark", 0xd8383d)
+            report(.salesDetails, "Details", "chart.bar.fill", 0x2f79e6), report(.vip, "VIP", "star.fill", 0xd9971e),
+            report(.psm, "Auth", "checkmark.shield.fill", 0x7a5af0),
+            report(.inad, "INAD", "person.fill.xmark", 0xd8383d, drawing: AnyShape(PassportOfficerShape())),
+            report(.refuse, "DENIED", "nosign", 0xb5476b),
+            report(.sales, "Sales", "dollarsign.circle.fill", 0x2e9a5e), report(.reissue, "Reissue", "arrow.triangle.2.circlepath", 0x1f8fb8)
         ]
     }
 
-    // MARK: Form: Flight, Search, Date range, Search / Download
+    // MARK: Form: dates and Search / Download, the filter of VIP, INAD and Refuse
 
     private var form: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .bottom, spacing: 10) {
-                field("Flight") { flightMenu }
-                if model.showsKeyword {
-                    field("Search") {
-                        TextField("Optional filter", text: $model.keyword)
-                            .font(reportArial(16))
-                            .foregroundColor(.css(0xf2f6ff))
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .submitLabel(.search)
-                            .onSubmit { model.generate() }
-                            .padding(.horizontal, 13)
-                            .frame(height: 52)
-                            .background(inputBox)
-                    }
-                } else {
-                    Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
-                }
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                rangeField
+                ReportGlowButton(title: model.runTitle, primary: true) { model.generate() }
+                    .frame(width: 124)
             }
-            rangeField
-            ReportGlowButton(title: model.runTitle, size: 17, primary: true) { model.generate() }
-                .padding(.top, 4)
+            if model.showsKeyword {
+                TextField("Optional filter", text: $model.keyword)
+                    .font(reportArial(16))
+                    .foregroundColor(.css(0xf2f6ff))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                    .onSubmit { model.generate() }
+                    .padding(.horizontal, 16)
+                    .frame(height: 44)
+                    .background(inputBox)
+            }
         }
     }
 
     private var inputBox: some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
         return shape.fill(Color.css(0x050c33, reportAlpha(0x99)))
             .overlay(shape.strokeBorder(Color.css(0xa9c2ff, reportAlpha(0x33)), lineWidth: 1))
-    }
-
-    private func field<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(label.uppercased())
-                .font(reportArial(11, bold: true))
-                .tracking(1)
-                .foregroundColor(.css(0xbccaf0))
-            content()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var flightMenu: some View {
@@ -1360,55 +1525,38 @@ struct NativeReportView: View {
                 }
             }
         } label: {
-            Text(model.flight.isEmpty ? "All flights" : model.flight)
-                .font(reportArial(16))
-                .foregroundColor(.css(0xf2f6ff))
-                .lineLimit(1)
-                .padding(.horizontal, 13)
-                .frame(maxWidth: .infinity, minHeight: 52, maxHeight: 52, alignment: .leading)
-                .background(inputBox)
-                .contentShape(Rectangle())
+            HStack(spacing: 5) {
+                Text(model.flight.isEmpty ? "All flights" : model.flight).lineLimit(1)
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
+            }
+            .font(reportArial(13, bold: true))
+            .foregroundColor(.css(0xbccaf0))
+            .frame(minHeight: 36)
+            .contentShape(Rectangle())
         }
         .accessibilityLabel("Flight")
     }
 
     private var rangeField: some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        return VStack(alignment: .leading, spacing: 6) {
-            Text("Date range")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(.css(0xbccaf0))
-            Button { openCalendar() } label: {
-                HStack(spacing: 10) {
-                    Text(model.rangeText)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(.css(0xf2f6ff))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    Spacer(minLength: 0)
-                    ReportCalendarIcon()
-                        .stroke(Color.css(0x8fb4ff), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
-                        .frame(width: 20, height: 20)
-                }
-                .padding(.horizontal, 16)
-                .frame(maxWidth: .infinity, minHeight: 52, maxHeight: 52)
-                .background(inputBox)
-                .contentShape(shape)
+        Button { openCalendar() } label: {
+            HStack(spacing: 8) {
+                Text(model.rangeText)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(.css(0xf2f6ff))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                Spacer(minLength: 0)
+                ReportCalendarIcon()
+                    .stroke(Color.css(0x8fb4ff), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                    .frame(width: 20, height: 20)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Date range, \(model.rangeText)")
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44)
+            .background(inputBox)
+            .contentShape(Rectangle())
         }
-    }
-
-    private var fileButtons: some View {
-        HStack(spacing: 10) {
-            if model.showsCSV {
-                ReportGlowButton(title: "Download CSV", disabled: !model.csvEnabled) { model.downloadCSV() }
-            }
-            if model.showsPDF {
-                ReportGlowButton(title: "Download Report", disabled: model.pdfRows.isEmpty) { model.downloadPDF() }
-            }
-        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Date range, \(model.rangeText)")
     }
 
     // MARK: Output (#report-output)
@@ -1438,21 +1586,25 @@ struct NativeReportView: View {
                 salesDetailsOutput(rows, width: width)
             case .vip(let rows):
                 if rows.isEmpty { muted("No VIP passengers found.") } else {
-                    ReportTable(headers: ["Flight Date", "Flight", "Passenger", "BN", "Seat", "Bags"],
-                                rows: rows.map { [reportShow($0, "displayDate", "flightDate", "date"), reportShow($0, "flightNo"), reportShow($0, "passenger"),
-                                                  reportShow($0, "bn"), reportShow($0, "seat"), reportShow($0, "bags")] },
-                                available: width, extra: { _ in EmptyView() })
+                    passengers(rows, prefix: "vip") { row in
+                        fact("Bags", reportShow(row, "bags"))
+                    }
                 }
             case .inad(let rows):
                 if rows.isEmpty { muted("No INAD rows found.") } else {
-                    ReportTable(headers: ["Date", "Flight", "Flight Date", "Passenger", "BN", "Seat", "Ticket", "Service"],
-                                rows: rows.map { row in [reportShow(row, "displayDate", "date"), reportShow(row, "flightNo"), reportShow(row, "flightDate"),
-                                                         reportShow(row, "passenger"), reportShow(row, "bn"), reportShow(row, "seat"),
-                                                         reportShow(row, "ticketNumber"), reportText(row, "service") ?? "INAD"] },
-                                available: width, extra: { _ in EmptyView() })
+                    passengers(rows, prefix: "inad") { row in
+                        fact("Ticket", reportShow(row, "ticketNumber"))
+                        fact("Service", reportText(row, "service") ?? "INAD")
+                    }
+                }
+            case .refuse(let rows):
+                if rows.isEmpty { muted("No passengers denied boarding found.") } else {
+                    LazyVStack(spacing: 8) {
+                        ForEach(rows.indices, id: \.self) { refuseCard(rows[$0], id: "f\($0)") }
+                    }
                 }
             case .psm(let rows):
-                authorizationOutput(rows, width: width)
+                authorizationOutput(rows)
             case .reissue(let rows):
                 reissueOutput(rows)
             }
@@ -1467,7 +1619,7 @@ struct NativeReportView: View {
                 ReportTable(headers: ["Date", "Flight", "Flight Date", "Available", "File"],
                             rows: rows.map { [$0.date.isEmpty ? "-" : $0.date, $0.flightNo.isEmpty ? "-" : $0.flightNo, $0.flightDate.isEmpty ? "-" : $0.flightDate,
                                               $0.salesAvailable.isEmpty ? "-" : $0.salesAvailable, $0.fileName.isEmpty ? "-" : $0.fileName] },
-                            available: width, extra: { _ in EmptyView() })
+                            available: width)
             }
             let downloads = rows.filter { !$0.downloadUrl.isEmpty }
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], alignment: .leading, spacing: 10) {
@@ -1554,7 +1706,7 @@ struct NativeReportView: View {
                             ReportTable(headers: ["Date", "Flight", "EMD", "Value", "Report Date"],
                                         rows: list.map { row in [reportShow(row, "date"), reportText(row, "flightNo") ?? "Not recorded", reportShow(row, "emd"),
                                                                  "$" + reportMoney(row["value"]?.amount ?? 0), reportShow(row, "reportDate")] },
-                                        available: width - 34, extra: { _ in EmptyView() })
+                                        available: width - 34)
                         }
                         .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1574,28 +1726,101 @@ struct NativeReportView: View {
             .foregroundColor(.white)
     }
 
-    private func authorizationOutput(_ rows: [ReportJSON], width: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 30) {
+    private func toggle(_ id: String) {
+        withAnimation(.easeOut(duration: 0.2)) { model.toggle(id) }
+    }
+
+    /// VIP and INAD: a card for each passenger, `more` for each of the passenger's rows.
+    private func passengers<More: View>(_ rows: [ReportJSON], prefix: String, @ViewBuilder more: @escaping (ReportJSON) -> More) -> some View {
+        LazyVStack(spacing: 8) {
+            ForEach(ReportPassenger.list(rows, Array(rows.indices), prefix: prefix)) { passenger in
+                ReportPassengerCard(name: passenger.name, facts: passenger.place, isOpen: model.opened.contains(passenger.id),
+                                    toggle: { toggle(passenger.id) }) {
+                    fact("Flight", passenger.flight)
+                    ForEach(passenger.indices, id: \.self) { more(rows[$0]) }
+                }
+            }
+        }
+    }
+
+    /// A record of the Refuse form. It has no BN and seat: the head shows the flight and its date.
+    private func refuseCard(_ row: ReportJSON, id: String) -> some View {
+        let passenger = ReportPassenger(id: id, row: row, indices: [])
+        return ReportPassengerCard(name: passenger.name, facts: [reportShow(row, "flightNo"), reportShow(row, "date")], isOpen: model.opened.contains(id), toggle: { toggle(id) }) {
+            fact("Reason", reportShow(row, "reason"))
+            Group {
+                fact("Passport", reportShow(row, "passportNumber") + "  ·  " + reportShow(row, "nationality"))
+                fact("Expiry", reportShow(row, "passportExpiry"))
+                fact("Birth", reportShow(row, "birthDate"))
+                fact("By", reportShow(row, "submittedBy"))
+            }
+            if let text = reportText(row, "recordText") { ReportScreenText(label: "Record", text: text) }
+            if let text = reportText(row, "ticketText") { ReportScreenText(label: "Ticket", text: text) }
+            if let key = reportText(row, "key") { ReportRecordPhotos(model: model, key: key) }
+            HStack(spacing: 8) {
+                factLabel("Remark")
+                remarkField(id: id, passenger: passenger.name)
+            }
+        }
+    }
+
+    /// A label and its value, in the columns of the cards.
+    private func fact(_ label: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            factLabel(label)
+            Text(value)
+                .font(.system(size: 14))
+                .foregroundColor(.css(0xf2f6ff))
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func factLabel(_ label: String) -> some View {
+        Text(label)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundColor(.css(0xd3deff))
+            .frame(width: 60, alignment: .leading)
+    }
+
+    private func authorizationOutput(_ rows: [ReportJSON]) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
             if rows.isEmpty {
                 muted("No Authorization Report rows found.")
             } else {
                 ForEach(ReportAuthorization.groups(rows)) { group in
-                    VStack(alignment: .leading, spacing: 10) {
+                    let messages = group.label == "PSM / MSG"
+                    VStack(alignment: .leading, spacing: 8) {
                         Text(group.label.uppercased())
                             .font(reportArial(14, bold: true))
-                            .tracking(0.8)
+                            .tracking(0.4)
                             .foregroundColor(.css(0xeff5ff))
-                        ReportTable(headers: ["Flight Date", "Flight #", "Passenger Name", "BN", "Seat", "BAGS", "Detail"],
-                                    rows: group.indices.map { index -> [String] in
-                                        let row = rows[index]
-                                        return [reportShow(row, "displayDate", "flightDate", "date"), reportShow(row, "flightNo"), reportShow(row, "passenger"),
-                                                reportShow(row, "bn"), reportShow(row, "seat"), reportShow(row, "bags"), reportShow(row, "detail")]
-                                    },
-                                    available: width, extraHeader: "Remark") { position in
-                            remarkField(id: "p\(group.indices[position])", passenger: reportText(rows[group.indices[position]], "passenger") ?? "passenger")
+                        LazyVStack(spacing: 8) {
+                            ForEach(ReportPassenger.list(rows, group.indices, prefix: group.label)) { passenger in
+                                let count = passenger.indices.count
+                                ReportPassengerCard(name: passenger.name,
+                                                    facts: passenger.place + [messages ? "\(count) MSG" : count == 1 ? "1 ITEM" : "\(count) ITEMS"],
+                                                    isOpen: model.opened.contains(passenger.id), toggle: { toggle(passenger.id) }) {
+                                    authorizationRows(passenger, rows: rows, label: messages ? "MSG" : "Detail")
+                                }
+                            }
                         }
                     }
                 }
+            }
+        }
+    }
+
+    @ViewBuilder private func authorizationRows(_ passenger: ReportPassenger, rows: [ReportJSON], label: String) -> some View {
+        fact("Flight", passenger.flight)
+        fact("Bags", reportShow(passenger.row, "bags"))
+        ForEach(passenger.indices, id: \.self) { index in
+            Rectangle().fill(Color.css(0xa9c2ff, 0.2)).frame(height: 1)
+            fact(label, reportShow(rows[index], "detail"))
+            HStack(spacing: 8) {
+                factLabel("Remark")
+                remarkField(id: "p\(index)", passenger: passenger.name)
             }
         }
     }
@@ -1616,7 +1841,7 @@ struct NativeReportView: View {
     }
 
     private func reissueOutput(_ rows: [ReportJSON]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        LazyVStack(alignment: .leading, spacing: 8) {
             if rows.isEmpty {
                 muted("No reissue records for these dates.")
             } else {
@@ -1625,67 +1850,20 @@ struct NativeReportView: View {
                 }
             }
         }
-        .padding(.top, rows.isEmpty ? 0 : 12)
     }
 
+    /// Reissue records have no BN and seat: the head keeps the date.
     private func reissueCard(_ row: ReportJSON, id: String) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-        let plain: (String) -> String = { key in row[key].map { $0 == .null ? "" : $0.text } ?? "" }
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(plain("passenger"))
-                    .font(.system(size: 16, weight: .heavy))
-                    .foregroundColor(.white)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Text(plain("date"))
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(.css(0xa9c2ff))
-                    .lineLimit(1)
-                    .fixedSize()
+        ReportPassengerCard(name: reportShow(row, "passenger"), facts: [reportShow(row, "date")],
+                            isOpen: model.opened.contains(id), toggle: { toggle(id) }) {
+            fact("Old", reportTicket(row["oldTicket"]))
+            fact("New", reportTicket(row["newTicket"]))
+            fact("Issued", reportShow(row, "issuedAt"))
+            HStack(spacing: 8) {
+                factLabel("Remark")
+                remarkField(id: id, passenger: reportShow(row, "passenger"))
             }
-            .padding(.bottom, 8)
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12, alignment: .topLeading), GridItem(.flexible(), spacing: 12, alignment: .topLeading)],
-                      alignment: .leading, spacing: 8) {
-                reissueFact("Old ticket", reportTicket(row["oldTicket"]))
-                reissueFact("New ticket", reportTicket(row["newTicket"]))
-                reissueFact("Issued", reportText(row, "issuedAt") ?? "—")
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                Text("REMARK")
-                    .font(.system(size: 11, weight: .semibold))
-                    .tracking(0.66)
-                    .foregroundColor(.css(0x9dafdc))
-                TextField("Add a remark", text: Binding(get: { model.remarkText[id] ?? "" }, set: { model.editRemark(id, $0) }),
-                          onEditingChanged: { editing in if !editing { model.leaveRemark(id) } })
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(.css(0xf2f6ff))
-                    .padding(.horizontal, 12)
-                    .frame(height: 44)
-                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.css(0x050c33, reportAlpha(0x99))))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.css(0xa9c2ff, reportAlpha(0x33)), lineWidth: 1))
-            }
-            .padding(.top, 10)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(shape.fill(Color.css(0x050c33, reportAlpha(0x99))))
-        .overlay(shape.strokeBorder(Color.css(0xa9c2ff, reportAlpha(0x2e)), lineWidth: 1))
-    }
-
-    private func reissueFact(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label.uppercased())
-                .font(.system(size: 11, weight: .semibold))
-                .tracking(0.66)
-                .foregroundColor(.css(0x9dafdc))
-            Text(value)
-                .font(.system(size: 15, weight: .bold))
-                .foregroundColor(.css(0xf2f6ff))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: Date range calendar (the app's bottom sheet)
