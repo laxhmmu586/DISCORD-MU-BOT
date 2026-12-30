@@ -632,6 +632,10 @@ struct NativeBCUView: View {
     private func container(_ row: BCURow) -> some View {
         HStack(spacing: 10) {
             tick(row).padding(.trailing, -10)
+            // A scanned number of another type (AKH…) has its own letters in front.
+            Text(model.uld(row).prefix(3).filter(\.isLetter).count == 3 ? "" : row.type)
+                .font(LBSStyle.font(15, .heavy)).lineLimit(1).minimumScaleFactor(0.7)
+                .frame(width: 34).padding(.trailing, -4)
             HStack(spacing: 0) {
                 TextField("Number", text: Binding(get: { model.uld(row) }, set: { model.enterULD($0, in: row) }))
                     .font(LBSStyle.font(17, .heavy))
