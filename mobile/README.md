@@ -36,6 +36,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 #### 下一版（1.1.2）
 - English:
   - Bag Room: new BCU page. Tap Bag Room on the home page to see the containers of the day, read from the daily BCU email. Tick Bag for each container, type its number or tap the scan icon in the field and hold the camera on the label of the container, and type its count; the total is added up by itself, and everyone sees the same page. Containers of one kind are together with their subtotal: tap the bar to open or close it. Everything saves by itself.
+  - Bag Room: Add Rush and Unload Bag are new icons at the top. They were Rush Bag and Outbound in Baggage, with the same fields; Baggage now has only Inbound and No Tag.
   - Home: Baggage is now inside Form, next to 240. The bottom row is Notes, Report and Form. The Form page shows its forms as picture buttons, three in a row.
   - Notes: Broadcast is now inside Notes. Tap Notes on the home page, then Broadcast at the top. Everything in it is as before, and the page opens with the one you used last.
   - Report: VIP, Authorization and INAD show each passenger as one line with the date and BN, and Details shows each sale as one line. Tap a line to see the flight, seat, bags, messages and remark.
@@ -48,6 +49,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Home: Auth opens the new AUTH page with the submitted DENIED forms, by month and by Counter, Late and Gate, with search.
 - 中文：
   - Bag Room：新的 BCU 页面。在首页点 Bag Room，就能看到当天的行李箱板，内容自动来自每天的 BCU 邮件。每个箱子可以在 Bag 打勾，填箱号，或者点号码框里的扫描图标对着箱子上的标签扫，再输入 Count，Total 自动计算，所有人看到的是同一份。同一类的箱子放在一起，有小计，点横条可以展开或收起。填的内容自动保存。
+  - Bag Room：最上面新增 Add Rush 和 Unload Bag，就是原来 Baggage 里的 Rush Bag 和 Outbound，填的内容一样。Baggage 现在只有 Inbound 和 No Tag。
   - 首页：Baggage 移到 Form 里面，在 240 旁边。最下面一排是 Notes、Report 和 Form。Form 页改成图片按钮，一行三个。
   - Notes：Broadcast 合并到 Notes 里面。在首页点 Notes，再点最上面的 Broadcast。内容和用法不变，下次打开是上次用的那一个。
   - Report：VIP、Authorization 和 INAD 里每位旅客显示成一行，带日期和 BN；Details 里每笔销售也是一行。点一下可以看航班、座位、行李、MSG 和备注。
@@ -158,7 +160,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - 分区排序和删除（用户要求，只有 `serverOwners.js` 的账号）：侧栏最下面的 Edit 或分区菜单打开 `NotesArranger`。`orderSections` 发全部分区 id；`deleteSection` 带 `pages`（确认时看到的页数），对不上就拒绝。删掉的有内容的分区会另存成 `data/notes-book.json.deleted-<时间>.json`，要恢复时手动加回去。
   - 打开一页时只有最上面一个返回键（回列表；在列表里才回 Flights），不要再放第二个（用户说容易误点）。
   - `NotesMark.rebase` 和 `notesFormat.js` 的 `rebase` 是同一套规则，改的时候两边一起改。
-- **Baggage（1.0.2，用户要求只做添加）**：最上面一排 `ChannelRow` 是 Inbound、Outbound、No Tag、Departure Rush Bag，一打开就是 Inbound 的表格。没有查询页、行李记录页、Update 和 Exchange，这些都在 LBS 里，不要加回来（用户说多余）。标签号填满 8 位就查 `GET /test-baggage/:tag`，提交前再查一次；已经有的不存，直接打开 `/cbs.html?bag=标签`，由 `LBSModel.openBag` 找到案件（先开着的，再 Rush Bag，再已关闭的）。Outbound 一次填几件时，其他标签留到下次打开 Baggage。Departure Rush Bag 不跳转，因为这种行李通常已经有了，由服务器更新案件。提交按钮是卡片里的最后一项（`submitButton`）；页面底部留 `tabBar + 20` 的空位，不要做成悬浮在底部栏上面的按钮（用户说很奇怪）。
+- **Baggage（1.0.2，用户要求只做添加）**：最上面一排 `ChannelRow` 是 Inbound 和 No Tag（1.1.2 用户要求把 Outbound 和 Departure Rush Bag 搬到 Bag Room，叫 Unload Bag 和 Add Rush，LBS 风格，`NativeBagRoomForms.swift`；不要加回来），一打开就是 Inbound 的表格。没有查询页、行李记录页、Update 和 Exchange，这些都在 LBS 里，不要加回来（用户说多余）。标签号填满 8 位就查 `GET /test-baggage/:tag`，提交前再查一次；已经有的不存，直接打开 `/cbs.html?bag=标签`，由 `LBSModel.openBag` 找到案件（先开着的，再 Rush Bag，再已关闭的）。Outbound 一次填几件时，其他标签留到下次打开 Bag Room。Add Rush 不跳转，因为这种行李通常已经有了，由服务器更新案件。提交按钮是卡片里的最后一项（`submitButton`）；页面底部留 `tabBar + 20` 的空位，不要做成悬浮在底部栏上面的按钮（用户说很奇怪）。
   - `POST /test-baggage` 存 Outbound rush 时，服务器会自动建 LBS Rush Bag 案件并发 Discord（`linkOutboundRushBag`，网页、LBS Add Baggage 和旧版 app 也一样）；已有的案件不会被改。行程只有这班航班，目的地不是三个字母时写 PVG。
 - **Briefing、Schedule、LBS、Report、Baggage 的图标横排在上面**：共用 `ChannelRow`（`NativeChannelRail.swift`），图标下面写简称，超过 7 个时图标小一号。没有左侧栏，也不能左右滑切换（用户 2026-12-27 要求去掉左侧栏）。
   - Briefing：一排在日期和 Arrival / Departure 下面、航班卡片上面。Flight、Duty、Time（出港是 Lead，即 Gate Lead）、资料弹窗、Default / Express / Clear。只显示前三个和九宫格（More），点九宫格展开其余的，再点九宫格或下面朝上的箭头收起（`ChannelRow(first: 3)`，用户 2026-12-28 要求）。Team 不在这一排，在 Duty 里 Team Assignment 上面的横条（`BriefingTeamBar`，人数、头像和右边的箭头，用户 2026-12-28 要求），点开就是底部的 Today's Team。打开名单或在 Duty 里输入人名时这一排收起，做完再出现。

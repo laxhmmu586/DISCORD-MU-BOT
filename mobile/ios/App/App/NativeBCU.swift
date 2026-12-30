@@ -9,6 +9,7 @@ import Vision
 // What is typed saves by itself; without a connection it waits on this phone. The rows stand in groups
 // that open and close (LAKE's picture, 2026-12-30). The paper's LINE#
 // column is Bag here, a button to tick. The look is that of LBS (LBSStyle).
+// The icons at the top also open Add Rush and Unload Bag (NativeBagRoomForms.swift).
 
 private struct BCURow: Decodable, Identifiable {
     let key: String
@@ -25,10 +26,6 @@ private struct BCURow: Decodable, Identifiable {
 private struct BCUSheet: Decodable {
     let date: String
     let flight: String
-    let sector: String
-    let registration: String
-    let gate: String
-    let pax: String
     let totalText: String
     let preparedBy: String
     let notes: [String]
@@ -58,15 +55,6 @@ private struct BCUSheet: Decodable {
         var found: [String] = []
         for row in rows where !row.dest.isEmpty && !found.contains(row.dest) { found.append(row.dest) }
         return found.joined(separator: " / ")
-    }
-
-    /// "F : 01 J : 57 …" as pairs; empty when it is written in another way.
-    var paxCounts: [(name: String, count: String)] {
-        guard let regex = try? NSRegularExpression(pattern: "([A-Za-z]+)\\s*:\\s*(\\d+)") else { return [] }
-        return regex.matches(in: pax, range: NSRange(pax.startIndex..., in: pax)).compactMap { match in
-            guard let name = Range(match.range(at: 1), in: pax), let count = Range(match.range(at: 2), in: pax) else { return nil }
-            return (String(pax[name]).uppercased(), String(pax[count]))
-        }
     }
 }
 
@@ -341,38 +329,28 @@ private struct BCUInputBox: ViewModifier {
 }
 
 struct NativeBCUView: View {
+    private enum Part { case bcu, rush, unload }
+
     @ObservedObject var nav: WebNavigator
     @StateObject private var model = BCUModel()
+    // Here, so that a form keeps what was typed while another part is open.
+    @StateObject private var rush = BagRoomRushModel()
+    @StateObject private var unload = BagRoomUnloadModel()
+    @State private var part = Part.bcu
     @FocusState private var focus: BCUInput?
     @State private var scanning: BCURow?
     /// The groups that are open.
     @State private var open = Set<String>()
     @Environment(\.scenePhase) private var scenePhase
 
-
     var body: some View {
         VStack(spacing: 0) {
             header
-            ScrollViewReader { reader in
-                ScrollView(showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        if !model.warning.isEmpty { notice(model.warning) }
-                        if let error = model.saveError { notice(error) }
-                        content
-                    }
-                    .frame(maxWidth: 620)
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 12)
-                    .padding(.top, 12)
-                    .padding(.bottom, focus == nil ? 110 : 16)
-                }
-                .scrollDismissesKeyboard(.interactively)
-                .pullToRefresh { await model.refresh() }
-                .onChange(of: focus) { input in
-                    nav.pageHidesTabs = input != nil
-                    guard let input = input else { model.startSaving(); return }
-                    withAnimation(.easeOut(duration: 0.2)) { reader.scrollTo(input.key, anchor: .center) }
-                }
+            ChannelRow(channels: parts, theme: .light)
+            switch part {
+            case .bcu: sheetPage
+            case .rush: BagRoomRushForm(model: rush)
+            case .unload: BagRoomUnloadForm(model: unload)
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { if focus != nil { keyBar } }
@@ -381,6 +359,7 @@ struct NativeBCUView: View {
         .fullScreenCover(item: $scanning) { row in
             BCUScanView(title: row.description) { model.scanned($0, in: row) }
         }
+        .onAppear { if unload.restore() { part = .unload } }
         .onChange(of: model.sheet?.ref) { ref in
             // Another sheet: open what was begun, or the first group when nothing was.
             guard ref != nil, let groups = model.sheet?.groups else { return }
@@ -391,6 +370,44 @@ struct NativeBCUView: View {
         .onDisappear {
             model.startSaving()
             nav.pageHidesTabs = false
+        }
+    }
+
+    private var parts: [Channel] {
+        func icon(_ title: String, _ art: String, _ to: Part) -> Channel {
+            Channel(title: title, symbol: "", color: 0x2f79e6, selected: part == to, shortTitle: title, art: art) {
+                // The page with the fields is gone before it can answer to the focus.
+                focus = nil
+                nav.pageHidesTabs = false
+                model.startSaving()
+                part = to
+            }
+        }
+        // The pictures of Rush and Unload in LBS.
+        return [icon("BCU", "HomeBagRoom", .bcu), icon("Add Rush", "worldtracer-tab", .rush), icon("Unload Bag", "bag-room", .unload)]
+    }
+
+    private var sheetPage: some View {
+        ScrollViewReader { reader in
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 12) {
+                    if !model.warning.isEmpty { notice(model.warning) }
+                    if let error = model.saveError { notice(error) }
+                    content
+                }
+                .frame(maxWidth: 620)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 12)
+                .padding(.top, 12)
+                .padding(.bottom, focus == nil ? 110 : 16)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .pullToRefresh { await model.refresh() }
+            .onChange(of: focus) { input in
+                nav.pageHidesTabs = input != nil
+                guard let input = input else { model.startSaving(); return }
+                withAnimation(.easeOut(duration: 0.2)) { reader.scrollTo(input.key, anchor: .center) }
+            }
         }
     }
 
@@ -408,19 +425,21 @@ struct NativeBCUView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Back to Flights")
             Spacer(minLength: 4)
-            if model.sheet != nil {
+            if part == .bcu, model.sheet != nil {
                 Label(model.saving ? (model.saveError == nil ? "Saving…" : "Not saved") : "Saved",
                       systemImage: model.saving ? "arrow.up.circle" : "checkmark.circle.fill")
                     .font(LBSStyle.font(12, .bold))
                     .foregroundColor(model.saving ? (model.saveError == nil ? LBSStyle.muted : .css(0xb42318)) : .css(0x067647))
             }
-            Button { Task { await model.refresh() } } label: {
-                Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 16, weight: .medium)).foregroundColor(.css(0x345780))
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            if part == .bcu {
+                Button { Task { await model.refresh() } } label: {
+                    Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 16, weight: .medium)).foregroundColor(.css(0x345780))
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(model.refreshing)
+                .accessibilityLabel("Refresh")
             }
-            .buttonStyle(.plain)
-            .disabled(model.refreshing)
-            .accessibilityLabel("Refresh")
             AccountAvatarButton(nav: nav).padding(.horizontal, 2)
         }
         .padding(.leading, 4)
@@ -443,7 +462,7 @@ struct NativeBCUView: View {
     @ViewBuilder private var content: some View {
         if let sheet = model.sheet {
             if let error = model.loadError { notice("This may be out of date. " + error) }
-            panel { flight(sheet) }
+            flight(sheet)
             table(sheet)
             if !sheet.notes.isEmpty || !sheet.preparedBy.isEmpty { panel { notes(sheet) } }
         } else if let error = model.loadError {
@@ -469,7 +488,7 @@ struct NativeBCUView: View {
 
     // MARK: Flight
 
-    @ViewBuilder private func flight(_ sheet: BCUSheet) -> some View {
+    private func flight(_ sheet: BCUSheet) -> some View {
         HStack {
             Spacer(minLength: 0)
             Menu {
@@ -488,39 +507,6 @@ struct NativeBCUView: View {
             }
             Spacer(minLength: 0)
         }
-        HStack(spacing: 8) {
-            fact("Sector", sheet.sector)
-            fact("Registration", sheet.registration)
-            fact("Gate", sheet.gate)
-        }
-        .padding(.top, 12)
-        let counts = sheet.paxCounts
-        if counts.isEmpty {
-            Text("PAX  " + sheet.pax).font(LBSStyle.font(13, .bold)).foregroundColor(LBSStyle.muted).padding(.top, 10)
-        } else {
-            HStack(spacing: 0) {
-                ForEach(counts.indices, id: \.self) { index in
-                    VStack(spacing: 2) {
-                        Text(counts[index].name).font(LBSStyle.font(11, .bold)).foregroundColor(LBSStyle.muted)
-                        Text(counts[index].count).font(LBSStyle.font(17, .heavy)).foregroundColor(LBSStyle.ink)
-                    }
-                    .lineLimit(1).minimumScaleFactor(0.6)
-                    .frame(maxWidth: .infinity)
-                }
-            }
-            .padding(.top, 12)
-        }
-    }
-
-    private func fact(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(LBSStyle.font(11, .bold)).foregroundColor(LBSStyle.muted)
-            Text(value.isEmpty ? "-" : value).font(LBSStyle.font(16, .heavy)).foregroundColor(LBSStyle.ink)
-        }
-        .lineLimit(1).minimumScaleFactor(0.7)
-        .padding(.horizontal, 10).padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.css(0xf0f5fd)))
     }
 
     // MARK: Table
