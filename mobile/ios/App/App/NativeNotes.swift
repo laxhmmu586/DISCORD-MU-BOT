@@ -6,7 +6,7 @@ import UIKit
 //
 // The shared notebook of MUFC Desktop (server notesBook.js), laid out like Discord: the sections are
 // the icon rail, the pages of the chosen section are its channels, and a page opens over them.
-// Broadcast (the announcements) is a second book on the same page.
+// Broadcast (the announcements) is a second book on the same page: the header changes between the two.
 // Everyone reads it; only the server owners' accounts can add and edit (`canEdit` from the server).
 // The app loads the pages without their pictures and sends one change at a time.
 
@@ -162,13 +162,14 @@ struct NotesSection: Identifiable, Equatable {
 }
 
 /// The two books this page shows.
-enum NotesBook {
+enum NotesBook: String, CaseIterable {
     /// The notebook of MUFC Desktop.
     case notes
     /// Announcements for the gate and arrivals: two fixed sections; pages named 【GROUP】 are grouped.
     case broadcast
 
     var title: String { self == .notes ? "Notes" : "Broadcast" }
+    var symbol: String { self == .notes ? "note.text" : "megaphone.fill" }
     var path: String { self == .notes ? "/notes-book" : "/notes-broadcast" }
 }
 
@@ -429,7 +430,20 @@ private struct NotesPhoto: Identifiable {
 
 // MARK: - Page
 
+/// Notes and Broadcast on one page. It opens with the book that was used last.
 struct NativeNotesView: View {
+    @ObservedObject var nav: WebNavigator
+    @AppStorage("mufc.notes.book") private var book: NotesBook = .notes
+    @StateObject private var notes = NotesModel(.notes)
+    @StateObject private var broadcast = NotesModel(.broadcast)
+
+    var body: some View {
+        NotesBookView(nav: nav, model: book == .notes ? notes : broadcast, book: $book)
+            .id(book)
+    }
+}
+
+private struct NotesBookView: View {
     private struct Place: Equatable {
         let section: String
         let page: String
@@ -445,7 +459,8 @@ struct NativeNotesView: View {
     }
 
     @ObservedObject var nav: WebNavigator
-    @StateObject private var model: NotesModel
+    @ObservedObject var model: NotesModel
+    @Binding var book: NotesBook
     @AppStorage private var chosen: String
     @State private var place: Place?
     @State private var query = ""
@@ -461,10 +476,11 @@ struct NativeNotesView: View {
     @Namespace private var drops
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(nav: WebNavigator, book: NotesBook = .notes) {
+    init(nav: WebNavigator, model: NotesModel, book: Binding<NotesBook>) {
         self.nav = nav
-        _model = StateObject(wrappedValue: NotesModel(book))
-        _chosen = AppStorage(wrappedValue: "", book == .notes ? "mufc.notes.section" : "mufc.broadcast.section")
+        self.model = model
+        _book = book
+        _chosen = AppStorage(wrappedValue: "", model.book == .notes ? "mufc.notes.section" : "mufc.broadcast.section")
     }
 
     /// Broadcast always has Departure and Arrival; in Notes the sections can be changed.
@@ -533,8 +549,12 @@ struct NativeNotesView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(openPage != nil ? "Back to pages" : "Open Flights")
-            Text(model.book.title).font(.system(size: 22, weight: .bold)).foregroundColor(NotesStyle.ink)
-                .accessibilityAddTraits(.isHeader)
+            if openPage != nil {
+                Text(model.book.title).font(.system(size: 22, weight: .bold)).foregroundColor(NotesStyle.ink)
+                    .accessibilityAddTraits(.isHeader)
+            } else {
+                bookSwitch
+            }
             if model.busy { ProgressView().tint(.white) }
             Spacer(minLength: 0)
             AccountAvatarButton(nav: nav)
@@ -543,6 +563,32 @@ struct NativeNotesView: View {
         .padding(.trailing, 14)
         .frame(height: 60)
         .overlay(Rectangle().fill(NotesStyle.edge).frame(height: 1), alignment: .bottom)
+    }
+
+    /// Changes between Notes and Broadcast.
+    private var bookSwitch: some View {
+        HStack(spacing: 2) {
+            ForEach(NotesBook.allCases, id: \.self) { item in
+                let selected = item == model.book
+                Button { searching = false; book = item } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: item.symbol).font(.system(size: 13, weight: .semibold))
+                        Text(item.title).font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    .foregroundColor(selected ? IndigoButtonGlass.ink : NotesStyle.muted)
+                    .padding(.horizontal, 12)
+                    .frame(height: 38)
+                    .background { if selected { IndigoButtonGlass(radius: 12) } }
+                    .padding(.vertical, 3)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, 3)
+        .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(Color.css(0x050c33, 0.7)))
+        .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(NotesStyle.edge))
     }
 
     // MARK: Sections and their pages

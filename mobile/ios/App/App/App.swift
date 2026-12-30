@@ -574,7 +574,7 @@ struct AppTab: Identifiable {
     var id: String { path }
 
     static let all = [
-        AppTab(title: "Flights", icon: "airplane", path: "/flights.html", matches: ["/flights.html", "/flights", "/index.html", "/index", "/baggage.html", "/baggage", "/forms.html", "/app-refuse.html", "/app-notes.html", "/app-broadcast.html"]),
+        AppTab(title: "Flights", icon: "airplane", path: "/flights.html", matches: ["/flights.html", "/flights", "/index.html", "/index", "/baggage.html", "/baggage", "/forms.html", "/app-refuse.html", "/app-notes.html"]),
         AppTab(title: "Briefing", icon: "list.clipboard", path: "/briefing", matches: ["/briefing", "/briefing.html"]),
         AppTab(title: "Schedule", icon: "calendar.day.timeline.left", path: "/schedule.html", matches: ["/schedule.html", "/schedule"]),
         AppTab(title: "LBS", icon: "suitcase.fill", path: "/cbs.html", matches: ["/cbs.html", "/cbs", "/lbs", "/lbs.html"])
@@ -1158,8 +1158,8 @@ struct NativeFlightsView: View {
             }
             .frame(height: 192 * scale)
             HStack(spacing: gap) {
+                // Broadcast is in Notes.
                 HomeCard("Notes", picture: "HomeNotes", scale: scale) { nav.load(path: "/app-notes.html") }
-                HomeCard("Broadcast", picture: "HomeBroadcast", scale: scale) { nav.load(path: "/app-broadcast.html") }
                 HomeCard("Report", picture: "HomeReport", scale: scale) { nav.load(path: "/report.html") }
             }
             .frame(height: 84 * scale)
@@ -1598,7 +1598,7 @@ private struct ThinkingLabel: View {
 
 /// Pages of the site that have a native SwiftUI version in the app.
 enum NativePage: Hashable {
-    case flights, dashboard, boarding, bab, forms, notes, broadcast, transit240, missFlight, refuse, cbsForm
+    case flights, dashboard, boarding, bab, forms, notes, transit240, missFlight, refuse, cbsForm
     case briefing, schedule, readSign, lbs, baggage, report, box, pirForm, profile
 
     init?(path: String) {
@@ -1611,7 +1611,6 @@ enum NativePage: Hashable {
         case "/forms.html": self = .forms // only in the app
         case "/app-refuse.html": self = .refuse // only in the app
         case "/app-notes.html": self = .notes // only in the app
-        case "/app-broadcast.html": self = .broadcast // only in the app
         case "/240.html", "/240": self = .transit240
         case "/contact-form.html", "/contact-form": self = .missFlight
         case "/cbs-form.html", "/cbs-form": self = .cbsForm
@@ -1630,7 +1629,7 @@ enum NativePage: Hashable {
     /// Light pages (the pearl-white boarding and form pages) get dark status bar text.
     var isLight: Bool {
         switch self {
-        case .flights, .dashboard, .box, .baggage, .report, .forms, .notes, .broadcast: return false
+        case .flights, .dashboard, .box, .baggage, .report, .forms, .notes: return false
         default: return true
         }
     }
@@ -1648,7 +1647,6 @@ struct NativePageView: View {
         case .bab: NativeBABView(nav: nav)
         case .forms: NativeFormsView(nav: nav)
         case .notes: NativeNotesView(nav: nav)
-        case .broadcast: NativeNotesView(nav: nav, book: .broadcast)
         case .transit240: NativeTransit240View(nav: nav)
         case .missFlight: NativeMissFlightView(nav: nav)
         case .refuse: NativeRefuseView(nav: nav)
