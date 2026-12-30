@@ -195,6 +195,12 @@ function mount(app,{auth=require('./has/server/pbbAuth'),nameOf=()=>'',push,revi
   if(!from||!to)throw fail('Choose the dates.');
   res.json({rows:local().query({from,to}).map(row=>({...row,reviews:row.reviews.filter(review=>review.role==='Station Manager')}))});
  },true));
+ // INVOL, ASVC and PSM/MSG of that page: the rows of the Authorization Report. Remarks are written in Report.
+ app.get('/auth-list',handler((req,res)=>{
+  const from=String(req.query.from||''),to=String(req.query.to||'');
+  if(!validDate(from)||!validDate(to)||from>to)throw fail('Choose the dates.');
+  res.json({rows:require('./reportSqlite').local().query('psmMsg',{from,to})});
+ },true));
  // A photo cannot be masked for the App Store review account.
  app.get('/refuse-list/:key/photo/:index',handler((req,res)=>{if(req.reviewAccount)throw fail('Photo not found.',404);sendPhoto(res,local().photo(req.params.key,req.params.index));},true));
  app.get('/refuse-report',handler((req,res)=>res.json({rows:local().query({from:String(req.query.from||''),to:String(req.query.to||''),flight:String(req.query.flight||'')})})));
