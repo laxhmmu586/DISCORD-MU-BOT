@@ -496,7 +496,7 @@ enum ScreenText {
 // MARK: - Model
 
 private enum RefuseField: String, CaseIterable, Hashable {
-    case flightNo, passenger, passportNumber, nationality, birthDate, passportExpiry, reason, ticketInfo, remark
+    case flightNo, passenger, passportNumber, nationality, birthDate, passportExpiry, reason, remark
 
     var label: String {
         switch self {
@@ -507,7 +507,6 @@ private enum RefuseField: String, CaseIterable, Hashable {
         case .birthDate: return "Date of birth"
         case .passportExpiry: return "Passport expiry"
         case .reason: return "Reason"
-        case .ticketInfo: return "Ticket information"
         case .remark: return "Remark"
         }
     }
@@ -528,7 +527,7 @@ private enum RefuseField: String, CaseIterable, Hashable {
         case .nationality: return 3
         case .passportNumber: return 20
         case .passenger: return 160
-        case .reason, .ticketInfo: return 500
+        case .reason: return 500
         case .remark: return 1000
         }
     }
@@ -548,12 +547,12 @@ private enum RefuseStep: Int, CaseIterable {
     }
 }
 
-/// Whether the passenger was at the counter in time: the last page asks for the reason, or for the
-/// time at the counter and the ticket information. The names are those of the server.
-private enum RefuseArrival: String, CaseIterable {
-    case onTime, late
+/// Denied at the counter or at the gate: the last page asks for the reason. Late: for the time at
+/// the counter; the ticket is on the page before. The names are those of the server.
+private enum RefuseKind: String, CaseIterable {
+    case counter, late, gate
 
-    var title: String { self == .onTime ? "Counter" : "Late" }
+    var title: String { rawValue.capitalized }
 }
 
 private struct RefusePhoto: Identifiable {
@@ -575,7 +574,7 @@ private final class RefuseModel: ObservableObject {
     /// The text of the record and of the ticket.
     @Published var texts: [RefuseStep: String] = [:]
     /// Nothing is chosen at first, and no time: neither may be sent by mistake.
-    @Published var arrival: RefuseArrival?
+    @Published var kind: RefuseKind?
     @Published var counterTime: Date?
     @Published var reading = false
     @Published var error: String?
@@ -587,7 +586,7 @@ private final class RefuseModel: ObservableObject {
     func text(_ field: RefuseField) -> String { (values[field] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
 
     func set(_ field: RefuseField, _ value: String) {
-        values[field] = String(([.remark, .reason, .ticketInfo].contains(field) ? value : value.uppercased()).prefix(field.limit))
+        values[field] = String(((field == .remark || field == .reason ? value : value.uppercased()).prefix(field.limit))
     }
 
     func fill(_ passport: PassportDetails) {
@@ -626,14 +625,9 @@ private final class RefuseModel: ObservableObject {
         step == .ticket && text(of: step).range(of: "(?<![0-9])[0-9]{3}-?[0-9]{10}(?![0-9])", options: .regularExpression) == nil
     }
 
-    /// Late: the ticket number of the ticket page is filled in, the rest is written by staff.
-    func choose(_ arrival: RefuseArrival) {
-        self.arrival = arrival
+    func choose(_ kind: RefuseKind) {
+        self.kind = kind
         error = nil
-        let ticket = text(of: .ticket)
-        guard arrival == .late, text(.ticketInfo).isEmpty,
-              let number = ticket.range(of: "(?<![0-9])[0-9]{3}-?[0-9]{10}(?![0-9])", options: .regularExpression) else { return }
-        set(.ticketInfo, String(ticket[number]))
     }
 
     func remove(_ photo: RefusePhoto) {
@@ -680,13 +674,12 @@ private final class RefuseModel: ObservableObject {
         case .ticket:
             if text(of: step).isEmpty { return "Take a photo of the ticket." }
         case .reason:
-            switch arrival {
-            case nil: return "Choose Counter or Late."
-            case .onTime:
+            switch kind {
+            case nil: return "Choose Counter, Late or Gate."
+            case .counter, .gate:
                 if text(.reason).isEmpty { return "Enter the reason." }
             case .late:
                 if counterTime == nil { return "Enter the time at the counter." }
-                if text(.ticketInfo).isEmpty { return "Enter the ticket information." }
             }
         }
         return nil
@@ -704,13 +697,11 @@ private final class RefuseModel: ObservableObject {
             if let field = step.textField { body[field] = ScreenText.hideCards(texts[step, default: ""]) }
         }
         for field in RefuseField.allCases { body[field.rawValue] = text(field) }
-        body["arrival"] = arrival?.rawValue
-        // What was written for the other choice is not sent.
-        if arrival == .late {
+        body["kind"] = kind?.rawValue
+        // A reason written before Late was chosen is not sent.
+        if kind == .late {
             body["reason"] = nil
             body["counterTime"] = counterTime.map(Self.hourMinute)
-        } else {
-            body["ticketInfo"] = nil
         }
         do {
             try await NativeAPI.request("/refuse-submissions", method: "POST", json: body).check("The form could not be saved.")
@@ -719,7 +710,7 @@ private final class RefuseModel: ObservableObject {
             values = [.flightNo: text(.flightNo)]
             photos = []
             texts = [:]
-            arrival = nil
+            kind = nil
             counterTime = nil
             step = .passenger
             saved = true
@@ -753,14 +744,13 @@ struct NativeRefuseView: View {
                 case .record: section { textPage("Record") }
                 case .ticket: section { textPage("Ticket") }
                 case .reason:
-                    arrivalChoice
-                    if let arrival = model.arrival {
+                    kindChoice
+                    if let kind = model.kind {
                         section {
-                            if arrival == .onTime {
-                                longInput(.reason, required: true)
-                            } else {
+                            if kind == .late {
                                 counterTime
-                                longInput(.ticketInfo, required: true)
+                            } else {
+                                longInput(.reason, required: true)
                             }
                             longInput(.remark)
                         }
@@ -856,23 +846,19 @@ struct NativeRefuseView: View {
         }
     }
 
-    private var arrivalChoice: some View {
-        labelled("Arrival at the counter", required: true) {
-            HStack(spacing: 12) {
-                ForEach(RefuseArrival.allCases, id: \.self) { arrival in
-                    let isOn = model.arrival == arrival
-                    Button { focus = nil; model.choose(arrival) } label: {
-                        HStack {
-                            Text(arrival.title).font(.system(size: 17, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
-                            Spacer(minLength: 0)
-                            Image(systemName: isOn ? "checkmark.circle.fill" : "circle").font(.system(size: 18))
-                        }
-                        .foregroundColor(isOn ? .white : ink)
-                        .padding(.horizontal, 13)
-                        .frame(maxWidth: .infinity, minHeight: 52)
-                        .background(RoundedRectangle(cornerRadius: 14).fill(isOn ? Color.css(0x183d6a) : Color.white))
-                        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.css(0x7896c5, 0.4), lineWidth: 1))
-                        .contentShape(Rectangle())
+    private var kindChoice: some View {
+        labelled("Type", required: true) {
+            HStack(spacing: 10) {
+                ForEach(RefuseKind.allCases, id: \.self) { kind in
+                    let isOn = model.kind == kind
+                    Button { focus = nil; model.choose(kind) } label: {
+                        Text(kind.title).font(.system(size: 17, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
+                            .foregroundColor(isOn ? .white : ink)
+                            .padding(.horizontal, 8)
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                            .background(RoundedRectangle(cornerRadius: 14).fill(isOn ? Color.css(0x183d6a) : Color.white))
+                            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.css(0x7896c5, 0.4), lineWidth: 1))
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .disabled(model.sending)
@@ -963,7 +949,7 @@ struct NativeRefuseView: View {
         }
     }
 
-    /// Reason, ticket information and Remark: free text, grows with the lines.
+    /// Reason and Remark: free text, grows with the lines.
     private func longInput(_ field: RefuseField, required: Bool = false) -> some View {
         labelled(field.label, required: required) {
             TextField("", text: binding(field), axis: .vertical)

@@ -237,11 +237,12 @@ private func reportShow(_ row: ReportJSON, _ keys: String...) -> String {
     return "-"
 }
 
-/// Why the passenger of a DENIED form did not board: late with the time and the ticket information, or the reason.
+/// Why the passenger of a DENIED form did not board: late with the time at the counter, or the reason.
 private func refuseFacts(_ row: ReportJSON) -> [(label: String, value: String)] {
-    switch reportText(row, "arrival") {
-    case "late": return [("Arrival", "Late"), ("Time", reportShow(row, "counterTime")), ("Ticket info", reportShow(row, "ticketInfo"))]
-    case "onTime": return [("Arrival", "Counter"), ("Reason", reportShow(row, "reason"))]
+    switch reportText(row, "kind") {
+    case "late": return [("Type", "Late"), ("Time", reportShow(row, "counterTime"))]
+    case "counter": return [("Type", "Counter"), ("Reason", reportShow(row, "reason"))]
+    case "gate": return [("Type", "Gate"), ("Reason", reportShow(row, "reason"))]
     default: return [("Reason", reportShow(row, "reason"))]
     }
 }
