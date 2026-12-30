@@ -1344,7 +1344,7 @@ struct NativeFormsView: View {
         Form(title: "240", detail: "240-hour transit without visa", icon: .transit240, path: "/240.html"),
         Form(title: "CBS Form", detail: "Delayed, lost or damaged baggage", icon: .cbsForm, path: "/cbs-form.html"),
         Form(title: "Miss FLT", detail: "Passengers who missed their flight", icon: .missFlight, path: "/contact-form.html"),
-        Form(title: "Refuse", detail: "Passengers refused boarding", icon: .refuse, path: "/app-refuse.html")
+        Form(title: "Reject", detail: "Passengers rejected for boarding", icon: .refuse, path: "/app-refuse.html")
     ]
 
     var body: some View {

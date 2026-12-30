@@ -524,7 +524,7 @@ struct NativeRefuseView: View {
         .alert("Saved", isPresented: $model.saved) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("The record is in Report under Refuse.")
+            Text("The record is in Report under Reject.")
         }
     }
 
@@ -543,7 +543,7 @@ struct NativeRefuseView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            Text("Refuse").font(.system(size: 26, weight: .bold)).foregroundColor(ink).accessibilityAddTraits(.isHeader)
+            Text("Reject").font(.system(size: 26, weight: .bold)).foregroundColor(ink).accessibilityAddTraits(.isHeader)
             HStack(spacing: 6) {
                 ForEach(RefuseStep.allCases, id: \.self) { step in
                     Capsule().fill(step.rawValue <= model.step.rawValue ? Color.css(0x183d6a) : Color.css(0x7896c5, 0.3)).frame(height: 4)
