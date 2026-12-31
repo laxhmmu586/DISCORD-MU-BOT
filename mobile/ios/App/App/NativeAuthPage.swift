@@ -81,6 +81,12 @@ private final class AuthModel: ObservableObject {
     /// Photos of a DENIED form after some were added, by its key.
     @Published private(set) var photoCounts: [String: Int] = [:]
     @Published private(set) var addingPhotos = Set<String>()
+    /// What /refuse-review says of an open form, by its key. Only the station manager gets an answer.
+    @Published private(set) var reviews: [String: ReportJSON] = [:]
+    /// Comments that are not sent yet: closing the card keeps them.
+    @Published var comments: [String: String] = [:]
+    @Published private(set) var acknowledging = Set<String>()
+    private var isReviewer = true
     @Published var alert: String?
     private var remarkTimers: [AuthRemark: Task<Void, Never>] = [:]
     private var remarkQueues: [AuthRemark: Task<Void, Never>] = [:]
@@ -175,6 +181,46 @@ private final class AuthModel: ObservableObject {
                 savingRemarks.remove(id)
                 failedRemarks.insert(id)
             }
+        }
+    }
+
+    // MARK: Review by the station manager, as on the page of the notification (NativeRefuseReviewView)
+
+    /// The station manager's review: nobody else reviews a form.
+    func review(_ row: ReportJSON) -> ReportJSON? {
+        let known = [row["reviews"], reviews[row.authKey]?["reviews"]].compactMap { list in
+            list?.list.first { reportText($0, "role") == "Station Manager" }
+        }
+        // The list may be older or newer than the answer: an acknowledged one is the last word.
+        return known.first { reportText($0, "acknowledgedAt") != nil } ?? known.first
+    }
+
+    func canAcknowledge(_ row: ReportJSON) -> Bool {
+        reviews[row.authKey]?["canAcknowledge"]?.truthy == true && review(row).flatMap { reportText($0, "acknowledgedAt") } == nil
+    }
+
+    /// The server decides who reviews: it refuses everybody else, who are not asked for again.
+    func checkReview(_ row: ReportJSON) async {
+        let key = row.authKey
+        guard isReviewer, reviews[key] == nil, review(row).flatMap({ reportText($0, "acknowledgedAt") }) == nil,
+              let answer = try? await NativeAPI.request("/refuse-review/" + key) else { return }
+        if answer.status == 403 { isReviewer = false }
+        if answer.ok, let read = ReportJSONParser.parse(answer.body) { reviews[key] = read }
+    }
+
+    func acknowledge(_ key: String) async {
+        guard !acknowledging.contains(key) else { return }
+        acknowledging.insert(key)
+        defer { acknowledging.remove(key) }
+        do {
+            let answer = try await NativeAPI.request("/refuse-review/\(key)/acknowledge", method: "POST", json: ["comment": comments[key] ?? ""]).check("The review was not saved.")
+            guard let read = ReportJSONParser.parse(answer.body) else { throw NativeAPI.Failure.message("The review could not be read.") }
+            reviews[key] = read
+            comments[key] = nil
+        } catch NativeAPI.Failure.signedOut {
+            WebNavigator.shared.nativeSignedOutLocally()
+        } catch {
+            alert = error.localizedDescription
         }
     }
 
@@ -544,9 +590,6 @@ private struct AuthDeniedCard: View {
     let open: Bool
     let toggle: () -> Void
 
-    /// The station manager's: nobody else reviews a form.
-    private var review: ReportJSON? { row["reviews"]?.list.first { reportText($0, "role") == "Station Manager" } }
-
     var body: some View {
         VStack(spacing: 12) {
             LBSTicket(open: open) {
@@ -558,6 +601,7 @@ private struct AuthDeniedCard: View {
             } rows: { summary }
             if open { details }
         }
+        .task(id: open) { if open { await model.checkReview(row) } }
     }
 
     @ViewBuilder private var summary: some View {
@@ -592,7 +636,13 @@ private struct AuthDeniedCard: View {
         if photos > 0 || model.canEdit {
             panel("Attachments (\(photos))") { AuthPhotos(model: model, key: row.authKey, count: photos) }
         }
-        if let review = review { panel("Review") { reviewLine(review) } }
+        let review = model.review(row), canAcknowledge = model.canAcknowledge(row)
+        if review != nil || canAcknowledge {
+            panel("Review") {
+                if let review = review { reviewLine(review) }
+                if canAcknowledge { AuthAcknowledge(model: model, key: row.authKey).padding(.top, review == nil ? 0 : 14) }
+            }
+        }
     }
 
     private func reviewLine(_ review: ReportJSON) -> some View {
@@ -615,6 +665,40 @@ private struct AuthDeniedCard: View {
         LBSPanel(radius: 12, border: .css(0xdce8f8)) {
             Text(title).font(LBSStyle.font(15.2, .bold)).foregroundColor(.css(0x17467c)).padding(.bottom, 12)
             content()
+        }
+    }
+}
+
+/// Only the station manager sees this (LAKE): a comment, if wanted, and Acknowledge. It counts once.
+private struct AuthAcknowledge: View {
+    @ObservedObject var model: AuthModel
+    let key: String
+    @FocusState private var writing: Bool
+
+    var body: some View {
+        let sending = model.acknowledging.contains(key)
+        VStack(alignment: .leading, spacing: 10) {
+            TextField("Comment (optional)", text: Binding(get: { model.comments[key] ?? "" }, set: { model.comments[key] = String($0.prefix(500)) }), axis: .vertical)
+                .lineLimit(3...8)
+                .font(LBSStyle.font(15)).foregroundColor(LBSStyle.ink)
+                .focused($writing)
+                .disabled(sending)
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 11).fill(Color.css(0xf7faff)))
+                .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Color.css(0xcfdaea)))
+                .accessibilityLabel("Comment")
+            Button {
+                writing = false
+                Task { await model.acknowledge(key) }
+            } label: {
+                Text(sending ? "Saving…" : "Acknowledge").font(LBSStyle.font(16, .bold)).foregroundColor(.white)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(LBSStyle.blue))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(sending)
+            .opacity(sending ? 0.55 : 1)
         }
     }
 }
