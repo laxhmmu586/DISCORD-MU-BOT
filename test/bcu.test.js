@@ -50,6 +50,34 @@ test('ticks and counts are kept through a corrected email, and the total follows
   assert.throws(() => store.mark({ ...at, key: 'XX#1', checked: true }, ''), { status: 409 });
 });
 
+test('containers are dragged to another place or kind, and stay there through a corrected email', async () => {
+  const store = createStore({ db: new Database(':memory:') }), sheet = await readSheet(pdf, mail), at = { date: '2026-12-30', flight: 'MU586' };
+  store.accept('a', received, mail.subject, sheet);
+  const keys = (view, group) => view.sheet.rows.filter(row => row.group === group).map(row => row.key);
+  let view = store.view('', '');
+  assert.deepEqual(view.sheet.groups.map(group => group.title), ['BY', 'OVR NGT', 'BT INT', 'BT INT OVR FLOW', 'BT DOM', 'BJ']);
+  assert.ok(!JSON.stringify(view.sheet.rows).includes('PAX'));
+  store.mark({ ...at, key: 'BY#1', count: 30, uld: '40148MU' }, '');
+  store.move({ ...at, key: 'BY#3', group: 'BY', before: 'BY#1' }, 'a@b.c');
+  view = store.move({ ...at, key: 'BY#1', group: 'BJ', before: 'BJ#2' }, 'a@b.c');
+  assert.deepEqual([keys(view, 'BY'), keys(view, 'BJ')], [['BY#3', 'BY#2'], ['BJ#1', 'BY#1', 'BJ#2', 'BJ#3']]);
+  const moved = view.sheet.rows.find(row => row.key === 'BY#1');
+  assert.deepEqual([moved.description, moved.count, moved.uld, view.sheet.total], ['BJ', 30, '40148MU', 30]);
+  // The only one leaves: the kind stays, empty.
+  view = store.move({ ...at, key: 'OVR NGT#1', group: 'BT INT', before: 'BT INT#1' }, '');
+  assert.deepEqual([view.sheet.groups.length, keys(view, 'OVR NGT').length], [6, 0]);
+  assert.deepEqual(view.sheet.rows.filter(row => row.group === 'BT INT').map(row => [row.description, row.note]), [['BT INT', ''], ['BT INT', '']]);
+  assert.equal(view.sheet.rows.at(-1).key, sheet.rows.at(-1).key);
+  // The next email has other passengers, one BY more and one BJ less.
+  const rows = sheet.rows.filter(row => row.key !== 'BJ#3').map(row => ({ ...row, note: row.note.replace('38 PAX', '40 PAX') }));
+  rows.splice(3, 0, { ...rows[0], key: 'BY#4' });
+  store.accept('b', received + 1000, mail.subject, { ...sheet, rows });
+  view = store.view('', '');
+  assert.deepEqual([keys(view, 'BY'), keys(view, 'BJ'), keys(view, 'BT INT')], [['BY#3', 'BY#2', 'BY#4'], ['BJ#1', 'BY#1', 'BJ#2'], ['OVR NGT#1', 'BT INT#1']]);
+  for (const bad of [{ key: 'XX#1', group: 'BY' }, { key: 'BY#1', group: 'XX' }, { key: 'BULK#1', group: 'BY' }]) assert.throws(() => store.move({ ...at, ...bad }, ''), { status: 409 });
+  assert.throws(() => store.move(undefined, ''), { status: 409 });
+});
+
 test('mail: reads each email once, only from LAXOPS, retries a failed download and tells of an unreadable PDF', async () => {
   const store = createStore({ db: new Database(':memory:') });
   const make = (id, subject, from = 'LAXHMXH <LAXHMXH@hallmark-aviation.com>') => ({ id, internalDate: String(received), payload: {

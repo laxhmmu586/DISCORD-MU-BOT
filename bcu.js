@@ -131,6 +131,32 @@ const readSheet = async (buffer, mail) => parseSheet(await readItems(buffer), ma
 
 // ---- What is saved ----
 
+/** LAKE 2026-12-30: the "17 PAX" beside a container is not shown, in the app or on the picture. */
+const shownNote = note => /PAX/i.test(note) ? '' : note;
+
+/** The kinds of containers, in the order of the paper. "BT INT · OVR FLOW" is a kind of its own, "17 PAX" is
+ *  not; a row without a note belongs to the kind above it. */
+function groupsOf(rows) {
+  const groups = [];
+  for (const row of rows) if (row.type) {
+    const last = groups.at(-1);
+    if (last && last.description === row.description && (!row.note || row.note === last.raw)) { last.keys.push(row.key); continue; }
+    const note = shownNote(row.note), title = clean(`${row.description} ${note}`);
+    const same = groups.filter(group => group.title === title).length;
+    groups.push({ id: same ? `${title}#${same + 1}` : title, title, description: row.description, note, keys: [row.key], raw: row.note });
+  }
+  return groups;
+}
+
+/** The groups with the containers where they were dragged to. What the latest email added, or whose kind it dropped, stays where the paper has it. */
+function arrange(rows, places) {
+  const groups = groupsOf(rows);
+  if (!places) return groups;
+  const left = new Set(groups.flatMap(group => group.keys));
+  const placed = groups.map(group => (places[group.id] || []).filter(key => left.delete(key)));
+  return groups.map((group, i) => ({ ...group, keys: [...placed[i], ...group.keys.filter(key => left.has(key))] }));
+}
+
 function createStore({ db, now = Date.now }) {
   db.exec(`CREATE TABLE IF NOT EXISTS bcu_sheets (flight_date TEXT NOT NULL, flight_no TEXT NOT NULL, received INTEGER NOT NULL,
       sheet TEXT NOT NULL, revision INTEGER NOT NULL, PRIMARY KEY(flight_date, flight_no));
@@ -139,7 +165,9 @@ function createStore({ db, now = Date.now }) {
       PRIMARY KEY(flight_date, flight_no, row_key));
     CREATE TABLE IF NOT EXISTS bcu_mail (id TEXT PRIMARY KEY, received INTEGER NOT NULL, subject TEXT NOT NULL, error TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS bcu_reads (id INTEGER PRIMARY KEY CHECK(id=1), slot TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS bcu_sent (flight_date TEXT NOT NULL, flight_no TEXT NOT NULL, sent_at INTEGER NOT NULL, sent_by TEXT NOT NULL, PRIMARY KEY(flight_date, flight_no));`);
+    CREATE TABLE IF NOT EXISTS bcu_sent (flight_date TEXT NOT NULL, flight_no TEXT NOT NULL, sent_at INTEGER NOT NULL, sent_by TEXT NOT NULL, PRIMARY KEY(flight_date, flight_no));
+    CREATE TABLE IF NOT EXISTS bcu_places (flight_date TEXT NOT NULL, flight_no TEXT NOT NULL, places TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL,
+      PRIMARY KEY(flight_date, flight_no));`);
   const one = db.prepare('SELECT * FROM bcu_sheets WHERE flight_date=? AND flight_no=?');
   const all = db.prepare('SELECT flight_date, flight_no FROM bcu_sheets ORDER BY flight_date DESC, flight_no LIMIT 60');
   const marksOf = db.prepare('SELECT * FROM bcu_marks WHERE flight_date=? AND flight_no=?');
@@ -151,6 +179,9 @@ function createStore({ db, now = Date.now }) {
     DO UPDATE SET received=excluded.received, sheet=excluded.sheet, revision=revision+1 WHERE excluded.received>=bcu_sheets.received`);
   const sentOf = db.prepare('SELECT sent_at FROM bcu_sent WHERE flight_date=? AND flight_no=?');
   const putSent = db.prepare('INSERT OR REPLACE INTO bcu_sent VALUES(?,?,?,?)');
+  const placesOf = db.prepare('SELECT places FROM bcu_places WHERE flight_date=? AND flight_no=?');
+  const putPlaces = db.prepare('INSERT OR REPLACE INTO bcu_places VALUES(?,?,?,?,?)');
+  const readPlaces = (date, flight) => JSON.parse(placesOf.get(date, flight)?.places || 'null');
   const mail = db.prepare('SELECT id FROM bcu_mail WHERE id=?');
   const putMail = db.prepare('INSERT OR REPLACE INTO bcu_mail VALUES(?,?,?,?)');
   const lastMail = db.prepare('SELECT * FROM bcu_mail ORDER BY received DESC LIMIT 1');
@@ -164,17 +195,23 @@ function createStore({ db, now = Date.now }) {
     const sent = sentOf.get(row.flight_date, row.flight_no);
     const marks = new Map(marksOf.all(row.flight_date, row.flight_no).map(mark => [mark.row_key, mark]));
     const { rows, ...sheet } = JSON.parse(row.sheet);
-    const merged = rows.map(item => {
+    let merged = rows.map(item => {
       const mark = marks.get(item.key);
       marks.delete(item.key);
-      return { ...item, checked: Boolean(mark?.checked), count: mark?.count_set ? mark.count : item.count, uld: mark?.uld ?? item.uld };
+      return { ...item, note: item.type ? shownNote(item.note) : item.note, checked: Boolean(mark?.checked), count: mark?.count_set ? mark.count : item.count, uld: mark?.uld ?? item.uld };
     });
+    const places = readPlaces(row.flight_date, row.flight_no), groups = arrange(rows, places);
+    const byKey = new Map(merged.map(item => [item.key, item]));
+    for (const group of groups) for (const key of group.keys) byKey.get(key).group = group.id;
+    // A container that was dragged takes the name of its new kind, in the app and on the picture. A note stands in the first row.
+    if (places) merged = [...groups.flatMap(group => group.keys.map((key, i) => ({ ...byKey.get(key), description: group.description, note: i ? '' : group.note }))),
+      ...merged.filter(item => !item.group)];
     // Counted before a corrected email dropped the row: it stays in sight instead of vanishing from the total.
     for (const mark of marks.values()) if (mark.checked || mark.count || mark.uld) {
       merged.push({ key: mark.row_key, description: mark.row_key.replace(/#\d+$/, ''), type: '', uld: mark.uld || '', dest: '', note: 'Not in the latest email', checked: Boolean(mark.checked), count: mark.count });
     }
     return { sheet: { ...sheet, date: row.flight_date, flight: row.flight_no, revision: row.revision, received: new Date(row.received).toISOString(), sent: sent ? new Date(sent.sent_at).toISOString() : null,
-      rows: merged, total: merged.reduce((sum, item) => sum + (item.count || 0), 0) }, list, warning };
+      groups: groups.map(({ id, title }) => ({ id, title })), rows: merged, total: merged.reduce((sum, item) => sum + (item.count || 0), 0) }, list, warning };
   }
   const mark = db.transaction((body, by) => {
     const { date, flight, key } = body || {};
@@ -199,9 +236,24 @@ function createStore({ db, now = Date.now }) {
     putMark.run(date, flight, key, next.checked, next.count, next.set, next.uld, by, now());
     bump.run(date, flight);
   });
+  /** Puts a container into `group`, in front of the container `before`, or at the end without it. */
+  const move = db.transaction((body, by) => {
+    const { date, flight, key, group, before } = body || {};
+    const row = typeof date === 'string' && typeof flight === 'string' && one.get(date, flight);
+    const groups = row ? arrange(JSON.parse(row.sheet).rows, readPlaces(date, flight)) : [];
+    const from = groups.find(item => item.keys.includes(key)), to = groups.find(item => item.id === group);
+    if (!from || !to) throw Object.assign(Error('This container or its group is no longer in the BCU. Refresh the page.'), { status: 409 });
+    if (key === before) return;
+    from.keys.splice(from.keys.indexOf(key), 1);
+    const at = to.keys.indexOf(before);
+    to.keys.splice(at < 0 ? to.keys.length : at, 0, key);
+    putPlaces.run(date, flight, JSON.stringify(Object.fromEntries(groups.map(item => [item.id, item.keys]))), by, now());
+    bump.run(date, flight);
+  });
   return {
     view,
     mark(body, by) { mark(body, by); return view(body.date, body.flight); },
+    move(body, by) { move(body, by); return view(body.date, body.flight); },
     sent: db.transaction((date, flight, by) => { putSent.run(date, flight, now(), by); bump.run(date, flight); }),
     lastRead: () => db.prepare('SELECT slot FROM bcu_reads WHERE id=1').get()?.slot || '',
     setLastRead: slot => db.prepare('INSERT OR REPLACE INTO bcu_reads VALUES(1,?)').run(slot),
@@ -323,6 +375,7 @@ function register(app, { store, reader, send }) {
     return store.view(String(req.query.date || ''), String(req.query.flight || ''));
   }));
   app.post('/cbs-bcu/mark', answer(req => store.mark(req.body, by(req))));
+  app.post('/cbs-bcu/move', answer(req => store.move(req.body, by(req))));
   app.post('/cbs-bcu/send', answer(async req => {
     const date = String(req.body?.date || ''), flight = String(req.body?.flight || '');
     try { await send(date, flight, by(req)); } catch (error) {
