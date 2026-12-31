@@ -23,7 +23,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 
 ### 原生页面（SwiftUI，代码在 `mobile/ios/App/App/`）
 - **已完成并接上路由**：Flights、登机扫描 Scan（build 103 真机确认能识别登机牌）、BAB、BOX（`NativeBox.swift`，build 134，还没在真机上试过）、240、Miss FLT、CBS Form、PIR 表单（`NativePIRForm.swift`，build 142，还没在真机上试过；DPR 的 3D 破损标记用小网页框显示 `pir-damage.html`）、Read & Sign、Report、Baggage、Schedule（`NativeSchedule.swift`，还没在真机上试过）、Briefing（`NativeBriefing.swift`，还没在真机上试过；不能编辑的员工看到的表是服务器给的 HTML，用小网页视图显示）、登录页（`NativeLogin.swift`，build 149）、Profile（`NativeProfile.swift`，build 149）。
-- **LBS**（`NativeLBS.swift`，已接路由，还没在真机上试过）：Open / Closed Case 的 AHL/DPR、OHL、Unload 三组卡片、Case Progress、Current Stage / Resolution、Case Activity、Records、改旅客资料都是原生。Rush Bag、Add Baggage、Missing Bag Report、Email、Baggage Chart、Shipment 和改行李资料也是原生（`LBSTool`，build 122 之后，还没在真机上试过）；只有 Logout 打开网页版。Shipment 里来自 On-hand 的记录只能看，要在 On-hand 列表里改。
+- **LBS**（`NativeLBS.swift`，已接路由，还没在真机上试过）：Open / Closed Case 的 AHL、DPR、OHL、Unload 四个高按钮（用户要求；不是 DPR 的都算 AHL，包括 Wrong Baggage Pickup；服务器只有 AHL + DPR 的总数，app 自己分开数；Close 按关闭时间从新到旧）、Case Progress、Current Stage / Resolution、Case Activity、Records、改旅客资料都是原生。Rush Bag、Add Baggage、Missing Bag Report、Email、Baggage Chart、Shipment 和改行李资料也是原生（`LBSTool`，build 122 之后，还没在真机上试过）；只有 Logout 打开网页版。Shipment 里来自 On-hand 的记录只能看，要在 On-hand 列表里改。
 - **不在 App 里的页面（2026-12-21 用户要求去掉）**：Emergency Boarding（scan2 / m-board2）、Wrong Baggage、Lounge、Request、Feedback、Home、Attendance、My Approvals、HR、QA、Info、Contact、Uniform、Admin、HAS Form、PBB。`CapacitorView.swift` 的 `AppScope.excludedNames`：App 里打开这些地址会回到 Flights，网页里指向它们的链接也藏起来；点通知原来会去 Home / HAS Form 的，现在去 Flights。以后哪个页面做成原生了，再从这个列表里拿掉。
 
 ### What's New：每次开发好都要告诉大家新增了什么（2026-12-24 用户要求）
@@ -47,6 +47,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - DENIED: after Submit the station manager gets a notification, opens it to see everything that was submitted, and can add a comment and tap Acknowledge (both optional). The AUTH page shows who submitted the form, whether it was acknowledged, and the comment.
   - Report: Details shows the flight of each sale, found by its EMD number in the passenger records. A sale that is not found there still says Not recorded.
   - Home: Auth opens the new AUTH page with the submitted DENIED forms, by Counter, Late and Gate, with search. Choose a day or a range of dates in the calendar, as in Report. INVOL, SEAT/PDUG and PSM/MSG of the Authorization Report are there too. On an iPhone approved for Report you can also write remarks and download the PDF.
+  - LBS: Open and Close now have four buttons: AHL, DPR, OHL and Unload. Closed cases are sorted by closing time, newest first.
 - 中文：
   - Bag Room：新的 BCU 页面。在首页点 Bag Room，就能看到当天的行李箱板，内容自动来自每天的 BCU 邮件。每个箱子可以在 Bag 打勾，填箱号，或者点号码框里的扫描图标对着箱子上的标签扫，再输入 Count，Total 自动计算，所有人看到的是同一份。同一类的箱子放在一起，有小计。填的内容自动保存。点纸飞机，会把表格做成图片发到 Discord 频道。长按 AKE 可以拖动箱子，换顺序或拖到另一个类别，比如 BJ、BT INT。
   - Bag Room：最上面新增 Add Rush 和 Unload Bag，就是原来 Baggage 里的 Rush Bag 和 Outbound，填的内容一样。Baggage 现在只有 Inbound 和 No Tag。
@@ -60,6 +61,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - DENIED：提交后只有站长会收到通知，点开能看到提交的全部资料，可以写 Comment，再点 Acknowledge（写不写、点不点都可以）。AUTH 页会显示谁提交的、站长有没有知晓，还有 Comment。
   - Report：Details 里会显示每笔销售的航班号，按 EMD 号从旅客记录里找；找不到的还是显示 Not recorded。
   - 首页：点 Auth 打开新的 AUTH 页，按 Counter、Late、Gate 看提交过的 DENIED 表单，可以搜索。日期用和 Report 一样的日历选，可以选一天或一段日期。Authorization Report 的 INVOL、SEAT/PDUG 和 PSM/MSG 也在这里。批准过看 Report 的 iPhone 还可以写 Remark、下载 PDF。
+  - LBS：Open 和 Close 现在有四个按钮：AHL、DPR、OHL 和 Unload。Close 里的案件按关闭时间排，最新的在最上面。
 
 #### 1.1.1
 - English:

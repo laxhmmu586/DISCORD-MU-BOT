@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 // MARK: - Native LBS (Lake Baggage System)
 //
 // The app's LBS page (mobile/pages/cbs.html, bundled like MUFC Desktop), drawn natively:
-// Open Case and Closed Case (Passenger Filed, On-hand, Bag Room Unload Bag) with search,
+// Open Case and Closed Case (AHL, DPR, On-hand, Bag Room Unload Bag) with search,
 // counts, collapsible ticket cards, Case Progress with the emails, Update (Current Stage /
 // Resolution), comments as a chat, delivery information, History and Records. Same calls, bodies and headers as the
 // page (NativeAPI adds the employee token and the device signature, like the page's fetch
@@ -1299,12 +1299,29 @@ private func lbsPayload(_ fields: [LBSField], _ form: LBSForm, validate: Bool) -
     return (payload, error)
 }
 
-// MARK: - Case lists (Passenger Filed, On-hand, Bag Room Unload Bag)
+// MARK: - Case lists (AHL, DPR, On-hand, Bag Room Unload Bag)
 
 private enum LBSGroup: String, CaseIterable {
     case passenger
     case onHand = "on-hand"
     case bagRoom = "bag-room"
+}
+
+/// The two buttons of the passenger list. Anything that is not DPR (Wrong Baggage Pickup too) is under AHL.
+private enum LBSCaseType: String, CaseIterable {
+    case ahl = "AHL"
+    case dpr = "DPR"
+
+    static func of(_ row: LBSRow) -> LBSCaseType { lbsCaseType(row) == "DPR" ? .dpr : .ahl }
+}
+
+/// The places of `times`, newest first; equal times keep their order.
+private func lbsNewestFirst(_ times: [Double]) -> [Int] {
+    let places: [Int] = Array(times.indices)
+    return places.sorted { (a: Int, b: Int) -> Bool in
+        if times[a] == times[b] { return a < b }
+        return times[a] > times[b]
+    }
 }
 
 private enum LBSSection: String {
@@ -1419,6 +1436,11 @@ private struct LBSAlert: Identifiable {
 private final class LBSModel: ObservableObject {
     @Published var section: LBSSection = .open
     @Published var group: LBSGroup = .passenger
+    @Published var caseType: LBSCaseType = .ahl
+    /// Cases of each type in the list `typeCountsScope`: the server only counts AHL and DPR together.
+    @Published private var typeCounts: [LBSCaseType: Int] = [:]
+    private var typeCountsScope = ""
+    private var typeCountsRequest: String?
     @Published var search = ""
     @Published var closedMonth = ""
     private var closedMonthChosen = false
@@ -1586,6 +1608,8 @@ private final class LBSModel: ObservableObject {
             if announce, let previous = previous, previous != next, changed?.contains(tool?.module ?? moduleName) ?? true {
                 if busyForms.isEmpty && writing == 0 { loadActive(force: true, silent: true) }
             }
+            let passengers = changed?.contains("passenger:\(section.rawValue)") ?? true
+            countTypes(changed: previous != nil && previous != next && passengers)
         } catch NativeAPI.Failure.signedOut {
             onSignedOut?()
         } catch {
@@ -1611,16 +1635,17 @@ private final class LBSModel: ObservableObject {
         loadActive()
     }
 
-    func select(_ next: LBSGroup) {
+    func select(_ next: LBSGroup, _ type: LBSCaseType? = nil) {
         notice = ""
         group = next
+        if let type = type { caseType = type }
         loadActive()
     }
 
     func chooseMonth(_ month: String) {
         closedMonthChosen = true
         closedMonth = month
-        for key in ["closed-passenger", "closed-on-hand", "closed-bag-room"] { pages[key] = 1 }
+        for key in ["closed-AHL", "closed-DPR", "closed-on-hand", "closed-bag-room"] { pages[key] = 1 }
         loadActive()
     }
 
@@ -1674,6 +1699,7 @@ private final class LBSModel: ObservableObject {
             if lbsHas(data["month"]) { closedMonth = lbsText(data["month"]); closedMonthChosen = true }
             onHandMatches = (data["onHandMatches"] as? [String: Any] ?? [:]).compactMapValues { $0 as? LBSRow }
             passengerRows = lbsDicts(data["rows"])
+            setTypeCounts(passengerRows)
             passengerLoad = .ready
             if records { syncRecords(force: force) }
             fetchNames()
@@ -1700,6 +1726,7 @@ private final class LBSModel: ObservableObject {
             if (data["bagRoomUnloadNoticeSent"] as? Bool) == true { bagRoomNoticeSent = true }
             unresolvedLoaded = true
             unresolvedLoad = .ready
+            countTypes()
             if records { syncRecords(force: force) }
             fetchNames()
         } catch NativeAPI.Failure.signedOut {
@@ -1736,7 +1763,39 @@ private final class LBSModel: ObservableObject {
             return Int(lbsText((counts["open"] as? LBSRow)?[target.rawValue])) ?? 0
         }
         guard target == group else { return 0 }
-        return target == .passenger ? passengerList.count : onHandCases(target).count
+        return target == .passenger ? passengerRows.count : onHandCases(target).count
+    }
+
+    /// The list the AHL and DPR numbers belong to.
+    private var typeScope: String { section == .closed ? "closed|" + closedMonth : "open" }
+
+    private func setTypeCounts(_ rows: [LBSRow]) {
+        typeCountsScope = typeScope
+        typeCounts = Dictionary(grouping: rows, by: { LBSCaseType.of($0) }).mapValues { $0.count }
+    }
+
+    /// nil: not known yet.
+    func count(_ type: LBSCaseType) -> Int? {
+        if typeCountsScope == typeScope { return typeCounts[type] ?? 0 }
+        return summary != nil && count(.passenger) == 0 ? 0 : nil
+    }
+
+    /// On OHL and Unload the passenger list is not loaded: read it once, to count AHL and DPR apart.
+    /// Again when the server's total no longer fits, or `changed`: a passenger case changed.
+    private func countTypes(changed: Bool = false) {
+        guard tool == nil, group != .passenger, section == .open || closedMonthChosen else { return }
+        let scope = typeScope
+        let known = typeCountsScope == scope ? typeCounts.values.reduce(0, +) : nil
+        if !changed, let known = known, summary == nil || known == count(.passenger) { return }
+        let request = scope + "|" + (summary == nil ? "" : String(count(.passenger)))
+        guard changed || typeCountsRequest != request else { return }
+        typeCountsRequest = request
+        Task {
+            do {
+                let data = try await readJSON("/cbs-cases" + params(nil, force: false), fallback: "Case loading failed")
+                if scope == typeScope { setTypeCounts(lbsDicts(data["rows"])) }
+            } catch { if typeCountsRequest == request { typeCountsRequest = nil } } // the next check tries again
+        }
     }
 
     // MARK: Passenger Filed list (renderCases)
@@ -1744,6 +1803,20 @@ private final class LBSModel: ObservableObject {
     private func closedCaseDate(_ row: LBSRow) -> String {
         if let event = lbsEvents(row).filter({ $0.key == "closed" }).last, !event.at.isEmpty { return event.at }
         return lbsFirst(row, "resolvedAt", "updatedAt", "submittedAt")
+    }
+
+    /// When the case was closed: the last Case Close, Lost or Final Destination; without one, the shipment or
+    /// DPR WorldTracer number that closed it; for old records without either, closedCaseDate.
+    private func closedMillis(_ row: LBSRow) -> Double {
+        let dpr = LBSCaseType.of(row) == .dpr
+        var at = ""
+        for event in lbsEvents(row) {
+            if event.key == "reopen" { at = "" }
+            else if ["closed", "lost", "final_destination"].contains(event.key) { if !event.at.isEmpty { at = event.at } }
+            else if at.isEmpty, event.key == "shipping" || (dpr && event.key == "worldtracer") { at = event.at }
+        }
+        let time: Double = LBSDate.millis(at)
+        return time > 0 ? time : LBSDate.millis(closedCaseDate(row))
     }
 
     /// ensureClosedMonth.
@@ -1756,7 +1829,16 @@ private final class LBSModel: ObservableObject {
 
     var query: String { lbsTrim(search).lowercased() }
 
+    /// The cases of the chosen type: Open Case by submit time, Closed Case by closing time, newest first.
     var passengerList: [LBSRow] {
+        let rows = matchingPassengers.filter { LBSCaseType.of($0) == caseType }
+        guard section == .closed else { return rows }
+        let times: [Double] = rows.map { closedMillis($0) }
+        return lbsNewestFirst(times).map { rows[$0] }
+    }
+
+    /// Both types.
+    var matchingPassengers: [LBSRow] {
         let closed = section == .closed
         let month = closed ? effectiveClosedMonth : ""
         let query = self.query
@@ -1834,6 +1916,13 @@ private final class LBSModel: ObservableObject {
             return LBSOnHandCase(key: "unresolved-\(lbsText(row["rowNumber"]))", row: row, history: history, active: active,
                                  closed: active == nil && showClosed ? row : nil, events: events,
                                  matched: active.flatMap { matchingPassenger($0) }, pvg: pvg)
+        }
+        if showClosed { // newest closed first; a tag with several closed records counts by its latest one
+            let times: [Double] = grouped.map { item -> Double in
+                let resolved: [Double] = item.history.map { LBSDate.millis(lbsText($0["resolvedAt"])) }
+                return resolved.max() ?? 0
+            }
+            return lbsNewestFirst(times).map { grouped[$0] }
         }
         let open = grouped.filter { item in item.history.contains { !lbsHas($0["resolvedAt"]) } }
         let rest = grouped.filter { item in !item.history.contains { !lbsHas($0["resolvedAt"]) } }
@@ -2005,6 +2094,7 @@ private final class LBSModel: ObservableObject {
 
     private func openPassenger(_ row: LBSRow, tag: String, notice text: String) async {
         let closed = lbsIsClosedCase(row)
+        caseType = LBSCaseType.of(row)
         let query = lbsRowSearchText(row).contains(tag.lowercased()) ? tag : lbsText(row["bagTag"])
         await go(closed ? .closed : .open, .passenger, month: LBSDate.monthKey(closedCaseDate(row)), search: query, notice: text)
         expanded.insert("row-\(lbsText(row["rowNumber"]))")
@@ -2039,7 +2129,7 @@ private final class LBSModel: ObservableObject {
         guard tool == nil || tool == .shipment else { return nil }
         for key in openOrder.reversed() where expanded.contains(key) {
             if tool == .shipment || group == .passenger {
-                let rows = tool == .shipment ? shipments.filter { !$0.onHand }.map { $0.row } : passengerRows
+                let rows = tool == .shipment ? shipments.filter { !$0.onHand }.map { $0.row } : passengerRows.filter { LBSCaseType.of($0) == caseType }
                 if let row = rows.first(where: { "row-" + lbsText($0["rowNumber"]) == key }) { return .passenger(row) }
             } else if let item = onHandCases(group).first(where: { $0.key == key }) {
                 return .onHand(item)
@@ -2920,6 +3010,7 @@ struct NativeLBSView: View {
         model.search = ""
         model.pages = [:]
         model.group = .passenger
+        model.caseType = .ahl
         searchFocused = false
         model.progressOpen = false
         model.updating = false
@@ -3063,8 +3154,9 @@ struct NativeLBSView: View {
             .padding(.bottom, 14)
             if model.section == .closed { monthMenu.padding(.bottom, 10) }
             searchBox
-            HStack(spacing: narrow ? 7 : 10) {
-                stat(.passenger, "AHL / DPR", "passenger")
+            HStack(spacing: narrow ? 5 : 8) {
+                stat(.passenger, "AHL", "passenger", type: .ahl)
+                stat(.passenger, "DPR", "passenger", type: .dpr)
                 stat(.onHand, "OHL", "on-hand")
                 stat(.bagRoom, "Unload", "bag-room")
             }
@@ -3121,14 +3213,20 @@ struct NativeLBSView: View {
         (0..<24).compactMap { Calendar.current.date(byAdding: .month, value: -$0, to: Date()) }.map { LBSDate.monthKey($0) }
     }
 
-    /// One line per label, so the three counts stay level.
-    private func stat(_ group: LBSGroup, _ title: String, _ art: String) -> some View {
-        let on = model.group == group
-        return Button { searchFocused = false; model.select(group) } label: {
+    private func countText(_ group: LBSGroup, _ type: LBSCaseType?) -> String {
+        guard let type = type else { return String(model.count(group)) }
+        guard let count = model.count(type) else { return "…" }
+        return String(count)
+    }
+
+    /// One line per label, so the four counts stay level.
+    private func stat(_ group: LBSGroup, _ title: String, _ art: String, type: LBSCaseType? = nil) -> some View {
+        let on = model.group == group && (type == nil || type == model.caseType)
+        return Button { searchFocused = false; model.select(group, type) } label: {
             VStack(spacing: 6) {
                 LBSArt(name: art, size: 38)
                 Text(title).font(LBSStyle.arial(15)).lineLimit(1).minimumScaleFactor(0.7).frame(height: 17)
-                Text(String(model.count(group))).font(LBSStyle.arial(34)).lineLimit(1).minimumScaleFactor(0.5).frame(height: 34)
+                Text(countText(group, type)).font(LBSStyle.arial(34)).lineLimit(1).minimumScaleFactor(0.5).frame(height: 34)
             }
             .foregroundColor(LBSStyle.ink)
             .padding(.vertical, 16).padding(.horizontal, 4)
@@ -3143,11 +3241,11 @@ struct NativeLBSView: View {
     }
 
     private var groupHead: some View {
-        let titles: [LBSGroup: String] = [.passenger: "Passenger Filed", .onHand: "On-hand", .bagRoom: "Bag Room Unload Bag"]
+        let titles: [LBSGroup: String] = [.passenger: model.caseType.rawValue, .onHand: "On-hand", .bagRoom: "Bag Room Unload Bag"]
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 LBSArt(name: model.group.rawValue, size: 28)
-                Text((titles[model.group] ?? "") + " (" + String(model.count(model.group)) + ")")
+                Text((titles[model.group] ?? "") + " (" + countText(model.group, model.group == .passenger ? model.caseType : nil) + ")")
                     .font(LBSStyle.font(18, .heavy)).foregroundColor(LBSStyle.ink).lineLimit(1).minimumScaleFactor(0.7)
                 Spacer(minLength: 0)
             }
@@ -3180,10 +3278,13 @@ struct NativeLBSView: View {
     }
 
     @ViewBuilder private var passengerList: some View {
-        let key = (model.section == .closed ? "closed" : "open") + "-passenger"
+        let key = (model.section == .closed ? "closed" : "open") + "-" + model.caseType.rawValue
         let page = model.paginate(model.passengerList, key: key)
         let rows = page.rows
-        if rows.isEmpty { muted("No matching cases.") }
+        if rows.isEmpty {
+            let other: LBSCaseType = model.caseType == .ahl ? .dpr : .ahl, found = model.query.isEmpty ? 0 : model.matchingPassengers.count
+            muted("No matching cases." + (found > 0 ? " \(found) found under \(other.rawValue)." : ""))
+        }
         LazyVStack(spacing: 14) {
             ForEach(rows.indices, id: \.self) { index in
                 LBSPassengerCard(model: model, row: rows[index], editBaggage: { model.editBaggage(rows[index]) })

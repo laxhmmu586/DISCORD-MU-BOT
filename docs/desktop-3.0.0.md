@@ -72,6 +72,7 @@ Every hotfix is applied to the bundled 3.0.0 web files, so `scripts/desktop-3.0.
 | 33 | `3.0.0-32-lbs-chat-grid` | 2026-12-28 | 2027-03-31 | 2026-12-28, 23:23 UTC | LBS case: the + of the chat moves to the right of the tabs as the app's four squares, a cross while it is open; its panel opens under the tabs, on both of them (`lbs-chat.js`, `lbs-chat.css`). Includes sequence 32. |
 | 34 | `3.0.0-33-lbs-chat-live` | 2026-12-29 | 2027-04-01 | 2026-12-29, 02:22 UTC | LBS case: comments and pictures of others appear in the chat by themselves, also while someone writes or has the panel open; the page refreshes with the cursor in an empty comment box, and a lost live connection is opened again (`lbs-chat.js`, `cbs-chat.cjs`). Includes sequence 33. |
 | 35 | `3.0.0-34-mu-photo` | 2026-12-29 | 2027-04-01 | 2026-12-29, 04:49 UTC | Profile for @mu.com logins: PROFILE in the account menu opens a page with only their photo, to change or remove (`mu-photo.cjs`). Needs the server's `/profile-api` with `account`. Includes sequence 34. |
+| 36 | `3.0.0-35-boarding-panel` | not yet | | | Flight Control: a Boarding panel between the header and the timeline with the live boarding numbers of m-board, without infants (`a1-boarding.js`, `a1-boarding.css`). Shown only once there is a number. Fifteen in a row in scan order, so a full row never changes; the button at the end of a row copies `bab:041,052,…`. A click works on its row only: the number and those before it turn green, those after it red; on the last green number the whole row turns red. It is saved as m-board's own mark. The light before the title breathes green while live and is grey when the connection is lost. Uses the server's existing `/cbs-scan` endpoints. All rows show at once, nothing scrolls: one column, and with more rows they get lower and the numbers smaller; up to 880 px high the timeline stands 60 to 80 px lower for it. WARNING stands to the right of the Boarding rows, halfway between the Telex card and the rail, a little smaller in windows up to 800 px high (`a1-glass-header.css`). Includes sequence 35. |
 
 Sequence 1 was only signed locally as a test and never uploaded; the next one is 36. On Windows check the sources out with LF (`core.autocrlf=false`): with CRLF the hashes of unchanged files differ. New files are in `scripts/desktop-3.0.0/hotfix/`. Clients refuse a hotfix that contains a file named `desktop-*`, `flight-session.js` or `assets/firebase/*`, so `desktop-a1.css` cannot be changed by one: style changes go in a new file that the page loads.
 
@@ -83,3 +84,28 @@ node scripts/desktop-updates/publish.cjs PLAN "%USERPROFILE%\Documents\MUFC-Rele
 ```
 
 with `hotfix: {id, root: <output dir>/web, files}` as printed by `hotfix.cjs`. Clients check at startup and every 15 minutes, and switch only on the login or flight-selection page after 30 idle seconds.
+
+## Core 3.1
+
+`scripts/prepare-desktop-3.1.cjs` turns the app folder of 3.0.0 into 3.1.4: every page change of `hotfix.cjs` up to `3.0.0-35-boarding-panel`, the MUFC icon of 2026-12-28 for the program, taskbar and Setup, and the server's `flightContext.js` and `syParser.js` (passengers under a wrong boarding number, PR 2184), which are Core files that no hotfix can change. Given the app folder of an earlier 3.1 instead, it changes only the Boarding panel (`web/a1-boarding.css`, `web/a1-boarding.js`), the version and the feed.
+
+```
+npm install --prefix <tools> @electron/asar rcedit electron-builder
+node scripts/prepare-desktop-3.1.cjs "C:\Program Files\MUFC" <new output dir> <tools>\node_modules\@electron\asar\lib\asar.js <tools>\node_modules\rcedit\lib\index.js
+<output dir>\release-app\MUFC.exe --smoke-test
+node <tools>\node_modules\electron-builder\cli.js --prepackaged <output dir>\release-app --projectDir <output dir>\app-source --config <output dir>\electron-builder.json --win nsis --x64
+```
+
+Setup replaces the installed MUFC (same NSIS guid) and is not signed for Windows, so SmartScreen may warn. Built 2026-12-30: `MUFC-Setup-3.1.4.exe`, 201,849,368 bytes, SHA-256 `fcfc902f67c171facd3241f78fa38efc1509d4b3a5624f8b240c0b66a3e7176b`; it replaces the earlier 3.1 Setups of the same day. Each version reads its own feed, such as `/desktop-updates/stable/3.1.4/`; until a manifest is uploaded there it finds no updates, and 3.0.0 hotfixes do not reach it. The next hotfix for 3.1.4 starts from its own pages, not from `hotfix.cjs`.
+
+### Hotfixes (3.1.4)
+
+The changed files come straight from `scripts/desktop-3.0.0/hotfix/`: `hotfix.root` is a folder with only those files, `bundledRoot` the `web` folder of the 3.1.4 app source, `coreVersion` `3.1.4`, and the feed folder `/desktop-updates/stable/3.1.4/`. Each hotfix must contain the files of all earlier ones, and the next Core version too (add them to `PANEL` in `prepare-desktop-3.1.cjs`).
+
+| Sequence | ID | Uploaded | Manifest expires | Change |
+| --- | --- | --- | --- | --- |
+| 1 | `3.1.4-1-warning-position` | 2026-12-30, 20:28 UTC | 2027-04-02 | WARNING at the right edge, halfway between the Telex card and the timeline (`a1-boarding.js`, `a1-boarding.css`, `a1-glass-header.css`). |
+| 2 | `3.1.4-2-warning-position` | 2026-12-30, 20:30 UTC | 2027-04-02 | WARNING further left, to the right of the Boarding rows. Same files; replaces sequence 1. |
+| 3 | `3.1.4-3-lbs-case-types` | 2026-12-30, 21:09 UTC | 2027-04-02 | LBS Open and Closed Case: AHL, DPR, OHL and Unload Bag buttons; closed cases by closing time, newest first (`cbs.html`). Includes sequence 2. The next is 4. |
+
+From sequence 3 on, `cbs.html` is in the hotfix too: it is not a file in the repo but the 3.1.4 page with the edits of `cbs-case-types.cjs`, written by `node scripts/desktop-3.0.0/hotfix/cbs-case-types.cjs <3.1.4 web folder> <hotfix.root>`. The next Core version must apply the same edits. Check: `node test/desktopCaseTypes.browser.cjs <3.1.4 web folder>`.
