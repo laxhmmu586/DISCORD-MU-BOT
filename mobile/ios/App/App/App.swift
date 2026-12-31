@@ -574,7 +574,7 @@ struct AppTab: Identifiable {
     var id: String { path }
 
     static let all = [
-        AppTab(title: "Flights", icon: "airplane", path: "/flights.html", matches: ["/flights.html", "/flights", "/index.html", "/index", "/baggage.html", "/baggage", "/forms.html", "/app-refuse.html", "/app-auth.html", "/app-notes.html", "/app-bcu.html"]),
+        AppTab(title: "Flights", icon: "airplane", path: "/flights.html", matches: ["/flights.html", "/flights", "/index.html", "/index", "/baggage.html", "/baggage", "/forms.html", "/app-refuse.html", "/app-authorization.html", "/app-auth.html", "/app-notes.html", "/app-bcu.html"]),
         AppTab(title: "Briefing", icon: "list.clipboard", path: "/briefing", matches: ["/briefing", "/briefing.html"]),
         AppTab(title: "Schedule", icon: "calendar.day.timeline.left", path: "/schedule.html", matches: ["/schedule.html", "/schedule"]),
         AppTab(title: "LBS", icon: "suitcase.fill", path: "/cbs.html", matches: ["/cbs.html", "/cbs", "/lbs", "/lbs.html"])
@@ -1157,7 +1157,7 @@ struct NativeFlightsView: View {
                 // Broadcast is in Notes.
                 HomeCard("Notes", picture: "HomeNotes", scale: scale) { nav.load(path: "/app-notes.html") }
                 HomeCard("Report", picture: "HomeReport", scale: scale) { nav.load(path: "/report.html") }
-                // 240, Baggage, CBS Form, Miss FLT and DENIED are chosen there.
+                // 240, Baggage, CBS Form, Miss FLT, DENIED and AUTH are chosen there.
                 HomeCard("Form", picture: "HomeForm", scale: scale) { nav.load(path: "/forms.html") }
             }
             .frame(height: 84 * scale)
@@ -1345,7 +1345,7 @@ struct HomeGlass: View {
     }
 }
 
-/// The Form card of the home page: choose 240, Baggage, CBS Form, Miss FLT or DENIED, three in a row.
+/// The Form card of the home page: choose 240, Baggage, CBS Form, Miss FLT, DENIED or AUTH, three in a row.
 struct NativeFormsView: View {
     @ObservedObject var nav: WebNavigator
 
@@ -1360,7 +1360,8 @@ struct NativeFormsView: View {
         Form(title: "Baggage", picture: "HomeBaggage", path: "/baggage.html"),
         Form(title: "CBS Form", picture: "FormCBS", path: "/cbs-form.html"),
         Form(title: "Miss FLT", picture: "FormMissFlight", path: "/contact-form.html"),
-        Form(title: "DENIED", picture: "FormDenied", path: "/app-refuse.html")
+        Form(title: "DENIED", picture: "FormDenied", path: "/app-refuse.html"),
+        Form(title: "AUTH", picture: "FormAuth", path: "/app-authorization.html")
     ]
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
 
@@ -1596,7 +1597,7 @@ private struct ThinkingLabel: View {
 
 /// Pages of the site that have a native SwiftUI version in the app.
 enum NativePage: Hashable {
-    case flights, dashboard, boarding, bab, forms, notes, bcu, transit240, missFlight, refuse, auth, cbsForm
+    case flights, dashboard, boarding, bab, forms, notes, bcu, transit240, missFlight, refuse, authorization, auth, cbsForm
     case briefing, schedule, readSign, lbs, baggage, report, box, pirForm, profile
 
     init?(path: String) {
@@ -1608,6 +1609,7 @@ enum NativePage: Hashable {
         case "/box.html", "/box": self = .box
         case "/forms.html": self = .forms // only in the app
         case "/app-refuse.html": self = .refuse // only in the app
+        case "/app-authorization.html": self = .authorization // only in the app
         case "/app-auth.html": self = .auth // only in the app
         case "/app-notes.html": self = .notes // only in the app
         case "/app-bcu.html": self = .bcu // only in the app
@@ -1653,6 +1655,8 @@ struct NativePageView: View {
         case .refuse:
             // From the notification of a submitted form (NativePushCenter); else the form.
             if let key = nav.nativeQuery["review"] { NativeRefuseReviewView(nav: nav, key: key) } else { NativeRefuseView(nav: nav) }
+        case .authorization:
+            if let key = nav.nativeQuery["review"] { NativeRefuseReviewView(nav: nav, key: key, form: .authorization) } else { NativeRefuseView(nav: nav, form: .authorization) }
         case .auth: NativeAuthPageView(nav: nav)
         case .cbsForm: NativeCBSFormView(nav: nav)
         case .pirForm: NativePIRFormView(nav: nav)
