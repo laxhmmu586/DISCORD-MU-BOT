@@ -1251,7 +1251,7 @@ private struct HomeCard: View {
     }
 }
 
-/// The sky of the home page behind Baggage, Report, Notes and Broadcast. It is dimmed below the header, where
+/// The sky of the home page behind Baggage, Notes and Broadcast. It is dimmed below the header, where
 /// their text and forms are, and stays in place on the screen whatever part of it a view covers.
 struct IndigoBackdrop: View {
     var body: some View {
@@ -1629,7 +1629,7 @@ enum NativePage: Hashable {
     /// Light pages (the pearl-white boarding and form pages) get dark status bar text.
     var isLight: Bool {
         switch self {
-        case .flights, .dashboard, .box, .baggage, .report, .forms, .notes: return false
+        case .flights, .dashboard, .box, .baggage, .forms, .notes: return false
         default: return true
         }
     }

@@ -10,9 +10,7 @@ struct Channel: Identifiable {
     var selected = false
     /// Under the icon in a ChannelRow.
     var shortTitle = ""
-    /// A drawing of our own on the tile, in place of the symbol.
-    var drawing: AnyShape?
-    /// LBS: its picture, in place of the coloured tile.
+    /// LBS, AUTH and Report: its picture, in place of the coloured tile.
     var art: String?
     let action: () -> Void
     var id: String { title }
@@ -26,7 +24,7 @@ struct ChannelTheme {
     var isDark = false
 
     static let light = ChannelTheme(edge: Color.white.opacity(0.9), accent: .css(0x2f79e6), ink: .css(0x10264a), muted: .css(0x56688a))
-    /// The dark pages: Report and Baggage.
+    /// The dark page: Baggage.
     static let dark = ChannelTheme(edge: .css(0xa9c2ff, 0.2), accent: .css(0x8fb4ff), ink: .css(0xf5f8ff), muted: .css(0xb7c5ee), isDark: true)
 }
 
@@ -112,52 +110,10 @@ private struct ChannelIcon: View {
         shape.fill(Color.css(channel.color))
             .overlay(shape.fill(LinearGradient(colors: [Color.white.opacity(0.32), Color.white.opacity(0)], startPoint: .top, endPoint: .bottom)))
             .overlay {
-                if let drawing = channel.drawing {
-                    drawing.fill(Color.white, style: FillStyle(eoFill: true))
-                } else {
-                    Image(systemName: channel.symbol).font(.system(size: size * 0.47, weight: .semibold)).foregroundColor(.white)
-                }
+                Image(systemName: channel.symbol).font(.system(size: size * 0.47, weight: .semibold)).foregroundColor(.white)
             }
             .frame(width: size, height: size)
             .shadow(color: Color.css(channel.color, 0.28), radius: 4, x: 0, y: 3)
-    }
-}
-
-/// Passport control: an officer with a passport in the hand. Drawn on a 24 x 24 tile.
-struct PassportOfficerShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let s = min(rect.width, rect.height) / 24
-        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.midX + (x - 12) * s, y: rect.midY + (y - 12) * s) }
-        func box(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect {
-            CGRect(origin: p(x, y), size: CGSize(width: width * s, height: height * s))
-        }
-        var path = Path()
-        func poly(_ points: [(CGFloat, CGFloat)]) {
-            path.addLines(points.map { p($0.0, $0.1) })
-            path.closeSubpath()
-        }
-        // The passport, with its open page.
-        path.addRoundedRect(in: box(4.4, 5.2, 5.2, 6), cornerSize: CGSize(width: 0.8 * s, height: 0.8 * s))
-        path.addRect(box(7.4, 6.2, 1.2, 4))
-        // The cap with its brim, then the face.
-        poly([(13, 3.2), (19.8, 3.2), (19.8, 6.4), (12.6, 6.4), (11.6, 5.7), (13, 5)])
-        path.move(to: p(13.3, 7.2))
-        path.addLine(to: p(19.7, 7.2))
-        path.addCurve(to: p(13.3, 7.2), control1: p(19.7, 11.9), control2: p(13.3, 11.9))
-        path.closeSubpath()
-        // The arm and the chest down to the sash.
-        path.move(to: p(9.3, 14.5))
-        path.addLine(to: p(12.4, 11.6))
-        path.addLine(to: p(19.8, 11.6))
-        path.addLine(to: p(12.8, 18))
-        path.addLine(to: p(12.8, 15.1))
-        path.addLine(to: p(10.4, 17.3))
-        path.addLine(to: p(6, 17.3))
-        path.addCurve(to: p(6, 14.5), control1: p(4.1, 17.3), control2: p(4.1, 14.5))
-        path.closeSubpath()
-        // Below the sash.
-        poly([(20.5, 13), (20.5, 20.8), (12.8, 20.8), (12.8, 20)])
-        return path
     }
 }
 

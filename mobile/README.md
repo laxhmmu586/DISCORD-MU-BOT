@@ -42,6 +42,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Report: VIP and INAD show each passenger as one line with the date and BN, and Details shows each sale as one line. Tap a line to see the flight, seat and bags.
   - Report: the Download CSV buttons are gone.
   - Report: Details, VIP, INAD, Sales and Reissue are at the top. Auth moved to the AUTH page on Home.
+  - Report: it has the light blue look of LBS now, with new icons. Everything in it works as before.
   - 240: the form now has four pages: scan the boarding pass, scan the passport, fill in the itinerary, then review everything before you submit.
   - Form: new DENIED form for passengers denied boarding. Scan passport fills in the name, passport number, nationality, birth date and expiry; then take a photo of the record and of the ticket on the Eterm screen: the app turns them into text you can check and correct, and the photos are not saved. Last, choose Counter or Gate and write the reason, or Late and enter the time at the counter; attachments if needed. The records are on the AUTH page (Home > Auth), where you can add more photos on an approved iPhone.
   - DENIED: after Submit the station manager gets a notification, opens it to see everything that was submitted, and can add a comment and tap Acknowledge (both optional). The AUTH page shows who submitted the form, whether it was acknowledged, and the comment.
@@ -55,6 +56,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Report：VIP 和 INAD 里每位旅客显示成一行，带日期和 BN；Details 里每笔销售也是一行。点一下可以看航班、座位和行李。
   - Report：去掉了 Download CSV 按钮。
   - Report：最上面是 Details、VIP、INAD、Sales 和 Reissue。Auth 移到首页的 AUTH 页。
+  - Report：换成和 LBS 一样的浅蓝色风格，图标也换了，功能不变。
   - 240：表格分成四页：扫登机牌、扫护照、填行程，最后一页核对全部资料再提交。
   - Form：新增 DENIED 表格，登记被拒载的旅客。点 Scan passport 扫护照，会自动填姓名、护照号、国籍、生日和有效期；下一步拍 Eterm 屏幕上的 Record 和票面，app 会转成文字，可以核对和修改，照片不保存；最后选 Counter（在柜台）或 Gate（在登机口）写拒载原因，或选 Late（晚到柜台）填到柜台的时间，需要时加附件。记录在首页 Auth 的 DENIED 里看，批准过的 iPhone 可以在那里再加照片。
   - DENIED：提交后只有站长会收到通知，点开能看到提交的全部资料，可以写 Comment，再点 Acknowledge（写不写、点不点都可以）。AUTH 页会显示谁提交的、站长有没有知晓，还有 Comment。
@@ -140,7 +142,8 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Arrival Time / Gate Time 不在用户的图里，有任务时才显示在日期下面。
   - 底部栏（`MUFCTabBar`）在深色页面是同样的深靛蓝玻璃；在白色页面（Briefing、Schedule、LBS 等，`NativePage.isLight`）用以前的白色玻璃，因为用户说这些页面色调偏白；图标还是 app 原来的，不要换成素材包里的线条图标（用户以前说很奇怪）。Form 页用同一张背景和卡片。
   - 1.1.2 用户要求的位置：FC Dashboard 下面是 Bag Room 和 Auth，最下面一排是 Notes、Report、Form（Broadcast 合并到 Notes，首页不再有它的按钮）。Bag Room 打开 BCU（`NativeBCU.swift`，`/app-bcu.html`，还没在真机上试过；服务器 `bcu.js` 每天 7:00、14:00、21:00（洛杉矶时间）读 LAXOPS 的 BCU 邮件，页面上点刷新会再读一次，识别 PDF 里的表格，打勾和数量存在服务器上）。Auth 打开 AUTH 页（见下面的 **AUTH**）；Bag Room 的图标抠自用户给的图。Form 页和首页用同一种卡片（`HomeCard`），一行三个，没有小字：240、Baggage、CBS Form、Miss FLT、DENIED。新图标的 SVG 在 `mobile/resources/form-icons`。
-- **Baggage、Report、Notes、Broadcast（1.1.0，用户说这四个里面的风格没变）**：和首页同一张靛蓝背景（`IndigoBackdrop`，压暗以便看清字）、同一种玻璃卡片（`HomeGlass`），主按钮是登录页的冰蓝色（`IndigoButtonGlass`）。选行李类型的窗口和 Report 的日历也是深靛蓝。
+- **Report（1.1.2 用户要求，和 LBS 一样的风格色调）**：浅蓝背景、白色卡片，用 LBS 的 `LBSTicket`、`LBSCardHead`、`LBSPanel` 和 `LBSStyle`，五个图标是 app 里的蓝色图片（`ReportDetails` 等），日历也是浅色。
+- **Baggage、Notes、Broadcast（1.1.0，用户说这四个里面的风格没变）**：和首页同一张靛蓝背景（`IndigoBackdrop`，压暗以便看清字）、同一种玻璃卡片（`HomeGlass`），主按钮是登录页的冰蓝色（`IndigoButtonGlass`）。选行李类型的窗口也是深靛蓝。
 - **LBS 案件的照片和进度条（1.1.0，用户要求）**：
   - 照片（`LBSRecordsCard`、`LBSPhotoCase`，服务器 `cbsCasePhotos.js`）：`/cbs-case-photos` 读、加、删，图片在服务器的 `data/cbs-photos`，清单在 `cbs.db` 的 `cbs_case_photos` 表，不写进案件本身，所以网页和客户端现在看不到。每个案件最多 20 张；app 先压到 680 KB 以下，因为 nginx 对这个地址只收 1 MB。审核账号看不到照片。**先部署服务器，再发 app。**
   - 案件页（用户选定的样子）：一次只打开一个案件。左侧是进度条（用户 2026-12-27 从右边改过来的；`LBSProgressBar`，圆点用线连起来，不要九宫格），向右滑或点开 `LBSProgressPanel`，向左滑或点 × 关闭（用户 2026-12-28 要求），里面有 Progress 和 Email 两个标签。圆点下面是蓝色的 Comments 按钮（只有用户给的聊天气泡矢量图 `CaseChat`，不要文字、小字和未读数字）和四宫格图标的 Update 按钮（也没有文字），底部一直显示导航栏（用户 2026-12-28 要求，以前这两个按钮在底部、代替导航栏）。圆点按剩下的高度收紧（`sideRoom`），小屏幕上按钮也不会被导航栏挡住。点四宫格时 `LBSCaseBar` 从底部升起，这时和在聊天页里才不显示导航栏（`pageHidesTabs`）。
@@ -165,7 +168,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - **Briefing、Schedule、LBS、Report、Baggage 的图标横排在上面**：共用 `ChannelRow`（`NativeChannelRail.swift`），图标下面写简称，超过 7 个时图标小一号。没有左侧栏，也不能左右滑切换（用户 2026-12-27 要求去掉左侧栏）。
   - Briefing：一排在日期和 Arrival / Departure 下面、航班卡片上面。Flight、Duty、Time（出港是 Lead，即 Gate Lead）、资料弹窗、Default / Express / Clear。只显示前三个和九宫格（More），点九宫格展开其余的，再点九宫格或下面朝上的箭头收起（`ChannelRow(first: 3)`，用户 2026-12-28 要求）。Team 不在这一排，在 Duty 里 Team Assignment 上面的横条（`BriefingTeamBar`，人数、头像和右边的箭头，用户 2026-12-28 要求），点开就是底部的 Today's Team。打开名单或在 Duty 里输入人名时这一排收起，做完再出现。
   - Schedule：六个图标在最上面，下面是四个快捷按钮。
-  - Report（1.0.2 用户要求改成上面一排）：不用侧栏，报表的图标横排在顶部栏下面（`ChannelRow`）：Details、VIP、INAD、Sales、Reissue，没有四格按钮；Auth 和 DENIED 移到 AUTH 页（1.1.2 用户要求）；打开时先显示 Details。App 里没有 Download CSV（1.1.2 用户去掉）。旅客按用户的图做成一行一张卡片（`ReportPassengerCard`）：名字、BN、座位，点开才有航班、日期、行李、MSG 和备注；Reissue 的记录没有 BN 和座位，所以那里显示日期，没有返回箭头（用户去掉了；点 MUFC 或底部栏回 Flights），页面用满宽度。标题下面不放说明文字（用户划掉了）。
+  - Report（1.0.2 用户要求改成上面一排）：不用侧栏，报表的图标横排在顶部栏下面（`ChannelRow`）：Details、VIP、INAD、Sales、Reissue，没有四格按钮；Auth 和 DENIED 移到 AUTH 页（1.1.2 用户要求）；打开时先显示 Details。App 里没有 Download CSV（1.1.2 用户去掉）。旅客一行一张卡片（`ReportCard`）：名字、BN、日期，点开才有航班、日期、行李、MSG 和备注；Reissue 的记录没有 BN 和座位，所以那里显示日期，没有返回箭头（用户去掉了；点 MUFC 或底部栏回 Flights），页面用满宽度。标题下面不放说明文字（用户划掉了）。
   - LBS：图标是图片（`Channel.art`），名字是用户给的。上面显示 Open、Rush、Shipment、Close 和九宫格，Add Bag、Miss Bag、Email、Chart 在九宫格里（`LBSChannel.all`、`shown`，用户 2026-12-28 要求），开合和 Briefing 一样。收起时如果当前页在九宫格里，水滴在九宫格上。打开案件时这一排也在；再点一次当前的图标会收起打开的案件。
 - **FedEx 账单和 Schedule 日期（2026-12-24 用户要求，还没在真机上试过）**：
   - LBS Shipment：FedEx 不再有 BDO。电脑上展开一条 FedEx 寄送，在「FedEx Invoice」框里填或改 Invoice # 和 Price（美元），已关闭的案件也能改；列表的 Shipment Details 显示 Invoice #，多一列 Price。App 只显示：卡片上方是日期（不带时间、不写寄送方式）和 Invoice #，原来 AHL 的位置是价格（没填显示「—」）。ADC / MBI 卡片上方也只有日期和 BDO。

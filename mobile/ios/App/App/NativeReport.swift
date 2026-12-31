@@ -7,6 +7,7 @@ import UIKit
 // own additions in CapacitorView: Reissue Report, the "Date range" calendar and the share sheet for
 // downloads), drawn natively. Same API calls, query strings and bodies as report.js; NativeAPI signs
 // them with this iPhone's device key like MUFC Desktop (Report still needs an approved device).
+// The look is that of LBS (LAKE, 1.1.2), with its parts: LBSTicket, LBSCardHead, LBSPanel, LBSStyle.
 
 // MARK: Ordered JSON
 
@@ -548,8 +549,9 @@ struct ReportPassenger: Identifiable {
     var indices: [Int]
 
     var name: String { reportShow(row, "passenger") }
-    /// The date and BN, in the head of the card.
-    var facts: [String] { [reportDay(row), "BN " + reportShow(row, "bn")] }
+    /// In the head of the card: the date at the right, the BN below the name.
+    var day: String { reportDay(row) }
+    var bn: String { "BN " + reportShow(row, "bn") }
 
     /// `rows` and `indices` belong together; `prefix` keeps the ids of two sections apart.
     static func list(_ rows: [ReportJSON], _ indices: [Int], prefix: String) -> [ReportPassenger] {
@@ -624,6 +626,16 @@ private final class ReportModel: ObservableObject {
             case .reissue: return "Reissue Report"
             }
         }
+        /// Pictures of the app itself (LBSArt), blue as those of LBS.
+        var art: String {
+            switch self {
+            case .sales: return "ReportSales"
+            case .salesDetails: return "ReportDetails"
+            case .vip: return "ReportVIP"
+            case .inad: return "ReportINAD"
+            case .reissue: return "ReportReissue"
+            }
+        }
     }
 
     enum Output {
@@ -653,9 +665,6 @@ private final class ReportModel: ObservableObject {
     /// The passengers whose card is open.
     @Published var opened: Set<String> = []
     @Published var alert: ReportAlert?
-    @Published var accountName = "Account"
-    @Published var accountAvatar: String?
-    @Published var profileAllowed = false
 
     private var started = false
     private var generation = 0
@@ -672,29 +681,7 @@ private final class ReportModel: ObservableObject {
         started = true
         let initial = Mode(rawValue: query ?? "").flatMap { [.sales, .vip, .inad, .salesDetails].contains($0) ? $0 : nil } ?? .salesDetails
         select(initial)
-        Task { await loadProfile() }
     }
-
-    // MARK: Account (flight-account.js)
-
-    private func loadProfile() async {
-        do {
-            let response = try await NativeAPI.request("/profile-api")
-            guard response.ok, let result = ReportJSONParser.parse(response.body), let profile = result["profile"] ?? result["account"], case .object = profile else { return }
-            accountName = reportText(profile, "nickname", "name") ?? "Account"
-            accountAvatar = reportText(profile, "avatar")
-            let email = (reportText(profile, "email", "companyEmail", "loginId") ?? "").trimmingCharacters(in: .whitespaces).lowercased()
-            profileAllowed = !(email.hasSuffix("@mu.com") && !email.contains(" ")) || ["lax@mu.com", "lake@mu.com"].contains(email)
-        } catch NativeAPI.Failure.signedOut {
-            WebNavigator.shared.nativeSignedOutLocally()
-        } catch {}
-    }
-
-    var accountInitials: String {
-        accountName.split(whereSeparator: { $0.isWhitespace }).prefix(2).compactMap { $0.first.map(String.init) }.joined().uppercased()
-    }
-
-    // MARK: Mode and form (setReportMode)
 
     func select(_ next: Mode) {
         generation += 1
@@ -1019,13 +1006,11 @@ private final class ReportModel: ObservableObject {
     }
 }
 
-// MARK: - Look (report-admin.css + services.css at 390 px, with the app's overrides)
+// MARK: - Look (LBSStyle; the table keeps the letters it is measured with)
 
 private func reportArial(_ size: CGFloat, bold: Bool = false) -> Font {
     .custom(bold ? "Arial-BoldMT" : "ArialMT", fixedSize: size)
 }
-
-private func reportAlpha(_ byte: UInt8) -> Double { Double(byte) / 255 }
 
 private enum ReportMeasure {
     static func width(_ text: String, size: CGFloat, bold: Bool, tracking: CGFloat = 0) -> CGFloat {
@@ -1063,19 +1048,19 @@ private struct ReportTable: View {
                         head(headers[column], width: widths[column])
                     }
                 }
-                .overlay(Rectangle().fill(Color.css(0x6f86c8, reportAlpha(0x66))).frame(height: 1), alignment: .bottom)
+                .overlay(Rectangle().fill(Color.css(0xcfdaea)).frame(height: 1), alignment: .bottom)
                 ForEach(rows.indices, id: \.self) { index in
                     HStack(alignment: .top, spacing: 0) {
                         ForEach(headers.indices, id: \.self) { column in
                             Text(rows[index][column])
                                 .font(reportArial(12))
-                                .foregroundColor(.css(0xf4faff, 0.88))
+                                .foregroundColor(LBSStyle.ink)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .padding(10)
                                 .frame(width: widths[column], alignment: .topLeading)
                         }
                     }
-                    .overlay(Rectangle().fill(Color.css(0x6f86c8, reportAlpha(0x22))).frame(height: 1), alignment: .bottom)
+                    .overlay(Rectangle().fill(Color.css(0xe8edf6)).frame(height: 1), alignment: .bottom)
                 }
             }
         }
@@ -1085,84 +1070,48 @@ private struct ReportTable: View {
         Text(title.uppercased())
             .font(reportArial(11, bold: true))
             .tracking(0.8)
-            .foregroundColor(.css(0xa8b9ea))
+            .foregroundColor(.css(0x526e93))
             .fixedSize(horizontal: false, vertical: true)
             .padding(10)
             .frame(width: width, alignment: .topLeading)
     }
 }
 
-/// The 44 pt buttons: ice blue for the search, indigo glass for the downloads.
-private struct ReportGlowButton: View {
-    let title: String
-    var disabled = false
-    var primary = false
-    let action: () -> Void
+/// The label and value under the head of a card, as LBSSummaryRow with a column for the short labels of Report.
+private struct ReportRow<Value: View>: View {
+    let label: String
+    var last = false
+    @ViewBuilder var value: () -> Value
 
     var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(reportArial(primary ? 16 : 14, bold: true))
-                .foregroundColor(primary ? IndigoButtonGlass.ink : .white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background { if primary { IndigoButtonGlass(radius: 20) } else { HomeGlass(radius: 20) } }
-                .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        HStack(spacing: 10) {
+            Text(label).font(LBSStyle.font(14)).foregroundColor(.css(0x33445f)).frame(width: 66, alignment: .leading)
+            value().font(LBSStyle.font(15, .heavy)).foregroundColor(LBSStyle.ink).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .buttonStyle(.plain)
-        .disabled(disabled)
-        .opacity(disabled ? 0.55 : 1)
+        .padding(.vertical, 10)
+        .frame(minHeight: 46)
+        .overlay(alignment: .bottom) { (last ? Color.clear : Color.css(0xe8edf6)).frame(height: 1) }
     }
 }
 
-/// One passenger: name, BN and seat; a tap opens and closes the rest.
-private struct ReportPassengerCard<Content: View>: View {
+/// One passenger or sale, the ticket of LBS: the name, a line below it and `side` at the right; a tap opens and closes the rest.
+private struct ReportCard<Rows: View>: View {
+    let art: String
     let name: String
-    let facts: [String]
+    var detail = ""
+    let side: String
     let isOpen: Bool
     let toggle: () -> Void
-    @ViewBuilder var content: () -> Content
+    @ViewBuilder var rows: () -> Rows
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button(action: toggle) {
-                HStack(spacing: 8) {
-                    Text(name)
-                        .font(.system(size: 17, weight: .bold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                    Spacer(minLength: 0)
-                    HStack(spacing: 8) {
-                        ForEach(facts.indices, id: \.self) { index in
-                            if index > 0 { Rectangle().fill(Color.css(0xa9c2ff, 0.5)).frame(width: 1, height: 13) }
-                            Text(facts[index]).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                        }
-                    }
-                    .fixedSize()
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 14, weight: .bold))
-                        .rotationEffect(.degrees(isOpen ? 180 : 0))
-                        .frame(width: 20)
-                }
-                .foregroundColor(.css(0xf5f8ff))
-                .padding(.horizontal, 13)
-                .frame(minHeight: 48)
-                .contentShape(Rectangle())
+        LBSTicket(open: isOpen) {
+            LBSCardHead(art: art, type: side, open: isOpen, toggle: toggle) {
+                Text(name).font(LBSStyle.font(19, .heavy)).foregroundColor(LBSStyle.blue)
+                    .lineLimit(isOpen ? nil : 1).minimumScaleFactor(0.7)
+                if !detail.isEmpty { Text(detail).font(LBSStyle.font(12)).foregroundColor(LBSStyle.muted) }
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(([name] + facts).joined(separator: ", "))
-            .accessibilityValue(isOpen ? "Open" : "Closed")
-            if isOpen {
-                VStack(alignment: .leading, spacing: 10, content: content)
-                    .padding(.top, 12)
-                    .padding(.bottom, 14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .overlay(Rectangle().fill(Color.css(0xa9c2ff, 0.2)).frame(height: 1), alignment: .top)
-                    .padding(.horizontal, 13)
-            }
-        }
-        .background(HomeGlass(radius: 16))
+        } rows: { rows() }
     }
 }
 
@@ -1170,8 +1119,8 @@ private struct ReportPassengerCard<Content: View>: View {
 struct ReportScreenText: View {
     let label: String
     let text: String
-    /// The label and Copy, on the dark report or the light review page.
-    var tint = Color.css(0xd3deff)
+    /// The colour of the label and Copy.
+    let tint: Color
     @State private var copied = false
 
     var body: some View {
@@ -1446,16 +1395,21 @@ struct NativeReportView: View {
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .top) {
-                IndigoBackdrop().ignoresSafeArea()
+                LinearGradient(colors: [Color.css(0xeef4ff), Color.css(0xe3ecfb)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
                 VStack(spacing: 0) {
                     header
-                    ChannelRow(channels: channels, theme: .dark)
-                    ScrollView { shell(width: proxy.size.width) }
+                    ChannelRow(channels: channels, theme: .light)
+                    ScrollView(showsIndicators: false) {
+                        card(width: proxy.size.width - 24)
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 110)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
                 }
                 if calendar != nil { calendarSheet }
             }
         }
-        .environment(\.colorScheme, .dark)
+        .environment(\.colorScheme, .light)
         .onAppear { model.start(mode: nav.nativeQuery["mode"]) }
         .onDisappear { if calendar != nil { nav.setPageHidesTabs(false) } }
         .alert(item: $model.alert) { alert in
@@ -1466,88 +1420,53 @@ struct NativeReportView: View {
     // MARK: Header: MUFC and the account
 
     private var header: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 4) {
             Button { nav.load(path: "/flights.html") } label: {
-                Text("MUFC")
-                    .font(.system(size: 19, weight: .semibold))
-                    .tracking(5.5)
-                    .foregroundColor(.css(0xf6f8ff))
+                Text("MUFC").font(LBSStyle.font(18, .black)).tracking(1.5).foregroundColor(.css(0x123662))
+                    .frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Open Flights")
-            Spacer(minLength: 0)
-            // The app's one account menu (Flights' light list), as on every other page.
-            AccountMenu(nav: nav) {
-                HStack(spacing: 12) {
-                    avatar
-                    Text(model.accountName)
-                        .font(reportArial(13))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Text("⌄").font(reportArial(13))
-                }
-                .foregroundColor(.css(0xf3f7ff))
-                .frame(height: 44)
-            }
+            Spacer(minLength: 4)
+            AccountAvatarButton(nav: nav).padding(.horizontal, 2)
         }
-        .padding(.horizontal, 19)
-        .padding(.vertical, 12)
-        .frame(minHeight: 60)
-        .overlay(Rectangle().fill(Color.white.opacity(reportAlpha(0x1f))).frame(height: 1), alignment: .bottom)
+        .padding(.leading, 4)
+        .frame(height: 60)
+        .padding(.top, 4)
+        .padding(.horizontal, 12)
     }
 
-    private var avatar: some View {
-        ZStack {
-            Circle().fill(Color.css(0x2a3f85))
-            if let link = model.accountAvatar, let url = URL(string: link) {
-                AsyncImage(url: url) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    Color.clear
-                }
-            } else {
-                Text(model.accountInitials)
-                    .font(reportArial(13, bold: true))
-                    .foregroundColor(.white)
-            }
-        }
-        .frame(width: 32, height: 32)
-        .clipShape(Circle())
-        .overlay(Circle().strokeBorder(Color.css(0x9db6f2), lineWidth: 1))
-    }
+    // MARK: The white card under the icons
 
-    // MARK: The page under the icons
-
-    private func shell(width: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            form
+    private func card(width: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
-                Text(model.mode.title)
-                    .font(reportArial(17, bold: true))
-                    .foregroundColor(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                Text(model.mode.title).font(LBSStyle.font(30, .heavy)).foregroundColor(LBSStyle.ink)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 flightMenu
             }
+            .padding(.bottom, 14)
+            form.padding(.bottom, 16)
             output(width: width - 28)
         }
-        .padding(.horizontal, 14)
+        .padding(EdgeInsets(top: 18, leading: 14, bottom: 20, trailing: 14))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous)
+            .fill(LinearGradient(colors: [Color.white.opacity(0.88), Color.css(0xf3f7fe, 0.88)], startPoint: .top, endPoint: .bottom))
+            .shadow(color: Color.css(0x3a5a9a, 0.11), radius: 13, x: 0, y: 10))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.white.opacity(0.9)))
         .padding(.top, 12)
-        .padding(.bottom, 110)
     }
 
     // MARK: The reports, in a row under the header
 
     private var channels: [Channel] {
-        func report(_ mode: ReportModel.Mode, _ name: String, _ symbol: String, _ color: UInt32, drawing: AnyShape? = nil) -> Channel {
-            Channel(title: mode.title, symbol: symbol, color: color, selected: model.mode == mode, shortTitle: name, drawing: drawing) { model.select(mode) }
+        func report(_ mode: ReportModel.Mode, _ name: String) -> Channel {
+            Channel(title: mode.title, symbol: "", color: 0x2f79e6, selected: model.mode == mode, shortTitle: name, art: mode.art) { model.select(mode) }
         }
-        return [
-            report(.salesDetails, "Details", "chart.bar.fill", 0x2f79e6), report(.vip, "VIP", "star.fill", 0xd9971e),
-            report(.inad, "INAD", "person.fill.xmark", 0xd8383d, drawing: AnyShape(PassportOfficerShape())),
-            report(.sales, "Sales", "dollarsign.circle.fill", 0x2e9a5e), report(.reissue, "Reissue", "arrow.triangle.2.circlepath", 0x1f8fb8)
-        ]
+        return [report(.salesDetails, "Details"), report(.vip, "VIP"), report(.inad, "INAD"), report(.sales, "Sales"), report(.reissue, "Reissue")]
     }
 
     // MARK: Form: dates and Search / Download, the filter of VIP and INAD
@@ -1556,28 +1475,34 @@ struct NativeReportView: View {
         VStack(spacing: 10) {
             HStack(spacing: 10) {
                 rangeField
-                ReportGlowButton(title: model.runTitle, primary: true) { model.generate() }
-                    .frame(width: 124)
+                Button { model.generate() } label: {
+                    Text(model.runTitle).font(LBSStyle.font(15, .semibold)).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.8)
+                        .frame(width: 108, height: 46)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(LBSStyle.blue))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
             if model.showsKeyword {
-                TextField("Optional filter", text: $model.keyword)
-                    .font(reportArial(16))
-                    .foregroundColor(.css(0xf2f6ff))
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.search)
-                    .onSubmit { model.generate() }
-                    .padding(.horizontal, 16)
-                    .frame(height: 44)
-                    .background(inputBox)
+                HStack {
+                    TextField("Optional filter", text: $model.keyword)
+                        .font(LBSStyle.font(16)).foregroundColor(.css(0x142f59))
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.search)
+                        .onSubmit { model.generate() }
+                    Image(systemName: "magnifyingglass").foregroundColor(.css(0x526e93)).accessibilityHidden(true)
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 46)
+                .background(inputBox)
             }
         }
     }
 
     private var inputBox: some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        return shape.fill(Color.css(0x050c33, reportAlpha(0x99)))
-            .overlay(shape.strokeBorder(Color.css(0xa9c2ff, reportAlpha(0x33)), lineWidth: 1))
+        RoundedRectangle(cornerRadius: 12).fill(Color.white)
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.css(0xcfdaea)))
     }
 
     private var flightMenu: some View {
@@ -1588,14 +1513,14 @@ struct NativeReportView: View {
                 }
             }
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: 6) {
                 Text(model.flight.isEmpty ? "All flights" : model.flight).lineLimit(1)
-                Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
+                Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
             }
-            .font(reportArial(13, bold: true))
-            .foregroundColor(.css(0xbccaf0))
-            .frame(minHeight: 36)
-            .contentShape(Rectangle())
+            .font(LBSStyle.font(14, .semibold)).foregroundColor(.css(0x142f59))
+            .padding(.horizontal, 12).frame(height: 44)
+            .background(inputBox)
+            .fixedSize()
         }
         .accessibilityLabel("Flight")
     }
@@ -1604,17 +1529,14 @@ struct NativeReportView: View {
         Button { openCalendar() } label: {
             HStack(spacing: 8) {
                 Text(model.rangeText)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(.css(0xf2f6ff))
+                    .font(LBSStyle.font(15, .semibold)).foregroundColor(.css(0x142f59))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                 Spacer(minLength: 0)
-                ReportCalendarIcon()
-                    .stroke(Color.css(0x8fb4ff), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
-                    .frame(width: 20, height: 20)
+                Image(systemName: "calendar").font(.system(size: 17, weight: .medium)).foregroundColor(.css(0x526e93))
             }
             .padding(.horizontal, 14)
-            .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44)
+            .frame(maxWidth: .infinity, minHeight: 46, maxHeight: 46)
             .background(inputBox)
             .contentShape(Rectangle())
         }
@@ -1626,12 +1548,10 @@ struct NativeReportView: View {
 
     private func muted(_ text: String) -> some View {
         Text(text)
-            .font(reportArial(13))
-            .lineSpacing(7.8 - 5)
-            .foregroundColor(.css(0xabb9e2))
+            .font(LBSStyle.font(15)).foregroundColor(LBSStyle.muted)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 14)
+            .padding(.vertical, 8)
     }
 
     @ViewBuilder private func output(width: CGFloat) -> some View {
@@ -1641,7 +1561,7 @@ struct NativeReportView: View {
             case .muted(let text):
                 muted(text)
             case .failure(let message):
-                NativeErrorCard(title: "Report unavailable", message: message, dark: true,
+                NativeErrorCard(title: "Report unavailable", message: message, dark: false,
                                 retry: { model.generate() })
             case .sales(let rows):
                 salesOutput(rows, width: width)
@@ -1649,15 +1569,15 @@ struct NativeReportView: View {
                 salesDetailsOutput(rows)
             case .vip(let rows):
                 if rows.isEmpty { muted("No VIP passengers found.") } else {
-                    passengers(rows, prefix: "vip") { row in
-                        fact("Bags", reportShow(row, "bags"))
+                    passengers(rows, prefix: "vip") { row, last in
+                        fact("Bags", reportShow(row, "bags"), last: last)
                     }
                 }
             case .inad(let rows):
                 if rows.isEmpty { muted("No INAD rows found.") } else {
-                    passengers(rows, prefix: "inad") { row in
+                    passengers(rows, prefix: "inad") { row, last in
                         fact("Ticket", reportShow(row, "ticketNumber"))
-                        fact("Service", reportText(row, "service") ?? "INAD")
+                        fact("Service", reportText(row, "service") ?? "INAD", last: last)
                     }
                 }
             case .reissue(let rows):
@@ -1671,33 +1591,31 @@ struct NativeReportView: View {
             if rows.isEmpty {
                 muted("No sales report rows.")
             } else {
-                ReportTable(headers: ["Date", "Flight", "Flight Date", "Available", "File"],
-                            rows: rows.map { [$0.date.isEmpty ? "-" : $0.date, $0.flightNo.isEmpty ? "-" : $0.flightNo, $0.flightDate.isEmpty ? "-" : $0.flightDate,
-                                              $0.salesAvailable.isEmpty ? "-" : $0.salesAvailable, $0.fileName.isEmpty ? "-" : $0.fileName] },
-                            available: width)
+                groupHead(.sales, "Sales (\(rows.count))")
+                LBSPanel(padding: 0, radius: 14) {
+                    ReportTable(headers: ["Date", "Flight", "Flight Date", "Available", "File"],
+                                rows: rows.map { [$0.date.isEmpty ? "-" : $0.date, $0.flightNo.isEmpty ? "-" : $0.flightNo, $0.flightDate.isEmpty ? "-" : $0.flightDate,
+                                                  $0.salesAvailable.isEmpty ? "-" : $0.salesAvailable, $0.fileName.isEmpty ? "-" : $0.fileName] },
+                                available: width)
+                }
+                .padding(.bottom, 14)
             }
             let downloads = rows.filter { !$0.downloadUrl.isEmpty }
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], alignment: .leading, spacing: 10) {
                 ForEach(downloads) { row in
-                    let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
                     Button { model.downloadSales(row) } label: {
                         Text(model.preparing.contains(row.id) ? "Preparing…" : "Download Sales Report")
-                            .font(reportArial(13, bold: true))
-                            .foregroundColor(.css(0xeff5ff))
-                            .multilineTextAlignment(.leading)
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 13)
-                            .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-                            .background(shape.fill(Color.css(0x1c2c62)))
-                            .overlay(shape.strokeBorder(Color.css(0x7a95de, reportAlpha(0x66)), lineWidth: 1))
-                            .contentShape(shape)
+                            .font(LBSStyle.font(14, .semibold)).foregroundColor(.white)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 10).padding(.vertical, 8)
+                            .frame(maxWidth: .infinity, minHeight: 46)
+                            .background(RoundedRectangle(cornerRadius: 12).fill(LBSStyle.blue))
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Download Sales Report \(row.flightNo)")
                 }
             }
-            .padding(.top, downloads.isEmpty ? 0 : 0)
-            .padding(.bottom, 14)
         }
     }
 
@@ -1716,50 +1634,18 @@ struct NativeReportView: View {
             if rows.isEmpty {
                 muted("No sales detail rows found.")
             } else {
-                sectionTitle("Total Amount").padding(.top, 26).padding(.bottom, 16)
-                VStack(spacing: 12) {
+                groupHead(.sales, "Total Amount")
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                     ForEach(types, id: \.self) { type in
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(type.uppercased())
-                                .font(reportArial(11, bold: true))
-                                .tracking(1.1)
-                                .foregroundColor(.css(0x91a8ff))
-                            Text("$" + reportMoney(total(type)))
-                                .font(reportArial(24, bold: true))
-                                .foregroundColor(.white)
-                            Text(items(groups[type]?.count ?? 0).uppercased())
-                                .font(reportArial(13, bold: true))
-                                .tracking(0.52)
-                                .foregroundColor(.css(0xb9c8ff))
-                        }
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 16)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.css(0x0c1640, 0.62)))
-                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.css(0x8fabff, 0.28), lineWidth: 1))
-                        .shadow(color: .black.opacity(0.18), radius: 24, y: 18)
+                        totalPlate(type.uppercased(), "$" + reportMoney(total(type)), items(groups[type]?.count ?? 0))
                     }
                 }
-                sectionTitle("Details by Type").padding(.top, 26).padding(.bottom, 12)
-                VStack(spacing: 18) {
-                    ForEach(types, id: \.self) { type in
-                        let list = groups[type] ?? []
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack(alignment: .firstTextBaseline, spacing: 14) {
-                                Text(type.uppercased())
-                                    .font(reportArial(14, bold: true))
-                                    .tracking(0.4)
-                                    .foregroundColor(.css(0xeff5ff))
-                                Spacer(minLength: 0)
-                                Text("\(items(list.count))  ·  $\(reportMoney(total(type)))")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundColor(.css(0xb9c8ff))
-                            }
-                            LazyVStack(spacing: 8) {
-                                ForEach(list.indices, id: \.self) { index in
-                                    saleCard(list[index], id: "s|\(type)|\(index)")
-                                }
-                            }
+                ForEach(types, id: \.self) { type in
+                    let list = groups[type] ?? []
+                    groupHead(.salesDetails, "\(type.uppercased()) (\(list.count))", side: "$" + reportMoney(total(type))).padding(.top, 14)
+                    LazyVStack(spacing: 14) {
+                        ForEach(list.indices, id: \.self) { index in
+                            saleCard(list[index], id: "s|\(type)|\(index)")
                         }
                     }
                 }
@@ -1767,20 +1653,45 @@ struct NativeReportView: View {
         }
     }
 
+    /// The tall plates of LBS, only to read.
+    private func totalPlate(_ title: String, _ amount: String, _ count: String) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        return VStack(spacing: 6) {
+            Text(title).font(LBSStyle.arial(15)).lineLimit(1).minimumScaleFactor(0.7)
+            Text(amount).font(LBSStyle.arial(26)).lineLimit(1).minimumScaleFactor(0.5)
+            Text(count).font(LBSStyle.font(13, .semibold)).foregroundColor(LBSStyle.muted)
+        }
+        .foregroundColor(LBSStyle.ink)
+        .padding(.vertical, 16).padding(.horizontal, 8)
+        .frame(maxWidth: .infinity)
+        .background(shape.fill(LinearGradient(colors: [.white, Color.css(0xf2f6fd)], startPoint: .top, endPoint: .bottom))
+            .shadow(color: Color.css(0x3a5a9a, 0.1), radius: 8, x: 0, y: 6))
+        .overlay(shape.strokeBorder(Color.white.opacity(0.9)))
+        .accessibilityElement(children: .combine)
+    }
+
     /// A sale has no passenger: the head shows its EMD, date and value.
     private func saleCard(_ row: ReportJSON, id: String) -> some View {
-        ReportPassengerCard(name: reportShow(row, "emd"), facts: [reportDay(row), "$" + reportMoney(row["value"]?.amount ?? 0)],
-                            isOpen: model.opened.contains(id), toggle: { toggle(id) }) {
+        ReportCard(art: ReportModel.Mode.salesDetails.art, name: reportShow(row, "emd"), detail: reportDay(row), side: "$" + reportMoney(row["value"]?.amount ?? 0),
+                   isOpen: model.opened.contains(id), toggle: { toggle(id) }) {
             fact("Flight", reportText(row, "flightNo") ?? "Not recorded")
-            fact("Report", reportText(row, "reportDate").map(ReportDates.syDate) ?? "-")
+            fact("Report", reportText(row, "reportDate").map(ReportDates.syDate) ?? "-", last: true)
         }
     }
 
-    private func sectionTitle(_ text: String) -> some View {
-        Text(text.uppercased())
-            .font(reportArial(20, bold: true))
-            .tracking(0.8)
-            .foregroundColor(.white)
+    /// The heading above a list, as in LBS.
+    private func groupHead(_ mode: ReportModel.Mode, _ title: String, side: String = "") -> some View {
+        HStack(spacing: 8) {
+            LBSArt(name: mode.art, size: 28)
+            Text(title).font(LBSStyle.font(18, .heavy)).foregroundColor(LBSStyle.ink).lineLimit(1).minimumScaleFactor(0.7)
+            Spacer(minLength: 0)
+            if !side.isEmpty { Text(side).font(LBSStyle.font(16, .heavy)).foregroundColor(LBSStyle.blue) }
+        }
+        .padding(EdgeInsets(top: 6, leading: 2, bottom: 12, trailing: 2))
+        .overlay(alignment: .bottom) { Color.css(0xdfe7f3).frame(height: 1) }
+        .padding(.bottom, 14)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 
     private func toggle(_ id: String) {
@@ -1788,60 +1699,45 @@ struct NativeReportView: View {
     }
 
     /// VIP and INAD: a card for each passenger, `more` for each of the passenger's rows.
-    private func passengers<More: View>(_ rows: [ReportJSON], prefix: String, @ViewBuilder more: @escaping (ReportJSON) -> More) -> some View {
-        LazyVStack(spacing: 8) {
-            ForEach(ReportPassenger.list(rows, Array(rows.indices), prefix: prefix)) { passenger in
-                ReportPassengerCard(name: passenger.name, facts: passenger.facts, isOpen: model.opened.contains(passenger.id),
-                                    toggle: { toggle(passenger.id) }) {
-                    fact("Flight", reportShow(passenger.row, "flightNo", "flight"))
-                    fact("Seat", reportShow(passenger.row, "seat"))
-                    ForEach(passenger.indices, id: \.self) { more(rows[$0]) }
+    private func passengers<More: View>(_ rows: [ReportJSON], prefix: String, @ViewBuilder more: @escaping (ReportJSON, Bool) -> More) -> some View {
+        let list = ReportPassenger.list(rows, Array(rows.indices), prefix: prefix)
+        return VStack(alignment: .leading, spacing: 0) {
+            groupHead(model.mode, "\(model.mode == .vip ? "VIP" : "INAD") (\(list.count))")
+            LazyVStack(spacing: 14) {
+                ForEach(list) { passenger in
+                    ReportCard(art: model.mode.art, name: passenger.name, detail: passenger.bn, side: passenger.day,
+                               isOpen: model.opened.contains(passenger.id), toggle: { toggle(passenger.id) }) {
+                        fact("Flight", reportShow(passenger.row, "flightNo", "flight"))
+                        fact("Seat", reportShow(passenger.row, "seat"))
+                        ForEach(passenger.indices, id: \.self) { more(rows[$0], $0 == passenger.indices.last) }
+                    }
                 }
             }
         }
     }
 
-    /// A label and its value, in the columns of the cards.
-    private func fact(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            factLabel(label)
-            Text(value)
-                .font(.system(size: 14))
-                .foregroundColor(.css(0xf2f6ff))
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-            Spacer(minLength: 0)
-        }
-    }
-
-    private func factLabel(_ label: String) -> some View {
-        Text(label)
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundColor(.css(0xd3deff))
-            .lineLimit(1)
-            .frame(width: 66, alignment: .leading)
+    /// A label and its value, in the rows of the cards.
+    private func fact(_ label: String, _ value: String, last: Bool = false) -> some View {
+        ReportRow(label: label, last: last) { Text(value).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
     }
 
     private func remarkField(id: String, passenger: String) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        return TextField("Enter remark", text: Binding(get: { model.remarkText[id] ?? "" }, set: { model.editRemark(id, $0) }),
-                         onEditingChanged: { editing in if !editing { model.leaveRemark(id) } })
-            .font(reportArial(14))
-            .foregroundColor(.css(0xf2f6ff))
-            .padding(.horizontal, 13)
-            .padding(.vertical, 10)
-            .frame(minHeight: 44)
-            .background(shape.fill(Color.css(0x050c33, reportAlpha(0x99))))
-            .overlay(shape.strokeBorder(Color.css(0xa9c2ff, reportAlpha(0x33)), lineWidth: 1))
+        TextField("Enter remark", text: Binding(get: { model.remarkText[id] ?? "" }, set: { model.editRemark(id, $0) }),
+                  onEditingChanged: { editing in if !editing { model.leaveRemark(id) } })
+            .font(LBSStyle.font(15, .semibold)).foregroundColor(LBSStyle.ink)
+            .padding(.horizontal, 12).frame(minHeight: 44)
+            .background(RoundedRectangle(cornerRadius: 11).fill(Color.css(0xf7faff)))
+            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Color.css(0xcfdaea)))
             .opacity(model.remarkSaving.contains(id) ? 0.65 : 1)
             .accessibilityLabel("Remark for \(passenger)")
     }
 
-    private func reissueOutput(_ rows: [ReportJSON]) -> some View {
-        LazyVStack(alignment: .leading, spacing: 8) {
-            if rows.isEmpty {
-                muted("No reissue records for these dates.")
-            } else {
+    @ViewBuilder private func reissueOutput(_ rows: [ReportJSON]) -> some View {
+        if rows.isEmpty {
+            muted("No reissue records for these dates.")
+        } else {
+            groupHead(.reissue, "Reissue (\(rows.count))")
+            LazyVStack(spacing: 14) {
                 ForEach(rows.indices, id: \.self) { index in
                     reissueCard(rows[index], id: "r\(index)")
                 }
@@ -1851,15 +1747,12 @@ struct NativeReportView: View {
 
     /// Reissue records have no BN and seat: the head keeps the date.
     private func reissueCard(_ row: ReportJSON, id: String) -> some View {
-        ReportPassengerCard(name: reportShow(row, "passenger"), facts: [reportDay(row)],
-                            isOpen: model.opened.contains(id), toggle: { toggle(id) }) {
+        ReportCard(art: ReportModel.Mode.reissue.art, name: reportShow(row, "passenger"), side: reportDay(row),
+                   isOpen: model.opened.contains(id), toggle: { toggle(id) }) {
             fact("Old", reportTicket(row["oldTicket"]))
             fact("New", reportTicket(row["newTicket"]))
             fact("Issued", reportShow(row, "issuedAt"))
-            HStack(spacing: 8) {
-                factLabel("Remark")
-                remarkField(id: id, passenger: reportShow(row, "passenger"))
-            }
+            ReportRow(label: "Remark", last: true) { remarkField(id: id, passenger: reportShow(row, "passenger")) }
         }
     }
 
@@ -1880,7 +1773,7 @@ struct NativeReportView: View {
 
     private var calendarSheet: some View {
         ZStack(alignment: .bottom) {
-            Color.css(0x01062a, 0.55)
+            Color.css(0x0f1f44, 0.38)
                 .ignoresSafeArea()
                 .onTapGesture { closeCalendar() }
             if let state = calendar {
@@ -1889,7 +1782,6 @@ struct NativeReportView: View {
                     .transition(.move(edge: .bottom))
             }
         }
-        .environment(\.colorScheme, .dark)
     }
 
     private func calendarPanel(_ state: ReportCalendarState) -> some View {
@@ -1901,13 +1793,13 @@ struct NativeReportView: View {
                 Spacer()
                 Text(verbatim: "\(year) / \(ReportDates.months[month - 1])")
                     .font(.system(size: 20, weight: .heavy))
-                    .foregroundColor(.css(0x9dbbff))
+                    .foregroundColor(LBSStyle.ink)
                 Spacer()
                 calendarNav("›", 1, "Next month")
             }
             .padding(.horizontal, 4)
             .padding(.bottom, 12)
-            .overlay(Rectangle().fill(Color.css(0xa9c2ff, 0.2)).frame(height: 1), alignment: .bottom)
+            .overlay(Rectangle().fill(Color.css(0xdfe7f3)).frame(height: 1), alignment: .bottom)
             calendarGrid(state)
                 .padding(.top, 12)
                 .padding(.bottom, 8)
@@ -1920,15 +1812,15 @@ struct NativeReportView: View {
             .padding(.horizontal, 4)
             .padding(.top, 8)
             .padding(.bottom, 14)
-            .overlay(Rectangle().fill(Color.css(0xa9c2ff, 0.2)).frame(height: 1), alignment: .top)
+            .overlay(Rectangle().fill(Color.css(0xdfe7f3)).frame(height: 1), alignment: .top)
             HStack(spacing: 12) {
                 Button { closeCalendar() } label: {
                     Text("Cancel")
                         .font(.system(size: 17, weight: .semibold))
-                        .foregroundColor(.css(0xeaf0ff))
+                        .foregroundColor(.css(0x142f59))
                         .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.css(0x24356f)))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.css(0x5670bd), lineWidth: 1))
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.css(0xcfdaea), lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 Button {
@@ -1937,9 +1829,9 @@ struct NativeReportView: View {
                 } label: {
                     Text("Confirm")
                         .font(.system(size: 17, weight: .semibold))
-                        .foregroundColor(IndigoButtonGlass.ink)
+                        .foregroundColor(.white)
                         .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(IndigoButtonGlass(radius: 12))
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(LBSStyle.blue))
                 }
                 .buttonStyle(.plain)
             }
@@ -1949,8 +1841,8 @@ struct NativeReportView: View {
         .padding(.bottom, 18)
         .background(
             UnevenTopRoundedRectangle(radius: 24)
-                .fill(LinearGradient(colors: [.css(0x1d2c62), .css(0x0b1340)], startPoint: .top, endPoint: .bottom))
-                .shadow(color: .css(0x000318, reportAlpha(0x4d)), radius: 20, y: -10)
+                .fill(LinearGradient(colors: [.white, .css(0xf3f7fe)], startPoint: .top, endPoint: .bottom))
+                .shadow(color: .css(0x3a5a9a, 0.22), radius: 20, y: -10)
                 .ignoresSafeArea(edges: .bottom)
         )
         .accessibilityLabel("Choose dates")
@@ -1964,7 +1856,7 @@ struct NativeReportView: View {
         } label: {
             Text(symbol)
                 .font(.system(size: 26))
-                .foregroundColor(.css(0xb7c5ee))
+                .foregroundColor(.css(0x345780))
                 .frame(width: 40, height: 40)
                 .contentShape(Rectangle())
         }
@@ -1988,7 +1880,7 @@ struct NativeReportView: View {
         } label: {
             Text(title)
                 .font(.system(size: 16, weight: .medium))
-                .foregroundColor(.css(0x9dbbff))
+                .foregroundColor(LBSStyle.blue)
                 .padding(.vertical, 6)
         }
         .buttonStyle(.plain)
@@ -2006,7 +1898,7 @@ struct NativeReportView: View {
             ForEach(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], id: \.self) { name in
                 Text(name)
                     .font(.system(size: 13))
-                    .foregroundColor(.css(0x9dafdc))
+                    .foregroundColor(LBSStyle.muted)
                     .padding(.bottom, 6)
             }
             ForEach(cells.indices, id: \.self) { index in
@@ -2022,7 +1914,7 @@ struct NativeReportView: View {
     private func calendarDay(_ key: String, start: String, end: String, today: String) -> some View {
         let isStart = key == start, isEnd = key == end
         let inRange = key > start && key < end
-        let band = Color.css(0x2a3f85)
+        let band = Color.css(0xdbe8fd)
         let day = Int(key.suffix(2)) ?? 0
         return Button {
             guard var state = calendar, let date = ReportDates.parse(key) else { return }
@@ -2045,14 +1937,14 @@ struct NativeReportView: View {
                     HStack(spacing: 0) { band; Color.clear }
                 }
                 Circle()
-                    .fill(isStart || isEnd ? Color.css(0x4a70ea) : Color.clear)
+                    .fill(isStart || isEnd ? LBSStyle.blue : Color.clear)
                     .frame(width: 40, height: 40)
                 Text("\(day)")
                     .font(.system(size: 17, weight: isStart || isEnd ? .heavy : .medium))
-                    .foregroundColor(isStart || isEnd ? .white : (inRange ? .css(0x9dbbff) : .css(0xeaf0ff)))
+                    .foregroundColor(isStart || isEnd ? .white : (inRange ? LBSStyle.blue : LBSStyle.ink))
                 if key == today {
                     Circle()
-                        .fill(isStart || isEnd ? Color.white : (inRange ? Color.css(0x9dbbff) : Color.css(0xeaf0ff)))
+                        .fill(isStart || isEnd ? Color.white : (inRange ? LBSStyle.blue : LBSStyle.ink))
                         .frame(width: 4, height: 4)
                         .offset(y: 14)
                 }
@@ -2061,21 +1953,6 @@ struct NativeReportView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-}
-
-/// The calendar icon of the app's range button (rect 3.5,5 17×15 r2.5; M3.5 10h17; M8 3v4; M16 3v4).
-private struct ReportCalendarIcon: Shape {
-    func path(in rect: CGRect) -> Path {
-        let s = min(rect.width, rect.height) / 24
-        let ox = rect.minX + (rect.width - 24 * s) / 2, oy = rect.minY + (rect.height - 24 * s) / 2
-        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: ox + x * s, y: oy + y * s) }
-        var path = Path()
-        path.addRoundedRect(in: CGRect(x: ox + 3.5 * s, y: oy + 5 * s, width: 17 * s, height: 15 * s), cornerSize: CGSize(width: 2.5 * s, height: 2.5 * s))
-        path.move(to: p(3.5, 10)); path.addLine(to: p(20.5, 10))
-        path.move(to: p(8, 3)); path.addLine(to: p(8, 7))
-        path.move(to: p(16, 3)); path.addLine(to: p(16, 7))
-        return path
     }
 }
 
