@@ -42,7 +42,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Report: VIP and INAD show each passenger as one line with the date and BN, and Details shows each sale as one line. Tap a line to see the flight, seat and bags.
   - Report: the Download CSV buttons are gone.
   - Report: Details, VIP, INAD, Sales and Reissue are at the top. Auth moved to the AUTH page on Home.
-  - Report: it has the light blue look of LBS now, with new icons. Everything in it works as before.
+  - Report: it has the light blue look of LBS now. Everything in it works as before.
   - 240: the form now has four pages: scan the boarding pass, scan the passport, fill in the itinerary, then review everything before you submit.
   - Form: new DENIED form for passengers denied boarding. Scan passport fills in the name, passport number, nationality, birth date and expiry; then take a photo of the record and of the ticket on the Eterm screen: the app turns them into text you can check and correct, and the photos are not saved. Last, choose Counter or Gate and write the reason, or Late and enter the time at the counter; attachments if needed. The records are on the AUTH page (Home > Auth), where you can add more photos on an approved iPhone.
   - DENIED: after Submit the station manager gets a notification, opens it to see everything that was submitted, and can add a comment and tap Acknowledge (both optional). The station manager can also do this on the AUTH page, in the opened form. The AUTH page shows who submitted the form, whether it was acknowledged, and the comment.
@@ -57,7 +57,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - Report：VIP 和 INAD 里每位旅客显示成一行，带日期和 BN；Details 里每笔销售也是一行。点一下可以看航班、座位和行李。
   - Report：去掉了 Download CSV 按钮。
   - Report：最上面是 Details、VIP、INAD、Sales 和 Reissue。Auth 移到首页的 AUTH 页。
-  - Report：换成和 LBS 一样的浅蓝色风格，图标也换了，功能不变。
+  - Report：换成和 LBS 一样的浅蓝色风格，功能不变。
   - 240：表格分成四页：扫登机牌、扫护照、填行程，最后一页核对全部资料再提交。
   - Form：新增 DENIED 表格，登记被拒载的旅客。点 Scan passport 扫护照，会自动填姓名、护照号、国籍、生日和有效期；下一步拍 Eterm 屏幕上的 Record 和票面，app 会转成文字，可以核对和修改，照片不保存；最后选 Counter（在柜台）或 Gate（在登机口）写拒载原因，或选 Late（晚到柜台）填到柜台的时间，需要时加附件。记录在首页 Auth 的 DENIED 里看，批准过的 iPhone 可以在那里再加照片。
   - DENIED：提交后只有站长会收到通知，点开能看到提交的全部资料，可以写 Comment，再点 Acknowledge（写不写、点不点都可以）。站长也可以在 AUTH 页点开表单，直接写 Comment、点 Acknowledge。AUTH 页会显示谁提交的、站长有没有知晓，还有 Comment。
