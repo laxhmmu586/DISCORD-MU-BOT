@@ -87,7 +87,7 @@ with `hotfix: {id, root: <output dir>/web, files}` as printed by `hotfix.cjs`. C
 
 ## Core 3.1
 
-`scripts/prepare-desktop-3.1.cjs` turns the app folder of 3.0.0 into 3.1.4: every page change of `hotfix.cjs` up to `3.0.0-35-boarding-panel`, the MUFC icon of 2026-12-28 for the program, taskbar and Setup, and the server's `flightContext.js` and `syParser.js` (passengers under a wrong boarding number, PR 2184), which are Core files that no hotfix can change. Given the app folder of an earlier 3.1 instead, it changes only the Boarding panel (`web/a1-boarding.css`, `web/a1-boarding.js`), the version and the feed.
+`scripts/prepare-desktop-3.1.cjs` turns the app folder of 3.0.0 into 3.1.5: every page change of `hotfix.cjs` up to `3.0.0-35-boarding-panel`, the MUFC icon of 2026-12-28 for the program, taskbar and Setup, and the server's `flightContext.js` and `syParser.js` (passengers under a wrong boarding number, PR 2184), which are Core files that no hotfix can change. It also has the 3.1.4 hotfixes up to sequence 4 (below). Given the app folder of an earlier 3.1 instead, it changes only those pages, the version and the feed.
 
 ```
 npm install --prefix <tools> @electron/asar rcedit electron-builder
@@ -98,9 +98,11 @@ node <tools>\node_modules\electron-builder\cli.js --prepackaged <output dir>\rel
 
 Setup replaces the installed MUFC (same NSIS guid) and is not signed for Windows, so SmartScreen may warn. Built 2026-12-30: `MUFC-Setup-3.1.4.exe`, 201,849,368 bytes, SHA-256 `fcfc902f67c171facd3241f78fa38efc1509d4b3a5624f8b240c0b66a3e7176b`; it replaces the earlier 3.1 Setups of the same day. Each version reads its own feed, such as `/desktop-updates/stable/3.1.4/`; until a manifest is uploaded there it finds no updates, and 3.0.0 hotfixes do not reach it. The next hotfix for 3.1.4 starts from its own pages, not from `hotfix.cjs`.
 
+3.1.5 (`MUFC-Setup-3.1.5.exe`) has the same pages as 3.1.4 with sequence 4. Computers with 3.1.4 stay on 3.1.4 and its feed, so from now on every hotfix is published twice: for `coreVersion` `3.1.4` (next sequence 5, all earlier files included) and for `3.1.5` (next sequence 1, only what changed since 3.1.5).
+
 ### Hotfixes (3.1.4)
 
-The changed files come straight from `scripts/desktop-3.0.0/hotfix/`: `hotfix.root` is a folder with only those files, `bundledRoot` the `web` folder of the 3.1.4 app source, `coreVersion` `3.1.4`, and the feed folder `/desktop-updates/stable/3.1.4/`. Each hotfix must contain the files of all earlier ones, and the next Core version too (add them to `PANEL` in `prepare-desktop-3.1.cjs`).
+The changed files come straight from `scripts/desktop-3.0.0/hotfix/`: `hotfix.root` is a folder with only those files, `bundledRoot` the `web` folder of the 3.1.4 app source, `coreVersion` `3.1.4`, and the feed folder `/desktop-updates/stable/3.1.4/`. Each hotfix must contain the files of all earlier ones, and the next Core version too (add files to `PANEL` and page edits to `PAGES` in `prepare-desktop-3.1.cjs`).
 
 | Sequence | ID | Uploaded | Manifest expires | Change |
 | --- | --- | --- | --- | --- |
