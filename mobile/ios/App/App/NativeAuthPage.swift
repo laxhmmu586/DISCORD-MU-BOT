@@ -499,6 +499,12 @@ private extension ReportJSON {
     var authKey: String { reportShow(self, "key") }
 }
 
+/// The label column of a card, as narrow as its longest label ("Remark", "Submitted by"): LAKE wants no wide gap before the values.
+private enum AuthLabel {
+    static let passenger: CGFloat = 66
+    static let denied: CGFloat = 92
+}
+
 /// A passenger of the Authorization Report: the date at the right (LAKE), the flight and seat below the name, then every entry with its remark.
 private struct AuthPassengerCard: View {
     @ObservedObject var model: AuthModel
@@ -520,13 +526,14 @@ private struct AuthPassengerCard: View {
             line("Bags", reportShow(row, "bags"))
             ForEach(passenger.entries.indices, id: \.self) { index in
                 line(section == .psm ? "MSG" : "Detail", reportShow(passenger.entries[index], "detail"))
-                AuthRemarkRow(model: model, row: passenger.entries[index], id: AuthRemark.authorization(passenger.entries[index]), last: index == passenger.entries.count - 1)
+                AuthRemarkRow(model: model, row: passenger.entries[index], id: AuthRemark.authorization(passenger.entries[index]),
+                              labelWidth: AuthLabel.passenger, last: index == passenger.entries.count - 1)
             }
         }
     }
 
     private func line(_ label: String, _ value: String, last: Bool = false) -> some View {
-        LBSSummaryRow(label: label, last: last) { Text(value).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
+        LBSSummaryRow(label: label, last: last, labelWidth: AuthLabel.passenger) { Text(value).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
     }
 }
 
@@ -557,13 +564,13 @@ private struct AuthDeniedCard: View {
         // Reason, or the time at the counter of a late passenger. The type is the button above.
         ForEach(refuseFacts(row).filter { $0.label != "Type" }, id: \.label) { fact in line(fact.label, fact.value) }
         line("Ticket No.", reportShow(row, "ticketNumber"))
-        AuthRemarkRow(model: model, row: row, id: AuthRemark.denied(row))
+        AuthRemarkRow(model: model, row: row, id: AuthRemark.denied(row), labelWidth: AuthLabel.denied)
         line("Submitted by", reportShow(row, "submittedBy"))
         line("Submitted at", reportText(row, "submittedAt").map(ReportDates.dayTime) ?? "-", last: true)
     }
 
     private func line(_ label: String, _ value: String, last: Bool = false) -> some View {
-        LBSSummaryRow(label: label, last: last) { Text(value).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
+        LBSSummaryRow(label: label, last: last, labelWidth: AuthLabel.denied) { Text(value).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
     }
 
     @ViewBuilder private var details: some View {
@@ -617,10 +624,11 @@ private struct AuthRemarkRow: View {
     @ObservedObject var model: AuthModel
     let row: ReportJSON
     let id: AuthRemark?
+    let labelWidth: CGFloat
     var last = false
 
     var body: some View {
-        LBSSummaryRow(label: "Remark", last: last) {
+        LBSSummaryRow(label: "Remark", last: last, labelWidth: labelWidth) {
             if model.canEdit, let id = id {
                 VStack(alignment: .leading, spacing: 4) {
                     TextField("Enter remark", text: Binding(get: { model.remark(id, row) }, set: { model.editRemark(id, row, $0) }),
