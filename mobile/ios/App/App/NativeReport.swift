@@ -708,21 +708,13 @@ private final class ReportModel: ObservableObject {
     var runTitle: String { mode == .sales ? "Download" : "Search" }
     var showsKeyword: Bool { mode == .vip || mode == .inad }
 
-    var rangeText: String {
-        guard let start = ReportDates.parse(from) else { return "Select dates" }
-        if let end = ReportDates.parse(to), ReportDates.ymd(end) != ReportDates.ymd(start) {
-            return ReportDates.nice(start) + " – " + ReportDates.nice(end)
-        }
-        return ReportDates.nice(start)
-    }
-
     func toggle(_ id: String) {
         if opened.remove(id) == nil { opened.insert(id) }
     }
 
-    func setRange(_ start: Date, _ end: Date) {
-        from = ReportDates.ymd(start)
-        to = ReportDates.ymd(end)
+    func setRange(_ start: String, _ end: String) {
+        from = start
+        to = end
     }
 
     func setFlight(_ value: String) {
@@ -1378,19 +1370,12 @@ struct NativeRefuseReviewView: View {
     }
 }
 
-private struct ReportCalendarState {
-    var start: Date
-    var end: Date
-    var picking = false
-    var view: Date
-}
-
 // MARK: - Page
 
 struct NativeReportView: View {
     @ObservedObject var nav: WebNavigator
     @StateObject private var model = ReportModel()
-    @State private var calendar: ReportCalendarState?
+    @State private var choosingDates = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -1406,12 +1391,14 @@ struct NativeReportView: View {
                     }
                     .scrollDismissesKeyboard(.interactively)
                 }
-                if calendar != nil { calendarSheet }
+                if choosingDates {
+                    DateRangeSheet(from: model.from, to: model.to, confirm: { model.setRange($0, $1) }, close: { showDates(false) })
+                }
             }
         }
         .environment(\.colorScheme, .light)
         .onAppear { model.start(mode: nav.nativeQuery["mode"]) }
-        .onDisappear { if calendar != nil { nav.setPageHidesTabs(false) } }
+        .onDisappear { if choosingDates { nav.setPageHidesTabs(false) } }
         .alert(item: $model.alert) { alert in
             Alert(title: Text(alert.message))
         }
@@ -1474,7 +1461,7 @@ struct NativeReportView: View {
     private var form: some View {
         VStack(spacing: 10) {
             HStack(spacing: 10) {
-                rangeField
+                DateRangeField(from: model.from, to: model.to) { showDates(true) }
                 Button { model.generate() } label: {
                     Text(model.runTitle).font(LBSStyle.font(15, .semibold)).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.8)
                         .frame(width: 108, height: 46)
@@ -1523,25 +1510,6 @@ struct NativeReportView: View {
             .fixedSize()
         }
         .accessibilityLabel("Flight")
-    }
-
-    private var rangeField: some View {
-        Button { openCalendar() } label: {
-            HStack(spacing: 8) {
-                Text(model.rangeText)
-                    .font(LBSStyle.font(15, .semibold)).foregroundColor(.css(0x142f59))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                Spacer(minLength: 0)
-                Image(systemName: "calendar").font(.system(size: 17, weight: .medium)).foregroundColor(.css(0x526e93))
-            }
-            .padding(.horizontal, 14)
-            .frame(maxWidth: .infinity, minHeight: 46, maxHeight: 46)
-            .background(inputBox)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Date range, \(model.rangeText)")
     }
 
     // MARK: Output (#report-output)
@@ -1756,219 +1724,9 @@ struct NativeReportView: View {
         }
     }
 
-    // MARK: Date range calendar (the app's bottom sheet)
-
-    private func openCalendar() {
-        let start = ReportDates.parse(model.from) ?? ReportDates.calendar.startOfDay(for: Date())
-        let end = ReportDates.parse(model.to) ?? start
-        let parts = ReportDates.calendar.dateComponents([.year, .month], from: end)
-        calendar = ReportCalendarState(start: start, end: end, view: ReportDates.calendar.date(from: parts) ?? end)
-        nav.setPageHidesTabs(true)
-    }
-
-    private func closeCalendar() {
-        calendar = nil
-        nav.setPageHidesTabs(false)
-    }
-
-    private var calendarSheet: some View {
-        ZStack(alignment: .bottom) {
-            Color.css(0x0f1f44, 0.38)
-                .ignoresSafeArea()
-                .onTapGesture { closeCalendar() }
-            if let state = calendar {
-                calendarPanel(state)
-                    .frame(maxWidth: 440)
-                    .transition(.move(edge: .bottom))
-            }
-        }
-    }
-
-    private func calendarPanel(_ state: ReportCalendarState) -> some View {
-        let cal = ReportDates.calendar
-        let year = cal.component(.year, from: state.view), month = cal.component(.month, from: state.view)
-        return VStack(spacing: 0) {
-            HStack {
-                calendarNav("‹", -1, "Previous month")
-                Spacer()
-                Text(verbatim: "\(year) / \(ReportDates.months[month - 1])")
-                    .font(.system(size: 20, weight: .heavy))
-                    .foregroundColor(LBSStyle.ink)
-                Spacer()
-                calendarNav("›", 1, "Next month")
-            }
-            .padding(.horizontal, 4)
-            .padding(.bottom, 12)
-            .overlay(Rectangle().fill(Color.css(0xdfe7f3)).frame(height: 1), alignment: .bottom)
-            calendarGrid(state)
-                .padding(.top, 12)
-                .padding(.bottom, 8)
-            HStack(spacing: 18) {
-                quickButton("Today", "today")
-                quickButton("Last 7 days", "7")
-                quickButton("This month", "month")
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 4)
-            .padding(.top, 8)
-            .padding(.bottom, 14)
-            .overlay(Rectangle().fill(Color.css(0xdfe7f3)).frame(height: 1), alignment: .top)
-            HStack(spacing: 12) {
-                Button { closeCalendar() } label: {
-                    Text("Cancel")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundColor(.css(0x142f59))
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.css(0xcfdaea), lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-                Button {
-                    if let picked = calendar { model.setRange(picked.start, picked.end) }
-                    closeCalendar()
-                } label: {
-                    Text("Confirm")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(LBSStyle.blue))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 18)
-        .padding(.bottom, 18)
-        .background(
-            UnevenTopRoundedRectangle(radius: 24)
-                .fill(LinearGradient(colors: [.white, .css(0xf3f7fe)], startPoint: .top, endPoint: .bottom))
-                .shadow(color: .css(0x3a5a9a, 0.22), radius: 20, y: -10)
-                .ignoresSafeArea(edges: .bottom)
-        )
-        .accessibilityLabel("Choose dates")
-    }
-
-    private func calendarNav(_ symbol: String, _ step: Int, _ label: String) -> some View {
-        Button {
-            guard var state = calendar else { return }
-            state.view = ReportDates.calendar.date(byAdding: .month, value: step, to: state.view) ?? state.view
-            calendar = state
-        } label: {
-            Text(symbol)
-                .font(.system(size: 26))
-                .foregroundColor(.css(0x345780))
-                .frame(width: 40, height: 40)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-    }
-
-    private func quickButton(_ title: String, _ kind: String) -> some View {
-        Button {
-            guard var state = calendar else { return }
-            let cal = ReportDates.calendar
-            let now = cal.startOfDay(for: Date())
-            switch kind {
-            case "today": state.start = now; state.end = now
-            case "7": state.start = cal.date(byAdding: .day, value: -6, to: now) ?? now; state.end = now
-            default: state.start = cal.date(from: cal.dateComponents([.year, .month], from: now)) ?? now; state.end = now
-            }
-            state.picking = false
-            state.view = cal.date(from: cal.dateComponents([.year, .month], from: state.end)) ?? state.end
-            calendar = state
-        } label: {
-            Text(title)
-                .font(.system(size: 16, weight: .medium))
-                .foregroundColor(LBSStyle.blue)
-                .padding(.vertical, 6)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func calendarGrid(_ state: ReportCalendarState) -> some View {
-        let cal = ReportDates.calendar
-        let lead = (cal.component(.weekday, from: state.view) + 5) % 7
-        let days = cal.range(of: .day, in: .month, for: state.view)?.count ?? 30
-        let year = cal.component(.year, from: state.view), month = cal.component(.month, from: state.view)
-        let start = ReportDates.ymd(state.start), end = ReportDates.ymd(state.end)
-        let today = ReportDates.today
-        let cells: [String?] = Array(repeating: nil, count: lead) + (1...days).map { String(format: "%04d-%02d-%02d", year, month, $0) }
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 6) {
-            ForEach(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], id: \.self) { name in
-                Text(name)
-                    .font(.system(size: 13))
-                    .foregroundColor(LBSStyle.muted)
-                    .padding(.bottom, 6)
-            }
-            ForEach(cells.indices, id: \.self) { index in
-                if let key = cells[index] {
-                    calendarDay(key, start: start, end: end, today: today)
-                } else {
-                    Color.clear.frame(height: 44)
-                }
-            }
-        }
-    }
-
-    private func calendarDay(_ key: String, start: String, end: String, today: String) -> some View {
-        let isStart = key == start, isEnd = key == end
-        let inRange = key > start && key < end
-        let band = Color.css(0xdbe8fd)
-        let day = Int(key.suffix(2)) ?? 0
-        return Button {
-            guard var state = calendar, let date = ReportDates.parse(key) else { return }
-            if state.picking {
-                if date < state.start { state.end = state.start; state.start = date } else { state.end = date }
-                state.picking = false
-            } else {
-                state.start = date
-                state.end = date
-                state.picking = true
-            }
-            calendar = state
-        } label: {
-            ZStack {
-                if inRange {
-                    band
-                } else if isStart && !isEnd {
-                    HStack(spacing: 0) { Color.clear; band }
-                } else if isEnd && !isStart {
-                    HStack(spacing: 0) { band; Color.clear }
-                }
-                Circle()
-                    .fill(isStart || isEnd ? LBSStyle.blue : Color.clear)
-                    .frame(width: 40, height: 40)
-                Text("\(day)")
-                    .font(.system(size: 17, weight: isStart || isEnd ? .heavy : .medium))
-                    .foregroundColor(isStart || isEnd ? .white : (inRange ? LBSStyle.blue : LBSStyle.ink))
-                if key == today {
-                    Circle()
-                        .fill(isStart || isEnd ? Color.white : (inRange ? LBSStyle.blue : LBSStyle.ink))
-                        .frame(width: 4, height: 4)
-                        .offset(y: 14)
-                }
-            }
-            .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-/// A rectangle with only the top corners rounded (iOS 16 has no UnevenRoundedRectangle).
-private struct UnevenTopRoundedRectangle: Shape {
-    let radius: CGFloat
-    func path(in rect: CGRect) -> Path {
-        let r = min(radius, rect.width / 2, rect.height)
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + r))
-        path.addArc(center: CGPoint(x: rect.minX + r, y: rect.minY + r), radius: r, startAngle: .degrees(180), endAngle: .degrees(270), clockwise: false)
-        path.addLine(to: CGPoint(x: rect.maxX - r, y: rect.minY))
-        path.addArc(center: CGPoint(x: rect.maxX - r, y: rect.minY + r), radius: r, startAngle: .degrees(270), endAngle: .degrees(0), clockwise: false)
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-        path.closeSubpath()
-        return path
+    /// The calendar covers the page, so the tab bar goes away while it is open.
+    private func showDates(_ show: Bool) {
+        choosingDates = show
+        nav.setPageHidesTabs(show)
     }
 }
