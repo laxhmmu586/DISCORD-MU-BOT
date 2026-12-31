@@ -75,7 +75,9 @@
     const rail = document.querySelector('.a1-rail'), count = list.children.length;
     if (!rail || !count || !panel.offsetWidth) return;
     for (const name of ['--a1-b-fit', '--a1-b-font']) panel.style.removeProperty(name);
-    const pitch = (rail.getBoundingClientRect().top - 12 - list.getBoundingClientRect().top) / count;
+    // Without the timeline (flight tracking off, a1-tracking.js) the rows may reach down to the window's edge.
+    const floor = rail.offsetWidth ? rail.getBoundingClientRect().top - 12 : innerHeight - 24;
+    const pitch = (floor - list.getBoundingClientRect().top) / count;
     const gap = pitch < 14 ? 1 : pitch < 24 ? 2 : 4, row = Math.min(list.firstChild.offsetHeight, pitch - gap);
     const largest = Math.min(26, Math.max(16, innerWidth * .016));
     const font = Math.min(largest, row * (row < 16 ? .86 : row < 24 ? .74 : .62), panel.clientWidth / 44);

@@ -107,5 +107,8 @@ The changed files come straight from `scripts/desktop-3.0.0/hotfix/`: `hotfix.ro
 | 1 | `3.1.4-1-warning-position` | 2026-12-30, 20:28 UTC | 2027-04-02 | WARNING at the right edge, halfway between the Telex card and the timeline (`a1-boarding.js`, `a1-boarding.css`, `a1-glass-header.css`). |
 | 2 | `3.1.4-2-warning-position` | 2026-12-30, 20:30 UTC | 2027-04-02 | WARNING further left, to the right of the Boarding rows. Same files; replaces sequence 1. |
 | 3 | `3.1.4-3-lbs-case-types` | 2026-12-30, 21:09 UTC | 2027-04-02 | LBS Open and Closed Case: AHL, DPR, OHL and Unload Bag buttons; closed cases by closing time, newest first (`cbs.html`). Includes sequence 2. The next is 4. |
+| 4 | `3.1.4-4-tracking-off` | not yet | | Flight Control without an eTerm log folder, or with one that cannot be opened: the header, Telex Checklist, WARNING and timeline are hidden and the page stops reading flight data; Boarding stays, and a line with "Choose folder" says why. It comes back by itself (`index.html`, `a1-tracking.js`, `a1-tracking.css`, `a1-boarding.js`). Includes sequence 3. |
 
 From sequence 3 on, `cbs.html` is in the hotfix too: it is not a file in the repo but the 3.1.4 page with the edits of `cbs-case-types.cjs`, written by `node scripts/desktop-3.0.0/hotfix/cbs-case-types.cjs <3.1.4 web folder> <hotfix.root>`. The next Core version must apply the same edits. Check: `node test/desktopCaseTypes.browser.cjs <3.1.4 web folder>`.
+
+From sequence 4 on the same goes for `index.html`: `node scripts/desktop-3.0.0/hotfix/flight-tracking.cjs <3.1.4 web folder> <hotfix.root>`. Check: `node test/desktopTracking.browser.cjs <3.1.4 web folder>`.
