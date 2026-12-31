@@ -71,8 +71,8 @@ final class WhatsNew {
     private static let releases: [String: [(picture: Item.Picture, en: Words, zh: Words)]] = [
         "1.1.2": [
             (.screen("WhatsNewAuth"),
-             ("New page: AUTH", "Tap Auth on the home page for DENIED, INVOL, ASVC and PSM/MSG, by month. Tap a passenger to see everything. An iPhone approved for Report can also write remarks and download the PDF."),
-             ("新页面 AUTH", "在首页点 Auth，按月份看 DENIED、INVOL、ASVC 和 PSM/MSG，点一位旅客看全部资料。批准过看 Report 的 iPhone 还可以写 Remark、下载 PDF。")),
+             ("New page: AUTH", "Tap Auth on the home page for DENIED, INVOL, SEAT/PDUG and PSM/MSG, by month. Tap a passenger to see everything. An iPhone approved for Report can also write remarks and download the PDF."),
+             ("新页面 AUTH", "在首页点 Auth，按月份看 DENIED、INVOL、SEAT/PDUG 和 PSM/MSG，点一位旅客看全部资料。批准过看 Report 的 iPhone 还可以写 Remark、下载 PDF。")),
             (.screen("WhatsNewReportDetails"),
              ("Report: fewer buttons", "Details, VIP, INAD, Sales and Reissue are at the top. Auth is on its own page now. Each passenger and each sale is one line: tap it for the rest."),
              ("Report 按钮变少了", "最上面是 Details、VIP、INAD、Sales 和 Reissue，Auth 移到单独的页面。每位旅客、每笔销售都是一行，点一下看详细资料。")),

@@ -3,13 +3,13 @@ import SwiftUI
 
 // AUTH (home > Auth, only in the app), in the look of LBS: the submitted DENIED forms, to read. The
 // form itself is under Form (NativeRefuse.swift). Beside it the three groups of Report's Authorization
-// Report: INVOL, ASVC and PSM/MSG. Report itself no longer has these two.
+// Report: INVOL, SEAT/PDUG and PSM/MSG. Report itself no longer has these two.
 // Every signed-in employee may read them (/refuse-list, /auth-list). Writing a remark, adding photos and the
 // PDF keep the rule they had in Report: only on an approved device (/desktop-access).
 
 /// The icons on top.
 private enum AuthSection: String, CaseIterable {
-    case denied = "DENIED", invol = "INVOL", asvc = "ASVC", psm = "PSM/MSG"
+    case denied = "DENIED", invol = "INVOL", asvc = "SEAT/PDUG", psm = "PSM/MSG"
 
     var art: String {
         switch self {
@@ -365,7 +365,7 @@ struct NativeAuthPageView: View {
         }
     }
 
-    /// INVOL, ASVC and PSM/MSG: the passengers right away, without the buttons (LAKE).
+    /// INVOL, SEAT/PDUG and PSM/MSG: the passengers right away, without the buttons (LAKE).
     private var authorized: some View {
         let passengers = model.passengers(model.section)
         return VStack(alignment: .leading, spacing: 0) {
@@ -747,7 +747,7 @@ private struct AuthPhotos: View {
     }
 }
 
-/// The dates and flight of the Authorization Report PDF. It holds INVOL, ASVC and PSM/MSG together, as in Report.
+/// The dates and flight of the Authorization Report PDF. It holds INVOL, SEAT/PDUG and PSM/MSG together, as in Report.
 private struct AuthPDFSheet: View {
     @ObservedObject var model: AuthModel
     @Environment(\.dismiss) private var dismiss
