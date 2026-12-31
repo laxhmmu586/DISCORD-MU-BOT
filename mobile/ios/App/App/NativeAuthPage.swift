@@ -357,8 +357,18 @@ struct NativeAuthPageView: View {
 
     private var header: some View {
         HStack(spacing: 4) {
-            Text("AUTH").font(LBSStyle.font(18, .black)).tracking(1.5).foregroundColor(.css(0x123662))
-                .accessibilityAddTraits(.isHeader)
+            // The arrow of Bag Room (LAKE).
+            Button { nav.load(path: "/flights.html") } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.left").font(.system(size: 14, weight: .bold))
+                    Text("AUTH").font(LBSStyle.font(18, .black)).tracking(1.5)
+                }
+                .foregroundColor(.css(0x123662))
+                .frame(minHeight: 52)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Back to Flights")
             Spacer(minLength: 4)
             Button { Task { await model.refresh() } } label: {
                 Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 16, weight: .medium)).foregroundColor(.css(0x345780))
