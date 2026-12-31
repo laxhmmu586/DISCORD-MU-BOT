@@ -87,7 +87,7 @@ with `hotfix: {id, root: <output dir>/web, files}` as printed by `hotfix.cjs`. C
 
 ## Core 3.1
 
-`scripts/prepare-desktop-3.1.cjs` turns the app folder of 3.0.0 into 3.1.5: every page change of `hotfix.cjs` up to `3.0.0-35-boarding-panel`, the MUFC icon of 2026-12-28 for the program, taskbar and Setup, and the server's `flightContext.js` and `syParser.js` (passengers under a wrong boarding number, PR 2184), which are Core files that no hotfix can change. It also has the 3.1.4 hotfixes up to sequence 4 (below). Given the app folder of an earlier 3.1 instead, it changes only those pages, the version and the feed.
+`scripts/prepare-desktop-3.1.cjs` turns the app folder of 3.0.0 into 3.1.6: every page change of `hotfix.cjs` up to `3.0.0-35-boarding-panel`, the MUFC icon of 2026-12-28 for the program, taskbar and Setup, and the server's `flightContext.js` and `syParser.js` (passengers under a wrong boarding number, PR 2184), which are Core files that no hotfix can change. It also has the 3.1.4 hotfixes up to sequence 4 (below). Given the app folder of an earlier 3.1 instead, it changes only those pages, the Core edits of 3.1.6, the version and the feed.
 
 ```
 npm install --prefix <tools> @electron/asar rcedit electron-builder
@@ -98,7 +98,9 @@ node <tools>\node_modules\electron-builder\cli.js --prepackaged <output dir>\rel
 
 Setup replaces the installed MUFC (same NSIS guid) and is not signed for Windows, so SmartScreen may warn. Built 2026-12-30: `MUFC-Setup-3.1.4.exe`, 201,849,368 bytes, SHA-256 `fcfc902f67c171facd3241f78fa38efc1509d4b3a5624f8b240c0b66a3e7176b`; it replaces the earlier 3.1 Setups of the same day. Each version reads its own feed, such as `/desktop-updates/stable/3.1.4/`; until a manifest is uploaded there it finds no updates, and 3.0.0 hotfixes do not reach it. The next hotfix for 3.1.4 starts from its own pages, not from `hotfix.cjs`.
 
-3.1.5 (`MUFC-Setup-3.1.5.exe`, built 2026-12-31, 202,006,313 bytes, SHA-256 `05628a6c7b805506e3ac0920ddf6eeac9f8308f291b168dcd7b5206079f7aacb`) has the same pages as 3.1.4 with sequence 4. Computers with 3.1.4 stay on 3.1.4 and its feed, so from now on every hotfix is published twice: for `coreVersion` `3.1.4` (next sequence 5, all earlier files included) and for `3.1.5` (next sequence 1, only what changed since 3.1.5).
+3.1.6 (`scripts/desktop-3.0.0/core-folders.cjs`): Settings has a Clear button for each folder, and a folder with more than 64 MB of logs is refused before anything is read (a day has about 5 MB). With a whole Google Drive chosen, 1 GB, 3.1.5 and older read all of it again every 10 seconds and fail with "Invalid string length"; with about 280 MB the window stood still for 19 s at a time. Flight tracking is then off, as without a folder.
+
+3.1.5 (`MUFC-Setup-3.1.5.exe`, built 2026-12-31, 202,006,313 bytes, SHA-256 `05628a6c7b805506e3ac0920ddf6eeac9f8308f291b168dcd7b5206079f7aacb`) has the same pages as 3.1.4 with sequence 4. Computers with 3.1.4 stay on 3.1.4 and its feed, so every hotfix is published for each version in use: for `coreVersion` `3.1.4` (next sequence 5, all earlier files included) and for `3.1.5` and `3.1.6` (next sequence 1 each, only what changed since that Setup).
 
 ### Hotfixes (3.1.4)
 

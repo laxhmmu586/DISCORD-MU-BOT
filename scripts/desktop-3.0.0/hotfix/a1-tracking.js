@@ -8,15 +8,16 @@
   const TEXT = {
     none: ['No eTerm log folder selected', 'Choose folder'],
     unreadable: ['The eTerm log folder cannot be opened', 'Choose another folder'],
+    toolarge: ['The eTerm log folder has too many files. Choose only today\u2019s eTerm logs.', 'Choose another folder'],
   };
   const note = document.createElement('section');
   note.className = 'a1-tracking-note';
   note.hidden = true;
   note.innerHTML = '<p role="status"><strong>Flight tracking is off</strong><span></span></p><button type="button"></button>';
   const [reason, choose] = [note.querySelector('span'), note.querySelector('button')];
-  let state = '', timer, probing = false, version = 0;
+  let state = '', timer, probing = false, version = 0, large;
 
-  // '' until the settings are known, then 'on', 'none' or 'unreadable'.
+  // '' until the settings are known, then 'on', 'none', 'unreadable' or 'toolarge'.
   function set(next) {
     if (state === next) return;
     state = next;
@@ -36,8 +37,8 @@
   async function check() {
     const { logFolder } = await window.mufcDesktop.settings();
     if (!logFolder) set('none');
-    else if (state !== 'unreadable') set('on');
-    else probe();
+    else if (state === 'unreadable') probe();
+    else if (state !== 'toolarge' || logFolder !== large) set('on');
   }
   // One quiet read at a time, without the THINKING screen: a drive that does not answer must not collect reads.
   async function probe() {
@@ -48,17 +49,29 @@
       await fetchSearch(activeSyQuery, { realtime: true });
       if (from === version) set('on');
     } catch (error) {
-      if (from === version && !folderError(error)) set('on');
+      const next = folderError(error) || 'on';
+      if (from === version && next !== 'unreadable') await stop(next);
     } finally { probing = false; }
   }
   // Node's own file errors, such as "ENOENT: no such file or directory, scandir 'G:\\My Drive\\...'".
-  const folderError = (error) => /^(?:E[A-Z]+|UNKNOWN): /.test(error?.detail || '');
+  // A folder with too many logs, such as a whole drive: the client's own limit, or the longest text JavaScript allows.
+  const folderError = (error) => {
+    const detail = error?.detail || '';
+    return /^(?:Too many logs|Invalid string length|Log exceeds)/.test(detail) ? 'toolarge' : /^(?:E[A-Z]+|UNKNOWN): /.test(detail) ? 'unreadable' : '';
+  };
+  // Too large is not tried again until another folder is chosen: every try would read all of it.
+  async function stop(next) {
+    const from = version;
+    if (next === 'toolarge') large = (await window.mufcDesktop.settings()).logFolder;
+    if (from === version) set(next);
+  }
 
   window.mufcTracking = {
     get on() { return state === 'on'; },
     // A failed read before any flight data is shown. Data already on screen stays.
     failed(error, timedOut) {
-      if (state === 'on' && (timedOut || folderError(error))) set('unreadable');
+      const next = folderError(error) || (timedOut ? 'unreadable' : '');
+      if (state === 'on' && next) stop(next);
     },
     start() {
       document.querySelector('.hero > .mission-head').before(note);
@@ -70,8 +83,8 @@
           if (logFolder && logFolder !== before) set('on'); else await check();
         } finally { choose.disabled = false; }
       };
-      // A folder chosen in Settings: its window closes. 'close' does not bubble.
-      document.addEventListener('close', (event) => { if (event.target.matches?.('.mufc-settings') && state !== 'on') check(); }, true);
+      // A folder chosen or cleared in Settings: its window closes. 'close' does not bubble.
+      document.addEventListener('close', (event) => { if (event.target.matches?.('.mufc-settings')) check(); }, true);
       window.addEventListener('focus', () => { if (state !== 'on') check(); });
       window.addEventListener('pagehide', () => clearInterval(timer));
       check();
