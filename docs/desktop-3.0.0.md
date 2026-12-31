@@ -87,7 +87,7 @@ with `hotfix: {id, root: <output dir>/web, files}` as printed by `hotfix.cjs`. C
 
 ## Core 3.1
 
-`scripts/prepare-desktop-3.1.cjs` turns the app folder of 3.0.0 into 3.1.4: every page change of `hotfix.cjs` up to `3.0.0-35-boarding-panel`, the MUFC icon of 2026-12-28 for the program, taskbar and Setup, and the server's `flightContext.js` and `syParser.js` (passengers under a wrong boarding number, PR 2184), which are Core files that no hotfix can change. Given the app folder of an earlier 3.1 instead, it changes only the Boarding panel (`web/a1-boarding.css`, `web/a1-boarding.js`), the version and the feed.
+`scripts/prepare-desktop-3.1.cjs` turns the app folder of 3.0.0 into 3.1.6: every page change of `hotfix.cjs` up to `3.0.0-35-boarding-panel`, the MUFC icon of 2026-12-28 for the program, taskbar and Setup, and the server's `flightContext.js` and `syParser.js` (passengers under a wrong boarding number, PR 2184), which are Core files that no hotfix can change. It also has the 3.1.4 hotfixes up to sequence 5 (below). Given the app folder of an earlier 3.1 instead, it changes only those pages, the Core edits of 3.1.6, the version and the feed.
 
 ```
 npm install --prefix <tools> @electron/asar rcedit electron-builder
@@ -98,14 +98,22 @@ node <tools>\node_modules\electron-builder\cli.js --prepackaged <output dir>\rel
 
 Setup replaces the installed MUFC (same NSIS guid) and is not signed for Windows, so SmartScreen may warn. Built 2026-12-30: `MUFC-Setup-3.1.4.exe`, 201,849,368 bytes, SHA-256 `fcfc902f67c171facd3241f78fa38efc1509d4b3a5624f8b240c0b66a3e7176b`; it replaces the earlier 3.1 Setups of the same day. Each version reads its own feed, such as `/desktop-updates/stable/3.1.4/`; until a manifest is uploaded there it finds no updates, and 3.0.0 hotfixes do not reach it. The next hotfix for 3.1.4 starts from its own pages, not from `hotfix.cjs`.
 
+3.1.6 (`scripts/desktop-3.0.0/core-folders.cjs`): Settings has a Clear button for each folder, and a folder with more than 64 MB of logs is refused before anything is read (a day has about 5 MB). With a whole Google Drive chosen, 1 GB, 3.1.5 and older read all of it again every 10 seconds and fail with "Invalid string length"; with about 280 MB the window stood still for 19 s at a time. Flight tracking is then off, as without a folder. Built 2026-12-31: `MUFC-Setup-3.1.6.exe`, 202,008,002 bytes, SHA-256 `94914399c38015e05bdd81c8c5fb21eba33aefa41eb33b4531dadd7c6c02bbd9`; it has the same pages as 3.1.4 with sequence 5.
+
+3.1.5 (`MUFC-Setup-3.1.5.exe`, built 2026-12-31, 202,006,313 bytes, SHA-256 `05628a6c7b805506e3ac0920ddf6eeac9f8308f291b168dcd7b5206079f7aacb`) has the same pages as 3.1.4 with sequence 4. Computers with 3.1.4 stay on 3.1.4 and its feed, so every hotfix is published for each version in use: for `coreVersion` `3.1.4` (next sequence 6, all earlier files included) and for `3.1.5` and `3.1.6` (next sequence 1 each, only what changed since that Setup).
+
 ### Hotfixes (3.1.4)
 
-The changed files come straight from `scripts/desktop-3.0.0/hotfix/`: `hotfix.root` is a folder with only those files, `bundledRoot` the `web` folder of the 3.1.4 app source, `coreVersion` `3.1.4`, and the feed folder `/desktop-updates/stable/3.1.4/`. Each hotfix must contain the files of all earlier ones, and the next Core version too (add them to `PANEL` in `prepare-desktop-3.1.cjs`).
+The changed files come straight from `scripts/desktop-3.0.0/hotfix/`: `hotfix.root` is a folder with only those files, `bundledRoot` the `web` folder of the 3.1.4 app source, `coreVersion` `3.1.4`, and the feed folder `/desktop-updates/stable/3.1.4/`. Each hotfix must contain the files of all earlier ones, and the next Core version too (add files to `PANEL` and page edits to `PAGES` in `prepare-desktop-3.1.cjs`).
 
 | Sequence | ID | Uploaded | Manifest expires | Change |
 | --- | --- | --- | --- | --- |
 | 1 | `3.1.4-1-warning-position` | 2026-12-30, 20:28 UTC | 2027-04-02 | WARNING at the right edge, halfway between the Telex card and the timeline (`a1-boarding.js`, `a1-boarding.css`, `a1-glass-header.css`). |
 | 2 | `3.1.4-2-warning-position` | 2026-12-30, 20:30 UTC | 2027-04-02 | WARNING further left, to the right of the Boarding rows. Same files; replaces sequence 1. |
 | 3 | `3.1.4-3-lbs-case-types` | 2026-12-30, 21:09 UTC | 2027-04-02 | LBS Open and Closed Case: AHL, DPR, OHL and Unload Bag buttons; closed cases by closing time, newest first (`cbs.html`). Includes sequence 2. The next is 4. |
+| 4 | `3.1.4-4-tracking-off` | 2026-12-31, 01:16 UTC | 2027-04-03 | Flight Control without an eTerm log folder, or with one that cannot be opened: the header, Telex Checklist, WARNING and timeline are hidden and the page stops reading flight data; Boarding stays, and a line with "Choose folder" says why. It comes back by itself (`index.html`, `a1-tracking.js`, `a1-tracking.css`, `a1-boarding.js`). Includes sequence 3. |
+| 5 | `3.1.4-5-folder-too-large` | 2026-12-31, 01:29 UTC | 2027-04-03 | A log folder that is far too large (a whole Google Drive) also turns flight tracking off, with a line that says so (`a1-tracking.js`). The Core of 3.1.4 can still read that folder again in the background; 3.1.6 does not. Includes sequence 4. |
 
 From sequence 3 on, `cbs.html` is in the hotfix too: it is not a file in the repo but the 3.1.4 page with the edits of `cbs-case-types.cjs`, written by `node scripts/desktop-3.0.0/hotfix/cbs-case-types.cjs <3.1.4 web folder> <hotfix.root>`. The next Core version must apply the same edits. Check: `node test/desktopCaseTypes.browser.cjs <3.1.4 web folder>`.
+
+From sequence 4 on the same goes for `index.html`: `node scripts/desktop-3.0.0/hotfix/flight-tracking.cjs <3.1.4 web folder> <hotfix.root>`. Check: `node test/desktopTracking.browser.cjs <3.1.4 web folder>`.
