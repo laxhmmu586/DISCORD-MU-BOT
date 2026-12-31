@@ -157,6 +157,17 @@ function arrange(rows, places) {
   return groups.map((group, i) => ({ ...group, keys: [...placed[i], ...group.keys.filter(key => left.has(key))] }));
 }
 
+/** Rows added in the app wait in this group, above the first kind, until they are dragged into one (LAKE, 2026-12-31). */
+const NEW = 'NEW', ADDED_KEY = /^\+[A-Z0-9-]{8,40}$/i, MOST_ADDED = 60;
+
+/** The rows of the email with those added in the app in front. */
+function withAdded(rows, added) {
+  const first = rows.find(row => row.type);
+  return [...added.map(key => ({ key, description: NEW, type: first?.type || 'AKE', uld: '', dest: first?.dest || '', count: null, note: '' })), ...rows];
+}
+/** "14 AKE'S" with what was added and deleted. */
+const totalTextOf = (text, by) => by ? text.replace(/\d+/, number => Math.max(0, Number(number) + by)) : text;
+
 function createStore({ db, now = Date.now }) {
   db.exec(`CREATE TABLE IF NOT EXISTS bcu_sheets (flight_date TEXT NOT NULL, flight_no TEXT NOT NULL, received INTEGER NOT NULL,
       sheet TEXT NOT NULL, revision INTEGER NOT NULL, PRIMARY KEY(flight_date, flight_no));
@@ -167,7 +178,9 @@ function createStore({ db, now = Date.now }) {
     CREATE TABLE IF NOT EXISTS bcu_reads (id INTEGER PRIMARY KEY CHECK(id=1), slot TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS bcu_sent (flight_date TEXT NOT NULL, flight_no TEXT NOT NULL, sent_at INTEGER NOT NULL, sent_by TEXT NOT NULL, PRIMARY KEY(flight_date, flight_no));
     CREATE TABLE IF NOT EXISTS bcu_places (flight_date TEXT NOT NULL, flight_no TEXT NOT NULL, places TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL,
-      PRIMARY KEY(flight_date, flight_no));`);
+      PRIMARY KEY(flight_date, flight_no));
+    CREATE TABLE IF NOT EXISTS bcu_edits (flight_date TEXT NOT NULL, flight_no TEXT NOT NULL, added TEXT NOT NULL, removed TEXT NOT NULL, updated_by TEXT NOT NULL,
+      updated_at INTEGER NOT NULL, PRIMARY KEY(flight_date, flight_no));`);
   const one = db.prepare('SELECT * FROM bcu_sheets WHERE flight_date=? AND flight_no=?');
   const all = db.prepare('SELECT flight_date, flight_no FROM bcu_sheets ORDER BY flight_date DESC, flight_no LIMIT 60');
   const marksOf = db.prepare('SELECT * FROM bcu_marks WHERE flight_date=? AND flight_no=?');
@@ -182,6 +195,13 @@ function createStore({ db, now = Date.now }) {
   const placesOf = db.prepare('SELECT places FROM bcu_places WHERE flight_date=? AND flight_no=?');
   const putPlaces = db.prepare('INSERT OR REPLACE INTO bcu_places VALUES(?,?,?,?,?)');
   const readPlaces = (date, flight) => JSON.parse(placesOf.get(date, flight)?.places || 'null');
+  // Kept apart from the sheet too: a corrected email neither brings a deleted row back nor drops an added one.
+  const editsOf = db.prepare('SELECT added, removed FROM bcu_edits WHERE flight_date=? AND flight_no=?');
+  const putEdits = db.prepare('INSERT OR REPLACE INTO bcu_edits VALUES(?,?,?,?,?,?)');
+  const readEdits = (date, flight) => {
+    const row = editsOf.get(date, flight);
+    return { added: JSON.parse(row?.added || '[]'), removed: JSON.parse(row?.removed || '[]') };
+  };
   const mail = db.prepare('SELECT id FROM bcu_mail WHERE id=?');
   const putMail = db.prepare('INSERT OR REPLACE INTO bcu_mail VALUES(?,?,?,?)');
   const lastMail = db.prepare('SELECT * FROM bcu_mail ORDER BY received DESC LIMIT 1');
@@ -194,30 +214,35 @@ function createStore({ db, now = Date.now }) {
     if (!row) return { sheet: null, list, warning };
     const sent = sentOf.get(row.flight_date, row.flight_no);
     const marks = new Map(marksOf.all(row.flight_date, row.flight_no).map(mark => [mark.row_key, mark]));
-    const { rows, ...sheet } = JSON.parse(row.sheet);
+    const { rows: mailed, ...sheet } = JSON.parse(row.sheet);
+    const { added, removed } = readEdits(row.flight_date, row.flight_no), gone = new Set(removed), rows = withAdded(mailed, added);
     let merged = rows.map(item => {
       const mark = marks.get(item.key);
       marks.delete(item.key);
       return { ...item, note: item.type ? shownNote(item.note) : item.note, checked: Boolean(mark?.checked), count: mark?.count_set ? mark.count : item.count, uld: mark?.uld ?? item.uld };
     });
-    const places = readPlaces(row.flight_date, row.flight_no), groups = arrange(rows, places);
+    const places = readPlaces(row.flight_date, row.flight_no), groups = arrange(rows, places)
+      .map(group => ({ ...group, keys: group.keys.filter(key => !gone.has(key)) })).filter(group => group.id !== NEW || group.keys.length);
+    merged = merged.filter(item => !gone.has(item.key));
     const byKey = new Map(merged.map(item => [item.key, item]));
     for (const group of groups) for (const key of group.keys) byKey.get(key).group = group.id;
     // A container that was dragged takes the name of its new kind, in the app and on the picture. A note stands in the first row.
-    if (places) merged = [...groups.flatMap(group => group.keys.map((key, i) => ({ ...byKey.get(key), description: group.description, note: i ? '' : group.note }))),
+    if (places || added.length) merged = [...groups.flatMap(group => group.keys.map((key, i) => ({ ...byKey.get(key), description: group.description, note: i ? '' : group.note }))),
       ...merged.filter(item => !item.group)];
     // Counted before a corrected email dropped the row: it stays in sight instead of vanishing from the total.
-    for (const mark of marks.values()) if (mark.checked || mark.count || mark.uld) {
+    for (const mark of marks.values()) if (!gone.has(mark.row_key) && (mark.checked || mark.count || mark.uld)) {
       merged.push({ key: mark.row_key, description: mark.row_key.replace(/#\d+$/, ''), type: '', uld: mark.uld || '', dest: '', note: 'Not in the latest email', checked: Boolean(mark.checked), count: mark.count });
     }
-    return { sheet: { ...sheet, date: row.flight_date, flight: row.flight_no, revision: row.revision, received: new Date(row.received).toISOString(), sent: sent ? new Date(sent.sent_at).toISOString() : null,
+    const change = added.length - rows.filter(item => gone.has(item.key)).length;
+    return { sheet: { ...sheet, totalText: totalTextOf(sheet.totalText, change), date: row.flight_date, flight: row.flight_no, revision: row.revision, received: new Date(row.received).toISOString(), sent: sent ? new Date(sent.sent_at).toISOString() : null,
       groups: groups.map(({ id, title }) => ({ id, title })), rows: merged, total: merged.reduce((sum, item) => sum + (item.count || 0), 0) }, list, warning };
   }
   const mark = db.transaction((body, by) => {
     const { date, flight, key } = body || {};
     const row = typeof date === 'string' && typeof flight === 'string' && typeof key === 'string' && one.get(date, flight);
     const old = row && markOf.get(date, flight, key);
-    if (!row || !old && !JSON.parse(row.sheet).rows.some(item => item.key === key)) throw Object.assign(Error('This row is no longer in the BCU. Refresh the page.'), { status: 409 });
+    const { added, removed } = row ? readEdits(date, flight) : {};
+    if (!row || removed.includes(key) || !old && !added.includes(key) && !JSON.parse(row.sheet).rows.some(item => item.key === key)) throw Object.assign(Error('This row is no longer in the BCU. Refresh the page.'), { status: 409 });
     const next = { checked: old?.checked || 0, count: old?.count ?? null, set: old?.count_set || 0, uld: old?.uld ?? null };
     if (body.checked !== undefined) {
       if (typeof body.checked !== 'boolean') throw Object.assign(Error('Invalid tick.'), { status: 400 });
@@ -240,9 +265,11 @@ function createStore({ db, now = Date.now }) {
   const move = db.transaction((body, by) => {
     const { date, flight, key, group, before } = body || {};
     const row = typeof date === 'string' && typeof flight === 'string' && one.get(date, flight);
-    const groups = row ? arrange(JSON.parse(row.sheet).rows, readPlaces(date, flight)) : [];
+    const { added, removed } = row ? readEdits(date, flight) : {};
+    // A deleted row keeps its place here, for when it is put back.
+    const groups = row ? arrange(withAdded(JSON.parse(row.sheet).rows, added), readPlaces(date, flight)) : [];
     const from = groups.find(item => item.keys.includes(key)), to = groups.find(item => item.id === group);
-    if (!from || !to) throw Object.assign(Error('This container or its group is no longer in the BCU. Refresh the page.'), { status: 409 });
+    if (!from || !to || removed.includes(key) || group === NEW && from !== to) throw Object.assign(Error('This container or its group is no longer in the BCU. Refresh the page.'), { status: 409 });
     if (key === before) return;
     from.keys.splice(from.keys.indexOf(key), 1);
     const at = to.keys.indexOf(before);
@@ -250,8 +277,31 @@ function createStore({ db, now = Date.now }) {
     putPlaces.run(date, flight, JSON.stringify(Object.fromEntries(groups.map(item => [item.id, item.keys]))), by, now());
     bump.run(date, flight);
   });
+  /** A new row, with a key made by the phone: sent twice, it is still one row. */
+  const add = db.transaction((body, by) => {
+    const { date, flight, key } = body || {};
+    if (typeof key !== 'string' || !ADDED_KEY.test(key)) throw Object.assign(Error('This row cannot be added.'), { status: 400 });
+    if (typeof date !== 'string' || typeof flight !== 'string' || !one.get(date, flight)) throw Object.assign(Error('This BCU was not found. Refresh the page.'), { status: 409 });
+    const { added, removed } = readEdits(date, flight);
+    if (added.includes(key)) return;
+    if (added.length >= MOST_ADDED) throw Object.assign(Error('Too many rows were added to this BCU.'), { status: 400 });
+    putEdits.run(date, flight, JSON.stringify([...added, key]), JSON.stringify(removed), by, now());
+    bump.run(date, flight);
+  });
+  /** Deletes the row of a container, or puts it back with what was filled in (`undo`). BULK and GATE ITEMS stay. */
+  const remove = db.transaction((body, by) => {
+    const { date, flight, key, undo } = body || {};
+    const row = typeof date === 'string' && typeof flight === 'string' && one.get(date, flight);
+    const { added, removed } = row ? readEdits(date, flight) : {};
+    if (!row || !withAdded(JSON.parse(row.sheet).rows, added).some(item => item.key === key && item.type)) throw Object.assign(Error('This row is no longer in the BCU. Refresh the page.'), { status: 409 });
+    if (removed.includes(key) === !undo) return;
+    putEdits.run(date, flight, JSON.stringify(added), JSON.stringify(undo ? removed.filter(item => item !== key) : [...removed, key]), by, now());
+    bump.run(date, flight);
+  });
   return {
     view,
+    add(body, by) { add(body, by); return view(body.date, body.flight); },
+    remove(body, by) { remove(body, by); return view(body.date, body.flight); },
     mark(body, by) { mark(body, by); return view(body.date, body.flight); },
     move(body, by) { move(body, by); return view(body.date, body.flight); },
     sent: db.transaction((date, flight, by) => { putSent.run(date, flight, now(), by); bump.run(date, flight); }),
@@ -376,6 +426,8 @@ function register(app, { store, reader, send }) {
   }));
   app.post('/cbs-bcu/mark', answer(req => store.mark(req.body, by(req))));
   app.post('/cbs-bcu/move', answer(req => store.move(req.body, by(req))));
+  app.post('/cbs-bcu/add', answer(req => store.add(req.body, by(req))));
+  app.post('/cbs-bcu/remove', answer(req => store.remove(req.body, by(req))));
   app.post('/cbs-bcu/send', answer(async req => {
     const date = String(req.body?.date || ''), flight = String(req.body?.flight || '');
     try { await send(date, flight, by(req)); } catch (error) {

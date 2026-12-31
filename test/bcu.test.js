@@ -78,6 +78,42 @@ test('containers are dragged to another place or kind, and stay there through a 
   assert.throws(() => store.move(undefined, ''), { status: 409 });
 });
 
+test('rows are added above the kinds and deleted, also through a corrected email', async () => {
+  const store = createStore({ db: new Database(':memory:') }), sheet = await readSheet(pdf, mail), at = { date: '2026-12-30', flight: 'MU586' };
+  store.accept('a', received, mail.subject, sheet);
+  const keys = (view, group) => view.sheet.rows.filter(row => row.group === group).map(row => row.key);
+  const one = '+11111111-AAAA', two = '+22222222-BBBB', plain = store.view('', '').sheet;
+  store.add({ ...at, key: one }, 'a@b.c');
+  store.add({ ...at, key: one }, 'a@b.c');
+  let view = store.add({ ...at, key: two }, 'a@b.c');
+  assert.deepEqual([view.sheet.groups[0], keys(view, 'NEW')], [{ id: 'NEW', title: 'NEW' }, [one, two]]);
+  assert.deepEqual([view.sheet.rows[0].type, view.sheet.rows[0].dest, parseInt(view.sheet.totalText)], ['AKE', 'PVG', parseInt(plain.totalText) + 2]);
+  assert.equal(store.mark({ ...at, key: one, count: 9, uld: '40148MU' }, '').sheet.total, 9);
+  store.move({ ...at, key: one, group: 'BY', before: 'BY#2' }, '');
+  view = store.remove({ ...at, key: two }, '');
+  assert.deepEqual([view.sheet.groups[0].id, keys(view, 'BY'), view.sheet.total], ['BY', ['BY#1', one, 'BY#2', 'BY#3'], 9]);
+  assert.equal(view.sheet.rows[1].description, 'BY');
+  // Deleted with what was filled in, also the only one of a kind; the undo brings it back to its place.
+  store.mark({ ...at, key: 'BY#1', count: 30, checked: true }, '');
+  store.remove({ ...at, key: 'OVR NGT#1' }, '');
+  view = store.remove({ ...at, key: 'BY#1' }, '');
+  assert.deepEqual([keys(view, 'BY'), keys(view, 'OVR NGT'), view.sheet.total], [[one, 'BY#2', 'BY#3'], [], 9]);
+  assert.ok(view.sheet.groups.some(group => group.id === 'OVR NGT'));
+  assert.equal(parseInt(view.sheet.totalText), parseInt(plain.totalText) - 1);
+  store.accept('b', received + 1000, mail.subject, sheet);
+  view = store.view('', '');
+  assert.deepEqual([keys(view, 'BY'), view.sheet.total], [[one, 'BY#2', 'BY#3'], 9]);
+  assert.throws(() => store.mark({ ...at, key: 'BY#1', count: 1 }, ''), { status: 409 });
+  assert.throws(() => store.move({ ...at, key: 'BY#1', group: 'BJ' }, ''), { status: 409 });
+  view = store.remove({ ...at, key: 'BY#1', undo: true }, '');
+  assert.deepEqual([keys(view, 'BY'), view.sheet.total], [['BY#1', one, 'BY#2', 'BY#3'], 39]);
+  store.add({ ...at, key: '+33333333-CCCC' }, '');
+  assert.throws(() => store.move({ ...at, key: 'BY#2', group: 'NEW' }, ''), { status: 409 });
+  assert.throws(() => store.remove({ ...at, key: 'BULK#1' }, ''), { status: 409 });
+  for (const key of ['BY#9', '', undefined, '+x']) assert.throws(() => store.add({ ...at, key }, ''), { status: 400 });
+  assert.throws(() => store.add({ date: '2026-01-01', flight: 'MU586', key: one }, ''), { status: 409 });
+});
+
 test('mail: reads each email once, only from LAXOPS, retries a failed download and tells of an unreadable PDF', async () => {
   const store = createStore({ db: new Database(':memory:') });
   const make = (id, subject, from = 'LAXHMXH <LAXHMXH@hallmark-aviation.com>') => ({ id, internalDate: String(received), payload: {

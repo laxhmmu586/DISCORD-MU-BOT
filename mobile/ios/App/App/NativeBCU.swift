@@ -11,6 +11,8 @@ import UniformTypeIdentifiers
 // that are always open (LAKE, 2026-12-31). The paper's LINE#
 // column is Bag here, a button to tick. The look is that of LBS (LBSStyle).
 // A container is dragged by its AKE to another place or kind (LAKE, 2026-12-30): POST /cbs-bcu/move.
+// + adds a row above the first kind, to be dragged into one; a row swiped to the left shows a red minus
+// that deletes it (LAKE, 2026-12-31): POST /cbs-bcu/add and /cbs-bcu/remove.
 // The paper plane posts the sheet to Discord as a picture that looks like the paper: POST /cbs-bcu/send.
 // The icons at the top also open Add Rush and Unload Bag (NativeBagRoomForms.swift).
 
@@ -43,14 +45,15 @@ private struct BCUSheet: Decodable {
 
     /// BULK, GATE ITEMS.
     var others: [BCURow] { rows.filter { $0.type.isEmpty } }
-    /// "14 AKE'S" as "14 AKEs".
-    var containers: String { totalText.replacingOccurrences(of: "'S", with: "s") }
 }
 
 /// A kind of container: "BY", "BT INT OVR FLOW".
 private struct BCUKind: Decodable {
     let id: String
     let title: String
+
+    /// Added rows wait here until they are dragged into a kind.
+    static let new = BCUKind(id: "NEW", title: "NEW")
 }
 
 private struct BCUGroup: Identifiable {
@@ -80,8 +83,8 @@ private struct BCUAnswer: Decodable {
 
 /// A tick, a container number or a count that the server does not have yet.
 private struct BCUChange: Codable {
-    enum Value: Codable { case tick(Bool), uld(String), count(Int?), move(group: String, before: String?) }
-    enum Field { case tick, uld, count, move }
+    enum Value: Codable { case tick(Bool), uld(String), count(Int?), move(group: String, before: String?), add, remove, putBack }
+    enum Field { case tick, uld, count, move, add, remove }
     var id = UUID()
     let sheet: BCURef
     let key: String
@@ -93,9 +96,18 @@ private struct BCUChange: Codable {
         case .uld: return .uld
         case .count: return .count
         case .move: return .move
+        case .add: return .add
+        case .remove, .putBack: return .remove
         }
     }
-    var path: String { field == .move ? "/cbs-bcu/move" : "/cbs-bcu/mark" }
+    var path: String {
+        switch field {
+        case .tick, .uld, .count: return "/cbs-bcu/mark"
+        case .move: return "/cbs-bcu/move"
+        case .add: return "/cbs-bcu/add"
+        case .remove: return "/cbs-bcu/remove"
+        }
+    }
     var body: [String: Any] {
         var body: [String: Any] = ["date": sheet.date, "flight": sheet.flight, "key": key]
         switch value {
@@ -105,6 +117,8 @@ private struct BCUChange: Codable {
         case .move(let group, let before):
             body["group"] = group
             if let before = before { body["before"] = before }
+        case .add, .remove: break
+        case .putBack: body["undo"] = true
         }
         return body
     }
@@ -134,6 +148,9 @@ private final class BCUModel: ObservableObject {
     @Published private(set) var refreshing = false
     @Published private(set) var sendingToDiscord = false
     @Published var sendError: String?
+    /// The row that was deleted last, for the Undo button.
+    @Published private(set) var deleted: BCURow?
+    private var undoTask: Task<Void, Never>?
     /// Shown over the server's values until they are saved.
     @Published private var changes = BCUPending.read() { didSet { BCUPending.write(changes) } }
     /// The sheet on screen, or on its way there.
@@ -175,20 +192,43 @@ private final class BCUModel: ObservableObject {
     }
 
     func sum(_ rows: [BCURow]) -> Int { rows.reduce(0) { $0 + (count($1) ?? 0) } }
-    var total: Int { sum(sheet?.rows ?? []) }
+    var total: Int { sum(groups.flatMap(\.rows)) + sum(sheet?.others ?? []) }
 
-    /// The containers of each kind, with what was dragged and is not saved yet.
+    /// "14 AKE'S" as "14 AKEs", with the rows that were added or deleted and are not saved yet.
+    var containers: String {
+        guard let sheet = sheet else { return "" }
+        let text = sheet.totalText.replacingOccurrences(of: "'S", with: "s", options: .caseInsensitive)
+        let more = groups.reduce(0) { $0 + $1.rows.count } - (sheet.rows.count - sheet.others.count)
+        guard more != 0, let digits = text.range(of: "[0-9]+", options: .regularExpression), let number = Int(text[digits]) else { return text }
+        return text.replacingCharacters(in: digits, with: String(max(0, number + more)))
+    }
+
+    /// The containers of each kind, with what was added, dragged and deleted and is not saved yet.
     var groups: [BCUGroup] {
         guard let sheet = sheet else { return [] }
         var groups = sheet.groups.map { kind in BCUGroup(kind: kind, rows: sheet.rows.filter { $0.group == kind.id }) }
         for change in changes where change.sheet == sheet.ref {
-            guard case .move(let group, let before) = change.value,
-                  let from = groups.firstIndex(where: { $0.rows.contains { $0.key == change.key } }),
-                  let to = groups.firstIndex(where: { $0.id == group }),
-                  let at = groups[from].rows.firstIndex(where: { $0.key == change.key }) else { continue }
-            let row = groups[from].rows.remove(at: at)
-            groups[to].rows.insert(row, at: groups[to].rows.firstIndex { $0.key == before } ?? groups[to].rows.count)
+            let from = groups.firstIndex { $0.rows.contains { $0.key == change.key } }
+            switch change.value {
+            case .add:
+                guard from == nil else { continue }
+                let first = sheet.rows.first { !$0.type.isEmpty }
+                let row = BCURow(key: change.key, description: BCUKind.new.title, type: first?.type ?? "AKE", uld: "", dest: first?.dest ?? "", note: "",
+                                 checked: false, count: nil, group: BCUKind.new.id)
+                if groups.first?.id != BCUKind.new.id { groups.insert(BCUGroup(kind: .new, rows: []), at: 0) }
+                groups[0].rows.append(row)
+            case .move(let group, let before):
+                guard let from = from, let to = groups.firstIndex(where: { $0.id == group }),
+                      let at = groups[from].rows.firstIndex(where: { $0.key == change.key }) else { continue }
+                let row = groups[from].rows.remove(at: at)
+                groups[to].rows.insert(row, at: groups[to].rows.firstIndex { $0.key == before } ?? groups[to].rows.count)
+            case .remove:
+                if let from = from { groups[from].rows.removeAll { $0.key == change.key } }
+            case .tick, .uld, .count, .putBack: continue
+            }
         }
+        // An empty kind stays, to drop into; the added rows are gone once they have a kind.
+        groups.removeAll { $0.id == BCUKind.new.id && $0.rows.isEmpty }
         return groups
     }
 
@@ -196,11 +236,33 @@ private final class BCUModel: ObservableObject {
     @discardableResult
     func move(_ key: String, to group: String, at index: Int) -> Bool {
         let groups = self.groups
-        guard let row = groups.flatMap(\.rows).first(where: { $0.key == key }), let target = groups.first(where: { $0.id == group }) else { return false }
+        guard groups.contains(where: { $0.rows.contains { $0.key == key } }), let target = groups.first(where: { $0.id == group }) else { return false }
         let before = target.rows.dropFirst(index).first { $0.key != key }?.key
         if let at = target.rows.firstIndex(where: { $0.key == key }), target.rows.dropFirst(at + 1).first?.key == before { return false }
-        put(row, .move(group: group, before: before), after: 0)
+        put(row.key, .move(group: group, before: before), after: 0)
         return true
+    }
+
+    // MARK: Rows
+
+    func add() { put("+" + UUID().uuidString, .add, after: 0) }
+
+    /// Deletes at once; for eight seconds it can be undone, with everything that was filled in.
+    func delete(_ row: BCURow) {
+        put(row.key, .remove, after: 0)
+        deleted = row
+        undoTask?.cancel()
+        undoTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            if !Task.isCancelled { self?.deleted = nil }
+        }
+    }
+
+    func undoDelete() {
+        guard let row = deleted else { return }
+        undoTask?.cancel()
+        deleted = nil
+        put(row.key, .putBack, after: 0)
     }
 
     /// The newest sheet is from before today; not when that day was chosen in the list.
@@ -213,11 +275,11 @@ private final class BCUModel: ObservableObject {
         return date < format.string(from: Date())
     }
 
-    func toggle(_ row: BCURow) { put(row, .tick(!checked(row)), after: 0) }
+    func toggle(_ row: BCURow) { put(row.key, .tick(!checked(row)), after: 0) }
 
     func enter(_ text: String, in row: BCURow) {
         let number = Int(String(text.filter { $0.isASCII && $0.isNumber }.prefix(4)))
-        if number != count(row) { put(row, .count(number), after: 0.6) }
+        if number != count(row) { put(row.key, .count(number), after: 0.6) }
     }
 
     func enterULD(_ text: String, in row: BCURow) {
@@ -225,19 +287,19 @@ private final class BCUModel: ObservableObject {
         let type = label(row).type
         if type != row.type, number.first?.isNumber == true { number = type + number } // a correction keeps the other type
         if number.range(of: "^\(row.type)[0-9]{5}[A-Z]{2}$", options: .regularExpression) != nil { number.removeFirst(row.type.count) }
-        if number != uld(row) { put(row, .uld(number), after: 0.6) }
+        if number != uld(row) { put(row.key, .uld(number), after: 0.6) }
     }
 
     /// What the camera read. Another type than the sheet's (AKH for AKE) stays in front of the number.
     func scanned(_ label: BCULabel, in row: BCURow) {
         let number = (label.type.isEmpty || label.type == row.type ? "" : label.type) + label.number
-        put(row, .uld(number), after: 0)
+        put(row.key, .uld(number), after: 0)
     }
 
-    private func put(_ row: BCURow, _ value: BCUChange.Value, after seconds: Double) {
+    private func put(_ key: String, _ value: BCUChange.Value, after seconds: Double) {
         guard let ref = sheet?.ref else { return }
-        let next = BCUChange(sheet: ref, key: row.key, value: value)
-        changes.removeAll { $0.sheet == ref && $0.key == row.key && $0.field == next.field }
+        let next = BCUChange(sheet: ref, key: key, value: value)
+        changes.removeAll { $0.sheet == ref && $0.key == key && $0.field == next.field }
         changes.append(next)
         saveTask?.cancel()
         saveTask = Task { [weak self] in
@@ -314,8 +376,8 @@ private final class BCUModel: ObservableObject {
 
     /// What is still empty on the containers, for the question before it is sent.
     var missing: String {
-        let containers = (sheet?.rows ?? []).filter { !$0.type.isEmpty }
-        let parts = [("not ticked", containers.filter { !checked($0) }.count), ("without a number", containers.filter { uld($0).isEmpty }.count),
+        let groups = self.groups, containers = groups.flatMap(\.rows)
+        let parts = [("not in a group yet", groups.first { $0.id == BCUKind.new.id }?.rows.count ?? 0), ("not ticked", containers.filter { !checked($0) }.count), ("without a number", containers.filter { uld($0).isEmpty }.count),
                      ("without a count", containers.filter { count($0) == nil }.count)]
         return parts.filter { $0.1 > 0 }.map { "\($0.1) \($0.0)" }.joined(separator: ", ")
     }
@@ -369,6 +431,7 @@ private final class BCUModel: ObservableObject {
         guard current != ref else { return }
         current = ref
         sheet = nil
+        deleted = nil
         loaded = false
         Task { await load() }
     }
@@ -415,6 +478,9 @@ struct NativeBCUView: View {
     @State private var landing: BCULanding?
     /// The last landing, as a place on the whole page.
     @State private var passed: Int?
+    /// The row that shows its red minus.
+    @State private var swiped: String?
+    @State private var swipes = BCUSwipes()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -477,12 +543,14 @@ struct NativeBCUView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .pullToRefresh { await model.refresh() }
+            .overlay(alignment: .bottom) { if let row = model.deleted { undoBar(row) } }
             .onChange(of: focus) { input in
+                if input != nil { swiped = nil }
                 nav.pageHidesTabs = input != nil
                 guard let input = input else { model.startSaving(); return }
                 withAnimation(.easeOut(duration: 0.2)) { reader.scrollTo(input.key, anchor: .center) }
             }
-            .onChange(of: dragged) { _ in passed = nil }
+            .onChange(of: dragged) { _ in passed = nil; swiped = nil }
             .onChange(of: landing) { next in
                 // At the edge of the page the rows ahead of the finger come into view.
                 guard let to = place(next) else { return }
@@ -591,10 +659,7 @@ struct NativeBCUView: View {
                 .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.css(0xcfdaea)))
             }
             Spacer(minLength: 0)
-            if let sent = sheet.sent.flatMap(Self.time) {
-                Label("Sent " + sent, systemImage: "checkmark.circle.fill")
-                    .font(LBSStyle.font(12, .semibold)).foregroundColor(.css(0x067647)).lineLimit(1).minimumScaleFactor(0.7)
-            }
+            addButton
             sendButton
         }
         .alert("Send BCU to Discord?", isPresented: $asking) {
@@ -608,6 +673,39 @@ struct NativeBCUView: View {
         } message: {
             Text(model.sendError ?? "")
         })
+    }
+
+    /// A new row (LAKE, 2026-12-31): it stands above the first kind until it is dragged into one.
+    private var addButton: some View {
+        Button {
+            focus = nil
+            swiped = nil
+            withAnimation(.easeOut(duration: 0.2)) { model.add() }
+        } label: {
+            Image(systemName: "plus").font(.system(size: 19, weight: .bold)).foregroundColor(LBSStyle.blue)
+                .frame(width: 48, height: 42)
+                .background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.css(0xcfdaea)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Add a row")
+    }
+
+    private func undoBar(_ row: BCURow) -> some View {
+        HStack(spacing: 12) {
+            Text("Row deleted").font(LBSStyle.font(15, .semibold)).foregroundColor(.white)
+            Spacer(minLength: 0)
+            Button { withAnimation(.easeOut(duration: 0.2)) { model.undoDelete() } } label: {
+                Text("Undo").font(LBSStyle.font(16, .heavy)).foregroundColor(.css(0x9cc8ff)).frame(minWidth: 60, minHeight: 48).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.leading, 18).padding(.trailing, 8)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.css(0x142f59)))
+        .frame(maxWidth: 420)
+        .padding(.horizontal, 16)
+        .padding(.bottom, focus == nil ? 118 : 10)
     }
 
     /// The paper plane (LAKE, 2026-12-30): the sheet as a picture to Discord.
@@ -645,8 +743,12 @@ struct NativeBCUView: View {
     @ViewBuilder private func table(_ sheet: BCUSheet) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 18) {
             Text("BCU").font(LBSStyle.font(26, .heavy)).accessibilityAddTraits(.isHeader)
+            if let sent = sheet.sent.flatMap(Self.time) {
+                Label("Sent " + sent, systemImage: "checkmark.circle.fill")
+                    .font(LBSStyle.font(12, .semibold)).foregroundColor(.css(0x067647)).lineLimit(1).minimumScaleFactor(0.7)
+            }
             Spacer(minLength: 0)
-            Text(sheet.containers).font(LBSStyle.font(15, .semibold))
+            Text(model.containers).font(LBSStyle.font(15, .semibold))
         }
         .foregroundColor(LBSStyle.ink)
         .lineLimit(1).minimumScaleFactor(0.7)
@@ -662,7 +764,7 @@ struct NativeBCUView: View {
         }
         HStack(spacing: 14) {
             Text("TOTAL").font(LBSStyle.font(19, .heavy))
-            Text(sheet.containers).font(LBSStyle.font(15, .semibold))
+            Text(model.containers).font(LBSStyle.font(15, .semibold))
             Spacer(minLength: 0)
             Text(String(model.total)).font(LBSStyle.font(32, .heavy)).lineLimit(1).minimumScaleFactor(0.5)
         }
@@ -683,11 +785,13 @@ struct NativeBCUView: View {
     }
 
     /// One kind of container: the bar with the subtotal, and its rows.
-    private func card(_ group: BCUGroup) -> some View {
-        box {
+    @ViewBuilder private func card(_ group: BCUGroup) -> some View {
+        let isNew = group.id == BCUKind.new.id
+        let card = box {
             HStack(spacing: 8) {
                 Text(group.kind.title).font(LBSStyle.font(17, .heavy))
                 Text("(\(group.rows.count))").font(LBSStyle.font(16))
+                if isNew { Text("Hold AKE and drag it to a group").font(LBSStyle.font(13)).foregroundColor(.css(0x8a4b08)) }
                 Spacer(minLength: 0)
                 Text(String(model.sum(group.rows))).font(LBSStyle.font(18, .heavy))
             }
@@ -695,11 +799,15 @@ struct NativeBCUView: View {
             .foregroundColor(LBSStyle.ink)
             .padding(.horizontal, 16)
             .frame(height: BCUDrop.header)
-            .background(LinearGradient(colors: [Color.css(0xd9e5f8), Color.css(0xc9d9f1)], startPoint: .top, endPoint: .bottom))
+            .background(LinearGradient(colors: isNew ? [Color.css(0xfff3da), Color.css(0xffe6b8)] : [Color.css(0xd9e5f8), Color.css(0xc9d9f1)], startPoint: .top, endPoint: .bottom))
             .accessibilityElement(children: .combine)
             ForEach(group.rows) { row in
                 if row.key != group.rows.first?.key { divider }
-                container(row).id(row.key)
+                BCUSwipeRow(key: row.key, open: $swiped, swipes: swipes, delete: {
+                    focus = nil
+                    withAnimation(.easeOut(duration: 0.2)) { swiped = nil; model.delete(row) }
+                }, content: { container(row) })
+                .id(row.key)
             }
         }
         .overlay(alignment: .top) {
@@ -713,9 +821,14 @@ struct NativeBCUView: View {
                 }
             }
         }
-        .onDrop(of: [BCUDrop.type], delegate: BCUDrop(group: group.id, count: group.rows.count, dragged: $dragged, landing: $landing) { key, index in
-            withAnimation(.easeOut(duration: 0.2)) { _ = model.move(key, to: group.id, at: index) }
-        })
+        // Nothing is dragged to the new rows.
+        if isNew {
+            card
+        } else {
+            card.onDrop(of: [BCUDrop.type], delegate: BCUDrop(group: group.id, count: group.rows.count, dragged: $dragged, landing: $landing) { key, index in
+                withAnimation(.easeOut(duration: 0.2)) { _ = model.move(key, to: group.id, at: index) }
+            })
+        }
     }
 
     /// Held down, the AKE of a row lifts the container.
@@ -748,15 +861,16 @@ struct NativeBCUView: View {
             .accessibilityLabel("\(model.label(row).type) \(model.label(row).number), \(row.description)")
             .accessibilityHint("Hold and drag to move it")
             .accessibilityActions {
-                ForEach(model.groups) { group in
+                ForEach(model.groups.filter { $0.id != BCUKind.new.id }) { group in
                     Button("Move to " + group.kind.title) { model.move(row.key, to: group.id, at: group.rows.count) }
                 }
+                Button("Delete row") { model.delete(row) }
             }
     }
 
     private func tick(_ row: BCURow) -> some View {
         let on = model.checked(row)
-        return Button { model.toggle(row) } label: {
+        return Button { if !swipes.recent { model.toggle(row) } } label: {
             RoundedRectangle(cornerRadius: on ? 13 : 7, style: .continuous)
                 .fill(on ? Color.css(0x12b328) : Color.white)
                 .overlay(RoundedRectangle(cornerRadius: on ? 13 : 7, style: .continuous).strokeBorder(on ? Color.clear : Color.css(0x6b84ab), lineWidth: 1.5))
@@ -796,7 +910,7 @@ struct NativeBCUView: View {
                     .padding(.leading, 12)
                     .frame(height: 40)
                     .accessibilityLabel("\(row.type) number, \(row.description)")
-                Button { focus = nil; scanning = row } label: {
+                Button { if !swipes.recent { focus = nil; scanning = row } } label: {
                     Image(systemName: "barcode.viewfinder").font(.system(size: 21, weight: .semibold)).foregroundColor(LBSStyle.blue)
                         .frame(width: 48, height: 40).contentShape(Rectangle())
                 }
@@ -878,6 +992,71 @@ struct NativeBCUView: View {
         .opacity(input == nil ? 0.35 : 1)
         .accessibilityLabel(label)
     }
+}
+
+// MARK: - Swipe
+
+/// When a row was swiped last: the finger that lets go over a button must not press it.
+private final class BCUSwipes {
+    var last = Date.distantPast
+    var recent: Bool { Date().timeIntervalSince(last) < 0.5 }
+}
+
+/// Swiped to the left, a row shows a red minus at its right end; that deletes the row.
+private struct BCUSwipeRow<Content: View>: View {
+    let key: String
+    @Binding var open: String?
+    let swipes: BCUSwipes
+    let delete: () -> Void
+    @ViewBuilder let content: () -> Content
+    @GestureState(resetTransaction: Transaction(animation: .easeOut(duration: 0.2))) private var pull: CGFloat = 0
+
+    private let width: CGFloat = 64
+    private var rest: CGFloat { open == key ? -width : 0 }
+    private var offset: CGFloat { min(0, max(-width - 20, rest + pull)) }
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            if offset < 0 {
+                Button(action: delete) {
+                    Image(systemName: "minus").font(.system(size: 17, weight: .heavy)).foregroundColor(.white)
+                        .frame(width: 32, height: 32)
+                        .background(Circle().fill(Color.css(0xe5342b)))
+                        .frame(width: width, height: 50)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Delete row")
+            }
+            content()
+                .overlay {
+                    // A tap on an open row only closes it.
+                    if open == key {
+                        Color.clear.contentShape(Rectangle()).onTapGesture { withAnimation(.easeOut(duration: 0.2)) { open = nil } }
+                    }
+                }
+                .offset(x: offset)
+        }
+        .clipped()
+        .contentShape(Rectangle())
+        // Beside the scrolling of the page, which keeps what goes up and down.
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 20, coordinateSpace: .global)
+                .updating($pull) { value, pull, _ in
+                    if pull != 0 || Self.sideways(value) { pull = value.translation.width }
+                }
+                .onChanged { if Self.sideways($0) { swipes.last = Date() } }
+                .onEnded { value in
+                    guard Self.sideways(value) else { return }
+                    let end = rest + value.translation.width
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        if end < -width / 2 { open = key } else if open == key { open = nil }
+                    }
+                }
+        )
+    }
+
+    private static func sideways(_ value: DragGesture.Value) -> Bool { abs(value.translation.width) > abs(value.translation.height) * 1.5 }
 }
 
 // MARK: - Drag
