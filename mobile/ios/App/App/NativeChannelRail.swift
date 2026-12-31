@@ -26,7 +26,7 @@ struct ChannelTheme {
     var isDark = false
 
     static let light = ChannelTheme(edge: Color.white.opacity(0.9), accent: .css(0x2f79e6), ink: .css(0x10264a), muted: .css(0x56688a))
-    /// The dark page: Baggage.
+    /// For a dark page; none uses it now.
     static let dark = ChannelTheme(edge: .css(0xa9c2ff, 0.2), accent: .css(0x8fb4ff), ink: .css(0xf5f8ff), muted: .css(0xb7c5ee), isDark: true)
 }
 

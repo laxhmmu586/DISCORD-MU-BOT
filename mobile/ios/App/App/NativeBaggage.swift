@@ -120,12 +120,6 @@ enum BaggageGuide {
 
 // MARK: Helpers (service-common.js)
 
-private func bagArial(_ size: CGFloat, bold: Bool = false) -> Font {
-    .custom(bold ? "Arial-BoldMT" : "ArialMT", fixedSize: size)
-}
-
-private func bagAlpha(_ byte: UInt8) -> Double { Double(byte) / 255 }
-
 /// normalizeTestBagTag.
 func bagNormalize(_ value: String) -> String {
     value.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().components(separatedBy: .whitespacesAndNewlines).joined()
@@ -147,11 +141,6 @@ func bagEncode(_ value: String) -> String {
 func bagToday() -> String {
     let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: Date())
     return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
-}
-
-private func bagText(_ value: ReportJSON?) -> String {
-    guard let value = value, value.truthy else { return "" }
-    return value.text
 }
 
 /// reviewerDisplayName(auth.currentUser.email): the email of the signed-in user before "@".
@@ -224,38 +213,10 @@ private final class BaggageModel: ObservableObject {
     @Published var checking = false
     @Published var formStatus = ""
     @Published var submitting = false
-    @Published var accountName = "Account"
-    @Published var accountAvatar: String?
-    @Published var profileAllowed = false
 
-    private var started = false
     /// What was filled in in the other parts of the page.
     private var drafts: [Section: BagEntry] = [:]
     private var lookup: Task<Void, Never>?
-
-    func start() {
-        guard !started else { return }
-        started = true
-        Task { await loadProfile() }
-    }
-
-    private func loadProfile() async {
-        do {
-            let response = try await NativeAPI.request("/profile-api")
-            guard response.ok, let result = ReportJSONParser.parse(response.body), let profile = result["profile"] ?? result["account"], case .object = profile else { return }
-            accountName = bagText(profile["nickname"]).isEmpty ? (bagText(profile["name"]).isEmpty ? "Account" : bagText(profile["name"])) : bagText(profile["nickname"])
-            accountAvatar = bagText(profile["avatar"]).isEmpty ? nil : bagText(profile["avatar"])
-            let email = [bagText(profile["email"]), bagText(profile["companyEmail"]), bagText(profile["loginId"])].first { !$0.isEmpty }?
-                .trimmingCharacters(in: .whitespaces).lowercased() ?? ""
-            profileAllowed = !(email.hasSuffix("@mu.com") && !email.contains(" ")) || ["lax@mu.com", "lake@mu.com"].contains(email)
-        } catch NativeAPI.Failure.signedOut {
-            WebNavigator.shared.nativeSignedOutLocally()
-        } catch {}
-    }
-
-    var accountInitials: String {
-        accountName.split(whereSeparator: { $0.isWhitespace }).prefix(2).compactMap { $0.first.map(String.init) }.joined().uppercased()
-    }
 
     // MARK: Parts of the page
 
@@ -373,36 +334,49 @@ private final class BaggageModel: ObservableObject {
 
 // MARK: - Look
 
+/// The white look of the 240 and DENIED forms (NativeRefuse.swift).
 private enum BagStyle {
-    static let muted = Color.css(0xabb9e2)
-    static let label = Color.css(0xbccaf0)
-    static let white = Color.css(0xeff5ff)
+    static let ink = Color.css(0x092352)
+    static let muted = Color.css(0x49658c)
+    static let dark = Color.css(0x183d6a)
 
-    /// mufc-svc inputs and selects inside the card.
-    static func inputBox(radius: CGFloat = 16) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        return shape.fill(Color.css(0x050c33, bagAlpha(0x99)))
-            .overlay(shape.strokeBorder(Color.css(0xa9c2ff, bagAlpha(0x33)), lineWidth: 1))
+    static func inputBox(radius: CGFloat = 13) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius)
+        return shape.fill(Color.white).overlay(shape.strokeBorder(Color.css(0x7896c5, 0.4), lineWidth: 1))
     }
 }
 
-/// .test-add-button / .test-back-button / .test-mode-actions button (report-admin.css).
-private struct BagDarkButton: View {
+/// The dark capsule at the end of a form.
+private struct BagMainLabel: View {
+    let title: String
+    var busy = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if busy { ProgressView().tint(.white) }
+            Text(title).font(.system(size: 16, weight: .bold))
+        }
+        .foregroundColor(.white)
+        .frame(maxWidth: .infinity, minHeight: 50)
+        .background(Capsule().fill(LinearGradient(colors: [.css(0x183d6a), .css(0x0b2546)], startPoint: .top, endPoint: .bottom)))
+        .contentShape(Capsule())
+    }
+}
+
+/// Add another and Open in LBS.
+private struct BagLightButton: View {
     let title: String
     let action: () -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         Button(action: action) {
-            Text(title.uppercased())
-                .font(bagArial(16, bold: true))
-                .foregroundColor(BagStyle.white)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 12)
-                .frame(minHeight: 40)
-                .background(shape.fill(Color.css(0x1c2c62)))
-                .overlay(shape.strokeBorder(Color.css(0x7a95de, bagAlpha(0x66)), lineWidth: 1))
-                .contentShape(shape)
+            Text(title).font(.system(size: 16, weight: .semibold)).foregroundColor(BagStyle.ink)
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(RoundedRectangle(cornerRadius: 14).fill(Color.css(0xe3edfb)))
+                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.css(0x92b3e0), lineWidth: 1))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -423,16 +397,11 @@ struct NativeBaggageView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            VStack(spacing: 0) {
-                header
-                ChannelRow(channels: channels, theme: .dark)
-                page
-            }
+            page
             if let picker = picker { pickerSheet(picker) }
         }
-        .background(IndigoBackdrop().ignoresSafeArea())
-        .environment(\.colorScheme, .dark)
-        .onAppear { model.start() }
+        .background(Color.css(0xf8f7f3).ignoresSafeArea())
+        .environment(\.colorScheme, .light)
         .onDisappear { if picker != nil { nav.setPageHidesTabs(false) } }
     }
 
@@ -447,12 +416,15 @@ struct NativeBaggageView: View {
 
     private var page: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                intro
+            VStack(alignment: .leading, spacing: 18) {
+                heading
+                ChannelRow(channels: channels, theme: .light)
                 if let saved = model.saved { savedCard(saved) } else { addCard }
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 18)
+            .frame(maxWidth: 620)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
             // The end of a form, with its button, scrolls clear of the tab bar.
             .padding(.bottom, Self.tabBar + 20)
         }
@@ -465,132 +437,60 @@ struct NativeBaggageView: View {
     private static let tabBar: CGFloat = 104
 
     private var submitButton: some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        return VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             if !model.formStatus.isEmpty {
                 Text(model.formStatus)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(BagStyle.white)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(.css(0xb42318))
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Button { model.submitCreate() } label: {
-                HStack(spacing: 8) {
-                    if model.submitting { ProgressView().tint(IndigoButtonGlass.ink) }
-                    Text("Submit").font(.system(size: 17, weight: .bold))
+            Button { model.submitCreate() } label: { BagMainLabel(title: "Submit", busy: model.submitting) }
+                .buttonStyle(.plain)
+                .disabled(model.submitting)
+                .opacity(model.submitting ? 0.55 : 1)
+        }
+        .padding(.top, 4)
+    }
+
+    // MARK: Heading (as on DENIED)
+
+    private var heading: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button { nav.load(path: "/forms.html") } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.left").font(.system(size: 13, weight: .medium))
+                    Text("Form").font(.system(size: 14))
                 }
-                .foregroundColor(IndigoButtonGlass.ink)
-                .frame(maxWidth: .infinity, minHeight: 50)
-                .background(IndigoButtonGlass(radius: 16))
-                .contentShape(shape)
+                .foregroundColor(BagStyle.muted)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(model.submitting)
-            .opacity(model.submitting ? 0.55 : 1)
-        }
-        .padding(.top, 18)
-    }
-
-    // MARK: Header (same as the native Report page)
-
-    private var header: some View {
-        HStack(spacing: 14) {
-            Button { nav.load(path: "/flights.html") } label: {
-                Text("MUFC")
-                    .font(.system(size: 19, weight: .semibold))
-                    .tracking(5.5)
-                    .foregroundColor(.css(0xf6f8ff))
+            NativeTitle(nav: nav) {
+                Text("Baggage").font(.system(size: 26, weight: .bold)).foregroundColor(BagStyle.ink).accessibilityAddTraits(.isHeader)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Open Flights")
-            Spacer(minLength: 0)
-            // The app's one account menu (Flights' light list), as on every other page.
-            AccountMenu(nav: nav) {
-                HStack(spacing: 12) {
-                    avatar
-                    Text(model.accountName)
-                        .font(bagArial(13))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold))
-                }
-                .foregroundColor(.css(0xf3f7ff))
-                .frame(height: 44)
-            }
-        }
-        .padding(.horizontal, 19)
-        .padding(.vertical, 12)
-        .frame(minHeight: 60)
-        .overlay(Rectangle().fill(Color.white.opacity(bagAlpha(0x1f))).frame(height: 1), alignment: .bottom)
-    }
-
-    private var avatar: some View {
-        ZStack {
-            Circle().fill(Color.css(0x2a3f85))
-            if let link = model.accountAvatar, let url = URL(string: link) {
-                AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
-            } else {
-                Text(model.accountInitials)
-                    .font(bagArial(13, bold: true))
-                    .foregroundColor(.white)
-            }
-        }
-        .frame(width: 32, height: 32)
-        .clipShape(Circle())
-        .overlay(Circle().strokeBorder(Color.css(0x9db6f2), lineWidth: 1))
-    }
-
-    // MARK: Title
-
-    private var intro: some View {
-        NativeTitle(nav: nav) {
-            Text(channels.first { $0.selected }?.title ?? "Baggage")
-                .font(.system(size: 24, weight: .bold))
-                .foregroundColor(.css(0xf5f9ff))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
     // MARK: Cards
 
-    private func fieldLabel(_ text: String) -> some View {
-        Text(text.uppercased())
-            .font(bagArial(11, bold: true))
-            .tracking(1)
-            .foregroundColor(BagStyle.label)
-    }
-
-    // MARK: .test-report-card
-
-    private func reportCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 0, content: content)
-            .padding(18)
+    private func section<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 14, content: content)
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(HomeGlass(radius: 22))
-            .shadow(color: .black.opacity(0.25), radius: 6, y: 5)
-    }
-
-    private func cardTitle(_ title: String, _ detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(bagArial(24, bold: true))
-                .foregroundColor(.white)
-            Text(detail)
-                .font(bagArial(13))
-                .foregroundColor(BagStyle.muted)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.bottom, 14)
+            .background(RoundedRectangle(cornerRadius: 20).fill(Color.white.opacity(0.7)))
+            .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Color.white, lineWidth: 1))
+            .shadow(color: .css(0x2b60b8, 0.09), radius: 12, x: 0, y: 8)
     }
 
     private func savedCard(_ saved: BaggageModel.Saved) -> some View {
-        reportCard {
-            cardTitle(saved.title, saved.text)
+        section {
+            Text(saved.title).font(.system(size: 22, weight: .bold)).foregroundColor(BagStyle.ink)
+            Text(saved.text).font(.system(size: 16, weight: .medium)).foregroundColor(BagStyle.muted)
+                .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
-                BagDarkButton(title: "Add another") { model.addAnother() }
-                if !saved.tag.isEmpty { BagDarkButton(title: "Open in LBS") { model.openInLBS(saved.tag) } }
+                BagLightButton(title: "Add another") { model.addAnother() }
+                if !saved.tag.isEmpty { BagLightButton(title: "Open in LBS") { model.openInLBS(saved.tag) } }
             }
         }
     }
@@ -598,22 +498,22 @@ struct NativeBaggageView: View {
     // MARK: Fields (.test-field)
 
     private func field<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            fieldLabel(label)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label).font(.system(size: 13, weight: .semibold)).foregroundColor(BagStyle.muted)
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func input(_ placeholder: String = "", text: Binding<String>, characters: Bool = false, readOnly: Bool = false) -> some View {
-        TextField(placeholder, text: text)
-            .font(bagArial(16))
-            .foregroundColor(.css(0xf2f6ff))
+        TextField("", text: text, prompt: Text(placeholder).foregroundColor(.css(0x9aabc4)))
+            .font(.system(size: 16, weight: .medium))
+            .foregroundColor(BagStyle.ink)
             .textInputAutocapitalization(characters ? .characters : .sentences)
             .autocorrectionDisabled()
             .disabled(readOnly)
             .padding(.horizontal, 13)
-            .frame(minHeight: 44)
+            .frame(minHeight: 48)
             .background(BagStyle.inputBox())
     }
 
@@ -621,8 +521,8 @@ struct NativeBaggageView: View {
     private func suggestInput(_ text: Binding<String>, options: [String], readOnly: Bool = false) -> some View {
         HStack(spacing: 0) {
             TextField("", text: text)
-                .font(bagArial(16))
-                .foregroundColor(.css(0xf2f6ff))
+                .font(.system(size: 16, weight: .medium))
+                .foregroundColor(BagStyle.ink)
                 .autocorrectionDisabled()
                 .disabled(readOnly)
             if !readOnly {
@@ -633,7 +533,7 @@ struct NativeBaggageView: View {
                 } label: {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(.css(0xa9c2ff))
+                        .foregroundColor(BagStyle.muted)
                         .frame(width: 30, height: 40)
                         .contentShape(Rectangle())
                 }
@@ -641,7 +541,7 @@ struct NativeBaggageView: View {
         }
         .padding(.leading, 13)
         .padding(.trailing, 4)
-        .frame(minHeight: 44)
+        .frame(minHeight: 48)
         .background(BagStyle.inputBox())
     }
 
@@ -655,16 +555,16 @@ struct NativeBaggageView: View {
         } label: {
             HStack {
                 Text(value)
-                    .font(bagArial(16))
-                    .foregroundColor(.css(0xf2f6ff))
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundColor(BagStyle.ink)
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(.css(0xa9c2ff))
+                    .foregroundColor(BagStyle.muted)
             }
             .padding(.horizontal, 13)
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .frame(maxWidth: .infinity, minHeight: 48)
             .background(BagStyle.inputBox())
             .contentShape(Rectangle())
         }
@@ -685,7 +585,7 @@ struct NativeBaggageView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 8)
-        .frame(maxWidth: .infinity, minHeight: 44)
+        .frame(maxWidth: .infinity, minHeight: 48)
         .background(BagStyle.inputBox())
     }
 
@@ -694,37 +594,44 @@ struct NativeBaggageView: View {
     private var addCard: some View {
         let entry = $model.entry
         let noTag = model.section == .noTag
-        return reportCard {
-            VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 12) {
-                    field("Flight") { select(model.entry.flight, options: ["MU583", "MU577"]) { model.entry.flight = $0 } }
-                    field("Bag tag number") {
-                        if noTag { input(text: .constant("No Tag"), readOnly: true) } else { bagTagInput }
-                    }
-                    field("Date") { dateInput(entry.date) }
-                    field("Bag type") {
-                        select(model.entry.bagType, options: noTag ? ["Passenger bag", "Inbound rush"] : ["Passenger bag", "Inbound rush", "Co-mail"]) {
-                            model.entry.bagType = $0
-                        }
-                    }
-                    field("Current location") { suggestInput(entry.location, options: ["Office", "Transfer", "CBS"], readOnly: noTag) }
-                    if noTag {
-                        pickerField("color", "Color", value: model.entry.color, items: BaggageGuide.colors)
-                        pickerField("type", "Baggage type", value: model.entry.type, items: BaggageGuide.types)
-                        pickerField("descriptors", "Descriptive elements", value: model.entry.descriptors, items: BaggageGuide.descriptors)
-                    }
-                }
-                submitButton
+        return section {
+            field("Flight") { select(model.entry.flight, options: ["MU583", "MU577"]) { model.entry.flight = $0 } }
+            field("Bag Tag Number") {
+                if noTag { input(text: .constant("No Tag"), readOnly: true) } else { bagTagInput }
             }
+            field("Date") { dateInput(entry.date) }
+            field("Bag Type") {
+                select(model.entry.bagType, options: noTag ? ["Passenger bag", "Inbound rush"] : ["Passenger bag", "Inbound rush", "Co-mail"]) {
+                    model.entry.bagType = $0
+                }
+            }
+            field("Current Location") { suggestInput(entry.location, options: ["Office", "Transfer", "CBS"], readOnly: noTag) }
+            if noTag {
+                pickerField("color", "Color", value: model.entry.color, items: BaggageGuide.colors)
+                pickerField("type", "Baggage Type", value: model.entry.type, items: BaggageGuide.types)
+                pickerField("descriptors", "Descriptive Elements", value: model.entry.descriptors, items: BaggageGuide.descriptors)
+            }
+            submitButton
         }
     }
 
     /// Looked up as soon as it is complete: a bag that is already there opens in LBS.
     private var bagTagInput: some View {
-        input("MU123456", text: Binding(get: { model.entry.bagTag }, set: { model.setTag(String(bagNormalize($0).prefix(8))) }), characters: true)
-            .overlay(alignment: .trailing) {
-                if model.checking { ProgressView().tint(.white).padding(.trailing, 13) }
-            }
+        HStack(spacing: 0) {
+            TextField("", text: Binding(get: { model.entry.bagTag }, set: { model.setTag(String(bagNormalize($0).prefix(8))) }),
+                      prompt: Text("MU123456").foregroundColor(.css(0x9aabc4)))
+                .font(.system(size: 16, weight: .medium))
+                .foregroundColor(BagStyle.ink)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+                .accessibilityLabel("Bag Tag Number")
+            if model.checking { ProgressView() }
+            BagTagScanButton(title: "Bag Tag Number", color: BagStyle.dark) { model.setTag($0) }
+                .disabled(model.submitting)
+        }
+        .padding(.leading, 13)
+        .frame(minHeight: 48)
+        .background(BagStyle.inputBox())
     }
 
     // MARK: No Tag identification (baggage-identification-picker.js)
@@ -732,19 +639,17 @@ struct NativeBaggageView: View {
     private func pickerField(_ kind: String, _ label: String, value: String, items: [BaggageGuideItem]) -> some View {
         let chosen = value.split(separator: ",").map(String.init).compactMap { code in items.first { $0.code == code } }
         let text = chosen.map { "\($0.short) · \($0.en)" }.joined(separator: ", ")
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         return field(label) {
             Button { openPicker(kind) } label: {
                 Text(text.isEmpty ? "Select" : text)
-                    .font(bagArial(16))
-                    .foregroundColor(BagStyle.white)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundColor(BagStyle.ink)
                     .multilineTextAlignment(.leading)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 13)
                     .padding(.vertical, 10)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .background(shape.fill(Color.css(0x1c2c62)))
-                    .overlay(shape.strokeBorder(Color.css(0x7a95de, bagAlpha(0x66)), lineWidth: 1))
-                    .contentShape(shape)
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                    .background(BagStyle.inputBox())
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
@@ -799,8 +704,7 @@ struct NativeBaggageView: View {
         let kind = picker.kind
         let selected = pickerValues(kind)
         return ZStack {
-            Color.css(0x01062a, 0.55)
-                .background(.ultraThinMaterial)
+            Color.css(0x092352, 0.35)
                 .ignoresSafeArea()
                 .onTapGesture { closePicker() }
             ScrollView {
@@ -810,9 +714,9 @@ struct NativeBaggageView: View {
                         Button { closePicker() } label: {
                             Text("×")
                                 .font(.system(size: 22))
-                                .foregroundColor(.css(0xc9d6ff))
+                                .foregroundColor(BagStyle.ink)
                                 .frame(width: 42, height: 42)
-                                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.css(0x2a3c7c)))
+                                .background(RoundedRectangle(cornerRadius: 12).fill(Color.css(0xe3edfb)))
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Close")
@@ -832,22 +736,17 @@ struct NativeBaggageView: View {
                     default:
                         Text("Select up to 3 elements")
                             .font(.system(size: 16))
-                            .foregroundColor(.css(0xeaf0ff))
+                            .foregroundColor(BagStyle.ink)
                         ForEach([("material", "Material"), ("basic", "Basic"), ("external", "External")], id: \.0) { group in
                             Text(group.1)
                                 .font(.system(size: 16, weight: .bold))
-                                .foregroundColor(.css(0xeaf0ff))
+                                .foregroundColor(BagStyle.ink)
                                 .padding(.top, 18)
                                 .padding(.bottom, 12)
                             grid(BaggageGuide.descriptors.filter { $0.group == group.0 }, photoKind: "descriptor", kind: kind, selected: selected)
                         }
                         Button { closePicker() } label: {
-                            Text("Done")
-                                .font(.system(size: 16))
-                                .foregroundColor(IndigoButtonGlass.ink)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
-                                .background(IndigoButtonGlass(radius: 12))
+                            BagMainLabel(title: "Done")
                         }
                         .buttonStyle(.plain)
                         .padding(.top, 16)
@@ -857,11 +756,11 @@ struct NativeBaggageView: View {
             }
             .frame(maxHeight: UIScreen.main.bounds.height * 0.85)
             .fixedSize(horizontal: false, vertical: true)
-            .background(HomeGlass(radius: 24))
-            .shadow(color: .css(0x000318, bagAlpha(0x40)), radius: 32, y: 20)
+            .background(RoundedRectangle(cornerRadius: 24).fill(Color.css(0xf8f7f3)))
+            .shadow(color: .css(0x092352, 0.25), radius: 32, y: 20)
             .padding(.horizontal, 14)
         }
-        .environment(\.colorScheme, .dark)
+        .environment(\.colorScheme, .light)
         .accessibilityAddTraits(.isModal)
     }
 
@@ -870,15 +769,14 @@ struct NativeBaggageView: View {
         return Button(action: action) {
             Text(title)
                 .font(.system(size: 11))
-                .foregroundColor(active ? .white : .css(0xeaf0ff))
+                .foregroundColor(active ? .white : BagStyle.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 10)
                 .padding(.horizontal, 4)
                 .background(Group {
-                    if active { shape.fill(LinearGradient(colors: [.css(0x5f88f4), .css(0x3a5cdc)], startPoint: .leading, endPoint: .trailing)) }
-                    else { shape.fill(Color.css(0x1c2c62)) }
+                    if active { shape.fill(BagStyle.dark) } else { shape.fill(Color.css(0xe3edfb)) }
                 })
         }
         .buttonStyle(.plain)
@@ -907,13 +805,12 @@ struct NativeBaggageView: View {
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    .foregroundColor(.css(0xeaf0ff))
+                    .foregroundColor(BagStyle.ink)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 10)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .background(shape.fill(on ? Color.css(0x2b4391) : Color.css(0x152152)))
-                    .overlay(shape.strokeBorder(on ? Color.css(0x8fb4ff) : Color.css(0x4a62ad), lineWidth: on ? 2 : 1))
-                    .shadow(color: .css(0x000318, bagAlpha(0x10)), radius: 4, y: 3)
+                    .background(shape.fill(on ? Color.css(0xe3edfb) : Color.white))
+                    .overlay(shape.strokeBorder(on ? BagStyle.dark : Color.css(0x7896c5, 0.4), lineWidth: on ? 2 : 1))
                     .contentShape(shape)
                 }
                 .buttonStyle(.plain)

@@ -37,6 +37,8 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - English:
   - Bag Room: new BCU page. Tap Bag Room on the home page to see the containers of the day, read from the daily BCU email. Tick Bag for each container, type its number or tap the scan icon in the field and hold the camera on the label of the container, and type its count; the total is added up by itself, and everyone sees the same page. Containers of one kind are together with their subtotal. Everything saves by itself. Tap the paper plane to post the sheet to Discord as a picture. Hold AKE and drag a container to another place in the list or into another group, such as BJ or BT INT. Tap + to add a row: it stands at the top until you drag it into a group. Swipe a row to the left and tap the red minus to delete it; Undo brings it back.
   - Bag Room: Add Rush and Unload Bag are new icons at the top. They were Rush Bag and Outbound in Baggage, with the same fields; Baggage now has only Inbound and No Tag.
+  - Bag tags: tap the scan icon in the tag field and hold the camera on the barcode or the 10-digit number of the bag tag, and the number is filled in. It is in Add Rush, in Baggage, and in LBS under Add Bag and Rush Bag.
+  - Baggage: now white, like the 240 and DENIED forms.
   - Home: Baggage is now inside Form, next to 240. The bottom row is Notes, Report and Form. The Form page shows its forms as picture buttons, three in a row.
   - Notes: Broadcast is now inside Notes. Tap Notes on the home page, then Broadcast at the top. Everything in it is as before, and the page opens with the one you used last.
   - Report: VIP and INAD show each passenger as one line with the date and BN, and Details shows each sale as one line. Tap a line to see the flight, seat and bags.
@@ -52,6 +54,8 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - 中文：
   - Bag Room：新的 BCU 页面。在首页点 Bag Room，就能看到当天的行李箱板，内容自动来自每天的 BCU 邮件。每个箱子可以在 Bag 打勾，填箱号，或者点号码框里的扫描图标对着箱子上的标签扫，再输入 Count，Total 自动计算，所有人看到的是同一份。同一类的箱子放在一起，有小计。填的内容自动保存。点纸飞机，会把表格做成图片发到 Discord 频道。长按 AKE 可以拖动箱子，换顺序或拖到另一个类别，比如 BJ、BT INT。点 + 加一行，新的行先放在最上面，再拖到类别里。把一行从右往左滑，点红色减号就删除，点 Undo 可以恢复。
   - Bag Room：最上面新增 Add Rush 和 Unload Bag，就是原来 Baggage 里的 Rush Bag 和 Outbound，填的内容一样。Baggage 现在只有 Inbound 和 No Tag。
+  - 行李条：点号码框里的扫描图标，把行李条的条码或 10 位号码放进镜头，号码自动填好。Add Rush、Baggage、LBS 的 Add Bag 和 Rush Bag 都有。
+  - Baggage：改成白色，和 240、DENIED 表格一样。
   - 首页：Baggage 移到 Form 里面，在 240 旁边。最下面一排是 Notes、Report 和 Form。Form 页改成图片按钮，一行三个。
   - Notes：Broadcast 合并到 Notes 里面。在首页点 Notes，再点最上面的 Broadcast。内容和用法不变，下次打开是上次用的那一个。
   - Report：VIP 和 INAD 里每位旅客显示成一行，带日期和 BN；Details 里每笔销售也是一行。点一下可以看航班、座位和行李。
@@ -145,7 +149,9 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - 底部栏（`MUFCTabBar`）在深色页面是同样的深靛蓝玻璃；在白色页面（Briefing、Schedule、LBS 等，`NativePage.isLight`）用以前的白色玻璃，因为用户说这些页面色调偏白；图标还是 app 原来的，不要换成素材包里的线条图标（用户以前说很奇怪）。Form 页用同一张背景和卡片。
   - 1.1.2 用户要求的位置：FC Dashboard 下面是 Bag Room 和 Auth，最下面一排是 Notes、Report、Form（Broadcast 合并到 Notes，首页不再有它的按钮）。Bag Room 打开 BCU（`NativeBCU.swift`，`/app-bcu.html`，还没在真机上试过；服务器 `bcu.js` 每天 7:00、14:00、21:00（洛杉矶时间）读 LAXOPS 的 BCU 邮件，页面上点刷新会再读一次，识别 PDF 里的表格，打勾和数量存在服务器上）。Auth 打开 AUTH 页（见下面的 **AUTH**）；Bag Room 的图标抠自用户给的图。Form 页和首页用同一种卡片（`HomeCard`），一行三个，没有小字：240、Baggage、CBS Form、Miss FLT、DENIED。新图标的 SVG 在 `mobile/resources/form-icons`。
 - **Report（1.1.2 用户要求，和 LBS 一样的风格色调）**：浅蓝背景、白色卡片，用 LBS 的 `LBSTicket`、`LBSCardHead`、`LBSPanel` 和 `LBSStyle`，图标用原来的彩色小方块（用户要求，`ChannelIcon`），标题和卡片上也是，日历和 AUTH 共用 `NativeDateRange.swift`。
-- **Baggage、Notes、Broadcast（1.1.0，用户说这四个里面的风格没变）**：和首页同一张靛蓝背景（`IndigoBackdrop`，压暗以便看清字）、同一种玻璃卡片（`HomeGlass`），主按钮是登录页的冰蓝色（`IndigoButtonGlass`）。选行李类型的窗口也是深靛蓝。
+- **Baggage（1.1.2，用户要求）**：和 240、DENIED 一样的白色表格（返回 Form 的链接、白卡片、深蓝 Submit），不要改回深色。
+- **行李条扫描（1.1.2，用户要求）**：`NativeLabelScan.swift`，和 BCU 共用一个相机页。行李条是 10 位数字：第 1 位不用，2-4 位是航司代码，后 6 位是号码（3781123456 = MU123456）。航司代码表里没有的不猜，提示用户手动输入。代码表在 app 和 `index.js`（`CBS_BAG_TAG_AIRLINES`）各有一份，要一起改（有测试核对）。`LBSTextInput(scans: true)` 会在框里加扫描图标；还没在真机上试过。
+- **Notes、Broadcast（1.1.0，用户说这四个里面的风格没变）**：和首页同一张靛蓝背景（`IndigoBackdrop`，压暗以便看清字）、同一种玻璃卡片（`HomeGlass`），主按钮是登录页的冰蓝色（`IndigoButtonGlass`）。
 - **LBS 案件的照片和进度条（1.1.0，用户要求）**：
   - 照片（`LBSRecordsCard`、`LBSPhotoCase`，服务器 `cbsCasePhotos.js`）：`/cbs-case-photos` 读、加、删，图片在服务器的 `data/cbs-photos`，清单在 `cbs.db` 的 `cbs_case_photos` 表，不写进案件本身，所以网页和客户端现在看不到。每个案件最多 20 张；app 先压到 680 KB 以下，因为 nginx 对这个地址只收 1 MB。审核账号看不到照片。**先部署服务器，再发 app。**
   - 案件页（用户选定的样子）：一次只打开一个案件。左侧是进度条（用户 2026-12-27 从右边改过来的；`LBSProgressBar`，圆点用线连起来，不要九宫格），向右滑或点开 `LBSProgressPanel`，向左滑或点 × 关闭（用户 2026-12-28 要求），里面有 Progress 和 Email 两个标签。圆点下面是蓝色的 Comments 按钮（只有用户给的聊天气泡矢量图 `CaseChat`，不要文字、小字和未读数字）和四宫格图标的 Update 按钮（也没有文字），底部一直显示导航栏（用户 2026-12-28 要求，以前这两个按钮在底部、代替导航栏）。圆点按剩下的高度收紧（`sideRoom`），小屏幕上按钮也不会被导航栏挡住。点四宫格时 `LBSCaseBar` 从底部升起，这时和在聊天页里才不显示导航栏（`pageHidesTabs`）。

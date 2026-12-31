@@ -3621,7 +3621,18 @@ app.get('/cbs-cases', async (req, res) => {
   }
 });
 
-const CBS_BAG_TAG_AIRLINES = Object.freeze({ '001':'AA', '006':'DL', '016':'UA', '027':'AS', '279':'B6', '526':'WN', '781':'MU' });
+// IATA accounting codes: digits 2-4 of a bag tag. The app has the same list (BagTagLabel, NativeLabelScan.swift).
+const CBS_BAG_TAG_AIRLINES = Object.freeze({
+  '001':'AA', '006':'DL', '014':'AC', '016':'UA', '018':'HO', '027':'AS', '036':'Y4', '045':'LA', '047':'TP', '053':'EI',
+  '055':'AZ', '057':'AF', '065':'SV', '071':'ET', '074':'KL', '075':'IB', '077':'MS', '079':'PR', '080':'LO', '081':'QF',
+  '082':'SN', '086':'NZ', '098':'AI', '105':'AY', '108':'FI', '114':'LY', '117':'SK', '125':'BA', '131':'JL', '134':'AV',
+  '139':'AM', '147':'AT', '157':'QR', '160':'CX', '173':'HA', '176':'EK', '177':'MX', '180':'KE', '189':'JX', '202':'TA',
+  '205':'NH', '217':'TG', '220':'LH', '230':'CM', '232':'MH', '235':'TK', '244':'TN', '257':'OS', '260':'FJ', '268':'G4',
+  '279':'B6', '297':'CI', '324':'SC', '328':'DY', '333':'VB', '337':'SY', '350':'YP', '378':'KX', '422':'F9', '451':'PD',
+  '479':'ZH', '487':'NK', '504':'9X', '522':'LF', '526':'WN', '544':'LP', '607':'EY', '618':'SQ', '695':'BR',
+  '722':'TW', '724':'LX', '731':'MF', '738':'VN', '774':'FM', '781':'MU', '784':'CZ', '795':'VA', '838':'WS', '851':'HX',
+  '876':'3U', '880':'HU', '881':'DE', '932':'VS', '957':'JJ', '988':'OZ', '999':'CA'
+});
 
 function normalizeRecordCheckBagTag(value) {
   const compact = String(value || '').trim().toUpperCase().replace(/[\s-]+/g, '');
