@@ -37,6 +37,7 @@
 		9575E9013026900000000005 /* NativeCBSForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E9023026900000000005 /* NativeCBSForm.swift */; };
 		9575E9013026900000000112 /* NativeRefuse.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E9023026900000000112 /* NativeRefuse.swift */; };
 		9575E90130BC000000000BC0 /* NativeBCU.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E90230BC000000000BC0 /* NativeBCU.swift */; };
+		9575E90130BC000000000DA7 /* NativeDateRange.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E90230BC000000000DA7 /* NativeDateRange.swift */; };
 		9575E90130BC000000000BC1 /* NativeBagRoomForms.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E90230BC000000000BC1 /* NativeBagRoomForms.swift */; };
 		9575E9013026900000000113 /* NativeAuthPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E9023026900000000113 /* NativeAuthPage.swift */; };
 		9575E9013026900000000004 /* NativeMissFlight.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E9023026900000000004 /* NativeMissFlight.swift */; };
@@ -80,6 +81,7 @@
 		9575E9023026900000000005 /* NativeCBSForm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeCBSForm.swift; sourceTree = "<group>"; };
 		9575E9023026900000000112 /* NativeRefuse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeRefuse.swift; sourceTree = "<group>"; };
 		9575E90230BC000000000BC0 /* NativeBCU.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeBCU.swift; sourceTree = "<group>"; };
+		9575E90230BC000000000DA7 /* NativeDateRange.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeDateRange.swift; sourceTree = "<group>"; };
 		9575E90230BC000000000BC1 /* NativeBagRoomForms.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeBagRoomForms.swift; sourceTree = "<group>"; };
 		9575E9023026900000000113 /* NativeAuthPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeAuthPage.swift; sourceTree = "<group>"; };
 		9575E9023026900000000004 /* NativeMissFlight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeMissFlight.swift; sourceTree = "<group>"; };
@@ -143,6 +145,7 @@
 				9575E9023026900000000005 /* NativeCBSForm.swift */,
 				9575E9023026900000000112 /* NativeRefuse.swift */,
 				9575E90230BC000000000BC0 /* NativeBCU.swift */,
+				9575E90230BC000000000DA7 /* NativeDateRange.swift */,
 				9575E90230BC000000000BC1 /* NativeBagRoomForms.swift */,
 				9575E9023026900000000113 /* NativeAuthPage.swift */,
 				9575E9023026900000000004 /* NativeMissFlight.swift */,
@@ -267,6 +270,7 @@
 				9575E9013026900000000005 /* NativeCBSForm.swift in Sources */,
 				9575E9013026900000000112 /* NativeRefuse.swift in Sources */,
 				9575E90130BC000000000BC0 /* NativeBCU.swift in Sources */,
+				9575E90130BC000000000DA7 /* NativeDateRange.swift in Sources */,
 				9575E90130BC000000000BC1 /* NativeBagRoomForms.swift in Sources */,
 				9575E9013026900000000113 /* NativeAuthPage.swift in Sources */,
 				9575E9013026900000000004 /* NativeMissFlight.swift in Sources */,
