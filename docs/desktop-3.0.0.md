@@ -98,7 +98,7 @@ node <tools>\node_modules\electron-builder\cli.js --prepackaged <output dir>\rel
 
 Setup replaces the installed MUFC (same NSIS guid) and is not signed for Windows, so SmartScreen may warn. Built 2026-12-30: `MUFC-Setup-3.1.4.exe`, 201,849,368 bytes, SHA-256 `fcfc902f67c171facd3241f78fa38efc1509d4b3a5624f8b240c0b66a3e7176b`; it replaces the earlier 3.1 Setups of the same day. Each version reads its own feed, such as `/desktop-updates/stable/3.1.4/`; until a manifest is uploaded there it finds no updates, and 3.0.0 hotfixes do not reach it. The next hotfix for 3.1.4 starts from its own pages, not from `hotfix.cjs`.
 
-3.1.5 (`MUFC-Setup-3.1.5.exe`) has the same pages as 3.1.4 with sequence 4. Computers with 3.1.4 stay on 3.1.4 and its feed, so from now on every hotfix is published twice: for `coreVersion` `3.1.4` (next sequence 5, all earlier files included) and for `3.1.5` (next sequence 1, only what changed since 3.1.5).
+3.1.5 (`MUFC-Setup-3.1.5.exe`, built 2026-12-31, 202,006,313 bytes, SHA-256 `05628a6c7b805506e3ac0920ddf6eeac9f8308f291b168dcd7b5206079f7aacb`) has the same pages as 3.1.4 with sequence 4. Computers with 3.1.4 stay on 3.1.4 and its feed, so from now on every hotfix is published twice: for `coreVersion` `3.1.4` (next sequence 5, all earlier files included) and for `3.1.5` (next sequence 1, only what changed since 3.1.5).
 
 ### Hotfixes (3.1.4)
 
@@ -109,7 +109,7 @@ The changed files come straight from `scripts/desktop-3.0.0/hotfix/`: `hotfix.ro
 | 1 | `3.1.4-1-warning-position` | 2026-12-30, 20:28 UTC | 2027-04-02 | WARNING at the right edge, halfway between the Telex card and the timeline (`a1-boarding.js`, `a1-boarding.css`, `a1-glass-header.css`). |
 | 2 | `3.1.4-2-warning-position` | 2026-12-30, 20:30 UTC | 2027-04-02 | WARNING further left, to the right of the Boarding rows. Same files; replaces sequence 1. |
 | 3 | `3.1.4-3-lbs-case-types` | 2026-12-30, 21:09 UTC | 2027-04-02 | LBS Open and Closed Case: AHL, DPR, OHL and Unload Bag buttons; closed cases by closing time, newest first (`cbs.html`). Includes sequence 2. The next is 4. |
-| 4 | `3.1.4-4-tracking-off` | not yet | | Flight Control without an eTerm log folder, or with one that cannot be opened: the header, Telex Checklist, WARNING and timeline are hidden and the page stops reading flight data; Boarding stays, and a line with "Choose folder" says why. It comes back by itself (`index.html`, `a1-tracking.js`, `a1-tracking.css`, `a1-boarding.js`). Includes sequence 3. |
+| 4 | `3.1.4-4-tracking-off` | 2026-12-31, 01:16 UTC | 2027-04-03 | Flight Control without an eTerm log folder, or with one that cannot be opened: the header, Telex Checklist, WARNING and timeline are hidden and the page stops reading flight data; Boarding stays, and a line with "Choose folder" says why. It comes back by itself (`index.html`, `a1-tracking.js`, `a1-tracking.css`, `a1-boarding.js`). Includes sequence 3. |
 
 From sequence 3 on, `cbs.html` is in the hotfix too: it is not a file in the repo but the 3.1.4 page with the edits of `cbs-case-types.cjs`, written by `node scripts/desktop-3.0.0/hotfix/cbs-case-types.cjs <3.1.4 web folder> <hotfix.root>`. The next Core version must apply the same edits. Check: `node test/desktopCaseTypes.browser.cjs <3.1.4 web folder>`.
 
