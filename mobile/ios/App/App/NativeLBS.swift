@@ -3427,12 +3427,14 @@ private struct LBSTagText: View {
 struct LBSSummaryRow<Value: View>: View {
     let label: String
     var last = false
+    /// Narrower than the column of LBS, for pages with short labels.
+    var labelWidth: CGFloat?
     @ViewBuilder var value: () -> Value
     @Environment(\.lbsCompact) private var compact
 
     var body: some View {
         HStack(spacing: 10) {
-            Text(label).font(LBSStyle.font(14)).foregroundColor(.css(0x33445f)).frame(width: compact ? 104 : 138, alignment: .leading)
+            Text(label).font(LBSStyle.font(14)).foregroundColor(.css(0x33445f)).frame(width: labelWidth ?? (compact ? 104 : 138), alignment: .leading)
             value().font(LBSStyle.font(15, .heavy)).foregroundColor(LBSStyle.ink).frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, 10)

@@ -3,13 +3,13 @@ import SwiftUI
 
 // AUTH (home > Auth, only in the app), in the look of LBS: the submitted DENIED forms, to read. The
 // form itself is under Form (NativeRefuse.swift). Beside it the three groups of Report's Authorization
-// Report: INVOL, ASVC and PSM/MSG. Report itself no longer has these two.
+// Report: INVOL, SEAT/PDUG and PSM/MSG. Report itself no longer has these two.
 // Every signed-in employee may read them (/refuse-list, /auth-list). Writing a remark, adding photos and the
 // PDF keep the rule they had in Report: only on an approved device (/desktop-access).
 
 /// The icons on top.
 private enum AuthSection: String, CaseIterable {
-    case denied = "DENIED", invol = "INVOL", asvc = "ASVC", psm = "PSM/MSG"
+    case denied = "DENIED", invol = "INVOL", asvc = "SEAT/PDUG", psm = "PSM/MSG"
 
     var art: String {
         switch self {
@@ -35,7 +35,7 @@ private enum AuthSection: String, CaseIterable {
 
 private enum AuthKind: String, CaseIterable {
     case counter, late, gate
-    /// Forms of an app that did not ask for a type yet. Shown only when a month has some.
+    /// Forms of an app that did not ask for a type yet. Shown only when there are some.
     case other
 
     static let buttons: [AuthKind] = [.counter, .late, .gate]
@@ -62,10 +62,12 @@ private final class AuthModel: ObservableObject {
 
     @Published var load = Load.loading
     @Published private(set) var rows: [ReportJSON] = []
-    /// The Authorization Report of the month, the newest flight first.
+    /// The Authorization Report of these days, the newest flight first.
     @Published private(set) var authorizations: [ReportJSON] = []
     @Published var section = AuthSection.denied
-    @Published var month = String(ReportDates.today.prefix(7))
+    /// The days that are shown (YYYY-MM-DD), at first the whole month.
+    @Published private(set) var from = String(ReportDates.today.prefix(7)) + "-01"
+    @Published private(set) var to = AuthModel.lastDay(of: String(ReportDates.today.prefix(7)))
     @Published var search = ""
     @Published var kind = AuthKind.counter
     @Published var expanded = Set<String>()
@@ -84,9 +86,10 @@ private final class AuthModel: ObservableObject {
     private var remarkQueues: [AuthRemark: Task<Void, Never>] = [:]
     private var generation = 0
 
-    func choose(_ next: String) async {
-        guard next != month else { return }
-        month = next
+    func choose(_ first: String, _ last: String) async {
+        guard first != from || last != to else { return }
+        from = first
+        to = last
         rows = []
         authorizations = []
         expanded = []
@@ -103,8 +106,8 @@ private final class AuthModel: ObservableObject {
         // What was saved before this refresh comes back with it.
         let settled = remarks.filter { !savingRemarks.contains($0.key) && !failedRemarks.contains($0.key) }
         do {
-            async let forms = Self.read("/refuse-list", month)
-            async let report = Self.read("/auth-list", month)
+            async let forms = Self.read("/refuse-list", from, to)
+            async let report = Self.read("/auth-list", from, to)
             let (denied, authorized) = try await (forms, report)
             guard run == generation else { return }
             rows = denied
@@ -217,8 +220,8 @@ private final class AuthModel: ObservableObject {
         }
     }
 
-    private static func read(_ path: String, _ month: String) async throws -> [ReportJSON] {
-        let answer = try await NativeAPI.request("\(path)?from=\(month)-01&to=\(lastDay(of: month))").check("AUTH could not be loaded.")
+    private static func read(_ path: String, _ from: String, _ to: String) async throws -> [ReportJSON] {
+        let answer = try await NativeAPI.request("\(path)?from=\(from)&to=\(to)").check("AUTH could not be loaded.")
         guard let list = ReportJSONParser.parse(answer.body)?["rows"] else { throw NativeAPI.Failure.message("AUTH could not be read.") }
         return list.list
     }
@@ -228,13 +231,7 @@ private final class AuthModel: ObservableObject {
         return month + String(format: "-%02d", days.count)
     }
 
-    /// This month and the 23 before it.
-    static var months: [String] {
-        guard let first = ReportDates.parse(ReportDates.today.prefix(7) + "-01") else { return [] }
-        return (0..<24).compactMap { ReportDates.calendar.date(byAdding: .month, value: -$0, to: first) }.map { String(ReportDates.ymd($0).prefix(7)) }
-    }
-
-    /// The forms of the month that match the search, whatever their type.
+    /// The forms of these days that match the search, whatever their type.
     var found: [ReportJSON] { matching(rows, ["passenger", "ticketNumber", "passportNumber", "flightNo"]) }
 
     /// The passengers of one group of the Authorization Report that match the search.
@@ -264,6 +261,7 @@ struct NativeAuthPageView: View {
     @ObservedObject var nav: WebNavigator
     @StateObject private var model = AuthModel()
     @State private var choosingPDF = false
+    @State private var choosingDates = false
     @FocusState private var searchFocused: Bool
     @Environment(\.scenePhase) private var scenePhase
 
@@ -287,6 +285,11 @@ struct NativeAuthPageView: View {
                 .scrollDismissesKeyboard(.interactively)
                 .pullToRefresh { await model.refresh() }
             }
+            if choosingDates {
+                DateRangeSheet(from: model.from, to: model.to, confirm: { from, to in Task { await model.choose(from, to) } }, close: { showDates(false) })
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .zIndex(1)
+            }
         }
         .environment(\.colorScheme, .light)
         .task { await model.refresh() }
@@ -294,7 +297,10 @@ struct NativeAuthPageView: View {
         .onChange(of: scenePhase) { phase in
             if phase == .active { Task { await model.refresh() } } else { model.leaveRemarks() }
         }
-        .onDisappear { model.leaveRemarks() }
+        .onDisappear {
+            model.leaveRemarks()
+            if choosingDates { nav.setPageHidesTabs(false) }
+        }
         .sheet(isPresented: $choosingPDF) { AuthPDFSheet(model: model) }
         .alert("AUTH", isPresented: Binding(get: { model.alert != nil }, set: { if !$0 { model.alert = nil } })) {
             Button("OK", role: .cancel) {}
@@ -331,8 +337,7 @@ struct NativeAuthPageView: View {
             }
             .padding(.bottom, 14)
             HStack(spacing: 10) {
-                monthMenu
-                Spacer(minLength: 0)
+                DateRangeField(from: model.from, to: model.to) { showDates(true) }
                 if model.section != .denied, model.canEdit { pdfButton }
             }
             .padding(.bottom, 10)
@@ -365,7 +370,7 @@ struct NativeAuthPageView: View {
         }
     }
 
-    /// INVOL, ASVC and PSM/MSG: the passengers right away, without the buttons (LAKE).
+    /// INVOL, SEAT/PDUG and PSM/MSG: the passengers right away, without the buttons (LAKE).
     private var authorized: some View {
         let passengers = model.passengers(model.section)
         return VStack(alignment: .leading, spacing: 0) {
@@ -398,7 +403,7 @@ struct NativeAuthPageView: View {
         if model.load == .loading {
             muted("Loading...")
         } else if isEmpty {
-            if model.load == .ready { muted("Nothing found in this month.") }
+            if model.load == .ready { muted("Nothing found on these dates.") }
         } else {
             LazyVStack(spacing: 14) { cards() }
         }
@@ -413,30 +418,21 @@ struct NativeAuthPageView: View {
         Text(text).font(LBSStyle.font(15)).foregroundColor(LBSStyle.muted).padding(.vertical, 8)
     }
 
-    private var monthMenu: some View {
-        Menu {
-            ForEach(AuthModel.months, id: \.self) { month in Button(LBSDate.monthName(month)) { Task { await model.choose(month) } } }
-        } label: {
-            HStack {
-                Image(systemName: "calendar")
-                Text(LBSDate.monthName(model.month))
-                Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
-            }
-            .font(LBSStyle.font(15, .semibold)).foregroundColor(.css(0x142f59))
-            .padding(.horizontal, 14).frame(height: 44)
-            .background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.css(0xcfdaea)))
-        }
+    private func showDates(_ show: Bool) {
+        searchFocused = false
+        withAnimation(.easeOut(duration: 0.2)) { choosingDates = show }
+        nav.setPageHidesTabs(show)
     }
 
     private var pdfButton: some View {
         Button { searchFocused = false; choosingPDF = true } label: {
-            Label("Download PDF", systemImage: "arrow.down.doc")
+            Label("PDF", systemImage: "arrow.down.doc")
                 .font(LBSStyle.font(15, .semibold)).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.8)
-                .padding(.horizontal, 14).frame(height: 44)
+                .padding(.horizontal, 14).frame(height: 46)
                 .background(RoundedRectangle(cornerRadius: 12).fill(LBSStyle.blue))
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Download PDF")
     }
 
     private var searchBox: some View {
@@ -503,6 +499,12 @@ private extension ReportJSON {
     var authKey: String { reportShow(self, "key") }
 }
 
+/// The label column of a card, as narrow as its longest label ("Remark", "Submitted by"): LAKE wants no wide gap before the values.
+private enum AuthLabel {
+    static let passenger: CGFloat = 66
+    static let denied: CGFloat = 92
+}
+
 /// A passenger of the Authorization Report: the date at the right (LAKE), the flight and seat below the name, then every entry with its remark.
 private struct AuthPassengerCard: View {
     @ObservedObject var model: AuthModel
@@ -524,13 +526,14 @@ private struct AuthPassengerCard: View {
             line("Bags", reportShow(row, "bags"))
             ForEach(passenger.entries.indices, id: \.self) { index in
                 line(section == .psm ? "MSG" : "Detail", reportShow(passenger.entries[index], "detail"))
-                AuthRemarkRow(model: model, row: passenger.entries[index], id: AuthRemark.authorization(passenger.entries[index]), last: index == passenger.entries.count - 1)
+                AuthRemarkRow(model: model, row: passenger.entries[index], id: AuthRemark.authorization(passenger.entries[index]),
+                              labelWidth: AuthLabel.passenger, last: index == passenger.entries.count - 1)
             }
         }
     }
 
     private func line(_ label: String, _ value: String, last: Bool = false) -> some View {
-        LBSSummaryRow(label: label, last: last) { Text(value).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
+        LBSSummaryRow(label: label, last: last, labelWidth: AuthLabel.passenger) { Text(value).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
     }
 }
 
@@ -561,13 +564,13 @@ private struct AuthDeniedCard: View {
         // Reason, or the time at the counter of a late passenger. The type is the button above.
         ForEach(refuseFacts(row).filter { $0.label != "Type" }, id: \.label) { fact in line(fact.label, fact.value) }
         line("Ticket No.", reportShow(row, "ticketNumber"))
-        AuthRemarkRow(model: model, row: row, id: AuthRemark.denied(row))
+        AuthRemarkRow(model: model, row: row, id: AuthRemark.denied(row), labelWidth: AuthLabel.denied)
         line("Submitted by", reportShow(row, "submittedBy"))
         line("Submitted at", reportText(row, "submittedAt").map(ReportDates.dayTime) ?? "-", last: true)
     }
 
     private func line(_ label: String, _ value: String, last: Bool = false) -> some View {
-        LBSSummaryRow(label: label, last: last) { Text(value).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
+        LBSSummaryRow(label: label, last: last, labelWidth: AuthLabel.denied) { Text(value).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
     }
 
     @ViewBuilder private var details: some View {
@@ -621,10 +624,11 @@ private struct AuthRemarkRow: View {
     @ObservedObject var model: AuthModel
     let row: ReportJSON
     let id: AuthRemark?
+    let labelWidth: CGFloat
     var last = false
 
     var body: some View {
-        LBSSummaryRow(label: "Remark", last: last) {
+        LBSSummaryRow(label: "Remark", last: last, labelWidth: labelWidth) {
             if model.canEdit, let id = id {
                 VStack(alignment: .leading, spacing: 4) {
                     TextField("Enter remark", text: Binding(get: { model.remark(id, row) }, set: { model.editRemark(id, row, $0) }),
@@ -747,7 +751,7 @@ private struct AuthPhotos: View {
     }
 }
 
-/// The dates and flight of the Authorization Report PDF. It holds INVOL, ASVC and PSM/MSG together, as in Report.
+/// The dates and flight of the Authorization Report PDF. It holds INVOL, SEAT/PDUG and PSM/MSG together, as in Report.
 private struct AuthPDFSheet: View {
     @ObservedObject var model: AuthModel
     @Environment(\.dismiss) private var dismiss
@@ -759,8 +763,8 @@ private struct AuthPDFSheet: View {
 
     init(model: AuthModel) {
         self.model = model
-        let first = ReportDates.parse(model.month + "-01") ?? Date()
-        let last = ReportDates.parse(min(AuthModel.lastDay(of: model.month), ReportDates.today)) ?? first
+        let first = ReportDates.parse(model.from) ?? Date()
+        let last = ReportDates.parse(max(model.from, min(model.to, ReportDates.today))) ?? first
         _from = State(initialValue: first)
         _to = State(initialValue: last)
     }
