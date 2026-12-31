@@ -617,7 +617,6 @@ private struct AuthDeniedCard: View {
     @ViewBuilder private var summary: some View {
         // Reason, or the time at the counter of a late passenger. The type is the button above.
         ForEach(refuseFacts(row).filter { $0.label != "Type" }, id: \.label) { fact in line(fact.label, fact.value) }
-        line("Ticket No.", reportShow(row, "ticketNumber"))
         AuthRemarkRow(model: model, row: row, id: AuthRemark.denied(row), labelWidth: AuthLabel.denied)
         line("Submitted by", reportShow(row, "submittedBy"))
         line("Submitted at", reportText(row, "submittedAt").map(ReportDates.dayTime) ?? "-", last: true)

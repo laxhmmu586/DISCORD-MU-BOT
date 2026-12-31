@@ -6060,6 +6060,9 @@ struct LBSTextInput: View {
     var placeholder = ""
     var suggestions: [String] = []
     var caps = true
+    /// A bag tag number: with a scan icon in the field.
+    var scans = false
+    var onScan: () -> Void = {}
 
     var body: some View {
         LBSLabelled(title: title) {
@@ -6076,6 +6079,10 @@ struct LBSTextInput: View {
                         Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold)).frame(width: 30, height: 28)
                     }
                     .accessibilityLabel(title + " suggestions")
+                }
+                if scans {
+                    BagTagScanButton(title: title, color: LBSStyle.blue) { text = $0; onScan() }
+                        .padding(.vertical, -8).padding(.trailing, -12)
                 }
             }
             .modifier(LBSInputBox())
@@ -6140,8 +6147,8 @@ struct LBSRushFields: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             LBSTextInput(title: "WorldTracer File Number (Optional)", text: $form.worldTracer, placeholder: "Can be added later")
-            LBSTextInput(title: "Original Tag Number", text: $form.original)
-            LBSTextInput(title: "RUSH Tag Number", text: $form.rush)
+            LBSTextInput(title: "Original Tag Number", text: $form.original, scans: true)
+            LBSTextInput(title: "RUSH Tag Number", text: $form.rush, scans: true)
             HStack {
                 Text("RUSH Itinerary").font(LBSStyle.font(18, .heavy)).foregroundColor(LBSStyle.ink)
                 Spacer()
@@ -6357,7 +6364,7 @@ private struct LBSAddSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            LBSTextInput(title: "Bag Tag Number", text: $model.addSearch, placeholder: "MU123456")
+            LBSTextInput(title: "Bag Tag Number", text: $model.addSearch, placeholder: "MU123456", scans: true) { model.searchAdd() }
             LBSPurpleButton(title: "Search", fill: true) { model.searchAdd() }
             LBSToolMessage(text: model.addStatus, failed: model.addFailed)
             if !model.addForm.mode.isEmpty {
@@ -6426,7 +6433,7 @@ private struct LBSAddSection: View {
         }
         ForEach($model.addForm.tags) { $tag in
             HStack(alignment: .bottom, spacing: 8) {
-                LBSTextInput(title: "Bag Tag Number", text: $tag.text)
+                LBSTextInput(title: "Bag Tag Number", text: $tag.text, scans: true)
                 if tag.id == form.tags.first?.id {
                     LBSPlainButton(title: "+") { model.addForm.tags.append(LBSAddTag()) }.accessibilityLabel("Add another bag tag")
                 } else {
@@ -6435,7 +6442,7 @@ private struct LBSAddSection: View {
             }
         }
         if form.status == "Outbound rush" {
-            LBSTextInput(title: "RUSH Tag Number", text: $model.addForm.rushTag)
+            LBSTextInput(title: "RUSH Tag Number", text: $model.addForm.rushTag, scans: true)
             LBSTextInput(title: "Rush To Where", text: $model.addForm.rushTo)
             LBSTextInput(title: "AKE Number", text: $model.addForm.ake)
             LBSTextInput(title: "WorldTracer File Number", text: $model.addForm.worldTracer)
@@ -6449,7 +6456,7 @@ private struct LBSAddSection: View {
     @ViewBuilder private func exchange(_ form: LBSAddForm) -> some View {
         if form.mode == "exchange-found" {
             Text("Current Open On-hand: " + lbsText(form.onHand?["bagTag"])).font(LBSStyle.font(15, .semibold)).foregroundColor(LBSStyle.ink)
-            LBSTextInput(title: "New Tag Number", text: $model.addForm.newTag, placeholder: "MU123456")
+            LBSTextInput(title: "New Tag Number", text: $model.addForm.newTag, placeholder: "MU123456", scans: true)
         } else {
             LBSLabelled(title: "Select Current Open On-hand") {
                 Menu {

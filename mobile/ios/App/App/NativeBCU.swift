@@ -1,6 +1,4 @@
 import SwiftUI
-import AVFoundation
-import Vision
 import UniformTypeIdentifiers
 
 // MARK: - Bag Room: BCU (Baggage Container Utilization)
@@ -497,7 +495,7 @@ struct NativeBCUView: View {
         .background(LinearGradient(colors: [Color.css(0xeef4ff), Color.css(0xe3ecfb)], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
         .environment(\.colorScheme, .light)
         .fullScreenCover(item: $scanning) { row in
-            BCUScanView(title: row.description) { model.scanned($0, in: row) }
+            LabelScanView<BCULabel>(title: row.description) { model.scanned($0, in: row) }
         }
         .onAppear { if unload.restore() { part = .unload } }
         .task(id: scenePhase) { if scenePhase == .active { await model.run() } }
@@ -1113,7 +1111,9 @@ private struct BCUDrop: DropDelegate {
 // MARK: - Scan
 
 /// The label on a container: "AKE 40148 MU" and a barcode with the same.
-private struct BCULabel: Equatable {
+private struct BCULabel: ScanLabel {
+    static let hint = "Hold the label with AKE and the barcode in the frame.\n把箱子上有 AKE 号码和条码的标签放进框里。"
+    static let frameHeight: CGFloat = 110
     let type: String
     let number: String
 
@@ -1133,148 +1133,5 @@ private struct BCULabel: Equatable {
               let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
               let type = Range(match.range(at: 1), in: text), let number = Range(match.range(at: 2), in: text) else { return nil }
         return BCULabel(type: String(text[type]), number: text[number].replacingOccurrences(of: " ", with: ""))
-    }
-}
-
-private struct BCUCameraError: LocalizedError {
-    let message: String
-    var errorDescription: String? { message }
-}
-
-/// Reads the barcode, or the printed number when the barcode is scratched.
-private final class BCUCamera: NSObject, AVCaptureMetadataOutputObjectsDelegate, AVCaptureVideoDataOutputSampleBufferDelegate {
-    let session = AVCaptureSession()
-    var onLabel: (@MainActor (BCULabel) -> Void)?
-    private let queue = DispatchQueue(label: "net.mufcapp.bcu.camera")
-    /// Both outputs report here, one after the other.
-    private let frames = DispatchQueue(label: "net.mufcapp.bcu.frames")
-    private var configured = false
-    private var last: BCULabel?
-    private var done = false
-
-    func start() async throws {
-        let refused = BCUCameraError(message: "Camera permission denied. Allow camera access for MUFC in Settings.")
-        switch AVCaptureDevice.authorizationStatus(for: .video) {
-        case .authorized: break
-        case .notDetermined: if await !AVCaptureDevice.requestAccess(for: .video) { throw refused }
-        default: throw refused
-        }
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            queue.async {
-                do {
-                    try self.configure()
-                    if !self.session.isRunning { self.session.startRunning() }
-                    continuation.resume()
-                } catch { continuation.resume(throwing: error) }
-            }
-        }
-    }
-
-    func stop() {
-        queue.async { if self.session.isRunning { self.session.stopRunning() } }
-    }
-
-    private func configure() throws {
-        if configured { return }
-        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else {
-            throw BCUCameraError(message: "No camera available.")
-        }
-        let input = try AVCaptureDeviceInput(device: device)
-        let codes = AVCaptureMetadataOutput()
-        let video = AVCaptureVideoDataOutput()
-        session.beginConfiguration()
-        defer { session.commitConfiguration() }
-        if session.canSetSessionPreset(.hd1920x1080) { session.sessionPreset = .hd1920x1080 }
-        guard session.canAddInput(input), session.canAddOutput(codes) else { throw BCUCameraError(message: "Unable to start the camera.") }
-        session.addInput(input)
-        session.addOutput(codes)
-        codes.setMetadataObjectsDelegate(self, queue: frames)
-        let wanted: [AVMetadataObject.ObjectType] = [.code39, .code39Mod43, .code93, .code128, .interleaved2of5, .itf14, .qr, .dataMatrix]
-        codes.metadataObjectTypes = wanted.filter { codes.availableMetadataObjectTypes.contains($0) }
-        if session.canAddOutput(video) {
-            video.alwaysDiscardsLateVideoFrames = true
-            video.setSampleBufferDelegate(self, queue: frames)
-            session.addOutput(video)
-        }
-        if (try? device.lockForConfiguration()) != nil {
-            if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
-            if device.isExposureModeSupported(.continuousAutoExposure) { device.exposureMode = .continuousAutoExposure }
-            device.unlockForConfiguration()
-        }
-        configured = true
-    }
-
-    func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput metadataObjects: [AVMetadataObject], from connection: AVCaptureConnection) {
-        let texts = metadataObjects.compactMap { ($0 as? AVMetadataMachineReadableCodeObject)?.stringValue }
-        if let label = texts.compactMap({ BCULabel.barcode($0) }).first { finish(label) }
-    }
-
-    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        guard !done, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = false
-        request.recognitionLanguages = ["en-US"]
-        // The sensor is landscape; the phone is held upright.
-        try? VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .right, options: [:]).perform([request])
-        let texts = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-        guard let label = texts.compactMap({ BCULabel.printed($0) }).first else { return }
-        // Print has no check digit: two pictures must read the same.
-        if label == last { finish(label) } else { last = label }
-    }
-
-    private func finish(_ label: BCULabel) {
-        guard !done else { return }
-        done = true
-        let handler = onLabel
-        Task { @MainActor in handler?(label) }
-    }
-}
-
-private struct BCUScanView: View {
-    let title: String
-    let onLabel: (BCULabel) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var camera = BCUCamera()
-    @State private var problem: String?
-
-    var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            PassportPreview(session: camera.session).ignoresSafeArea()
-            VStack(spacing: 16) {
-                HStack {
-                    Text(title).font(LBSStyle.font(20, .heavy)).foregroundColor(.white)
-                        .padding(.horizontal, 14).frame(height: 44)
-                        .background(Capsule().fill(Color.black.opacity(0.5)))
-                    Spacer()
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark").font(.system(size: 17, weight: .bold)).foregroundColor(.white)
-                            .frame(width: 44, height: 44)
-                            .background(Circle().fill(Color.black.opacity(0.5)))
-                    }
-                    .accessibilityLabel("Close")
-                }
-                Spacer()
-                RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white, lineWidth: 2).frame(height: 110)
-                Text(problem ?? "Hold the label with AKE and the barcode in the frame.\n把箱子上有 AKE 号码和条码的标签放进框里。")
-                    .font(LBSStyle.font(15, .semibold))
-                    .foregroundColor(.white)
-                    .multilineTextAlignment(.center)
-                    .padding(12)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.6)))
-                Spacer()
-            }
-            .padding(16)
-        }
-        .task {
-            camera.onLabel = { label in
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                onLabel(label)
-                dismiss()
-            }
-            do { try await camera.start() } catch { problem = error.localizedDescription }
-        }
-        .onDisappear { camera.stop() }
     }
 }
