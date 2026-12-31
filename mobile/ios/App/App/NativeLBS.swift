@@ -3404,6 +3404,8 @@ struct NativeLBSView: View {
 struct LBSCardHead<Tags: View>: View {
     let art: String
     var type = ""
+    /// Report: its coloured tile, in place of the picture.
+    var tile: ChannelIcon?
     let open: Bool
     let toggle: () -> Void
     @ViewBuilder var tags: () -> Tags
@@ -3411,7 +3413,7 @@ struct LBSCardHead<Tags: View>: View {
 
     var body: some View {
         HStack(spacing: compact ? 8 : 10) {
-            LBSArt(name: art, size: 26)
+            if let tile = tile { tile.accessibilityHidden(true) } else { LBSArt(name: art, size: 26) }
             VStack(alignment: .leading, spacing: 5) { tags() }
                 .frame(maxWidth: .infinity, alignment: .leading)
             if !type.isEmpty {
