@@ -626,14 +626,14 @@ private final class ReportModel: ObservableObject {
             case .reissue: return "Reissue Report"
             }
         }
-        /// Pictures of the app itself (LBSArt), blue as those of LBS.
-        var art: String {
+        /// Its coloured tile (LAKE wants these, not blue pictures); the row adds what a tap does.
+        var channel: Channel {
             switch self {
-            case .sales: return "ReportSales"
-            case .salesDetails: return "ReportDetails"
-            case .vip: return "ReportVIP"
-            case .inad: return "ReportINAD"
-            case .reissue: return "ReportReissue"
+            case .sales: return Channel(title: title, symbol: "dollarsign.circle.fill", color: 0x2e9a5e, shortTitle: "Sales") {}
+            case .salesDetails: return Channel(title: title, symbol: "chart.bar.fill", color: 0x2f79e6, shortTitle: "Details") {}
+            case .vip: return Channel(title: title, symbol: "star.fill", color: 0xd9971e, shortTitle: "VIP") {}
+            case .inad: return Channel(title: title, symbol: "person.fill.xmark", color: 0xd8383d, shortTitle: "INAD", drawing: AnyShape(PassportOfficerShape())) {}
+            case .reissue: return Channel(title: title, symbol: "arrow.triangle.2.circlepath", color: 0x1f8fb8, shortTitle: "Reissue") {}
             }
         }
     }
@@ -1088,7 +1088,7 @@ private struct ReportRow<Value: View>: View {
 
 /// One passenger or sale, the ticket of LBS: the name, a line below it and `side` at the right; a tap opens and closes the rest.
 private struct ReportCard<Rows: View>: View {
-    let art: String
+    let mode: ReportModel.Mode
     let name: String
     var detail = ""
     let side: String
@@ -1098,7 +1098,7 @@ private struct ReportCard<Rows: View>: View {
 
     var body: some View {
         LBSTicket(open: isOpen) {
-            LBSCardHead(art: art, type: side, open: isOpen, toggle: toggle) {
+            LBSCardHead(art: "", type: side, tile: ChannelIcon(channel: mode.channel, size: 26), open: isOpen, toggle: toggle) {
                 Text(name).font(LBSStyle.font(19, .heavy)).foregroundColor(LBSStyle.blue)
                     .lineLimit(isOpen ? nil : 1).minimumScaleFactor(0.7)
                 if !detail.isEmpty { Text(detail).font(LBSStyle.font(12)).foregroundColor(LBSStyle.muted) }
@@ -1450,10 +1450,11 @@ struct NativeReportView: View {
     // MARK: The reports, in a row under the header
 
     private var channels: [Channel] {
-        func report(_ mode: ReportModel.Mode, _ name: String) -> Channel {
-            Channel(title: mode.title, symbol: "", color: 0x2f79e6, selected: model.mode == mode, shortTitle: name, art: mode.art) { model.select(mode) }
+        [ReportModel.Mode.salesDetails, .vip, .inad, .sales, .reissue].map { mode in
+            let tile = mode.channel
+            return Channel(title: tile.title, symbol: tile.symbol, color: tile.color, selected: model.mode == mode,
+                           shortTitle: tile.shortTitle, drawing: tile.drawing) { model.select(mode) }
         }
-        return [report(.salesDetails, "Details"), report(.vip, "VIP"), report(.inad, "INAD"), report(.sales, "Sales"), report(.reissue, "Reissue")]
     }
 
     // MARK: Form: dates and Search / Download, the filter of VIP and INAD
@@ -1640,7 +1641,7 @@ struct NativeReportView: View {
 
     /// A sale has no passenger: the head shows its EMD, date and value.
     private func saleCard(_ row: ReportJSON, id: String) -> some View {
-        ReportCard(art: ReportModel.Mode.salesDetails.art, name: reportShow(row, "emd"), detail: reportDay(row), side: "$" + reportMoney(row["value"]?.amount ?? 0),
+        ReportCard(mode: .salesDetails, name: reportShow(row, "emd"), detail: reportDay(row), side: "$" + reportMoney(row["value"]?.amount ?? 0),
                    isOpen: model.opened.contains(id), toggle: { toggle(id) }) {
             fact("Flight", reportText(row, "flightNo") ?? "Not recorded")
             fact("Report", reportText(row, "reportDate").map(ReportDates.syDate) ?? "-", last: true)
@@ -1650,7 +1651,7 @@ struct NativeReportView: View {
     /// The heading above a list, as in LBS.
     private func groupHead(_ mode: ReportModel.Mode, _ title: String, side: String = "") -> some View {
         HStack(spacing: 8) {
-            LBSArt(name: mode.art, size: 28)
+            ChannelIcon(channel: mode.channel, size: 28).accessibilityHidden(true)
             Text(title).font(LBSStyle.font(18, .heavy)).foregroundColor(LBSStyle.ink).lineLimit(1).minimumScaleFactor(0.7)
             Spacer(minLength: 0)
             if !side.isEmpty { Text(side).font(LBSStyle.font(16, .heavy)).foregroundColor(LBSStyle.blue) }
@@ -1673,7 +1674,7 @@ struct NativeReportView: View {
             groupHead(model.mode, "\(model.mode == .vip ? "VIP" : "INAD") (\(list.count))")
             LazyVStack(spacing: 14) {
                 ForEach(list) { passenger in
-                    ReportCard(art: model.mode.art, name: passenger.name, detail: passenger.bn, side: passenger.day,
+                    ReportCard(mode: model.mode, name: passenger.name, detail: passenger.bn, side: passenger.day,
                                isOpen: model.opened.contains(passenger.id), toggle: { toggle(passenger.id) }) {
                         fact("Flight", reportShow(passenger.row, "flightNo", "flight"))
                         fact("Seat", reportShow(passenger.row, "seat"))
@@ -1715,7 +1716,7 @@ struct NativeReportView: View {
 
     /// Reissue records have no BN and seat: the head keeps the date.
     private func reissueCard(_ row: ReportJSON, id: String) -> some View {
-        ReportCard(art: ReportModel.Mode.reissue.art, name: reportShow(row, "passenger"), side: reportDay(row),
+        ReportCard(mode: .reissue, name: reportShow(row, "passenger"), side: reportDay(row),
                    isOpen: model.opened.contains(id), toggle: { toggle(id) }) {
             fact("Old", reportTicket(row["oldTicket"]))
             fact("New", reportTicket(row["newTicket"]))
