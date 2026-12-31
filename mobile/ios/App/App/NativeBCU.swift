@@ -239,7 +239,7 @@ private final class BCUModel: ObservableObject {
         guard groups.contains(where: { $0.rows.contains { $0.key == key } }), let target = groups.first(where: { $0.id == group }) else { return false }
         let before = target.rows.dropFirst(index).first { $0.key != key }?.key
         if let at = target.rows.firstIndex(where: { $0.key == key }), target.rows.dropFirst(at + 1).first?.key == before { return false }
-        put(row.key, .move(group: group, before: before), after: 0)
+        put(key, .move(group: group, before: before), after: 0)
         return true
     }
 
