@@ -1,5 +1,5 @@
-// Create a Firebase sign-in for an employee, or delete an employee together with
-// their Firebase sign-in, from the People profile. Only the server owner (Lake) can do either.
+// Create or change a Firebase sign-in for an employee, or delete an employee together with
+// their Firebase sign-in, from the People profile. Only the server owner (Lake) can do these.
 // A deletion keeps a snapshot in employee_deletions so the profile can be restored by hand;
 // a deleted Firebase sign-in cannot be restored.
 const fail=(message,status=400)=>{throw Object.assign(Error(message),{status});};
@@ -14,7 +14,7 @@ function firebaseMessage(error){
 }
 function registerEmployeeLifecycle(app,{store,accessFor,rows,view,onChange=()=>{},directory}){
  const db=store.db;
- db.exec('CREATE TABLE IF NOT EXISTS employee_deletions(id INTEGER PRIMARY KEY,employee_id TEXT NOT NULL,snapshot TEXT NOT NULL,firebase TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL);CREATE TABLE IF NOT EXISTS employee_account_create_audit(id INTEGER PRIMARY KEY,uid TEXT NOT NULL,employee_id TEXT NOT NULL,email TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL)');
+ db.exec('CREATE TABLE IF NOT EXISTS employee_deletions(id INTEGER PRIMARY KEY,employee_id TEXT NOT NULL,snapshot TEXT NOT NULL,firebase TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL);CREATE TABLE IF NOT EXISTS employee_account_create_audit(id INTEGER PRIMARY KEY,uid TEXT NOT NULL,employee_id TEXT NOT NULL,email TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL);CREATE TABLE IF NOT EXISTS employee_account_change_audit(id INTEGER PRIMARY KEY,uid TEXT NOT NULL,employee_id TEXT NOT NULL,old_email TEXT NOT NULL,new_email TEXT NOT NULL,password_changed INTEGER NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL)');
  const has=name=>!!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name);
  const actor=req=>req.employeeAdmin.email||req.employeeAdmin.uid;
  const resolve=id=>store.resolveId?.(id)||id;
@@ -22,7 +22,7 @@ function registerEmployeeLifecycle(app,{store,accessFor,rows,view,onChange=()=>{
  const busy=new Set();
  function target(req,id){
   const access=accessFor(req.employeeAdmin);
-  if(!access||access.mode!=='admin'||!access.isServerOwner)fail('Only Lake can create sign-in accounts or delete employees.',403);
+  if(!access||access.mode!=='admin'||!access.isServerOwner)fail('Only Lake can create or change sign-in accounts or delete employees.',403);
   const all=rows(),row=all.find(value=>value.id===id);
   if(!row)fail('Employee not found. Reload the page.',404);
   if(row.id===access.employeeId||row.isServerOwner||row.isAdministrator||row.createdForOrganization)fail('This profile cannot be changed here.',403);
@@ -30,15 +30,16 @@ function registerEmployeeLifecycle(app,{store,accessFor,rows,view,onChange=()=>{
  }
  // Firebase users that belong to this employee: linked sign-ins, plus unlinked
  // users whose email is this employee's login or email address.
- async function accountsFor(row,force=true){
+ async function accountsFor(row){
   const all=links(),mine=new Set(all.filter(link=>resolve(link.employee_id)===row.id).map(link=>link.uid)),others=new Set(all.filter(link=>resolve(link.employee_id)!==row.id).map(link=>link.uid));
   const emails=[normal(row.loginId),normal(row.email)].filter(Boolean),{ADMIN_EMAILS}=require('./employees');
-  return (await directory.list(force)).filter(user=>mine.has(user.uid)||!others.has(user.uid)&&emails.includes(normal(user.email))&&!ADMIN_EMAILS.has(normal(user.email)));
+  return (await directory.list(true)).filter(user=>mine.has(user.uid)||!others.has(user.uid)&&emails.includes(normal(user.email))&&!ADMIN_EMAILS.has(normal(user.email)));
  }
  const handle=fn=>async(req,res)=>{try{res.json(await fn(req));}catch(error){res.status(error.status||502).json({error:error.status?error.message:'Firebase is unavailable. Please retry.'});}};
  app.get('/employee-admin-api/organization/account',handle(async req=>{
   const {row}=target(req,String(req.query.id||''));
-  return {id:row.id,accounts:(await accountsFor(row,req.query.refresh==='1')).map(({uid,email,providers,disabled})=>({uid,email,providers,disabled})),suggestedEmail:row.loginId||row.email||row.companyEmail||''};
+  // Always a fresh list: a cached one could say there is no sign-in while create-account finds one.
+  return {id:row.id,accounts:(await accountsFor(row)).map(({uid,email,providers,disabled})=>({uid,email,providers,disabled})),suggestedEmail:row.loginId||row.email||row.companyEmail||''};
  }));
  app.post('/employee-admin-api/organization/create-account',handle(async req=>{
   const body=req.body||{},{row}=target(req,String(body.id||''));
@@ -56,6 +57,44 @@ function registerEmployeeLifecycle(app,{store,accessFor,rows,view,onChange=()=>{
    }catch(error){await directory.remove(uid).catch(()=>{});throw Object.assign(Error('The account could not be linked. Nothing was changed; please retry.'),{status:500});}
    try{onChange();}catch{}
    return {created:true,email,uid};
+  }finally{busy.delete(row.id);}
+ }));
+ // Change the email and/or password of a sign-in this employee already has. The Firebase user stays the
+ // same, so the profile link and history stay too.
+ app.post('/employee-admin-api/organization/update-account',handle(async req=>{
+  const body=req.body||{},{row}=target(req,String(body.id||'')),{ADMIN_EMAILS}=require('./employees');
+  const uid=String(body.uid||''),email=normal(body.email),password=String(body.password||'');
+  if(!EMAIL.test(email)||email.length>254)fail('Enter a valid email address.');
+  if(password&&(password.length<8||password.length>128))fail('The password must be 8 to 128 characters.');
+  if(ADMIN_EMAILS.has(email))fail('An administrator sign-in cannot be assigned to this employee.',403);
+  if(busy.has(row.id))fail('This employee is already being updated. Please retry.',409);busy.add(row.id);
+  try{
+   const accounts=await accountsFor(row),user=accounts.find(account=>account.uid===uid);
+   if(!user)fail('This sign-in account no longer belongs to this employee. Reload the page.',409);
+   const old=normal(user.email),emailChanged=email!==old,providers=user.providers||[];
+   if(ADMIN_EMAILS.has(old))fail('This profile cannot be changed here.',403);
+   if(!emailChanged&&!password)fail('Change the email or enter a new password.');
+   if(emailChanged&&store.get().employees.some(person=>resolve(person.id)!==row.id&&[normal(person.loginId),normal(person.email)].includes(email)))fail('Another employee already uses this email.',409);
+   // A Google (or other outside) login cannot follow to another email: it becomes an email and password sign-in.
+   const outside=providers.filter(provider=>provider!=='password');
+   if(emailChanged&&!password&&providers.length&&!providers.includes('password'))fail('This is a Google login. Enter a new password to change its email.');
+   const removeProviders=emailChanged?outside:[];
+   try{await directory.update(uid,{...(emailChanged?{email}:{}),...(password?{password}:{}),removeProviders});}catch(error){throw firebaseMessage(error);}
+   try{require('./pbbAuth').disconnectUser(uid);}catch{}
+   let previousRevision,revision;
+   try{
+    db.transaction(()=>{
+     const at=new Date().toISOString(),data=JSON.parse(db.prepare('SELECT data FROM pbb_employees WHERE singleton=1').get().data);previousRevision=revision=data.revision;
+     // An account found by email only is linked now: after the change its email may no longer match the profile.
+     db.prepare('INSERT OR IGNORE INTO employee_accounts VALUES(?,?,?,?)').run(uid,row.id,providers.includes('google.com')&&!removeProviders.length?'google.com':'password',at);
+     if(removeProviders.length)db.prepare("UPDATE employee_accounts SET provider='password' WHERE uid=?").run(uid);
+     const mine=emailChanged&&old?data.employees.filter(person=>resolve(person.id)===row.id&&normal(person.loginId)===old):[];
+     if(mine.length){for(const person of mine)person.loginId=email;data.revision=++revision;data.updatedAt=at;data.updatedBy=actor(req);db.prepare('UPDATE pbb_employees SET data=? WHERE singleton=1').run(JSON.stringify(data));}
+     db.prepare('INSERT INTO employee_account_change_audit(uid,employee_id,old_email,new_email,password_changed,actor,at) VALUES(?,?,?,?,?,?,?)').run(uid,row.id,old,email,password?1:0,actor(req),at);
+    })();
+   }catch(error){console.error('[employee-lifecycle] profile not updated after a sign-in change',row.id,error);throw Object.assign(Error('The sign-in was changed, but the employee profile could not be updated. Reload the page and check it.'),{status:500});}
+   try{onChange();}catch{}
+   return {updated:true,uid,email,emailChanged,passwordChanged:Boolean(password),previousRevision,revision};
   }finally{busy.delete(row.id);}
  }));
  app.post('/employee-admin-api/organization/delete',handle(async req=>{
