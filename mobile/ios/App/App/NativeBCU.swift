@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 // The sheet that LAXOPS mails every day as a PDF. The server reads it (bcu.js) and keeps the ticks
 // and counts, so every phone shows the same: GET /cbs-bcu and POST /cbs-bcu/mark.
 // What is typed saves by itself; without a connection it waits on this phone. The rows stand in groups
-// that open and close (LAKE's picture, 2026-12-30). The paper's LINE#
+// that are always open (LAKE, 2026-12-31). The paper's LINE#
 // column is Bag here, a button to tick. The look is that of LBS (LBSStyle).
 // A container is dragged by its AKE to another place or kind (LAKE, 2026-12-30): POST /cbs-bcu/move.
 // The paper plane posts the sheet to Discord as a picture that looks like the paper: POST /cbs-bcu/send.
@@ -208,8 +208,6 @@ private final class BCUModel: ObservableObject {
         put(row, .move(group: group, before: before), after: 0)
         return true
     }
-
-    func started(_ row: BCURow) -> Bool { checked(row) || count(row) != nil || !uld(row).isEmpty }
 
     /// The newest sheet is from before today; not when that day was chosen in the list.
     var old: Bool {
@@ -421,8 +419,8 @@ struct NativeBCUView: View {
     /// The container that is being dragged, and where it would land.
     @State private var dragged: String?
     @State private var landing: BCULanding?
-    /// The groups that are open.
-    @State private var open = Set<String>()
+    /// The last landing, as a place on the whole page.
+    @State private var passed: Int?
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -442,13 +440,6 @@ struct NativeBCUView: View {
             BCUScanView(title: row.description) { model.scanned($0, in: row) }
         }
         .onAppear { if unload.restore() { part = .unload } }
-        .onChange(of: model.sheet?.ref) { ref in
-            // Another sheet: open what was begun, or the first group when nothing was.
-            guard ref != nil else { return }
-            let groups = model.groups
-            let begun = groups.filter { $0.rows.contains { model.started($0) } }
-            open = Set((begun.isEmpty ? Array(groups.prefix(1)) : begun).map(\.id))
-        }
         .task(id: scenePhase) { if scenePhase == .active { await model.run() } }
         .onDisappear {
             model.startSaving()
@@ -468,6 +459,12 @@ struct NativeBCUView: View {
         }
         // The pictures of Rush and Unload in LBS.
         return [icon("BCU", "HomeBagRoom", .bcu), icon("Add Rush", "worldtracer-tab", .rush), icon("Unload Bag", "bag-room", .unload)]
+    }
+
+    /// How many rows of the whole page are above a landing.
+    private func place(_ landing: BCULanding?) -> Int? {
+        guard let landing = landing, let at = model.groups.firstIndex(where: { $0.id == landing.group }) else { return nil }
+        return model.groups[..<at].reduce(0) { $0 + $1.rows.count } + landing.index
     }
 
     private var sheetPage: some View {
@@ -490,6 +487,17 @@ struct NativeBCUView: View {
                 nav.pageHidesTabs = input != nil
                 guard let input = input else { model.startSaving(); return }
                 withAnimation(.easeOut(duration: 0.2)) { reader.scrollTo(input.key, anchor: .center) }
+            }
+            .onChange(of: dragged) { _ in passed = nil }
+            .onChange(of: landing) { next in
+                // At the edge of the page the rows ahead of the finger come into view.
+                guard let to = place(next) else { return }
+                defer { passed = to }
+                guard let from = passed, from != to else { return }
+                let keys = model.groups.flatMap { $0.rows.map(\.key) }
+                guard !keys.isEmpty else { return }
+                let ahead = min(max(to > from ? to + 1 : to - 2, 0), keys.count - 1)
+                withAnimation(.easeOut(duration: 0.25)) { reader.scrollTo(keys[ahead]) }
             }
         }
     }
@@ -681,41 +689,29 @@ struct NativeBCUView: View {
             .shadow(color: Color.css(0x3a5a9a, 0.1), radius: 6, x: 0, y: 4)
     }
 
-    /// One kind of container: the bar with the subtotal, and its rows when it is open.
+    /// One kind of container: the bar with the subtotal, and its rows.
     private func card(_ group: BCUGroup) -> some View {
-        let shown = open.contains(group.id), sum = model.sum(group.rows)
-        return box {
-            Button {
-                focus = nil
-                withAnimation(.easeOut(duration: 0.2)) { if shown { open.remove(group.id) } else { open.insert(group.id) } }
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "chevron.right").font(.system(size: 14, weight: .bold))
-                        .rotationEffect(.degrees(shown ? 90 : 0)).frame(width: 24)
-                    Text(group.kind.title).font(LBSStyle.font(17, .heavy))
-                    Text("(\(group.rows.count))").font(LBSStyle.font(16))
-                    Spacer(minLength: 0)
-                    if shown || sum > 0 { Text(String(sum)).font(LBSStyle.font(18, .heavy)) }
-                }
-                .lineLimit(1).minimumScaleFactor(0.7)
-                .foregroundColor(LBSStyle.ink)
-                .padding(.leading, 10).padding(.trailing, 16)
-                .frame(height: BCUDrop.header)
-                .background(LinearGradient(colors: [Color.css(0xd9e5f8), Color.css(0xc9d9f1)], startPoint: .top, endPoint: .bottom))
-                .contentShape(Rectangle())
+        box {
+            HStack(spacing: 8) {
+                Text(group.kind.title).font(LBSStyle.font(17, .heavy))
+                Text("(\(group.rows.count))").font(LBSStyle.font(16))
+                Spacer(minLength: 0)
+                Text(String(model.sum(group.rows))).font(LBSStyle.font(18, .heavy))
             }
-            .buttonStyle(.plain)
-            .accessibilityValue(shown ? "Expanded" : "Collapsed")
-            if shown {
-                ForEach(group.rows) { row in
-                    if row.key != group.rows.first?.key { divider }
-                    container(row).id(row.key)
-                }
+            .lineLimit(1).minimumScaleFactor(0.7)
+            .foregroundColor(LBSStyle.ink)
+            .padding(.horizontal, 16)
+            .frame(height: BCUDrop.header)
+            .background(LinearGradient(colors: [Color.css(0xd9e5f8), Color.css(0xc9d9f1)], startPoint: .top, endPoint: .bottom))
+            .accessibilityElement(children: .combine)
+            ForEach(group.rows) { row in
+                if row.key != group.rows.first?.key { divider }
+                container(row).id(row.key)
             }
         }
         .overlay(alignment: .top) {
             if let landing = landing, landing.group == group.id {
-                if shown, !group.rows.isEmpty {
+                if !group.rows.isEmpty {
                     // The line where it lands, between two rows.
                     Capsule().fill(Color.css(0x2f79e6)).frame(height: 4).padding(.horizontal, 6)
                         .offset(y: BCUDrop.header + CGFloat(landing.index) * BCUDrop.row - 2)
@@ -724,10 +720,8 @@ struct NativeBCUView: View {
                 }
             }
         }
-        .onDrop(of: [BCUDrop.type], delegate: BCUDrop(group: group.id, count: group.rows.count, open: shown, dragged: $dragged, landing: $landing) { key, index in
-            withAnimation(.easeOut(duration: 0.2)) {
-                if model.move(key, to: group.id, at: index) { open.insert(group.id) }
-            }
+        .onDrop(of: [BCUDrop.type], delegate: BCUDrop(group: group.id, count: group.rows.count, dragged: $dragged, landing: $landing) { key, index in
+            withAnimation(.easeOut(duration: 0.2)) { _ = model.move(key, to: group.id, at: index) }
         })
     }
 
@@ -881,18 +875,8 @@ struct NativeBCUView: View {
         .overlay(alignment: .top) { Color.css(0xcfdaea).frame(height: 1) }
     }
 
-    /// A closed group opens first: its fields are not there before.
-    private func go(to input: BCUInput?) {
-        guard let input = input, let group = model.groups.first(where: { $0.rows.contains { $0.key == input.key } }), !open.contains(group.id) else {
-            focus = input
-            return
-        }
-        open.insert(group.id)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { focus = input }
-    }
-
     private func step(_ icon: String, _ label: String, to input: BCUInput?) -> some View {
-        Button { go(to: input) } label: {
+        Button { focus = input } label: {
             Image(systemName: icon).font(.system(size: 17, weight: .bold)).foregroundColor(LBSStyle.blue)
                 .frame(width: 48, height: 44).contentShape(Rectangle())
         }
@@ -911,7 +895,7 @@ private struct BCULanding: Equatable {
     let index: Int
 }
 
-/// A card takes a container at the height of the finger; closed or empty, it takes it at the end.
+/// A card takes a container at the height of the finger.
 private struct BCUDrop: DropDelegate {
     static let type = UTType.data
     static let header: CGFloat = 44
@@ -920,13 +904,12 @@ private struct BCUDrop: DropDelegate {
 
     let group: String
     let count: Int
-    let open: Bool
     @Binding var dragged: String?
     @Binding var landing: BCULanding?
     let drop: (String, Int) -> Void
 
     private func index(_ info: DropInfo) -> Int {
-        open ? min(max(Int(((info.location.y - Self.header) / Self.row).rounded()), 0), count) : count
+        min(max(Int(((info.location.y - Self.header) / Self.row).rounded()), 0), count)
     }
 
     func validateDrop(info: DropInfo) -> Bool { dragged != nil }
