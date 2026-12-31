@@ -1315,6 +1315,15 @@ private enum LBSCaseType: String, CaseIterable {
     static func of(_ row: LBSRow) -> LBSCaseType { lbsCaseType(row) == "DPR" ? .dpr : .ahl }
 }
 
+/// The places of `times`, newest first; equal times keep their order.
+private func lbsNewestFirst(_ times: [Double]) -> [Int] {
+    let places: [Int] = Array(times.indices)
+    return places.sorted { (a: Int, b: Int) -> Bool in
+        if times[a] == times[b] { return a < b }
+        return times[a] > times[b]
+    }
+}
+
 private enum LBSSection: String {
     case open, closed
 }
@@ -1599,7 +1608,8 @@ private final class LBSModel: ObservableObject {
             if announce, let previous = previous, previous != next, changed?.contains(tool?.module ?? moduleName) ?? true {
                 if busyForms.isEmpty && writing == 0 { loadActive(force: true, silent: true) }
             }
-            countTypes(changed: previous != nil && previous != next && changed?.contains("passenger:\(section.rawValue)") ?? true)
+            let passengers = changed?.contains("passenger:\(section.rawValue)") ?? true
+            countTypes(changed: previous != nil && previous != next && passengers)
         } catch NativeAPI.Failure.signedOut {
             onSignedOut?()
         } catch {
@@ -1798,14 +1808,15 @@ private final class LBSModel: ObservableObject {
     /// When the case was closed: the last Case Close, Lost or Final Destination; without one, the shipment or
     /// DPR WorldTracer number that closed it; for old records without either, closedCaseDate.
     private func closedMillis(_ row: LBSRow) -> Double {
+        let dpr = LBSCaseType.of(row) == .dpr
         var at = ""
         for event in lbsEvents(row) {
             if event.key == "reopen" { at = "" }
             else if ["closed", "lost", "final_destination"].contains(event.key) { if !event.at.isEmpty { at = event.at } }
-            else if at.isEmpty, event.key == "shipping" || (event.key == "worldtracer" && LBSCaseType.of(row) == .dpr) { at = event.at }
+            else if at.isEmpty, event.key == "shipping" || (dpr && event.key == "worldtracer") { at = event.at }
         }
-        let time = LBSDate.millis(at)
-        return Double(time > 0 ? time : LBSDate.millis(closedCaseDate(row)))
+        let time: Double = LBSDate.millis(at)
+        return time > 0 ? time : LBSDate.millis(closedCaseDate(row))
     }
 
     /// ensureClosedMonth.
@@ -1822,9 +1833,8 @@ private final class LBSModel: ObservableObject {
     var passengerList: [LBSRow] {
         let rows = matchingPassengers.filter { LBSCaseType.of($0) == caseType }
         guard section == .closed else { return rows }
-        return rows.map { (row: $0, at: closedMillis($0)) }.enumerated()
-            .sorted { a, b in a.element.at == b.element.at ? a.offset < b.offset : a.element.at > b.element.at }
-            .map { $0.element.row }
+        let times: [Double] = rows.map { closedMillis($0) }
+        return lbsNewestFirst(times).map { rows[$0] }
     }
 
     /// Both types.
@@ -1908,9 +1918,11 @@ private final class LBSModel: ObservableObject {
                                  matched: active.flatMap { matchingPassenger($0) }, pvg: pvg)
         }
         if showClosed { // newest closed first; a tag with several closed records counts by its latest one
-            return grouped.map { item in (item: item, at: item.history.map { LBSDate.millis(lbsText($0["resolvedAt"])) }.max() ?? 0) }.enumerated()
-                .sorted { a, b in a.element.at == b.element.at ? a.offset < b.offset : a.element.at > b.element.at }
-                .map { $0.element.item }
+            let times: [Double] = grouped.map { item -> Double in
+                let resolved: [Double] = item.history.map { LBSDate.millis(lbsText($0["resolvedAt"])) }
+                return resolved.max() ?? 0
+            }
+            return lbsNewestFirst(times).map { grouped[$0] }
         }
         let open = grouped.filter { item in item.history.contains { !lbsHas($0["resolvedAt"]) } }
         let rest = grouped.filter { item in !item.history.contains { !lbsHas($0["resolvedAt"]) } }
@@ -3201,6 +3213,12 @@ struct NativeLBSView: View {
         (0..<24).compactMap { Calendar.current.date(byAdding: .month, value: -$0, to: Date()) }.map { LBSDate.monthKey($0) }
     }
 
+    private func countText(_ group: LBSGroup, _ type: LBSCaseType?) -> String {
+        guard let type = type else { return String(model.count(group)) }
+        guard let count = model.count(type) else { return "…" }
+        return String(count)
+    }
+
     /// One line per label, so the four counts stay level.
     private func stat(_ group: LBSGroup, _ title: String, _ art: String, type: LBSCaseType? = nil) -> some View {
         let on = model.group == group && (type == nil || type == model.caseType)
@@ -3208,7 +3226,7 @@ struct NativeLBSView: View {
             VStack(spacing: 6) {
                 LBSArt(name: art, size: 38)
                 Text(title).font(LBSStyle.arial(15)).lineLimit(1).minimumScaleFactor(0.7).frame(height: 17)
-                Text(type.map { model.count($0).map { String($0) } ?? "…" } ?? String(model.count(group))).font(LBSStyle.arial(34)).lineLimit(1).minimumScaleFactor(0.5).frame(height: 34)
+                Text(countText(group, type)).font(LBSStyle.arial(34)).lineLimit(1).minimumScaleFactor(0.5).frame(height: 34)
             }
             .foregroundColor(LBSStyle.ink)
             .padding(.vertical, 16).padding(.horizontal, 4)
@@ -3227,7 +3245,7 @@ struct NativeLBSView: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 LBSArt(name: model.group.rawValue, size: 28)
-                Text((titles[model.group] ?? "") + " (" + (model.group == .passenger ? model.count(model.caseType).map { String($0) } ?? "…" : String(model.count(model.group))) + ")")
+                Text((titles[model.group] ?? "") + " (" + countText(model.group, model.group == .passenger ? model.caseType : nil) + ")")
                     .font(LBSStyle.font(18, .heavy)).foregroundColor(LBSStyle.ink).lineLimit(1).minimumScaleFactor(0.7)
                 Spacer(minLength: 0)
             }
