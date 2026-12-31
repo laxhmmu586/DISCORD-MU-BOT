@@ -45,12 +45,6 @@ private struct BCUSheet: Decodable {
     var others: [BCURow] { rows.filter { $0.type.isEmpty } }
     /// "14 AKE'S" as "14 AKEs".
     var containers: String { totalText.replacingOccurrences(of: "'S", with: "s") }
-    /// "PVG", or both when the containers go to different places.
-    var dest: String {
-        var found: [String] = []
-        for row in rows where !row.dest.isEmpty && !found.contains(row.dest) { found.append(row.dest) }
-        return found.joined(separator: " / ")
-    }
 }
 
 /// A kind of container: "BY", "BT INT OVR FLOW".
@@ -651,7 +645,6 @@ struct NativeBCUView: View {
     @ViewBuilder private func table(_ sheet: BCUSheet) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 18) {
             Text("BCU").font(LBSStyle.font(26, .heavy)).accessibilityAddTraits(.isHeader)
-            (Text("Dest: ").foregroundColor(LBSStyle.ink) + Text(sheet.dest).fontWeight(.heavy).foregroundColor(LBSStyle.blue)).font(LBSStyle.font(16))
             Spacer(minLength: 0)
             Text(sheet.containers).font(LBSStyle.font(15, .semibold))
         }
