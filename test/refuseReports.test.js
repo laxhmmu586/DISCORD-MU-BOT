@@ -110,6 +110,12 @@ test('DENIED: only the station manager is told, once, and can acknowledge',async
  assert.deepEqual(listed.map(r=>[r.key,r.passportNumber]),[[id,'E12345678']]);assert.deepEqual(listed[0].reviews.map(r=>[r.role,r.comment]),[['Station Manager','Noted.\nThanks']]);
  assert.deepEqual((await (await call('/refuse-list?from=2026-11-01&to=2026-11-30','agent')).json()).rows,[]);
  for(const dates of ['','?from=2026-12-01','?from=2026-12-31&to=2026-12-01'])assert.equal((await call('/refuse-list'+dates,'agent')).status,400,dates);
+ // The other icons of AUTH: the Authorization Report, for the same people.
+ const reports=require('../reportSqlite').local();reports.db.prepare("INSERT OR IGNORE INTO report_meta VALUES('imported','test')").run();
+ reports.put('psmMsg',[{key:'p1',date:'2026-12-29',flightNo:'MU586',passenger:'TESTING/SAMPLE',bn:'001',seat:'31A',type:'ASVC SEAT/PDUG',detail:'SEAT'},{key:'p2',date:'2026-11-29',flightNo:'MU586',passenger:'TESTING/OTHER',bn:'002',seat:'32A',type:'MSG',detail:'MSG'}]);
+ for(const [user,status] of [[null,401],['device',401],['fake',403],['agent',200],['away',200]])assert.equal((await call('/auth-list?from=2026-12-01&to=2026-12-31',user)).status,status,String(user));
+ assert.deepEqual((await (await call('/auth-list?from=2026-12-01&to=2026-12-31','agent')).json()).rows.map(r=>r.passenger),['TESTING/SAMPLE']);
+ for(const dates of ['','?from=2026-12-01','?from=2026-12-31&to=2026-12-01','?from=x&to=y'])assert.equal((await call('/auth-list'+dates,'agent')).status,400,dates);
  // A form of their own: nobody.
  sent.length=0;const own='2f8fad5b-d9cb-469f-a165-70867728950e';await call('/refuse-submissions','kk',{...form,id:own});await push.flush();await new Promise(r=>setTimeout(r,80));
  assert.deepEqual(sent.map(item=>item.token).sort(),[]);

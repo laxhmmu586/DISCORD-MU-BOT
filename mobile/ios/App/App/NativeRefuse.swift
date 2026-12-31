@@ -5,7 +5,7 @@ import Vision
 import PhotosUI
 
 // Refuse form (Form > Refuse, only in the app): a passenger we did not let board. Staff fill it in
-// signed in; the records are under Refuse in Report. The passport scan reads the two lines at the
+// signed in; the records are on the AUTH page. The passport scan reads the two lines at the
 // bottom of the passport's photo page (MRZ) on the phone; no picture of it is kept or sent.
 
 // MARK: - Passport lines (ICAO 9303, TD3)
@@ -200,12 +200,13 @@ private final class PassportCamera: NSObject, AVCaptureVideoDataOutputSampleBuff
     }
 }
 
-private final class PassportPreviewUIView: UIView {
+final class PassportPreviewUIView: UIView {
     override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
     var previewLayer: AVCaptureVideoPreviewLayer? { layer as? AVCaptureVideoPreviewLayer }
 }
 
-private struct PassportPreview: UIViewRepresentable {
+/// Also used by the scanner of BCU.
+struct PassportPreview: UIViewRepresentable {
     let session: AVCaptureSession
 
     func makeUIView(context: Context) -> PassportPreviewUIView {
@@ -793,7 +794,7 @@ struct NativeRefuseView: View {
         .alert("Saved", isPresented: $model.saved) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("The record is in Report under DENIED.")
+            Text("The record is on the AUTH page, under DENIED.")
         }
     }
 

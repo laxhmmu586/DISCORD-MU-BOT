@@ -1023,7 +1023,7 @@ private func lbsActivityGroups(_ items: [LBSActivity]) -> [(day: String, items: 
 
 private enum LBSInputType { case text, date, email }
 
-private struct LBSOption: Hashable {
+struct LBSOption: Hashable {
     let value: String
     let label: String
 }
@@ -2660,7 +2660,7 @@ private struct LBSCopyButton: View {
     }
 }
 
-private struct LBSPurpleButton: View {
+struct LBSPurpleButton: View {
     let title: String
     var icon: String?
     var size: CGFloat = 14
@@ -3851,7 +3851,7 @@ private struct LBSStageLabel: View {
     }
 }
 
-private struct LBSMenuField: View {
+struct LBSMenuField: View {
     let options: [LBSOption]
     let value: String
     let choose: (String) -> Void
@@ -4068,7 +4068,7 @@ private struct LBSInputBox: ViewModifier {
 }
 
 /// A yyyy-MM-dd date that can be empty.
-private struct LBSDateField: View {
+struct LBSDateField: View {
     @Binding var text: String
 
     var body: some View {
@@ -5520,7 +5520,7 @@ private enum LBSTool: String {
     var module: String? { [.rush, .missing, .shipment].contains(self) ? rawValue : nil }
 }
 
-private struct LBSRushFlight: Identifiable {
+struct LBSRushFlight: Identifiable {
     let id = UUID()
     var date = ""
     var number = ""
@@ -5530,7 +5530,7 @@ private struct LBSRushFlight: Identifiable {
     static var standard: LBSRushFlight { LBSRushFlight(date: LBSDate.localToday, number: "MU586", from: "LAX", to: "PVG") }
 }
 
-private struct LBSRushForm {
+struct LBSRushForm {
     var worldTracer = ""
     var original = ""
     var rush = ""
@@ -5540,7 +5540,7 @@ private struct LBSRushForm {
 
     init() {}
 
-    init(row: LBSRow) {
+    fileprivate init(row: LBSRow) {
         worldTracer = lbsText(row["worldTracerFileNumber"])
         original = lbsText(row["originalTagNumber"])
         rush = lbsText(row["rushTagNumber"])
@@ -5937,7 +5937,7 @@ private struct LBSToolCard: View {
     }
 }
 
-private struct LBSLabelled<Content: View>: View {
+struct LBSLabelled<Content: View>: View {
     let title: String
     @ViewBuilder var content: () -> Content
 
@@ -5949,7 +5949,7 @@ private struct LBSLabelled<Content: View>: View {
     }
 }
 
-private struct LBSTextInput: View {
+struct LBSTextInput: View {
     let title: String
     @Binding var text: String
     var placeholder = ""
@@ -5978,7 +5978,7 @@ private struct LBSTextInput: View {
     }
 }
 
-private struct LBSPlainButton: View {
+struct LBSPlainButton: View {
     let title: String
     var disabled = false
     let action: () -> Void
@@ -5995,7 +5995,7 @@ private struct LBSPlainButton: View {
     }
 }
 
-private struct LBSToolMessage: View {
+struct LBSToolMessage: View {
     let text: String
     var failed = false
 
@@ -6029,7 +6029,7 @@ private struct LBSToolPager: View {
     }
 }
 
-private struct LBSRushFields: View {
+struct LBSRushFields: View {
     @Binding var form: LBSRushForm
 
     var body: some View {

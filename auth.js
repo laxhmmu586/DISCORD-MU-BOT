@@ -1,8 +1,9 @@
+require('dotenv').config();
 const { google } = require('googleapis');
 
 const oauth2Client = new google.auth.OAuth2(
   '30017158772-k1frki5rvjl2u0t905gavmuskgnolpgc.apps.googleusercontent.com',
-  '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',
+  process.env.GOOGLE_CLIENT_SECRET || process.env.GMAIL_CLIENT_SECRET,
   'http://localhost'
 );
 

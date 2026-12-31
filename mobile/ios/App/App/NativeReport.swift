@@ -1,6 +1,5 @@
 import SwiftUI
 import UIKit
-import PhotosUI
 
 // MARK: - Native Report Center
 //
@@ -337,7 +336,7 @@ private func reportTypeOrder(_ a: String, _ b: String) -> Bool {
 
 // MARK: Authorization Report PDF (authorizationReportPdf in report.js)
 
-private enum ReportPDF {
+enum ReportPDF {
     static func num(_ value: Double) -> String {
         value == value.rounded() ? String(Int(value)) : String(value)
     }
@@ -502,7 +501,7 @@ private enum ReportPDF {
 }
 
 /// authorizationReportGroups: ASVC SEAT/PDUG, Involuntary Upgrade, PSM / MSG (row indexes).
-private enum ReportAuthorization {
+enum ReportAuthorization {
     struct Group: Identifiable { let label: String; var indices: [Int]; var id: String { label } }
 
     static func groups(_ rows: [ReportJSON]) -> [Group] {
@@ -535,13 +534,15 @@ private enum ReportAuthorization {
     }
 }
 
+let reportFlights = ["MU586", "MU9586", "MU578", "MU583", "MU577"]
+
 /// The day of a row as the airline writes it: 29DEC26.
 func reportDay(_ row: ReportJSON) -> String {
     reportText(row, "flightDate", "date", "displayDate").map(ReportDates.syDate) ?? "-"
 }
 
 /// The rows of one passenger on one flight, as one card (row indexes, in the order of the report).
-private struct ReportPassenger: Identifiable {
+struct ReportPassenger: Identifiable {
     let id: String
     let row: ReportJSON
     var indices: [Int]
@@ -574,7 +575,7 @@ private struct ReportPassenger: Identifiable {
 // MARK: Share sheet
 
 @MainActor
-private enum ReportShare {
+enum ReportShare {
     /// Saves the file under the name the web page gives it, then opens the iPhone share sheet.
     static func present(_ data: Data, name rawName: String) {
         let name = rawName.components(separatedBy: CharacterSet(charactersIn: "/:")).joined(separator: "-")
@@ -612,16 +613,14 @@ private struct ReportAlert: Identifiable {
 @MainActor
 private final class ReportModel: ObservableObject {
     enum Mode: String, CaseIterable, Identifiable {
-        case sales, salesDetails, vip, psm, inad, refuse, reissue
+        case sales, salesDetails, vip, inad, reissue
         var id: String { rawValue }
         var title: String {
             switch self {
             case .sales: return "Sales Report"
             case .salesDetails: return "Sales Details"
             case .vip: return "VIP Report"
-            case .psm: return "Authorization Report"
             case .inad: return "INAD Report"
-            case .refuse: return "DENIED Report"
             case .reissue: return "Reissue Report"
             }
         }
@@ -633,13 +632,11 @@ private final class ReportModel: ObservableObject {
         case sales([ReportSalesRow])
         case salesDetails([ReportJSON])
         case vip([ReportJSON])
-        case psm([ReportJSON])
         case inad([ReportJSON])
-        case refuse([ReportJSON])
         case reissue([ReportJSON])
     }
 
-    static let flights = ["MU586", "MU9586", "MU578", "MU583", "MU577"]
+    static let flights = reportFlights
 
     @Published var mode: Mode = .sales
     @Published var flight = ""
@@ -648,16 +645,11 @@ private final class ReportModel: ObservableObject {
     @Published var keyword = ""
     @Published var warning: String?
     @Published var output: Output = .muted("Choose a report type to continue.")
-    @Published var pdfRows: [ReportJSON] = []
-    @Published var pdfName = "authorization-report.pdf"
-    /// Remark inputs ("p<row>" Authorization Report, "r<row>" Reissue Report, "f<row>" Refuse Report).
+    /// Remark inputs of the Reissue Report ("r<row>").
     @Published var remarkText: [String: String] = [:]
     @Published var remarkSaving: Set<String> = []
     @Published var remarkFailed: Set<String> = []
     @Published var preparing: Set<String> = []
-    /// Refuse: photos in a record, by its key, and the records that are getting more.
-    @Published var photoCounts: [String: Int] = [:]
-    @Published var addingPhotos: Set<String> = []
     /// The passengers whose card is open.
     @Published var opened: Set<String> = []
     @Published var alert: ReportAlert?
@@ -678,7 +670,7 @@ private final class ReportModel: ObservableObject {
     func start(mode query: String?) {
         guard !started else { return }
         started = true
-        let initial = Mode(rawValue: query ?? "").flatMap { [.sales, .vip, .psm, .inad, .refuse, .salesDetails].contains($0) ? $0 : nil } ?? .salesDetails
+        let initial = Mode(rawValue: query ?? "").flatMap { [.sales, .vip, .inad, .salesDetails].contains($0) ? $0 : nil } ?? .salesDetails
         select(initial)
         Task { await loadProfile() }
     }
@@ -714,15 +706,12 @@ private final class ReportModel: ObservableObject {
             // The app's Reissue Report: the Sales Details form (date range, no search field).
             mode = .reissue
             setOutput(.muted("Choose dates, then search Reissue Report."))
-            resetFiles()
             return
         }
         mode = next
         switch next {
         case .vip: setOutput(.muted("Loading VIP Report..."))
         case .inad: setOutput(.muted("Loading INAD Report..."))
-        case .refuse: setOutput(.muted("Loading DENIED Report..."))
-        case .psm: setOutput(.muted("Choose a flight date range, then search Authorization Report."))
         case .salesDetails: setOutput(.muted("Choose a date range, then search Sales Details totals by Type."))
         default: setOutput(.muted("Choose a date, then download Sales Report."))
         }
@@ -730,8 +719,7 @@ private final class ReportModel: ObservableObject {
     }
 
     var runTitle: String { mode == .sales ? "Download" : "Search" }
-    var showsKeyword: Bool { mode == .vip || mode == .inad || mode == .refuse }
-    var showsPDF: Bool { mode == .psm }
+    var showsKeyword: Bool { mode == .vip || mode == .inad }
 
     var rangeText: String {
         guard let start = ReportDates.parse(from) else { return "Select dates" }
@@ -760,7 +748,6 @@ private final class ReportModel: ObservableObject {
         output = next
         outputGeneration += 1
         opened = []
-        photoCounts = [:]
         remarkTimers.values.forEach { $0.cancel() }
         remarkTimers = [:]
         remarkText = [:]
@@ -768,11 +755,6 @@ private final class ReportModel: ObservableObject {
         remarkSaved = [:]
         remarkSaving = []
         remarkFailed = []
-    }
-
-    private func resetFiles() {
-        pdfRows = []
-        pdfName = "authorization-report.pdf"
     }
 
     private func matchesFlight(_ flightNo: String) -> Bool {
@@ -808,8 +790,7 @@ private final class ReportModel: ObservableObject {
     /// reportRead: re-reads a report only when /reports/version says it changed.
     private func read(_ endpoint: String) async throws -> ReportJSON {
         let version = try await apiJSON("/reports/version")
-        let type = endpoint.hasPrefix("/psm-report") ? "psmMsg"
-            : endpoint.hasPrefix("/sales-details-report") ? "salesDetails"
+        let type = endpoint.hasPrefix("/sales-details-report") ? "salesDetails"
             : endpoint.hasPrefix("/inad-report") ? "inad" : "vip"
         let module = version["modules"]?[type]
         let revision = module?.truthy == true ? module : version["revision"]
@@ -830,22 +811,18 @@ private final class ReportModel: ObservableObject {
         let from = self.from.isEmpty ? today : self.from
         let to = self.to.isEmpty ? from : self.to
         let span = from == to ? "" : " to \(to)"
-        if type == .psm || type == .salesDetails, let problem = ReportDates.rangeError(from, to) {
+        if type == .salesDetails, let problem = ReportDates.rangeError(from, to) {
             warning = nil
             setOutput(.muted(problem))
-            resetFiles()
             return
         }
         warning = nil
         switch type {
         case .sales: setOutput(.muted("Checking Sales Report for \(from)..."))
         case .salesDetails: setOutput(.muted("Loading Sales Details for \(from)\(span)..."))
-        case .psm: setOutput(.muted("Loading Authorization Report for \(from)\(span)..."))
         case .inad: setOutput(.muted("Loading INAD Report..."))
-        case .refuse: setOutput(.muted("Loading DENIED Report..."))
         default: setOutput(.muted("Loading VIP Report..."))
         }
-        resetFiles()
         let keyword = self.keyword
         Task { await self.load(type: type, run: run, from: from, to: to, keyword: keyword) }
     }
@@ -860,13 +837,8 @@ private final class ReportModel: ObservableObject {
             switch type {
             case .vip:
                 rows = matching(needle, try await read("/vip-report?\(filters)")["rows"]?.list ?? [])
-            case .psm:
-                rows = try await read("/psm-report?\(filters)")["rows"]?.list ?? []
             case .inad:
                 rows = try await read("/inad-report?\(filters)")["rows"]?.list ?? []
-            case .refuse:
-                // Not in /reports/version: always read again.
-                rows = matching(needle, try await apiJSON("/refuse-report?\(filters)")["rows"]?.list ?? [])
             case .salesDetails:
                 let data = try await read("/sales-details-report?\(filters)")
                 rows = data["rows"]?.list ?? []
@@ -895,7 +867,6 @@ private final class ReportModel: ObservableObject {
             setOutput(.failure(errors.joined(separator: " | ")))
             return
         }
-        let suffix = from == to ? "" : "-to-\(to)"
         switch type {
         case .sales:
             setOutput(.sales(sales))
@@ -903,30 +874,11 @@ private final class ReportModel: ObservableObject {
             setOutput(.salesDetails(rows))
         case .vip:
             setOutput(.vip(rows))
-        case .psm:
-            setOutput(.psm(rows))
-            for (index, row) in rows.enumerated() {
-                let id = "p\(index)"
-                remarkText[id] = reportText(row, "remark") ?? ""
-                remarkKeys[id] = row["key"].flatMap { $0.truthy ? $0.text : nil } ?? ""
-            }
         case .inad:
             setOutput(.inad(rows))
-        case .refuse:
-            setOutput(.refuse(rows))
-            for (index, row) in rows.enumerated() {
-                let id = "f\(index)"
-                remarkText[id] = reportText(row, "remark") ?? ""
-                remarkSaved[id] = remarkText[id]
-                let key = reportText(row, "key") ?? ""
-                remarkKeys[id] = key
-                photoCounts[key] = Int(reportText(row, "photos") ?? "") ?? 0
-            }
         case .reissue:
             break
         }
-        pdfRows = type == .psm ? rows : []
-        pdfName = "authorization-report-\(from)\(suffix).pdf"
     }
 
     /// salesReportRows: is there a Sales Report file for this flight and day?
@@ -1008,7 +960,7 @@ private final class ReportModel: ObservableObject {
         remarkTimers[id] = nil
         let value = remarkText[id] ?? ""
         let key = remarkKeys[id] ?? ""
-        let path = id.hasPrefix("p") ? "/psm-report/remark" : id.hasPrefix("f") ? "/refuse-report/remark" : "/reissue-report/remark"
+        let path = "/reissue-report/remark"
         let owner = outputGeneration
         let prior = remarkQueues[id]
         remarkQueues[id] = Task { [weak self] in
@@ -1020,7 +972,6 @@ private final class ReportModel: ObservableObject {
                 _ = try await self.apiJSON(path, method: "POST", body: ["key": key, "remark": value])
                 guard owner == self.outputGeneration else { return }
                 self.remarkSaved[id] = value
-                if id.hasPrefix("p") { self.cache = [:] }
                 if self.remarkText[id] == value {
                     self.remarkSaving.remove(id)
                     self.remarkFailed.remove(id)
@@ -1035,38 +986,7 @@ private final class ReportModel: ObservableObject {
         }
     }
 
-    // MARK: Photos of a Refuse record
-
-    static let maxRecordPhotos = 10
-
-    func addPhotos(_ images: [UIImage], to key: String) async {
-        let photos = images.compactMap { RefuseImage.jpeg($0) }.map { ["contentBase64": $0.base64EncodedString()] }
-        guard !photos.isEmpty, !addingPhotos.contains(key) else { return }
-        addingPhotos.insert(key)
-        defer { addingPhotos.remove(key) }
-        do {
-            let data = try await apiJSON("/refuse-report/photos", method: "POST", body: ["key": key, "photos": photos])
-            if photoCounts[key] != nil, let count = Int(reportText(data, "photos") ?? "") { photoCounts[key] = count }
-        } catch NativeAPI.Failure.signedOut {
-            WebNavigator.shared.nativeSignedOutLocally()
-        } catch {
-            alert = ReportAlert(message: error.localizedDescription)
-        }
-    }
-
     // MARK: Downloads (share sheet)
-
-    func downloadPDF() {
-        guard !pdfRows.isEmpty else { return }
-        let remarks = pdfRows.indices.map { index -> String in
-            let id = "p\(index)"
-            if let key = pdfRows[index]["key"], key.truthy { return remarkText[id] ?? "" }
-            guard let remark = pdfRows[index]["remark"], remark != .null else { return "" }
-            return remark.truthy ? remark.text : ""
-        }
-        let data = ReportPDF.build(rows: pdfRows, remarks: remarks, from: from, to: to)
-        ReportShare.present(data, name: pdfName.isEmpty ? "authorization-report.pdf" : pdfName)
-    }
 
     /// The Sales Report file, with the employee's token and this iPhone's device signature.
     func downloadSales(_ row: ReportSalesRow) {
@@ -1270,67 +1190,27 @@ struct ReportScreenText: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Copy \(label) text")
             }
-            ScrollView(.horizontal) {
-                Text(text)
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundColor(.css(0x4be36b))
-                    .fixedSize()
-                    .textSelection(.enabled)
-                    .padding(10)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.css(0x10151c))
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            ReportScreen(text: text)
         }
     }
 }
 
-/// The photos of a Refuse record, and the camera and photo library to add more.
-private struct ReportRecordPhotos: View {
-    @ObservedObject var model: ReportModel
-    let key: String
-    @State private var showCamera = false
-    @State private var picked: [PhotosPickerItem] = []
+/// The black screen itself.
+struct ReportScreen: View {
+    let text: String
 
     var body: some View {
-        let count = model.photoCounts[key] ?? 0
-        // The server takes six at a time.
-        let left = min(6, ReportModel.maxRecordPhotos - count)
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(0..<count, id: \.self) { ReportPhoto(path: "/refuse-report/photo/\(key)/\($0)") }
-                if model.addingPhotos.contains(key) {
-                    ProgressView().frame(width: 84, height: 84)
-                } else if left > 0 {
-                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                        Button { showCamera = true } label: { tile("camera.fill") }
-                            .buttonStyle(.plain).accessibilityLabel("Take photo")
-                    }
-                    PhotosPicker(selection: $picked, maxSelectionCount: left, matching: .images, preferredItemEncoding: .compatible) {
-                        tile("photo.on.rectangle")
-                    }
-                    .buttonStyle(.plain).accessibilityLabel("Choose photos")
-                }
-            }
+        ScrollView(.horizontal) {
+            Text(text)
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundColor(.css(0x4be36b))
+                .fixedSize()
+                .textSelection(.enabled)
+                .padding(10)
         }
-        .onChange(of: picked) { items in
-            guard !items.isEmpty else { return }
-            picked = []
-            Task { await model.addPhotos(await RefuseImage.load(items), to: key) }
-        }
-        .fullScreenCover(isPresented: $showCamera) {
-            MissFlightCameraPicker(onImage: { image in Task { await model.addPhotos([image], to: key) } }, onDone: { showCamera = false })
-                .ignoresSafeArea()
-        }
-    }
-
-    private func tile(_ symbol: String) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        return Image(systemName: symbol).font(.system(size: 22)).foregroundColor(.css(0xb7c5ee))
-            .frame(width: 84, height: 84)
-            .background(shape.fill(Color.css(0x050c33, 0.6)))
-            .overlay(shape.strokeBorder(Color.css(0xa9c2ff, 0.3), lineWidth: 1))
-            .contentShape(Rectangle())
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.css(0x10151c))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 
@@ -1380,7 +1260,7 @@ struct ReportPhoto: View {
 }
 
 /// Opened from the notification of a DENIED form: everything that was submitted. The station manager
-/// can add a comment and tap Acknowledge, which shows in Report and AUTH. Nobody else is asked.
+/// can add a comment and tap Acknowledge, which shows in AUTH. Nobody else is asked.
 struct NativeRefuseReviewView: View {
     @ObservedObject var nav: WebNavigator
     let key: String
@@ -1569,7 +1449,7 @@ struct NativeReportView: View {
                 IndigoBackdrop().ignoresSafeArea()
                 VStack(spacing: 0) {
                     header
-                    ChannelRow(channels: channels, theme: .dark, first: 5)
+                    ChannelRow(channels: channels, theme: .dark)
                     ScrollView { shell(width: proxy.size.width) }
                 }
                 if calendar != nil { calendarSheet }
@@ -1641,9 +1521,6 @@ struct NativeReportView: View {
     private func shell(width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             form
-            if model.showsPDF {
-                ReportGlowButton(title: "Download Report", disabled: model.pdfRows.isEmpty) { model.downloadPDF() }
-            }
             HStack(spacing: 10) {
                 Text(model.mode.title)
                     .font(reportArial(17, bold: true))
@@ -1666,17 +1543,14 @@ struct NativeReportView: View {
         func report(_ mode: ReportModel.Mode, _ name: String, _ symbol: String, _ color: UInt32, drawing: AnyShape? = nil) -> Channel {
             Channel(title: mode.title, symbol: symbol, color: color, selected: model.mode == mode, shortTitle: name, drawing: drawing) { model.select(mode) }
         }
-        // The first five stay on the page, the grid opens the others.
         return [
             report(.salesDetails, "Details", "chart.bar.fill", 0x2f79e6), report(.vip, "VIP", "star.fill", 0xd9971e),
-            report(.psm, "Auth", "checkmark.shield.fill", 0x7a5af0),
             report(.inad, "INAD", "person.fill.xmark", 0xd8383d, drawing: AnyShape(PassportOfficerShape())),
-            report(.refuse, "DENIED", "nosign", 0xb5476b),
             report(.sales, "Sales", "dollarsign.circle.fill", 0x2e9a5e), report(.reissue, "Reissue", "arrow.triangle.2.circlepath", 0x1f8fb8)
         ]
     }
 
-    // MARK: Form: dates and Search / Download, the filter of VIP, INAD and Refuse
+    // MARK: Form: dates and Search / Download, the filter of VIP and INAD
 
     private var form: some View {
         VStack(spacing: 10) {
@@ -1786,14 +1660,6 @@ struct NativeReportView: View {
                         fact("Service", reportText(row, "service") ?? "INAD")
                     }
                 }
-            case .refuse(let rows):
-                if rows.isEmpty { muted("No passengers denied boarding found.") } else {
-                    LazyVStack(spacing: 8) {
-                        ForEach(rows.indices, id: \.self) { refuseCard(rows[$0], id: "f\($0)") }
-                    }
-                }
-            case .psm(let rows):
-                authorizationOutput(rows)
             case .reissue(let rows):
                 reissueOutput(rows)
             }
@@ -1935,55 +1801,6 @@ struct NativeReportView: View {
         }
     }
 
-    /// A record of the Refuse form. It has no BN and seat: the head shows the flight and its date.
-    private func refuseCard(_ row: ReportJSON, id: String) -> some View {
-        let passenger = ReportPassenger(id: id, row: row, indices: [])
-        return ReportPassengerCard(name: passenger.name, facts: [reportShow(row, "flightNo"), reportDay(row)], isOpen: model.opened.contains(id), toggle: { toggle(id) }) {
-            refuseAwareness(row)
-            ForEach(refuseFacts(row), id: \.label) { fact($0.label, $0.value) }
-            Group {
-                fact("Ticket", reportShow(row, "ticketNumber"))
-                fact("Passport", reportShow(row, "passportNumber") + "  ·  " + reportShow(row, "nationality"))
-                fact("Expiry", reportShow(row, "passportExpiry"))
-                fact("Birth", reportShow(row, "birthDate"))
-            }
-            if let text = reportText(row, "recordText") { ReportScreenText(label: "Record", text: text) }
-            if let text = reportText(row, "ticketText") { ReportScreenText(label: "Ticket", text: text) }
-            if let key = reportText(row, "key") { ReportRecordPhotos(model: model, key: key) }
-            HStack(spacing: 8) {
-                factLabel("Remark")
-                remarkField(id: id, passenger: passenger.name)
-            }
-        }
-    }
-
-    /// Who submitted the form, and which of the reviewers acknowledged it.
-    private func refuseAwareness(_ row: ReportJSON) -> some View {
-        let reviews = row["reviews"]?.list ?? []
-        return VStack(alignment: .leading, spacing: 10) {
-            fact("By", reportShow(row, "submittedBy") + (reportText(row, "submittedAt").map { "\n" + ReportDates.dayTime($0) } ?? ""))
-            ForEach(reviews.indices, id: \.self) { index in
-                let review = reviews[index], at = reportText(review, "acknowledgedAt")
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    factLabel(index == 0 ? "Review" : "")
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text([reportShow(review, "role"), reportText(review, "name")].compactMap { $0 }.joined(separator: "  ·  "))
-                            .font(.system(size: 14)).foregroundColor(.css(0xf2f6ff))
-                        Label(at.map { "Acknowledged  ·  " + ReportDates.dayTime($0) } ?? "Not acknowledged yet", systemImage: at == nil ? "clock" : "checkmark.circle.fill")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(.css(at == nil ? 0xffc978 : 0x6fe3a1))
-                        if let comment = reportText(review, "comment") {
-                            Text("“" + comment + "”").font(.system(size: 14)).foregroundColor(.css(0xd3deff))
-                                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
-            }
-            Rectangle().fill(Color.css(0xa9c2ff, 0.2)).frame(height: 1)
-        }
-    }
-
     /// A label and its value, in the columns of the cards.
     private func fact(_ label: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -2003,46 +1820,6 @@ struct NativeReportView: View {
             .foregroundColor(.css(0xd3deff))
             .lineLimit(1)
             .frame(width: 66, alignment: .leading)
-    }
-
-    private func authorizationOutput(_ rows: [ReportJSON]) -> some View {
-        VStack(alignment: .leading, spacing: 18) {
-            if rows.isEmpty {
-                muted("No Authorization Report rows found.")
-            } else {
-                ForEach(ReportAuthorization.groups(rows)) { group in
-                    let messages = group.label == "PSM / MSG"
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(group.label.uppercased())
-                            .font(reportArial(14, bold: true))
-                            .tracking(0.4)
-                            .foregroundColor(.css(0xeff5ff))
-                        LazyVStack(spacing: 8) {
-                            ForEach(ReportPassenger.list(rows, group.indices, prefix: group.label)) { passenger in
-                                ReportPassengerCard(name: passenger.name, facts: passenger.facts, isOpen: model.opened.contains(passenger.id),
-                                                    toggle: { toggle(passenger.id) }) {
-                                    authorizationRows(passenger, rows: rows, label: messages ? "MSG" : "Detail")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private func authorizationRows(_ passenger: ReportPassenger, rows: [ReportJSON], label: String) -> some View {
-        fact("Flight", reportShow(passenger.row, "flightNo", "flight"))
-        fact("Seat", reportShow(passenger.row, "seat"))
-        fact("Bags", reportShow(passenger.row, "bags"))
-        ForEach(passenger.indices, id: \.self) { index in
-            Rectangle().fill(Color.css(0xa9c2ff, 0.2)).frame(height: 1)
-            fact(label, reportShow(rows[index], "detail"))
-            HStack(spacing: 8) {
-                factLabel("Remark")
-                remarkField(id: "p\(index)", passenger: passenger.name)
-            }
-        }
     }
 
     private func remarkField(id: String, passenger: String) -> some View {
