@@ -9,7 +9,7 @@ const ALLOWED_WRITES=[/^\/desktop-device-enroll\/?$/,/^\/notification-api\/devic
 const DEMO_FORMS=[
  [/^\/transit-240\/?$/,200,at=>({ok:true,submittedAt:at,discord:{demo:true}})],
  [/^\/contact-form-submissions\/?$/,201,()=>({created:true,discord:{demo:true}})],
- [/^\/refuse-submissions\/?$/,201,()=>({saved:true,demo:true})],
+ [/^\/(?:refuse|authorization)-submissions\/?$/,201,()=>({saved:true,demo:true})],
  [/^\/cbs-cases\/?$/,201,at=>({created:true,record:{rowNumber:2,submittedAt:at},emailResults:[],emailError:'',discord:{demo:true},discordError:'',deliveryPending:false,demo:true})],
 ];
 // What Flight Control and Report read. The review account may read these without an approved

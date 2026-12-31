@@ -1,19 +1,21 @@
 import PhotosUI
 import SwiftUI
 
-// AUTH (home > Auth, only in the app), in the look of LBS: the submitted DENIED forms, to read. The
-// form itself is under Form (NativeRefuse.swift). Beside it the three groups of Report's Authorization
+// AUTH (home > Auth, only in the app), in the look of LBS: the submitted DENIED forms and
+// authorizations, to read. The forms themselves are under Form (NativeRefuse.swift). Beside it the three groups of Report's Authorization
 // Report: INVOL, SEAT/PDUG and PSM/MSG. Report itself no longer has these two.
-// Every signed-in employee may read them (/refuse-list, /auth-list). Writing a remark, adding photos and the
+// Every signed-in employee may read them (/refuse-list, /authorization-list, /auth-list), and add the record or
+// the ticket that an authorization was submitted without. Writing a remark, adding photos and the
 // PDF keep the rule they had in Report: only on an approved device (/desktop-access).
 
 /// The icons on top.
 private enum AuthSection: String, CaseIterable {
-    case denied = "DENIED", invol = "INVOL", asvc = "SEAT/PDUG", psm = "PSM/MSG"
+    case denied = "DENIED", authorization = "AUTH", invol = "INVOL", asvc = "SEAT/PDUG", psm = "PSM/MSG"
 
     var art: String {
         switch self {
         case .denied: return "AuthDenied"
+        case .authorization: return "AuthGranted"
         case .invol: return "AuthInvol"
         case .asvc: return "AuthAsvc"
         case .psm: return "AuthMessage"
@@ -23,14 +25,23 @@ private enum AuthSection: String, CaseIterable {
     /// The group of ReportAuthorization.
     var group: String {
         switch self {
-        case .denied: return ""
+        case .denied, .authorization: return ""
         case .invol: return "Involuntary Upgrade"
         case .asvc: return "ASVC SEAT/PDUG"
         case .psm: return "PSM / MSG"
         }
     }
 
-    var hint: String { self == .denied ? "Search name / ticket..." : "Search name / seat..." }
+    /// The submitted forms of this icon; nil for the Authorization Report.
+    var form: PassengerForm? {
+        switch self {
+        case .denied: return .denied
+        case .authorization: return .authorization
+        default: return nil
+        }
+    }
+
+    var hint: String { form != nil ? "Search name / ticket..." : "Search name / seat..." }
 }
 
 private enum AuthKind: String, CaseIterable {
@@ -52,8 +63,17 @@ private struct AuthRemark: Hashable {
     let path: String
     let key: String
 
-    static func denied(_ row: ReportJSON) -> AuthRemark? { reportText(row, "key").map { AuthRemark(path: "/refuse-report/remark", key: $0) } }
+    static func form(_ form: PassengerForm, _ row: ReportJSON) -> AuthRemark? { reportText(row, "key").map { AuthRemark(path: form.base + "-report/remark", key: $0) } }
     static func authorization(_ row: ReportJSON) -> AuthRemark? { reportText(row, "key").map { AuthRemark(path: "/psm-report/remark", key: $0) } }
+}
+
+/// The record or the ticket of an authorization that has none yet.
+private struct AuthMissingText: Hashable {
+    let key: String
+    /// recordText or ticketText.
+    let field: String
+
+    var label: String { field == "recordText" ? "Record" : "Ticket" }
 }
 
 @MainActor
@@ -62,6 +82,8 @@ private final class AuthModel: ObservableObject {
 
     @Published var load = Load.loading
     @Published private(set) var rows: [ReportJSON] = []
+    /// The submitted authorizations. They have no type.
+    @Published private(set) var granted: [ReportJSON] = []
     /// The Authorization Report of these days, the newest flight first.
     @Published private(set) var authorizations: [ReportJSON] = []
     @Published var section = AuthSection.denied
@@ -81,12 +103,16 @@ private final class AuthModel: ObservableObject {
     /// Photos of a DENIED form after some were added, by its key.
     @Published private(set) var photoCounts: [String: Int] = [:]
     @Published private(set) var addingPhotos = Set<String>()
-    /// What /refuse-review says of an open form, by its key. Only the station manager gets an answer.
+    /// What /refuse-review or /authorization-review says of an open form, by its key. Only the station manager gets an answer.
     @Published private(set) var reviews: [String: ReportJSON] = [:]
     /// Comments that are not sent yet: closing the card keeps them.
     @Published var comments: [String: String] = [:]
     @Published private(set) var acknowledging = Set<String>()
     private var isReviewer = true
+    /// Texts read from a photo that are not saved yet: closing the card keeps them.
+    @Published var drafts: [AuthMissingText: String] = [:]
+    @Published private(set) var readingTexts = Set<AuthMissingText>()
+    @Published private(set) var savingTexts = Set<AuthMissingText>()
     @Published var alert: String?
     private var remarkTimers: [AuthRemark: Task<Void, Never>] = [:]
     private var remarkQueues: [AuthRemark: Task<Void, Never>] = [:]
@@ -97,6 +123,7 @@ private final class AuthModel: ObservableObject {
         from = first
         to = last
         rows = []
+        granted = []
         authorizations = []
         expanded = []
         kind = .counter
@@ -113,10 +140,12 @@ private final class AuthModel: ObservableObject {
         let settled = remarks.filter { !savingRemarks.contains($0.key) && !failedRemarks.contains($0.key) }
         do {
             async let forms = Self.read("/refuse-list", from, to)
+            async let permits = Self.read("/authorization-list", from, to)
             async let report = Self.read("/auth-list", from, to)
-            let (denied, authorized) = try await (forms, report)
+            let (denied, allowed, authorized) = try await (forms, permits, report)
             guard run == generation else { return }
             rows = denied
+            granted = allowed
             authorizations = authorized.reversed()
             for (id, text) in settled where remarks[id] == text && !savingRemarks.contains(id) { remarks[id] = nil }
             // The button of the forms without a type is gone when there are none.
@@ -200,20 +229,20 @@ private final class AuthModel: ObservableObject {
     }
 
     /// The server decides who reviews: it refuses everybody else, who are not asked for again.
-    func checkReview(_ row: ReportJSON) async {
+    func checkReview(_ row: ReportJSON, _ form: PassengerForm) async {
         let key = row.authKey
         guard isReviewer, reviews[key] == nil, review(row).flatMap({ reportText($0, "acknowledgedAt") }) == nil,
-              let answer = try? await NativeAPI.request("/refuse-review/" + key) else { return }
+              let answer = try? await NativeAPI.request(form.base + "-review/" + key) else { return }
         if answer.status == 403 { isReviewer = false }
         if answer.ok, let read = ReportJSONParser.parse(answer.body) { reviews[key] = read }
     }
 
-    func acknowledge(_ key: String) async {
+    func acknowledge(_ key: String, _ form: PassengerForm) async {
         guard !acknowledging.contains(key) else { return }
         acknowledging.insert(key)
         defer { acknowledging.remove(key) }
         do {
-            let answer = try await NativeAPI.request("/refuse-review/\(key)/acknowledge", method: "POST", json: ["comment": comments[key] ?? ""]).check("The review was not saved.")
+            let answer = try await NativeAPI.request("\(form.base)-review/\(key)/acknowledge", method: "POST", json: ["comment": comments[key] ?? ""]).check("The review was not saved.")
             guard let read = ReportJSONParser.parse(answer.body) else { throw NativeAPI.Failure.message("The review could not be read.") }
             reviews[key] = read
             comments[key] = nil
@@ -224,19 +253,55 @@ private final class AuthModel: ObservableObject {
         }
     }
 
-    // MARK: Photos of a DENIED form
+    // MARK: Record and ticket of an authorization, added later
+
+    /// A second photo, of the next page of the screen, goes below the first.
+    func readText(_ image: UIImage, for missing: AuthMissingText) async {
+        guard !readingTexts.contains(missing) else { return }
+        readingTexts.insert(missing)
+        let found = await ScreenText.read(image)
+        readingTexts.remove(missing)
+        guard !found.isEmpty else {
+            alert = "No text could be read. Hold the phone straight in front of the screen and take the photo again."
+            return
+        }
+        let before = drafts[missing] ?? ""
+        setDraft(missing, before.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? found : before + "\n\n" + found)
+    }
+
+    func setDraft(_ missing: AuthMissingText, _ text: String) { drafts[missing] = String(text.prefix(8000)) }
+
+    func saveText(_ missing: AuthMissingText) async {
+        guard !savingTexts.contains(missing) else { return }
+        savingTexts.insert(missing)
+        defer { savingTexts.remove(missing) }
+        do {
+            let text = ScreenText.hideCards(drafts[missing] ?? "")
+            let answer = try await NativeAPI.request("/authorization-list/\(missing.key)/texts", method: "POST", json: [missing.field: text]).check("The \(missing.label.lowercased()) was not saved.")
+            if let row = ReportJSONParser.parse(answer.body)?["row"], let index = granted.firstIndex(where: { $0.authKey == missing.key }) { granted[index] = row }
+            drafts[missing] = nil
+            // An answer that was already on its way does not have the text.
+            await refresh()
+        } catch NativeAPI.Failure.signedOut {
+            WebNavigator.shared.nativeSignedOutLocally()
+        } catch {
+            alert = error.localizedDescription
+        }
+    }
+
+    // MARK: Photos of a form
 
     static let maxPhotos = 10
 
     func photos(_ row: ReportJSON) -> Int { max(Int(row["photos"]?.amount ?? 0), photoCounts[row.authKey] ?? 0) }
 
-    func addPhotos(_ images: [UIImage], to key: String) async {
+    func addPhotos(_ images: [UIImage], to key: String, _ form: PassengerForm) async {
         let photos = images.compactMap { RefuseImage.jpeg($0) }.map { ["contentBase64": $0.base64EncodedString()] }
         guard !photos.isEmpty, !addingPhotos.contains(key) else { return }
         addingPhotos.insert(key)
         defer { addingPhotos.remove(key) }
         do {
-            let answer = try await NativeAPI.request("/refuse-report/photos", method: "POST", json: ["key": key, "photos": photos]).check("The photos were not saved.")
+            let answer = try await NativeAPI.request(form.base + "-report/photos", method: "POST", json: ["key": key, "photos": photos]).check("The photos were not saved.")
             if let count = answer.object["photos"] as? Int { photoCounts[key] = count }
         } catch NativeAPI.Failure.signedOut {
             WebNavigator.shared.nativeSignedOutLocally()
@@ -278,7 +343,9 @@ private final class AuthModel: ObservableObject {
     }
 
     /// The forms of these days that match the search, whatever their type.
-    var found: [ReportJSON] { matching(rows, ["passenger", "ticketNumber", "passportNumber", "flightNo"]) }
+    var found: [ReportJSON] { matching(rows, Self.formKeys) }
+    var foundGranted: [ReportJSON] { matching(granted, Self.formKeys) }
+    private static let formKeys = ["passenger", "ticketNumber", "passportNumber", "flightNo"]
 
     /// The passengers of one group of the Authorization Report that match the search.
     func passengers(_ section: AuthSection) -> [AuthPassenger] {
@@ -394,11 +461,15 @@ struct NativeAuthPageView: View {
             .padding(.bottom, 14)
             HStack(spacing: 10) {
                 DateRangeField(from: model.from, to: model.to) { showDates(true) }
-                if model.section != .denied, model.canEdit { pdfButton }
+                if model.section.form == nil, model.canEdit { pdfButton }
             }
             .padding(.bottom, 10)
             searchBox
-            if model.section == .denied { denied } else { authorized }
+            switch model.section {
+            case .denied: denied
+            case .authorization: granted
+            default: authorized
+            }
         }
         .padding(EdgeInsets(top: 18, leading: 14, bottom: 20, trailing: 14))
         .background(RoundedRectangle(cornerRadius: 24, style: .continuous)
@@ -421,7 +492,18 @@ struct NativeAuthPageView: View {
             }
             groupHead(model.kind.art, model.kind.title, shown.count)
             list(isEmpty: shown.isEmpty) {
-                ForEach(shown, id: \.authKey) { row in AuthDeniedCard(model: model, row: row, open: model.expanded.contains(row.authKey)) { toggle(row.authKey) } }
+                ForEach(shown, id: \.authKey) { row in AuthFormCard(model: model, form: .denied, row: row, open: model.expanded.contains(row.authKey)) { toggle(row.authKey) } }
+            }
+        }
+    }
+
+    /// The authorizations right away: they have no type (LAKE).
+    private var granted: some View {
+        let shown = model.foundGranted
+        return VStack(alignment: .leading, spacing: 0) {
+            groupHead(model.section.art, model.section.rawValue, shown.count)
+            list(isEmpty: shown.isEmpty) {
+                ForEach(shown, id: \.authKey) { row in AuthFormCard(model: model, form: .authorization, row: row, open: model.expanded.contains(row.authKey)) { toggle(row.authKey) } }
             }
         }
     }
@@ -594,8 +676,9 @@ private struct AuthPassengerCard: View {
 }
 
 /// One submitted form: the ticket of LBS, and what was filled in when it is open.
-private struct AuthDeniedCard: View {
+private struct AuthFormCard: View {
     @ObservedObject var model: AuthModel
+    let form: PassengerForm
     let row: ReportJSON
     let open: Bool
     let toggle: () -> Void
@@ -603,7 +686,7 @@ private struct AuthDeniedCard: View {
     var body: some View {
         VStack(spacing: 12) {
             LBSTicket(open: open) {
-                LBSCardHead(art: AuthKind(row).art, type: reportShow(row, "flightNo"), open: open, toggle: toggle) {
+                LBSCardHead(art: form == .denied ? AuthKind(row).art : AuthSection.authorization.art, type: reportShow(row, "flightNo"), open: open, toggle: toggle) {
                     Text(reportShow(row, "passenger")).font(LBSStyle.font(19, .heavy)).foregroundColor(LBSStyle.blue)
                         .lineLimit(open ? nil : 1).minimumScaleFactor(0.7)
                     Text(reportDay(row)).font(LBSStyle.font(12)).foregroundColor(LBSStyle.muted)
@@ -611,13 +694,13 @@ private struct AuthDeniedCard: View {
             } rows: { summary }
             if open { details }
         }
-        .task(id: open) { if open { await model.checkReview(row) } }
+        .task(id: open) { if open { await model.checkReview(row, form) } }
     }
 
     @ViewBuilder private var summary: some View {
         // Reason, or the time at the counter of a late passenger. The type is the button above.
         ForEach(refuseFacts(row).filter { $0.label != "Type" }, id: \.label) { fact in line(fact.label, fact.value) }
-        AuthRemarkRow(model: model, row: row, id: AuthRemark.denied(row), labelWidth: AuthLabel.denied)
+        AuthRemarkRow(model: model, row: row, id: AuthRemark.form(form, row), labelWidth: AuthLabel.denied)
         line("Submitted by", reportShow(row, "submittedBy"))
         line("Submitted at", reportText(row, "submittedAt").map(ReportDates.dayTime) ?? "-", last: true)
     }
@@ -632,10 +715,12 @@ private struct AuthDeniedCard: View {
                                   ("Date of birth", reportShow(row, "birthDate")), ("Expiry", reportShow(row, "passportExpiry"))], columns: 2)
         }
         let record = reportText(row, "recordText"), ticket = reportText(row, "ticketText")
-        if record != nil || ticket != nil {
+        if form == .authorization {
+            LBSPanel(radius: 12, border: .css(0xdce8f8)) { AuthScreens(model: model, key: row.authKey, record: record, ticket: ticket) }
+        } else if record != nil || ticket != nil {
             LBSPanel(radius: 12, border: .css(0xdce8f8)) {
                 if let record = record, let ticket = ticket {
-                    AuthScreens(record: record, ticket: ticket)
+                    AuthScreens(model: model, key: row.authKey, record: record, ticket: ticket)
                 } else {
                     ReportScreenText(label: record == nil ? "Ticket" : "Record", text: record ?? ticket ?? "", tint: .css(0x17467c))
                 }
@@ -643,13 +728,13 @@ private struct AuthDeniedCard: View {
         }
         let photos = model.photos(row)
         if photos > 0 || model.canEdit {
-            panel("Attachments (\(photos))") { AuthPhotos(model: model, key: row.authKey, count: photos) }
+            panel("Attachments (\(photos))") { AuthPhotos(model: model, form: form, key: row.authKey, count: photos) }
         }
         let review = model.review(row), canAcknowledge = model.canAcknowledge(row)
         if review != nil || canAcknowledge {
             panel("Review") {
                 if let review = review { reviewLine(review) }
-                if canAcknowledge { AuthAcknowledge(model: model, key: row.authKey).padding(.top, review == nil ? 0 : 14) }
+                if canAcknowledge { AuthAcknowledge(model: model, form: form, key: row.authKey).padding(.top, review == nil ? 0 : 14) }
             }
         }
     }
@@ -681,6 +766,7 @@ private struct AuthDeniedCard: View {
 /// Only the station manager sees this (LAKE): a comment, if wanted, and Acknowledge. It counts once.
 private struct AuthAcknowledge: View {
     @ObservedObject var model: AuthModel
+    let form: PassengerForm
     let key: String
     @FocusState private var writing: Bool
 
@@ -698,7 +784,7 @@ private struct AuthAcknowledge: View {
                 .accessibilityLabel("Comment")
             Button {
                 writing = false
-                Task { await model.acknowledge(key) }
+                Task { await model.acknowledge(key, form) }
             } label: {
                 Text(sending ? "Saving…" : "Acknowledge").font(LBSStyle.font(16, .bold)).foregroundColor(.white)
                     .frame(maxWidth: .infinity, minHeight: 48)
@@ -744,14 +830,17 @@ private struct AuthRemarkRow: View {
     }
 }
 
-/// Record and Ticket in one box, with a tab at the left and at the right (LAKE).
+/// Record and Ticket in one box, with a tab at the left and at the right (LAKE). The one that an
+/// authorization does not have yet is added there.
 private struct AuthScreens: View {
-    let record: String
-    let ticket: String
+    @ObservedObject var model: AuthModel
+    let key: String
+    let record: String?
+    let ticket: String?
     @State private var showsTicket = false
     @State private var copied = false
 
-    private var text: String { showsTicket ? ticket : record }
+    private var text: String? { showsTicket ? ticket : record }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -762,20 +851,24 @@ private struct AuthScreens: View {
             .padding(4)
             .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.css(0xe6eefa)))
             // Each text starts at its own left edge.
-            ReportScreen(text: text).id(showsTicket)
-            HStack {
-                Spacer(minLength: 0)
-                Button {
-                    UIPasteboard.general.string = text
-                    copied = true
-                } label: {
-                    Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
-                        .font(LBSStyle.font(13, .semibold)).foregroundColor(.css(0x17467c))
-                        .frame(minHeight: 36).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(showsTicket ? "Copy Ticket text" : "Copy Record text")
+            if let text = text { screen(text) } else { AuthAddText(model: model, missing: AuthMissingText(key: key, field: showsTicket ? "ticketText" : "recordText")).id(showsTicket) }
+        }
+    }
+
+    @ViewBuilder private func screen(_ text: String) -> some View {
+        ReportScreen(text: text).id(showsTicket)
+        HStack {
+            Spacer(minLength: 0)
+            Button {
+                UIPasteboard.general.string = text
+                copied = true
+            } label: {
+                Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                    .font(LBSStyle.font(13, .semibold)).foregroundColor(.css(0x17467c))
+                    .frame(minHeight: 36).contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel(showsTicket ? "Copy Ticket text" : "Copy Record text")
         }
     }
 
@@ -795,9 +888,56 @@ private struct AuthScreens: View {
     }
 }
 
-/// The photos of a DENIED form, and on an approved device the camera and photo library to add more.
+/// Take photo, correct the text, Save: as on the pages of the form.
+private struct AuthAddText: View {
+    @ObservedObject var model: AuthModel
+    let missing: AuthMissingText
+    @State private var showCamera = false
+
+    var body: some View {
+        let draft = model.drafts[missing] ?? ""
+        let isEmpty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let saving = model.savingTexts.contains(missing)
+        VStack(alignment: .leading, spacing: 10) {
+            if model.readingTexts.contains(missing) {
+                ProgressView("Reading…").frame(maxWidth: .infinity, minHeight: 48)
+            } else {
+                Button { showCamera = true } label: {
+                    Label(isEmpty ? "Take photo" : "Add another photo", systemImage: "camera.fill")
+                        .font(LBSStyle.font(15, .bold)).foregroundColor(.css(0x17467c))
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(Color.css(0xe3edfb)))
+                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.css(0x92b3e0)))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(saving || !UIImagePickerController.isSourceTypeAvailable(.camera))
+                if !isEmpty {
+                    ScreenTextEditor(text: Binding(get: { model.drafts[missing] ?? "" }, set: { model.setDraft(missing, $0) }), label: missing.label)
+                        .disabled(saving)
+                    Button { Task { await model.saveText(missing) } } label: {
+                        Text(saving ? "Saving…" : "Save").font(LBSStyle.font(16, .bold)).foregroundColor(.white)
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .background(RoundedRectangle(cornerRadius: 12).fill(LBSStyle.blue))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(saving)
+                    .opacity(saving ? 0.55 : 1)
+                }
+            }
+        }
+        .fullScreenCover(isPresented: $showCamera) {
+            MissFlightCameraPicker(onImage: { image in Task { await model.readText(image, for: missing) } }, onDone: { showCamera = false })
+                .ignoresSafeArea()
+        }
+    }
+}
+
+/// The photos of a form, and on an approved device the camera and photo library to add more.
 private struct AuthPhotos: View {
     @ObservedObject var model: AuthModel
+    let form: PassengerForm
     let key: String
     let count: Int
     @State private var showCamera = false
@@ -808,7 +948,7 @@ private struct AuthPhotos: View {
         let left = min(6, AuthModel.maxPhotos - count)
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(0..<count, id: \.self) { ReportPhoto(path: "/refuse-list/\(key)/photo/\($0)") }
+                ForEach(0..<count, id: \.self) { ReportPhoto(path: "\(form.base)-list/\(key)/photo/\($0)") }
                 if model.addingPhotos.contains(key) {
                     ProgressView().frame(width: 84, height: 84)
                 } else if model.canEdit, left > 0 {
@@ -826,10 +966,10 @@ private struct AuthPhotos: View {
         .onChange(of: picked) { items in
             guard !items.isEmpty else { return }
             picked = []
-            Task { await model.addPhotos(await RefuseImage.load(items), to: key) }
+            Task { await model.addPhotos(await RefuseImage.load(items), to: key, form) }
         }
         .fullScreenCover(isPresented: $showCamera) {
-            MissFlightCameraPicker(onImage: { image in Task { await model.addPhotos([image], to: key) } }, onDone: { showCamera = false })
+            MissFlightCameraPicker(onImage: { image in Task { await model.addPhotos([image], to: key, form) } }, onDone: { showCamera = false })
                 .ignoresSafeArea()
         }
     }

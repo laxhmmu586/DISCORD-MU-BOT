@@ -1200,11 +1200,12 @@ struct ReportPhoto: View {
     }
 }
 
-/// Opened from the notification of a DENIED form: everything that was submitted. The station manager
+/// Opened from the notification of a DENIED form or an authorization: everything that was submitted. The station manager
 /// can add a comment and tap Acknowledge, which shows in AUTH. Nobody else is asked.
 struct NativeRefuseReviewView: View {
     @ObservedObject var nav: WebNavigator
     let key: String
+    var form = PassengerForm.denied
     /// { row, canAcknowledge, mine: { acknowledgedAt, comment }, reviews }
     @State private var answer: ReportJSON?
     @State private var comment = ""
@@ -1221,7 +1222,7 @@ struct NativeRefuseReviewView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("DENIED").font(.system(size: 26, weight: .bold)).foregroundColor(ink).accessibilityAddTraits(.isHeader)
+                    Text(form.title).font(.system(size: 26, weight: .bold)).foregroundColor(ink).accessibilityAddTraits(.isHeader)
                     Text(answer == nil || canAcknowledge ? "Review" : "For your information").font(.system(size: 15, weight: .semibold)).foregroundColor(muted)
                 }
                 if let row = row {
@@ -1263,9 +1264,12 @@ struct NativeRefuseReviewView: View {
             ForEach(refuseFacts(row), id: \.label) { fact($0.label, $0.value) }
             fact("Remark", reportShow(row, "remark"))
         }
-        section {
-            if let text = reportText(row, "recordText") { ReportScreenText(label: "Record", text: text, tint: muted) }
-            if let text = reportText(row, "ticketText") { ReportScreenText(label: "Ticket", text: text, tint: muted) }
+        // An authorization may have neither.
+        if reportText(row, "recordText", "ticketText") != nil {
+            section {
+                if let text = reportText(row, "recordText") { ReportScreenText(label: "Record", text: text, tint: muted) }
+                if let text = reportText(row, "ticketText") { ReportScreenText(label: "Ticket", text: text, tint: muted) }
+            }
         }
         let photos = Int(row["photos"]?.amount ?? 0)
         if photos > 0 {
@@ -1273,7 +1277,7 @@ struct NativeRefuseReviewView: View {
                 Text("Attachments (\(photos))").font(.system(size: 13, weight: .semibold)).foregroundColor(muted)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
-                        ForEach(0..<photos, id: \.self) { ReportPhoto(path: "/refuse-review/\(key)/photo/\($0)") }
+                        ForEach(0..<photos, id: \.self) { ReportPhoto(path: "\(form.base)-review/\(key)/photo/\($0)") }
                     }
                 }
             }
@@ -1346,12 +1350,12 @@ struct NativeRefuseReviewView: View {
         .buttonStyle(.plain)
     }
 
-    private func load() async { await request("/refuse-review/\(key)") }
+    private func load() async { await request("\(form.base)-review/\(key)") }
 
     private func acknowledge() async {
         guard !sending else { return }
         sending = true
-        await request("/refuse-review/\(key)/acknowledge", method: "POST", body: ["comment": comment])
+        await request("\(form.base)-review/\(key)/acknowledge", method: "POST", body: ["comment": comment])
         sending = false
     }
 

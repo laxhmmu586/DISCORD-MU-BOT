@@ -8,6 +8,16 @@ import PhotosUI
 // signed in; the records are on the AUTH page. The passport scan reads the two lines at the
 // bottom of the passport's photo page (MRZ) on the phone; no picture of it is kept or sent.
 
+/// Two forms with the same pages: a passenger who was denied boarding, and one who was authorized. An
+/// authorization has no type (LAKE), and its record and ticket may be added later on the AUTH page.
+enum PassengerForm {
+    case denied, authorization
+
+    var title: String { self == .denied ? "DENIED" : "AUTH" }
+    /// What the addresses of the server begin with (FORMS in refuseReports.js).
+    var base: String { self == .denied ? "/refuse" : "/authorization" }
+}
+
 // MARK: - Passport lines (ICAO 9303, TD3)
 
 struct PassportDetails: Equatable {
@@ -494,6 +504,35 @@ enum ScreenText {
     }
 }
 
+/// The text as on the screen, to correct: a long line does not wrap, it is reached by moving sideways.
+struct ScreenTextEditor: View {
+    @Binding var text: String
+    let label: String
+
+    var body: some View {
+        let font = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        let lines = text.components(separatedBy: "\n")
+        let letter = ("0" as NSString).size(withAttributes: [.font: font]).width
+        let columns = max(44, (lines.map(\.count).max() ?? 0) + 2)
+        return ScrollView(.horizontal) {
+            TextEditor(text: $text)
+                .font(Font(font))
+                .foregroundColor(.css(0x4be36b))
+                .tint(.css(0x4be36b))
+                .scrollContentBackground(.hidden)
+                .scrollDisabled(true)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+                .keyboardType(.asciiCapable)
+                .accessibilityLabel("\(label) text")
+                .frame(width: CGFloat(columns) * letter + 24, height: CGFloat(lines.count + 1) * (font.lineHeight + 1) + 20)
+                .padding(4)
+        }
+        .background(Color.css(0x10151c))
+        .clipShape(RoundedRectangle(cornerRadius: 13))
+    }
+}
+
 // MARK: - Model
 
 private enum RefuseField: String, CaseIterable, Hashable {
@@ -566,6 +605,9 @@ private struct RefusePhoto: Identifiable {
 private final class RefuseModel: ObservableObject {
     static let maxPhotos = 4
     static let maxText = 8000
+    let form: PassengerForm
+
+    init(form: PassengerForm) { self.form = form }
 
     @Published var step = RefuseStep.passenger
     @Published var date = Date()
@@ -671,10 +713,11 @@ private final class RefuseModel: ObservableObject {
                 return "\(field.label): write it as YYYY-MM-DD."
             }
         case .record:
-            if text(of: step).isEmpty { return "Take a photo of the record." }
+            if form == .denied, text(of: step).isEmpty { return "Take a photo of the record." }
         case .ticket:
-            if text(of: step).isEmpty { return "Take a photo of the ticket." }
+            if form == .denied, text(of: step).isEmpty { return "Take a photo of the ticket." }
         case .reason:
+            if form == .authorization { return text(.reason).isEmpty ? "Enter the reason." : nil }
             switch kind {
             case nil: return "Choose Counter, Late or Gate."
             case .counter, .gate:
@@ -705,7 +748,7 @@ private final class RefuseModel: ObservableObject {
             body["counterTime"] = counterTime.map(Self.hourMinute)
         }
         do {
-            try await NativeAPI.request("/refuse-submissions", method: "POST", json: body).check("The form could not be saved.")
+            try await NativeAPI.request(form.base + "-submissions", method: "POST", json: body).check("The form could not be saved.")
             id = UUID().uuidString.lowercased()
             // The next passenger is mostly on the same flight.
             values = [.flightNo: text(.flightNo)]
@@ -727,7 +770,7 @@ private final class RefuseModel: ObservableObject {
 
 struct NativeRefuseView: View {
     @ObservedObject var nav: WebNavigator
-    @StateObject private var model = RefuseModel()
+    @StateObject private var model: RefuseModel
     @FocusState private var focus: RefuseField?
     @State private var scanning = false
     @State private var showCamera = false
@@ -735,6 +778,11 @@ struct NativeRefuseView: View {
 
     private let ink = Color.css(0x092352)
     private let muted = Color.css(0x49658c)
+
+    init(nav: WebNavigator, form: PassengerForm = .denied) {
+        self.nav = nav
+        _model = StateObject(wrappedValue: RefuseModel(form: form))
+    }
 
     var body: some View {
         ScrollView {
@@ -745,10 +793,10 @@ struct NativeRefuseView: View {
                 case .record: section { textPage("Record") }
                 case .ticket: section { textPage("Ticket") }
                 case .reason:
-                    kindChoice
-                    if let kind = model.kind {
+                    if model.form == .denied { kindChoice }
+                    if model.kind != nil || model.form == .authorization {
                         section {
-                            if kind == .late {
+                            if model.kind == .late {
                                 counterTime
                             } else {
                                 longInput(.reason, required: true)
@@ -794,7 +842,7 @@ struct NativeRefuseView: View {
         .alert("Saved", isPresented: $model.saved) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("The record is on the AUTH page, under DENIED.")
+            Text("The record is on the AUTH page, under \(model.form.title).")
         }
     }
 
@@ -813,7 +861,7 @@ struct NativeRefuseView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            Text("DENIED").font(.system(size: 26, weight: .bold)).foregroundColor(ink).accessibilityAddTraits(.isHeader)
+            Text(model.form.title).font(.system(size: 26, weight: .bold)).foregroundColor(ink).accessibilityAddTraits(.isHeader)
             HStack(spacing: 6) {
                 ForEach(RefuseStep.allCases, id: \.self) { step in
                     Capsule().fill(step.rawValue <= model.step.rawValue ? Color.css(0x183d6a) : Color.css(0x7896c5, 0.3)).frame(height: 4)
@@ -974,7 +1022,7 @@ struct NativeRefuseView: View {
         let step = model.step
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
-                (Text(label) + Text(" *").foregroundColor(.css(0xdc2538)))
+                (Text(label) + Text(model.form == .denied ? " *" : "").foregroundColor(.css(0xdc2538)))
                     .font(.system(size: 22, weight: .bold)).foregroundColor(ink)
                 Spacer(minLength: 0)
                 if !model.reading, !model.text(of: step).isEmpty {
@@ -991,37 +1039,13 @@ struct NativeRefuseView: View {
                 wideButton(model.text(of: step).isEmpty ? "Take photo" : "Add another photo", "camera.fill") { showCamera = true }
             }
             if !model.text(of: step).isEmpty {
-                screen(Binding(get: { model.texts[step, default: ""] }, set: { model.texts[step] = String($0.prefix(RefuseModel.maxText)) }), label)
+                ScreenTextEditor(text: Binding(get: { model.texts[step, default: ""] }, set: { model.texts[step] = String($0.prefix(RefuseModel.maxText)) }), label: label)
                 if model.lacksTicketNumber(step) {
                     Text("There is no 13-digit ticket number in this text.").font(.system(size: 13, weight: .semibold)).foregroundColor(.css(0xa15c00))
                 }
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-    }
-
-    /// The text as on the screen: a long line does not wrap, it is reached by moving sideways.
-    private func screen(_ text: Binding<String>, _ label: String) -> some View {
-        let font = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
-        let lines = text.wrappedValue.components(separatedBy: "\n")
-        let letter = ("0" as NSString).size(withAttributes: [.font: font]).width
-        let columns = max(44, (lines.map(\.count).max() ?? 0) + 2)
-        return ScrollView(.horizontal) {
-            TextEditor(text: text)
-                .font(Font(font))
-                .foregroundColor(.css(0x4be36b))
-                .tint(.css(0x4be36b))
-                .scrollContentBackground(.hidden)
-                .scrollDisabled(true)
-                .textInputAutocapitalization(.characters)
-                .autocorrectionDisabled()
-                .keyboardType(.asciiCapable)
-                .accessibilityLabel("\(label) text")
-                .frame(width: CGFloat(columns) * letter + 24, height: CGFloat(lines.count + 1) * (font.lineHeight + 1) + 20)
-                .padding(4)
-        }
-        .background(Color.css(0x10151c))
-        .clipShape(RoundedRectangle(cornerRadius: 13))
     }
 
     /// Other photos, below the reason.
@@ -1070,14 +1094,15 @@ struct NativeRefuseView: View {
             .contentShape(Rectangle())
     }
 
-    /// Next, and Submit on the last page.
+    /// Next, and Submit on the last page. Skip: an authorization goes on without a record or a ticket.
     private var mainButton: some View {
         let isLast = model.step == .reason
+        let skips = model.form == .authorization && model.step.textField != nil && model.text(of: model.step).isEmpty
         return Button {
             focus = nil
             if isLast { Task { await model.submit() } } else { model.next() }
         } label: {
-            Text(!isLast ? "Next" : model.sending ? "Saving…" : "Submit")
+            Text(skips ? "Skip" : !isLast ? "Next" : model.sending ? "Saving…" : "Submit")
                 .font(.system(size: 16, weight: .bold))
                 .foregroundColor(.white)
                 .frame(maxWidth: .infinity, minHeight: 50)
