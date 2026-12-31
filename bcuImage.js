@@ -56,7 +56,8 @@ function sheetSvg(sheet) {
       cell(1, 5, row.note, { fill: '#ffd966', size: 18 });
       cell(5, 6, row.count ?? '', style); cell(6, 7);
     } else {
-      cell(1, 2); cell(2, 3, row.type, style); cell(3, 4, row.uld, style); cell(4, 5, row.dest, style);
+      const [, type, number] = /^([A-Z]{3})(\d{5}[A-Z]{2})$/.exec(row.uld) || ['', row.type, row.uld]; // a whole label of another type
+      cell(1, 2); cell(2, 3, type, style); cell(3, 4, number, style); cell(4, 5, row.dest, style);
       cell(5, 6, row.count ?? '', style); cell(6, 7, row.note, { ink, size: 17 });
     }
     if (row.checked) tick();

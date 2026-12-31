@@ -172,6 +172,13 @@ private final class BCUModel: ObservableObject {
         if case .uld(let number)? = change(row.key, .uld)?.value { return number }
         return row.uld
     }
+    /// What stands in front of the number and in its field: AKE, unless a whole label of another type
+    /// (AKH40148MU) was scanned or typed.
+    func label(_ row: BCURow) -> (type: String, number: String) {
+        let text = uld(row)
+        guard text.range(of: "^[A-Z]{3}[0-9]{5}[A-Z]{2}$", options: .regularExpression) != nil else { return (row.type, text) }
+        return (String(text.prefix(3)), String(text.dropFirst(3)))
+    }
 
     func sum(_ rows: [BCURow]) -> Int { rows.reduce(0) { $0 + (count($1) ?? 0) } }
     var total: Int { sum(sheet?.rows ?? []) }
@@ -222,7 +229,10 @@ private final class BCUModel: ObservableObject {
     }
 
     func enterULD(_ text: String, in row: BCURow) {
-        let number = String(text.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(12))
+        var number = String(text.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(12))
+        let type = label(row).type
+        if type != row.type, number.first?.isNumber == true { number = type + number } // a correction keeps the other type
+        if number.range(of: "^\(row.type)[0-9]{5}[A-Z]{2}$", options: .regularExpression) != nil { number.removeFirst(row.type.count) }
         if number != uld(row) { put(row, .uld(number), after: 0.6) }
     }
 
@@ -723,8 +733,7 @@ struct NativeBCUView: View {
 
     /// Held down, the AKE of a row lifts the container.
     private func handle(_ row: BCURow) -> some View {
-        // A scanned number of another type (AKH…) has its own letters in front.
-        Text(model.uld(row).prefix(3).filter(\.isLetter).count == 3 ? "" : row.type)
+        Text(model.label(row).type)
             .font(LBSStyle.font(15, .heavy)).lineLimit(1).minimumScaleFactor(0.7)
             .frame(width: 34).padding(.leading, 12).padding(.trailing, 6)
             .frame(height: 50)
@@ -741,15 +750,15 @@ struct NativeBCUView: View {
                 return item
             } preview: {
                 HStack(spacing: 12) {
-                    Text(row.type)
-                    Text(model.uld(row).isEmpty ? row.description : model.uld(row))
+                    Text(model.label(row).type)
+                    Text(model.uld(row).isEmpty ? row.description : model.label(row).number)
                     if let count = model.count(row) { Text(String(count)).foregroundColor(LBSStyle.blue) }
                 }
                 .font(LBSStyle.font(17, .heavy)).foregroundColor(LBSStyle.ink)
                 .padding(.horizontal, 18).frame(height: 50)
                 .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white))
             }
-            .accessibilityLabel("\(row.type) \(model.uld(row)), \(row.description)")
+            .accessibilityLabel("\(model.label(row).type) \(model.label(row).number), \(row.description)")
             .accessibilityHint("Hold and drag to move it")
             .accessibilityActions {
                 ForEach(model.groups) { group in
@@ -790,7 +799,7 @@ struct NativeBCUView: View {
         HStack(spacing: 10) {
             handle(row).padding(.trailing, -10)
             HStack(spacing: 0) {
-                TextField("Number", text: Binding(get: { model.uld(row) }, set: { model.enterULD($0, in: row) }))
+                TextField("Number", text: Binding(get: { model.label(row).number }, set: { model.enterULD($0, in: row) }))
                     .font(LBSStyle.font(17, .heavy))
                     .keyboardType(.numbersAndPunctuation)
                     .textInputAutocapitalization(.characters)
