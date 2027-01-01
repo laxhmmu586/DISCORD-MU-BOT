@@ -18,6 +18,15 @@ function privateApi(p) {
 }
 // LBS (baggage management) APIs: what an LBS-only iPhone may call.
 function lbsApi(p) { return /^\/(?:cbs-|test-baggage(?:\/|$))/i.test(p); }
+// Notes, Broadcast and the app's Report page: what the iPhone app of any employee may call, without an
+// administrator having signed in on it (LAKE, 2027-01-01). Only the calls that page makes: /desktop-access,
+// the AUTH remarks and photos, Reissue edits and deletes and the other reports still need an approved device.
+// Who may change Notes is decided by notesBook.js.
+function employeeAppApi(p,method) {
+  return /^\/notes-(?:book|broadcast)(?:\/|$)/i.test(p)
+    ||method==='GET'&&/^\/(?:reports\/version|sales-report\/(?:meta|download)|(?:vip|inad|sales-details|reissue)-report)\/?$/i.test(p)
+    ||method==='POST'&&/^\/reissue-report\/remark\/?$/i.test(p);
+}
 function webBaggageApi(p,method,body) {
   return method==='GET'&&/^\/test-baggage\/[a-z0-9]{2}\d{6}\/?$/i.test(p)
     ||method==='POST'&&(/^\/test-baggage\/?$/i.test(p)||/^\/test-baggage\/[a-z0-9]{2}\d{6}\/update\/?$/i.test(p))
@@ -79,7 +88,9 @@ function createApiGuard({devicesFile=process.env.MUFC_DESKTOP_DEVICES_FILE||path
       used.set(key,at+120000);
       req.desktopUser=await authenticate(req);
       if(device.allowedEmails?.length&&!device.allowedEmails.includes(req.desktopUser.email.toLowerCase()))throw Error('account');
-      if(device.scope==='lbs'&&!lbsApi(req.path))return res.status(403).json({error:'Report needs approval: an administrator must sign in to MUFC on this iPhone once and open Report. / Report 需要管理员在这台 iPhone 上登录一次并打开 Report。',code:'DESKTOP_REQUIRED'});
+      // The review account keeps its own rule above: its downloads and Notes are not masked.
+      const open=lbsApi(req.path)||!req.reviewAccount&&employeeAppApi(req.path,req.method)&&isEmployee(req.desktopUser);
+      if(device.scope==='lbs'&&!open)return res.status(403).json({error:'This needs approval: an administrator must sign in to MUFC on this iPhone once. / 此功能需要管理员在这台 iPhone 上登录一次。',code:'DESKTOP_REQUIRED'});
       if(req.path==='/flight-email-checks'){
         if(req.method!=='POST')return res.status(405).json({error:'Use POST for email checks.'});
         emailHandler ||= require('./terminalEmailChecks').createHandler(require('./googleDrive'));
@@ -90,4 +101,4 @@ function createApiGuard({devicesFile=process.env.MUFC_DESKTOP_DEVICES_FILE||path
   };
 }
 const captureBody=(req,_res,buffer)=>{req.rawBody=buffer;};
-module.exports={privateFiles,privatePage,removedPage,privateApi,lbsApi,webBaggageApi,staticGuard,createApiGuard,captureBody,message,digest};
+module.exports={privateFiles,privatePage,removedPage,privateApi,lbsApi,employeeAppApi,webBaggageApi,staticGuard,createApiGuard,captureBody,message,digest};

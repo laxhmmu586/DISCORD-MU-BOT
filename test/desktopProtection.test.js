@@ -87,11 +87,12 @@ test('hosting excludes original page code and all desktop aliases',()=>{
  assert(privateApi('/cbs-cases'));assert(!privateApi('/cbs-scan'));assert(!privatePage('/has-report'));
 });
 
-test('MUFC iPhone app self-enrolls for LBS with an employee login; Report still needs an administrator',async t=>{
+test('MUFC iPhone app self-enrolls with an employee login for LBS, Notes and Report; the rest still needs an administrator',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'mufc-iphone-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const file=path.join(dir,'devices.json'),admin=[...require('../has/server/employees').ADMIN_EMAILS][0];
- const users={'Bearer employee':{uid:'employee',email:'employee@mu.com'},'Bearer admin':{uid:'admin',email:admin}};
- const app=express();app.use(express.json({verify:captureBody}));app.use(createApiGuard({devicesFile:file,authenticate:async req=>{const user=users[req.get('Authorization')];if(!user)throw Error('login');return user;}}));app.use((_q,r)=>r.json({ok:true}));
+ const users={'Bearer employee':{uid:'employee',email:'employee@mu.com'},'Bearer stranger':{uid:'stranger',email:'stranger@example.com'},'Bearer review':{uid:'employee',email:'test@hm.com'},'Bearer admin':{uid:'admin',email:admin}};
+ const app=express();app.use(express.json({verify:captureBody}));app.use((req,_res,next)=>{req.reviewAccount=req.get('Authorization')==='Bearer review';next();});
+ app.use(createApiGuard({devicesFile:file,isEmployee:user=>user.uid==='employee',authenticate:async req=>{const user=users[req.get('Authorization')];if(!user)throw Error('login');return user;}}));app.use((_q,r)=>r.json({ok:true}));
  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));t.after(()=>server.close());const base='http://127.0.0.1:'+server.address().port;
  const device=()=>{const pair=crypto.generateKeyPairSync('ed25519'),publicKey=pair.publicKey.export({type:'spki',format:'pem'});return {pair,publicKey,id:crypto.createHash('sha256').update(publicKey).digest('hex')};};
  const call=(d,url,authorization,body='',method=body?'POST':'GET')=>{const time=String(Date.now()),nonce=crypto.randomBytes(24).toString('base64url');
@@ -102,7 +103,16 @@ test('MUFC iPhone app self-enrolls for LBS with an employee login; Report still 
  assert.equal((await enroll(phone,'Bearer employee','MUFC iPhone app')).status,200,'employee enrolls the iPhone app');
  assert.equal(JSON.parse(fs.readFileSync(file,'utf8'))[phone.id].scope,'lbs');
  for(const p of ['/cbs-cases','/cbs-revision','/cbs-unresolved-baggage/3','/test-baggage'])assert.equal((await call(phone,p,'Bearer employee')).status,200,p);
- for(const p of ['/psm-report','/reports/x','/search?q=SY','/dashboard-snapshot','/desktop-access']){
+ const open=['/notes-book?view=app','/notes-book/image/a','/notes-broadcast?view=app','/reports/version','/vip-report?from=a','/inad-report','/sales-details-report','/reissue-report','/sales-report/meta?flightNo=MU586','/sales-report/download?flightNo=MU586'];
+ for(const p of open){
+  assert.equal((await call(phone,p,'Bearer employee')).status,200,p);
+  assert.equal((await call(phone,p,'Bearer stranger')).status,403,p+' for a sign-in without an employee record');
+  assert.equal((await fetch(base+p,{headers:{Authorization:'Bearer employee'}})).status,403,p+' outside the app');
+ }
+ for(const p of ['/notes-book','/sales-report/download'])assert.equal((await call(phone,p,'Bearer review')).status,403,p+' for the review account');
+ assert.equal((await call(phone,'/reissue-report/remark','Bearer employee','{}')).status,200);
+ for(const p of ['/reissue-report/edit','/reissue-report/delete','/reissue-report/sync','/refuse-report/remark','/refuse-report/photos','/notes'])assert.equal((await call(phone,p,'Bearer employee','{}')).status,403,'POST '+p);
+ for(const p of ['/psm-report','/refuse-report','/stored-report','/reports/x','/search?q=PD','/desktop-access']){
   const response=await call(phone,p,'Bearer employee');assert.equal(response.status,403,p);assert.equal((await response.json()).code,'DESKTOP_REQUIRED');
  }
  const computer=device();
