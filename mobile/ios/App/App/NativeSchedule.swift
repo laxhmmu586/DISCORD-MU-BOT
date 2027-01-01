@@ -16,7 +16,7 @@ import WebKit
 //        GET …/requests/settings, POST …/requests/notifications/read
 //   GET  /staff-schedule-api/announcements, POST …/announcements/read
 //   GET  /staff-schedule-api/notice, POST …/notice        GET /staff-schedule-api/rules
-//   GET  /attendance-api/employees, POST /attendance-api/requests  (Come Late, Call Off / Sick)
+//   GET  /attendance-api/employees, POST /attendance-api/requests  (CTC: Coming Late, Call Off)
 // Managers edit here too (Add/Edit, a duty, a date, a name):
 //   POST /staff-schedule-api (duty details, date settings, budget), …/code, …/months,
 //   …/requests/settings, …/announcements, …/announcements/:id/delete, GET …/announcements/manage
@@ -1025,7 +1025,7 @@ struct SchedRangeState {
     let min: String
 }
 
-/// The attendance request (request.js, embedded: Come Late / Call Off / Sick).
+/// The attendance request (request.js, embedded: the CTC button).
 struct SchedAttendance {
     var type = "late"
     var screen = "details"
@@ -1912,6 +1912,14 @@ final class ScheduleModel: ObservableObject {
         if keepEmployee.isEmpty { loadAttendanceEmployees() }
     }
 
+    /// The CTC tabs: the reason and the absence date already entered stay.
+    func switchAttendance(_ type: String) {
+        guard attendance.screen == "details", !attendance.busy, attendance.pending == nil, attendance.type != type else { return }
+        attendance.type = type
+        attendance.reasonMissing = false
+        if type == "late" { refreshPastArrival() }
+    }
+
     func loadAttendanceEmployees() {
         attendance.employeeFailed = false
         attendance.employeeName = "Loading your profile…"
@@ -2352,8 +2360,9 @@ struct SchedQuickAccess: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            tile("Come Late", "/assets/attendance/coming-late.png") { model.showAttendance("late") }
-            tile("Call Off", "/assets/attendance/call-off-sick.png") { model.showAttendance("sick") }
+            // CTC: Coming Late and Call Off, two tabs in one form.
+            tile("CTC", "/assets/attendance/ctc-v1.png", wide: true) { model.showAttendance("late") }
+                .accessibilityLabel("CTC, Coming Late or Call Off")
             tile("Report Time", "/assets/report-timesheet-person-v3.png") { model.showTimesheet() }
             tile("Request Off", "/assets/request-off-calendar-v1.png") { model.showRequestOff() }
         }
@@ -2361,11 +2370,12 @@ struct SchedQuickAccess: View {
         .schedGlass(radius: 22)
     }
 
-    private func tile(_ title: String, _ image: String, action: @escaping () -> Void) -> some View {
+    private func tile(_ title: String, _ image: String, wide: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 6) {
                 SchedImage(url: schedURL(image))
-                    .frame(width: 46, height: 46)
+                    .frame(maxWidth: wide ? 82 : 46)
+                    .frame(height: 46)
                 Text(title)
                     .font(SchedStyle.font(13, .bold))
                     .foregroundColor(SchedStyle.heading)
@@ -3881,8 +3891,9 @@ struct SchedAttendanceDialog: View {
     var body: some View {
         let a = model.attendance
         VStack(alignment: .leading, spacing: 0) {
-            SchedDialogTitle(title: a.type == "late" ? "Coming Late" : "Call Off") { model.closeAttendance() }
+            SchedDialogTitle(title: "CTC") { model.closeAttendance() }
             if a.screen == "review" {
+                Text(late ? "Coming Late" : "Call Off").font(SchedStyle.font(18, .heavy)).foregroundColor(SchedStyle.heading).padding(.top, 10)
                 SchedFieldLabel(text: "Please confirm your information before submitting.")
                 fields(model.attendanceReview)
                 SchedFieldLabel(text: "Add a note (optional)")
@@ -3911,17 +3922,14 @@ struct SchedAttendanceDialog: View {
     private var accent: Color { late ? .css(0xffca37) : .css(0xff307d) }
 
     @ViewBuilder private func details(_ a: SchedAttendance) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: late ? "clock" : "cross.fill")
-                .font(.system(size: 28, weight: late ? .medium : .bold))
-                .foregroundColor(accent)
-                .frame(width: 56, height: 56)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(accent.opacity(0.13)))
-            Text(late ? "Coming Late" : "Call Off").font(SchedStyle.font(22, .heavy)).foregroundColor(SchedStyle.heading)
-            Spacer(minLength: 0)
+        HStack(spacing: 6) {
+            tab("Coming Late", "late", "/assets/attendance/coming-late.png")
+            tab("Call Off", "sick", "/assets/attendance/call-off-sick.png")
         }
-        .padding(.top, 16)
-        .padding(.bottom, 20)
+        .padding(5)
+        .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(Color.css(0xeaeff8)))
+        .padding(.top, 14)
+        .padding(.bottom, 18)
         HStack(spacing: 14) {
             roundIcon("person")
             VStack(alignment: .leading, spacing: 4) {
@@ -3994,6 +4002,32 @@ struct SchedAttendanceDialog: View {
         .buttonStyle(.plain)
         .disabled(a.employeeId.isEmpty)
         .padding(.top, 22)
+    }
+
+    /// One of the two CTC tabs.
+    private func tab(_ title: String, _ type: String, _ image: String) -> some View {
+        let on = model.attendance.type == type
+        return Button {
+            picking = false
+            model.switchAttendance(type)
+        } label: {
+            HStack(spacing: 7) {
+                SchedImage(url: schedURL(image)).frame(width: 40, height: 34).opacity(on ? 1 : 0.55)
+                Text(title)
+                    .font(SchedStyle.font(14, on ? .bold : .semibold))
+                    .foregroundColor(on ? .css(0x16243a) : .css(0x516284))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity)
+            .frame(height: 50)
+            .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(on ? Color.white : Color.clear))
+            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(on ? accent : Color.clear, lineWidth: 1.5))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func roundIcon(_ name: String) -> some View {

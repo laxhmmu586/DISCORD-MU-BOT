@@ -4,6 +4,7 @@ Created with the built-in image generation tool. The selected transparent PNGs a
 
 - `has/public/assets/attendance/call-off-sick.png`
 - `has/public/assets/attendance/coming-late.png`
+- `has/public/assets/attendance/ctc-v1.png`: both of them in one picture, for the CTC button on Schedule (web and app). Put together from the two files above, not generated.
 
 ## Final prompts
 
