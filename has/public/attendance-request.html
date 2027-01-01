@@ -3,7 +3,7 @@
 <head>
   <link rel="apple-touch-icon" sizes="180x180" href="/has/assets/mufc-app-icon-v6-180.png">
   <link rel="icon" type="image/png" sizes="192x192" href="/has/assets/mufc-app-icon-v6-192.png">
-  <link rel="manifest" href="/has/push-manifest.webmanifest?v=20261220-mufc-v4"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#f6f9fd"><title>Attendance Request · Employee Services</title><link rel="stylesheet" href="/request.css?v=20261213-eastern-blue"><script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script><script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script><script defer src="/__/firebase/init.js"></script><script src="/request.js?v=20261228-call-off" defer></script><link rel="stylesheet" href="/request-light.css?v=20261221-light-fields"><link rel="stylesheet" href="/attendance-embedded.css?v=20261213-eastern-blue"><link rel="stylesheet" href="/has/page-permissions.css?v=20261213-eastern-blue"><script defer src="/has/page-permissions.js?v=editor-visibility"></script></head>
+  <link rel="manifest" href="/has/push-manifest.webmanifest?v=20261220-mufc-v4"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#f6f9fd"><title>Attendance Request · Employee Services</title><link rel="stylesheet" href="/request.css?v=20261213-eastern-blue"><script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script><script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script><script defer src="/__/firebase/init.js"></script><script src="/request.js?v=20261231-ctc" defer></script><link rel="stylesheet" href="/request-light.css?v=20261221-light-fields"><link rel="stylesheet" href="/attendance-embedded.css?v=20261231-ctc"><link rel="stylesheet" href="/has/page-permissions.css?v=20261213-eastern-blue"><script defer src="/has/page-permissions.js?v=editor-visibility"></script></head>
 <body data-workspace-page="attendance-request" data-permission-pending>
 <main class="app">
  <header><a class="brand" href="/attendance-request.html" aria-label="Attendance home">EMPLOYEE SERVICES</a></header>
@@ -18,6 +18,10 @@
   <div class="notice"><span aria-hidden="true">ⓘ</span><p>Please notify your supervisor <strong>at least 2 hours before your shift.</strong> You must speak directly with your supervisor. Notifying a coworker or leaving a message is not sufficient.</p></div>
  </section>
  <section id="details" class="screen" hidden>
+  <div id="ctc-tabs" class="ctc-tabs" role="tablist" aria-label="CTC" hidden>
+   <button type="button" role="tab" id="ctc-tab-late" data-tab="late" aria-controls="details-form"><img src="/assets/attendance/coming-late.png" alt="">Coming Late</button>
+   <button type="button" role="tab" id="ctc-tab-sick" data-tab="sick" aria-controls="details-form"><img src="/assets/attendance/call-off-sick.png" alt="">Call Off</button>
+  </div>
   <div class="section-title"><span id="type-icon" class="type-icon" aria-hidden="true">◷</span><div><h2 id="detail-title">Coming Late</h2></div></div>
   <form id="details-form">
    <div class="employee-field">

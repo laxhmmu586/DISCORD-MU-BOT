@@ -1,3 +1,10 @@
 .attendance-embedded{background:transparent!important;padding:0!important}.attendance-embedded .app{padding:0;margin:0;max-width:none}.attendance-embedded .app>header,.attendance-embedded aside,.attendance-embedded footer{display:none!important}.attendance-embedded .workspace{display:block!important;margin:0;padding:0}.attendance-embedded .panel{width:100%;max-width:none;min-height:0;margin:0;border:0;box-shadow:none;padding:20px;box-sizing:border-box}.attendance-embedded .panel-wrap{margin:0;padding:0}.attendance-embedded .screen{scroll-margin-top:0}
 
 .attendance-embedded .step-header{margin:0;height:auto}.attendance-embedded #step-caption,.attendance-embedded #progress{display:none}
+
+/* CTC tabs: Coming Late on the left, Call Off on the right. They name the form, so its own heading is for screen readers only. */
+.attendance-embedded .ctc-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:5px;margin:0 0 18px;border-radius:15px;background:#eaeff8}.ctc-tabs[hidden]{display:none!important}
+.ctc-tabs button{display:flex;align-items:center;justify-content:center;gap:8px;min-width:0;min-height:50px;padding:4px 8px;border:1.5px solid transparent;border-radius:11px;background:transparent;color:#516284;font-family:inherit;font-size:14px;font-weight:600;cursor:pointer}.ctc-tabs img{width:42px;height:36px;object-fit:contain;flex:none}
+.ctc-tabs [aria-selected=false] img{opacity:.55}.ctc-tabs [aria-selected=true]{background:#fff;color:#16243a;font-weight:700;border-color:#f2c33a;box-shadow:0 2px 8px #1d3c6a1c}.ctc-tabs [data-tab=sick][aria-selected=true]{border-color:#ff6fa3}
+.attendance-embedded #details .section-title{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(max-width:420px){.ctc-tabs button{gap:4px;padding:4px;font-size:13px;white-space:nowrap}.ctc-tabs img{width:34px;height:30px}}
