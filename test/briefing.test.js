@@ -6,10 +6,11 @@ async function fixture(t,options={}){
  const rows=[['agent','Agent'],['peer','Agent'],['rest','Agent'],['sup','Supervisor'],['lead','Lead'],['regional','Regional Manager'],['other','Supervisor']].map(([id,position])=>({id,name:id+' employee',nickname:id,eid:id,position,station:'LAX',account:id==='other'?'CZ':'MU'}));
  rows.push(...[['demo','DEMO HAS','MU'],['ramp','HAS OPS RAMP','MU'],['hq','HQ employee','Headquarter']].map(([id,name,account])=>({id,name,eid:id,position:'Agent',station:'LAX',account})));
  rows.push({id:'second',name:'Second account',eid:'2001',position:'Agent',station:'LAX',account:'CZ',additionalAccounts:[{station:'LAX',account:'MU'}]},{id:'third',name:'Third account',eid:'2002',position:'Agent',station:'SFO',account:'CZ',additionalAccounts:[{station:'SFO',account:'AA'},{station:'LAX',account:'MU'}]});
+ rows.push(...options.people||[]);
  const employees={...createEmployeeStore(db,{seed:rows}),db},profiles={linked:user=>employees.get().employees.find(e=>e.id===user.uid)},app=express();app.use(express.json());
  db.prepare('INSERT INTO staff_schedule_days VALUES(?,0,?)').run(DATE,JSON.stringify({assignments:{agent:{code:'A'},peer:{code:'C'},rest:{code:'X'},other:{code:'D'}}}));
  const etab=createBriefingEtab({db});etab.accept({date:DATE,arrival:{flight:'MU583',reg:'B-7369',eta:'1217L',gate:'154',pax:'306/01',crew:'4/17'}},{discordMessageId:'fixture-delivery',receivedAt:DATE+'T16:00:00Z'});
- registerBriefing(app,{...options,employees,profiles,etab,now:()=>new Date(DATE+'T18:00:00Z'),authenticate:async req=>{if(!req.headers.authorization)throw Error();return {uid:req.headers.authorization,email:options.emails?.[req.headers.authorization]||''};}});
+ registerBriefing(app,{clearers:new Set(['sup','lead']),...options,employees,profiles,etab,now:()=>new Date(DATE+'T18:00:00Z'),authenticate:async req=>{if(!req.headers.authorization)throw Error();return {uid:req.headers.authorization,email:options.emails?.[req.headers.authorization]||''};}});
  const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));t.after(()=>{server.closeAllConnections();server.close();db.close();});
  const request=async(user,path='',body)=>{const response=await fetch('http://127.0.0.1:'+server.address().port+'/briefing-api'+path,{method:body?'POST':'GET',headers:{...(user?{Authorization:user}:{}),'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});return {status:response.status,data:response.headers.get('content-type')?.includes('json')?await response.json():Buffer.from(await response.arrayBuffer())};};
  return {db,request,etab,employees,profiles};
@@ -69,7 +70,17 @@ test('ETAB overrides persist and reset to automatic; STA accepts plain text',asy
  assert.equal((await request('sup','',{...key,field:'sta',previous:'0905',value:'09:05L / revised'})).status,200);
 });
 
-test('Clear is Lead-only, scoped to this flight/date, audited and protected against stale data',async t=>{
+test('only LAKE and Tamsun can clear a briefing by default; other leads and managers are refused and nothing changes',async t=>{
+ const person=(id,position)=>({id,name:id+' person',nickname:id,eid:id,position,station:'LAX',account:'MU'});
+ const {request,db}=await fixture(t,{clearers:undefined,people:[person('staff-1','Business Manager'),person('staff-4','Supervisor'),person('staff-18','Lead')]}),key={date:DATE,flight:'MU583'},path='?date='+DATE;
+ assert.equal((await request('sup','',{...key,field:'vip',previous:'',value:'2'})).status,200);
+ for(const user of ['agent','lead','sup','regional','staff-18']){const state=(await request(user,path)).data;assert.equal(state.canClear,false,user);assert.equal((await request(user,'/clear',{...key,expected:state.fields})).status,403,user);}
+ assert.equal((await request('staff-18',path)).data.fields.vip,'2');assert.equal((await request('staff-18',path)).data.canEditContacts,true);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM briefing_audit WHERE field='clear'").get().n,0);
+ for(const user of ['staff-1','staff-4']){const state=(await request(user,path)).data;assert.equal(state.canClear,true,user);assert.equal((await request(user,'/clear',{...key,expected:state.fields})).status,200,user);}
+ assert.equal((await request('sup',path)).data.fields.vip,'');
+});
+test('Clear is limited to the allowed accounts, scoped to this flight/date, audited and protected against stale data',async t=>{
  const {request,db}=await fixture(t),key={date:DATE,flight:'MU583'},initial=(await request('agent','?date='+DATE)).data;
  for(const user of ['agent'])assert.equal((await request(user,'/clear',{...key,expected:initial.fields})).status,403);
  await request('agent','',{...key,field:'firstBag',previous:'',value:'12:50'});
