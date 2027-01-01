@@ -50,8 +50,9 @@ HAS Uniform, New Access, Incident, Expense, and Terrific mutations reuse each
 store's authenticated `read().canReview`. Submission, next-stage approval, transfer,
 route changes, return/resubmission and lifecycle changes are checked after the
 successful mutation. Only the currently responsible people receive Push.
-Call Sick / Call Off currently records attendance and sends the existing team
-notification directly; there is no approval queue, so no approval Push is invented.
+Coming Late and Call Sick / Call Off have no approval queue. Besides the Discord
+message, every Lead and above of the employee's account gets a Push at once
+(`has/server/attendancePush.js`). The reason is not in it. HR can narrow or disable it.
 
 Read & Sign `publish` and `addRecipients` enqueue for assigned, unsigned recipients
 using the existing scoped `read()` view. Existing email delivery remains intact.
