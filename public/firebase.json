@@ -175,7 +175,7 @@
         ]
       },
       {
-        "source": "/{schedule.html,schedule.css,schedule-requests.css,schedule-requests.js,schedule-live.js,schedule-grid-layout.css,schedule.js,schedule-summary.js,schedule-grid.js,schedule-glass.css,schedule-glass.js}",
+        "source": "/{schedule.html,schedule.css,schedule-requests.css,schedule-requests.js,schedule-live.js,schedule-grid-layout.css,schedule.js,schedule-summary.js,schedule-grid.js,schedule-glass.css,schedule-glass.js,schedule-shift-change.css,schedule-shift-change.js}",
         "headers": [
           {
             "key": "Cache-Control",
@@ -1478,6 +1478,10 @@
         "destination": "/has/assets/request-off-calendar-v1.png"
       },
       {
+        "source": "/assets/shift-change-v1.png",
+        "destination": "/has/assets/shift-change-v1.png"
+      },
+      {
         "source": "/assets/report-timesheet-blue-v2.png",
         "destination": "/has/assets/report-timesheet-blue-v2.png"
       },
@@ -1500,6 +1504,14 @@
       {
         "source": "/schedule-quick-access.css",
         "destination": "/has/schedule-quick-access.css"
+      },
+      {
+        "source": "/schedule-shift-change.css",
+        "destination": "/has/schedule-shift-change.css"
+      },
+      {
+        "source": "/schedule-shift-change.js",
+        "destination": "/has/schedule-shift-change.js"
       },
       {
         "source": "/hr-permission-manager.css",
