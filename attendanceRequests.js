@@ -48,6 +48,7 @@ function registerAttendance(app, { employees, client, db, profiles, authenticate
   const scheduleDb=employees.db||db;
   const sqliteStorage=!storage;
   storage ||= createSqliteStorage({db,onSave:record=>require('./has/server/scheduleRequests').applyAttendanceToSchedule({db:scheduleDb,employees,record})});
+  const notifyLeads=require('./has/server/attendancePush').createAttendancePush({employees,profiles,findRecord:reference=>{const job=db.prepare('SELECT data FROM attendance_delivery WHERE reference=?').get(reference);return job&&JSON.parse(job.data).record;}});
   const active = new Map();
   async function currentEmployee(req){let user;try{user=await authenticate(req);}catch{throw Object.assign(Error('Sign in required.'),{status:401});}const employee=profiles?.linked(user);if(!employee?.name)throw Object.assign(Error('Link your employee profile first.'),{status:403});return employee;}
   app.get('/attendance-api/history', async (req,res) => {
@@ -112,6 +113,8 @@ function registerAttendance(app, { employees, client, db, profiles, authenticate
     let notificationPending = true;
     try {
       db.prepare('INSERT OR IGNORE INTO attendance_delivery(reference,data) VALUES (?,?)').run(saved.record.reference, JSON.stringify(saved));
+      // A push problem must never stop someone from calling off, nor the Discord message.
+      try { notifyLeads(saved.record); } catch (e) { console.error('Attendance push failed:', { reference: saved.record.reference, error: e.message }); }
       let deadline;
       try {
         notificationPending = await Promise.race([
