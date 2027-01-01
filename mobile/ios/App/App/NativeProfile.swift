@@ -912,7 +912,8 @@ final class NotificationStore: ObservableObject {
         var items: [Item] = []
         for request in inbox.requests where request.canApprove || request.canDecline {
             items.append(Item(id: request.id, requestId: request.id,
-                              label: title(request.type) + " · " + request.employeeName + " · "
+                              label: title(request.type) + " · " + request.employeeName
+                                + (request.canConfirm ? " asks you to accept" : "") + " · "
                                 + dates(request.date, request.endDate)))
         }
         for notice in inbox.notifications where !notice.seen {

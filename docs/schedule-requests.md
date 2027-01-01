@@ -12,6 +12,9 @@ Employees select a date in their own row or use the request inbox. Pending marke
 | --- | --- |
 | Request Off | Supervisor selects the green check or red deny button. Approval writes a red tile with a white X. |
 | I Can Work | Available only on X or an unassigned date. A supervisor chooses a qualified shift to approve immediately, or uses the red deny button. |
+| Shift Change | Give Away: a colleague who rests that day takes the shift. Swap Shifts: two people change places on two dates, or exchange their duties on one date. The colleague accepts, then a supervisor approves, and the schedule changes. A supervisor can choose any two employees and confirm at once. |
+
+Shift Change (`shift_change`, added 2026-12-31) works on the current schedule only. Rest is a white X or an unassigned date; a red X (approved time off or Call Off), vacation and leave are not, so those colleagues cannot be chosen. `GET /requests/shift-options` returns who and which days are possible, with the reason for each one that is not; the same checks run again on accept and approval. Hours warnings are shown to supervisors only and do not block. The form is `schedule-shift-change.js` on the web and `NativeShiftChange.swift` in the app; keep both alike.
 
 Trade Shift was removed on 2026-12-28. The server refuses new trades; earlier ones stay in the history, and one still open can only be declined or cancelled. The menu and compose selector hide unavailable request types. A seven-day working week is blocked even for supervisors. Counts and hours use actual individual duties; the team's fixed +40 reporting allowance is not added to an individual's hours.
 
