@@ -3680,6 +3680,9 @@ struct SchedRequestCard: View {
                 if request.canConfirm {
                     answer("Accept", primary: true) { model.act(request, "confirm") }
                     answer("Decline", primary: false) { model.act(request, "decline") }
+                } else if request.type == "shift_change" && request.canApprove {
+                    answer("Approve", primary: true) { model.act(request, "approve") }
+                    answer("Decline", primary: false) { model.act(request, "decline") }
                 } else if request.type == "work" && request.canApprove {
                     let shifts = model.shiftOptions(for: request)
                     Menu {
@@ -3693,10 +3696,10 @@ struct SchedRequestCard: View {
                 } else if request.canApprove {
                     mark(true, "Approve request") { model.act(request, "approve") }
                 }
-                if request.canDecline && !request.canConfirm {
+                if request.canDecline && !answered {
                     mark(false, "Deny request") { model.act(request, "decline") }
                 }
-                if !request.canConfirm { Spacer(minLength: 0) }
+                if !answered { Spacer(minLength: 0) }
                 if request.canCancel {
                     Button { model.act(request, "cancel") } label: {
                         Text("Cancel request").font(SchedStyle.font(13, .semibold)).foregroundColor(.css(0xc0213d))
@@ -3711,6 +3714,9 @@ struct SchedRequestCard: View {
             .padding(.top, 4)
         }
     }
+
+    /// Shift Change is answered with two written buttons, by the colleague and by a manager.
+    private var answered: Bool { request.canConfirm || (request.type == "shift_change" && request.canApprove) }
 
     private func answer(_ title: String, primary: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
