@@ -69,6 +69,17 @@ final class WhatsNew {
     private typealias Words = (title: String, text: String)
 
     private static let releases: [String: [(picture: Item.Picture, en: Words, zh: Words)]] = [
+        "1.1.3": [
+            (.screen("WhatsNewCTC"),
+             ("One CTC button", "Coming Late and Call Off are now together on the Schedule page. Tap CTC, then choose the tab. Lead and above get a notification when you submit."),
+             ("CTC 合并成一个按钮", "Schedule 页面的 Coming Late 和 Call Off 放在一起了。点 CTC，再选左边或右边的标签。提交后，Lead 及以上会收到通知。")),
+            (.screen("WhatsNewShiftChange"),
+             ("New: Shift Change", "Give Away: a colleague who is off that day takes your shift. Swap Shifts: you and a colleague change places. The schedule changes after your colleague accepts and a manager approves."),
+             ("新功能 Shift Change", "Give Away 是让当天休息的同事代班，Swap Shifts 是两个人互换。对方接受、管理员批准以后，班表才会改。")),
+            (.notification(title: "Shift Change Request", body: "Anna wants to swap shifts with you: F on 2027-01-04 for your C on 2027-01-07. Open it to accept or decline.", over: "WhatsNewQuickAccess"),
+             ("When a colleague asks you", "You get a notification, and the bell shows it too. Tap it to see the days before and after, then tap Accept or Decline."),
+             ("同事找你换班时", "你会收到通知，小铃铛里也有提醒。点开就能看到换班前后的安排，再点 Accept 或 Decline。"))
+        ],
         "1.1.2": [
             (.screen("WhatsNewHomeBagRoom"),
              ("A new home page", "Bag Room and Auth are new. Baggage is now inside Form, next to 240, and Broadcast is inside Notes."),

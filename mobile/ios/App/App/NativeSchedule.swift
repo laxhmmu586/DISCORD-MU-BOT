@@ -2399,12 +2399,13 @@ struct SchedQuickAccess: View {
 
     var body: some View {
         HStack(spacing: 6) {
+            // ?v= on the two new pictures: the plain addresses were cached as missing before they were published.
             // CTC: Coming Late and Call Off, two tabs in one form.
-            tile("CTC", "/assets/attendance/ctc-v1.png", wide: true) { model.showAttendance("late") }
+            tile("CTC", "/assets/attendance/ctc-v1.png?v=1", wide: true) { model.showAttendance("late") }
                 .accessibilityLabel("CTC, Coming Late or Call Off")
             tile("Report Time", "/assets/report-timesheet-person-v3.png") { model.showTimesheet() }
             tile("Request Off", "/assets/request-off-calendar-v1.png") { model.showRequestOff() }
-            tile("Shift Change", "/assets/shift-change-v1.png") { model.showShiftChange() }
+            tile("Shift Change", "/assets/shift-change-v1.png?v=1") { model.showShiftChange() }
         }
         .padding(8)
         .schedGlass(radius: 22)
