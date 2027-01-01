@@ -4,7 +4,7 @@ const {createEmployeeStore}=require('../has/server/employees');
 async function fixture(t){
  const db=new Database(':memory:'),rows=[['lead','Lead'],['sup','Supervisor'],['agent','Agent'],['other','Lead']].map(([id,position])=>({id,name:id+' employee',eid:id,position,station:'LAX',account:id==='other'?'CZ':'MU'}));
  const employees={...createEmployeeStore(db,{seed:rows}),db},profiles={linked:user=>{const person=employees.get().employees.find(row=>row.id===(user.uid==='override'?'agent':user.uid));return user.uid==='override'?{...person,permissionOverrides:{'briefing.edit':true}}:person;}},app=express();app.use(express.json());
- const options={employees,profiles,authenticate:async req=>{if(!req.headers.authorization)throw Error('Sign in');return {uid:req.headers.authorization};},etab:{read:async()=>({status:'unavailable'})},now:()=>new Date('2026-11-01T20:00:00Z')};
+ const options={clearers:new Set(['lead']),employees,profiles,authenticate:async req=>{if(!req.headers.authorization)throw Error('Sign in');return {uid:req.headers.authorization};},etab:{read:async()=>({status:'unavailable'})},now:()=>new Date('2026-11-01T20:00:00Z')};
  const service=registerBriefing(app,options),server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));t.after(()=>{server.closeAllConnections();server.close();db.close();});
  const request=async(user,path,body)=>{const response=await fetch('http://127.0.0.1:'+server.address().port+'/briefing-api'+path,{headers:{...(user?{Authorization:user}:{}),'Content-Type':'application/json'},...(body?{method:'POST',body:JSON.stringify(body)}:{})});return {status:response.status,data:await response.json()};};
  return {db,request,service,options};
