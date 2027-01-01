@@ -40,4 +40,4 @@
 #schedule-request-list .request-decision>.requests-actions{grid-column:1;grid-row:auto}
 
 /* CTC: Coming Late and Call Off in one wide picture. */
-.quick-access-actions .ctc-art{width:110px}@media(max-width:600px){.quick-access-actions .ctc-art{width:min(76px,100%)}}
+.quick-access-actions .ctc-art{width:99px}@media(max-width:600px){.quick-access-actions .ctc-art{width:min(76px,100%)}}
