@@ -909,11 +909,18 @@ final class NotificationStore: ObservableObject {
     private static func entries(_ inbox: SchedInbox) -> [Item] {
         func dates(_ start: String, _ end: String) -> String { start + (end.isEmpty || end == start ? "" : " – " + end) }
         func title(_ type: String) -> String { schedTitles[type] ?? "Schedule request" }
+        func when(_ request: SchedRequest) -> String {
+            guard request.type == "shift_change" else { return dates(request.date, request.endDate) }
+            let first = SchedDates.friendly(request.date)
+            if request.returnDate.isEmpty || request.returnDate == request.date { return first }
+            return first + " ↔ " + SchedDates.friendly(request.returnDate)
+        }
         var items: [Item] = []
         for request in inbox.requests where request.canApprove || request.canDecline {
             items.append(Item(id: request.id, requestId: request.id,
-                              label: title(request.type) + " · " + request.employeeName + " · "
-                                + dates(request.date, request.endDate)))
+                              label: title(request.type) + " · " + request.employeeName
+                                + (request.canConfirm ? " asks you to accept" : "") + " · "
+                                + when(request)))
         }
         for notice in inbox.notifications where !notice.seen {
             func value(_ key: String) -> String { notice.raw[key]?.textOrEmpty ?? "" }

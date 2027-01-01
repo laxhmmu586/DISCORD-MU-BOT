@@ -518,7 +518,7 @@ struct SchedTypeIcon: Shape {
         case "off":
             path.addEllipse(in: CGRect(x: ox + 3 * s, y: oy + 3 * s, width: 18 * s, height: 18 * s))
             path.move(to: p(7, 12)); path.addLine(to: p(17, 12))
-        case "trade":
+        case "trade", "shift_change":
             path.move(to: p(4, 7)); path.addLine(to: p(19, 7))
             path.move(to: p(15, 3)); path.addLine(to: p(19, 7)); path.addLine(to: p(15, 11))
             path.move(to: p(20, 17)); path.addLine(to: p(5, 17))
@@ -771,6 +771,15 @@ struct SchedRequest: Identifiable {
     var partnerId: String { raw["partnerId"]?.textOrEmpty ?? "" }
     var partnerName: String { raw["partnerName"]?.textOrEmpty ?? "" }
     var note: String { raw["note"]?.textOrEmpty ?? "" }
+    /// Shift Change: the colleague accepts (or declines) before a manager sees it.
+    var canConfirm: Bool { raw["canConfirm"]?.truthy ?? false }
+    var mode: String { raw["mode"]?.textOrEmpty ?? "" }
+    var warnings: [String] { (raw["warnings"]?.list ?? []).map { $0.textOrEmpty } }
+    /// Shift Change: what both people had on each date, before it.
+    var cells: [(date: String, own: SchedAssignment?, partner: SchedAssignment?)] {
+        func read(_ json: ReportJSON?) -> SchedAssignment? { json.flatMap { $0.truthy ? SchedAssignment($0) : nil } }
+        return (raw["cells"]?.pairs ?? []).map { (date: $0.key, own: read($0.value["own"]), partner: read($0.value["partner"])) }
+    }
     var canApprove: Bool { raw["canApprove"]?.truthy ?? false }
     var canDecline: Bool { raw["canDecline"]?.truthy ?? false }
     var canCancel: Bool { raw["canCancel"]?.truthy ?? false }
@@ -870,13 +879,13 @@ struct SchedRule: Identifiable {
     let emphasis: String
 }
 
-let schedTitles = ["timesheet": "Report Time", "off": "Request Off", "trade": "Trade Shift", "work": "I Can Work"]
-let schedMarkerLabels = ["off": "Off Req", "trade": "Trade Req", "work": "Work Req"]
+let schedTitles = ["timesheet": "Report Time", "off": "Request Off", "shift_change": "Shift Change", "trade": "Trade Shift", "work": "I Can Work"]
+let schedMarkerLabels = ["off": "Off Req", "shift_change": "Shift Change", "trade": "Trade Req", "work": "Work Req"]
 let schedTimesheetCategories: [(String, String)] = [
     ("report_time", "Report Time"), ("forgot_punch", "Forgot Punch"), ("forgot_punch_meal", "Forgot Punch Meal"),
     ("request_fix_time", "Request Fix Time"), ("cross_account_call_in", "Cross-Account Call-In"),
 ]
-let schedCompletedCategories: [(String, String)] = schedTimesheetCategories + [("off", "Request Off"), ("trade", "Trade Shift"), ("work", "I Can Work")]
+let schedCompletedCategories: [(String, String)] = schedTimesheetCategories + [("off", "Request Off"), ("shift_change", "Shift Change"), ("trade", "Trade Shift"), ("work", "I Can Work")]
 
 func schedCategory(_ request: SchedRequest) -> String {
     if request.type == "timesheet" {
@@ -999,7 +1008,7 @@ enum SchedSummary {
 // MARK: - Model
 
 enum SchedDialog: Equatable {
-    case requests, compose, requestOff, timesheet, attendance, rejection, offApproval, remark, rules, announcement, noticeEdit, reminder
+    case requests, shiftChange, compose, requestOff, timesheet, attendance, rejection, offApproval, remark, rules, announcement, noticeEdit, reminder
     case addEdit, addMonth, duty, dateEdit, codeEdit, hours, announce
 }
 
@@ -1263,7 +1272,7 @@ final class ScheduleModel: ObservableObject {
         }
     }
 
-    private func signedOut(_ error: Error) -> Bool {
+    func signedOut(_ error: Error) -> Bool {
         if case NativeAPI.Failure.signedOut = error {
             WebNavigator.shared.nativeSignedOutLocally()
             return true
@@ -1355,6 +1364,11 @@ final class ScheduleModel: ObservableObject {
             status = error.localizedDescription
             if quiet { pendingLive = true }
         }
+    }
+
+    /// The schedule from today on, also while the page shows a past month (Shift Change works on it).
+    func currentSchedule() async throws -> SchedData {
+        SchedData(try await api("?schema=2&start=" + SchedDates.today + "&period=current"))
     }
 
     func refreshAll() async {
@@ -1505,7 +1519,7 @@ final class ScheduleModel: ObservableObject {
 
     // MARK: Inbox
 
-    private func requestsAPI(_ path: String = "", body: Any? = nil) async throws -> ReportJSON {
+    func requestsAPI(_ path: String = "", body: Any? = nil) async throws -> ReportJSON {
         let selfView = body == nil && !(data?.canEdit ?? false)
         let full = "/staff-schedule-api/requests" + path + (selfView ? (path.contains("?") ? "&" : "?") + "view=self" : "")
         let response = try await NativeAPI.request(full, method: body == nil ? "GET" : "POST", json: body).check(Self.fallback)
@@ -1710,6 +1724,31 @@ final class ScheduleModel: ObservableObject {
     var completedCategories: [(String, String)] {
         let hasTrade = (inbox?.requests ?? []).contains { $0.type == "trade" }
         return schedCompletedCategories.filter { $0.0 != "trade" || hasTrade }
+    }
+
+    // MARK: Shift Change (NativeShiftChange.swift)
+
+    @Published private(set) var shiftForm: ShiftChangeForm?
+
+    func showShiftChange() {
+        guard let data = data else { return }
+        let form = ShiftChangeForm(model: self, data: data)
+        shiftForm = form
+        menu = nil
+        dialog = .shiftChange
+        Task { await form.start() }
+    }
+
+    /// A manager's change is on the schedule at once; an employee's request opens in Requests.
+    func shiftChangeSent(_ id: String, applied: Bool) async {
+        if applied {
+            dialog = nil
+            await load(quiet: true)
+            status = "Shift changed."
+            await refreshInbox()
+        } else {
+            showInbox(id.isEmpty ? nil : id)
+        }
     }
 
     // MARK: Compose (Request Off / I Can Work)
@@ -2365,6 +2404,7 @@ struct SchedQuickAccess: View {
                 .accessibilityLabel("CTC, Coming Late or Call Off")
             tile("Report Time", "/assets/report-timesheet-person-v3.png") { model.showTimesheet() }
             tile("Request Off", "/assets/request-off-calendar-v1.png") { model.showRequestOff() }
+            tile("Shift Change", "/assets/shift-change-v1.png") { model.showShiftChange() }
         }
         .padding(8)
         .schedGlass(radius: 22)
@@ -3183,6 +3223,14 @@ struct SchedDialogHost: View {
     let size: CGSize
 
     var body: some View {
+        if model.dialog == .shiftChange, let form = model.shiftForm {
+            ShiftChangePage(model: model, form: form)
+        } else {
+            card
+        }
+    }
+
+    private var card: some View {
         ZStack {
             Color.css(0x0c162a, 0.35).ignoresSafeArea()
                 .onTapGesture { dismissOnScrim() }
@@ -3235,7 +3283,7 @@ struct SchedDialogHost: View {
             SchedDialogTitle(title: "Requests waiting") { model.dialog = nil }
             Text(model.reminderText).font(SchedStyle.font(15)).foregroundColor(SchedStyle.text).padding(.top, 8)
             SchedButtons(secondary: "Later", secondaryAction: { model.dialog = nil }, primary: "Review") { model.showInbox() }
-        case .none: EmptyView()
+        case .shiftChange, .none: EmptyView()
         }
     }
 }
@@ -3551,6 +3599,18 @@ struct SchedRequestCard: View {
             if request.type == "trade" {
                 SchedTradeResult(rows: tradeRows)
             }
+            if request.type == "shift_change" {
+                Text(request.mode == "swap" ? "Swap Shifts" : "Give Away").font(SchedStyle.font(12)).foregroundColor(SchedStyle.muted)
+                ShiftMoves(moves: ShiftMove.rows(request.cells, owner: person(request.employeeId, request.employeeName),
+                                                 partner: person(request.partnerId, request.partnerName)))
+                    .padding(10)
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white))
+                if request.isPending {
+                    ForEach(request.warnings, id: \.self) { warning in
+                        Text(warning).font(SchedStyle.font(12)).foregroundColor(.css(0x8a5a08)).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
             if request.type == "off" && !request.shownDays.isEmpty {
                 Text(offText).font(SchedStyle.font(12)).foregroundColor(SchedStyle.muted)
             }
@@ -3604,6 +3664,10 @@ struct SchedRequestCard: View {
                                   returnDate: request.returnDate, returnShift: request.assignment("partnerReturnBefore"))
     }
 
+    private func person(_ id: String, _ name: String) -> ShiftPerson {
+        ShiftPerson(id: id, name: name, avatar: model.data?.employees.first { $0.id == id }?.avatar ?? "")
+    }
+
     private var offText: String {
         request.shownDays.map { pair -> String in
             let code = pair.value.textOrEmpty
@@ -3623,7 +3687,13 @@ struct SchedRequestCard: View {
     @ViewBuilder private func actions(busy: Bool) -> some View {
         if request.canApprove || request.canDecline || request.canCancel {
             HStack(spacing: 10) {
-                if request.type == "work" && request.canApprove {
+                if request.canConfirm {
+                    answer("Accept", primary: true) { model.act(request, "confirm") }
+                    answer("Decline", primary: false) { model.act(request, "decline") }
+                } else if request.type == "shift_change" && request.canApprove {
+                    answer("Approve", primary: true) { model.act(request, "approve") }
+                    answer("Decline", primary: false) { model.act(request, "decline") }
+                } else if request.type == "work" && request.canApprove {
                     let shifts = model.shiftOptions(for: request)
                     Menu {
                         ForEach(shifts, id: \.0) { shift in
@@ -3636,10 +3706,10 @@ struct SchedRequestCard: View {
                 } else if request.canApprove {
                     mark(true, "Approve request") { model.act(request, "approve") }
                 }
-                if request.canDecline {
+                if request.canDecline && !answered {
                     mark(false, "Deny request") { model.act(request, "decline") }
                 }
-                Spacer(minLength: 0)
+                if !answered { Spacer(minLength: 0) }
                 if request.canCancel {
                     Button { model.act(request, "cancel") } label: {
                         Text("Cancel request").font(SchedStyle.font(13, .semibold)).foregroundColor(.css(0xc0213d))
@@ -3653,6 +3723,19 @@ struct SchedRequestCard: View {
             .disabled(busy)
             .padding(.top, 4)
         }
+    }
+
+    /// Shift Change is answered with two written buttons, by the colleague and by a manager.
+    private var answered: Bool { request.canConfirm || (request.type == "shift_change" && request.canApprove) }
+
+    private func answer(_ title: String, primary: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(SchedStyle.font(15, .bold)).foregroundColor(primary ? .white : SchedStyle.heading)
+                .frame(maxWidth: .infinity).frame(height: 44)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(primary ? SchedStyle.blue : Color.white))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(primary ? Color.clear : Color.css(0xbccbe3)))
+        }
+        .buttonStyle(.plain)
     }
 
     private func mark(_ approve: Bool, _ label: String, action: @escaping () -> Void) -> some View {
