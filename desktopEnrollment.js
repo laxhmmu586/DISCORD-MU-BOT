@@ -5,8 +5,8 @@ function createEnrollmentHandler({devicesFile,authenticate,now=Date.now,used=new
   if(req.method!=='POST')return res.status(405).json({error:'Use POST.',code:'METHOD_NOT_ALLOWED'});
   let user;
   try{user=await authenticate(req);}catch{return res.status(401).json({error:'Sign in with an active administrator account to approve this computer.',code:'SIGN_IN_REQUIRED'});}
-  // The MUFC iPhone app enrolls itself with any employee login, limited to LBS
-  // (scope "lbs"). Everything else, Report included, still needs an administrator.
+  // The MUFC iPhone app enrolls itself with any employee login, limited to LBS,
+  // Notes and Report (scope "lbs"; desktopProtection.js). Everything else still needs an administrator.
   const iphone=req.body?.computer===IPHONE_LABEL,admin=isAdmin(user);
   if(!admin&&!iphone)return res.status(403).json({error:'This computer is not approved. Ask an administrator to sign in to MUFC on this computer once, then sign out and use your employee account. / 此电脑尚未授权，请管理员在本机登录一次，之后退出并使用员工账号登录。',code:'DESKTOP_ADMIN_REQUIRED'});
   try {
