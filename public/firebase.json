@@ -598,6 +598,10 @@
         "destination": "/has/assets/attendance/coming-late.png"
       },
       {
+        "source": "/assets/attendance/ctc-v1.png",
+        "destination": "/has/assets/attendance/ctc-v1.png"
+      },
+      {
         "source": "/assets/attendance/late-luminous-v1.png",
         "destination": "/has/assets/attendance/late-luminous-v1.png"
       },
