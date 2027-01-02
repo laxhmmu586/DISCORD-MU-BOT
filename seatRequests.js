@@ -1,5 +1,5 @@
 'use strict';
-// Seat Change: staff ask for another seat in the app (Home > Request, sign-in only) and Flight Control
+// Seat Request: staff ask for another seat in the app (Home > Request, sign-in only) and Flight Control
 // decides in the Windows client (/seat-control, approved computer). Every request, decision, cancel and
 // change stays in Report > S-REQ. Only the BN and seats are kept, never the passenger's name.
 const fail=(message,status=400)=>Object.assign(Error(message),{status});
@@ -36,7 +36,7 @@ function createStore(db,now=()=>new Date()){
  const nameOf=user=>String(user.name||user.email||'').trim().slice(0,160);
  function flightOf(flight,date){
   flight=String(flight||'').toUpperCase().replace(/^MU0+/,'MU');
-  if(!FLIGHTS.includes(flight))throw fail('Seat change is not set up for this flight.');
+  if(!FLIGHTS.includes(flight))throw fail('Seat requests are not set up for this flight.');
   if(!validDate(String(date||'')))throw fail('Invalid flight date.');
   return [flight,date];
  }
@@ -183,7 +183,7 @@ function mount(app,{auth=require('./has/server/pbbAuth'),nameOf=()=>'',photoOf=(
  const notify=row=>{
   const approved=row.status==='approved';
   push.enqueue('seat_request',row.id,row.status,row.requestedUid,{type:'seat_request',source:'seat_request',requestId:row.id,approvalStage:row.status,
-   title:'Seat Change · BN '+row.bn,body:approved?'Seat '+row.seat+' is approved.':(row.to?'Seat '+row.to:'The requested seat')+' is not available.',url:'/app-seat.html'});
+   title:'Seat Request · BN '+row.bn,body:approved?'Seat '+row.seat+' is approved.':(row.to?'Seat '+row.to:'The requested seat')+' is not available.',url:'/app-seat.html'});
   push.flush().catch(()=>console.error('Seat request notification failed'));
  };
  app.get('/seat-control',handler(req=>{

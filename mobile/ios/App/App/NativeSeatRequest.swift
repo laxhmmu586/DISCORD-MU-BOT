@@ -2,7 +2,7 @@ import AVFoundation
 import SwiftUI
 import UIKit
 
-// Request (home page, only in the app): Seat Change. Scan the boarding pass, choose or type a seat, and
+// Request (home page, only in the app): Seat Request. Scan the boarding pass, choose or type a seat, and
 // Flight Control decides in the Windows client. Only the BN and the seat are read from the boarding
 // pass: the passenger's name is never kept, shown or sent. The server (seatRequests.js) keeps every
 // request, so closing the page loses nothing; all of them are in Report, under More > S-REQ.
@@ -182,7 +182,7 @@ private final class SeatRequestModel: ObservableObject {
             return
         }
         guard SeatPass.flights.contains(pass.flight) else {
-            scanNote = "\(pass.flight): seat change is not set up for this flight."
+            scanNote = "\(pass.flight): seat requests are not set up for this flight."
             return
         }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -523,7 +523,7 @@ struct NativeSeatRequestView: View {
             nav.setPageHidesTabs(true)
             await model.open(id: nav.nativeQuery["request"])
         }
-        .alert("Seat Change", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
+        .alert("Seat Request", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(model.error ?? "")
@@ -552,7 +552,7 @@ struct NativeSeatRequestView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
             VStack(alignment: centered ? .center : .leading, spacing: 2) {
-                Text(model.step == .scan ? "Scan Boarding Pass" : "Seat Change")
+                Text(model.step == .scan ? "Scan Boarding Pass" : "Seat Request")
                     .font(.system(size: 25, weight: .heavy)).foregroundColor(SeatStyle.ink).lineLimit(1).minimumScaleFactor(0.7)
                     .accessibilityAddTraits(.isHeader)
                 Text(model.subtitle).font(.system(size: 13.5, weight: .medium)).foregroundColor(SeatStyle.muted)
@@ -856,7 +856,7 @@ struct NativeSeatRequestView: View {
         if let request = model.request {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 20) {
-                    orb(request.status).frame(maxWidth: 300).padding(.top, 20)
+                    orb(request).frame(maxWidth: 300).padding(.top, 20)
                     Text(words(request)).font(.system(size: 15, weight: .medium)).foregroundColor(.css(0x4b5a80)).multilineTextAlignment(.center)
                     resultCard(request)
                     buttons(request)
@@ -877,8 +877,9 @@ struct NativeSeatRequestView: View {
         }
     }
 
-    private func orb(_ status: String) -> some View {
-        let waiting = status == "pending"
+    /// WAITING and NOT AVAILABLE are words in the picture; an approval shows the approved seat under the check (LAKE).
+    private func orb(_ request: SeatRequest) -> some View {
+        let status = request.status, waiting = status == "pending"
         return Image(waiting ? "SeatWaiting" : status == "approved" ? "SeatApproved" : "SeatNotAvailable")
             .resizable().scaledToFit()
             .overlay {
@@ -895,6 +896,17 @@ struct NativeSeatRequestView: View {
                                 .rotationEffect(.degrees(turn - 90))
                                 .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
                         }
+                    }
+                }
+            }
+            .overlay {
+                if status == "approved" {
+                    GeometryReader { proxy in
+                        let size = min(proxy.size.width, proxy.size.height)
+                        Text(request.target).font(.system(size: size * 96 / 512, weight: .bold)).foregroundColor(.white)
+                            .lineLimit(1).minimumScaleFactor(0.5)
+                            .frame(width: size * 0.74)
+                            .position(x: proxy.size.width / 2, y: proxy.size.height / 2 + size * 61 / 512)
                     }
                 }
             }

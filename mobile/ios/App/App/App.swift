@@ -1145,7 +1145,7 @@ struct NativeFlightsView: View {
                         dashboardCard
                         HStack(spacing: gap) {
                             HomeCard("Bag Room", picture: "HomeBagRoom", scale: scale) { nav.load(path: "/app-bcu.html") }
-                            // Only Seat Change for now.
+                            // Only Seat Request for now.
                             HomeCard("Request", picture: "HomeRequest", scale: scale) { nav.load(path: "/app-seat.html") }
                         }
                         .frame(height: 84 * scale)

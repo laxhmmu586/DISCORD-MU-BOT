@@ -6,18 +6,18 @@ const fixture=()=>createStore(new Database(':memory:'),()=>NOW);
 const ask=(over={})=>({id:id(),flight:'MU0586',date:DATE,bn:'12',from:'040C',request:'61f',...over});
 const status=(code,text)=>error=>error.status===code&&(!text||text.test(error.message));
 
-test('Seat Change: the map is that of the SE picture, 32 seats are open by default',()=>{
+test('Seat Request: the map is that of the SE picture, 32 seats are open by default',()=>{
  const count=i=>CABINS[i].rows.reduce((n,[,letters])=>n+letters.length,0);
  assert.deepEqual([count(0),count(1),count(2)],[6,52,258]);assert.equal(SEATS.size,316);assert.equal(DEFAULT_OPEN.size,32);
  assert.ok([...DEFAULT_OPEN].every(seat=>SEATS.has(seat)));assert.equal(DEFAULT_OPEN.has('1A'),false);
 });
-test('Seat Change: reading and deciding keep their own doors',()=>{
+test('Seat Request: reading and deciding keep their own doors',()=>{
  const {privateApi,employeeAppApi}=require('../desktopProtection');
  for(const p of ['/seat-control','/seat-control/decide','/seat-control/seats','/seat-request-report'])assert.equal(privateApi(p),true,p);
  for(const p of ['/seat-requests','/seat-requests/mine'])assert.equal(privateApi(p),false,p);
  assert.equal(employeeAppApi('/seat-request-report','GET'),true);assert.equal(employeeAppApi('/seat-control/decide','POST'),false);assert.equal(employeeAppApi('/seat-control','GET'),false);
 });
-test('Seat Change: a request is saved once, and checked',()=>{
+test('Seat Request: a request is saved once, and checked',()=>{
  const s=fixture(),body=ask({tag:'pay'}),saved=s.submit(body,lake);
  assert.deepEqual([saved.flight,saved.bn,saved.from,saved.to,saved.tag,saved.status],['MU586','012','40C','61F','PAY','pending']);
  assert.equal(s.submit(body,lake).repeated,true);assert.throws(()=>s.submit(body,amy),status(400));
@@ -25,7 +25,7 @@ test('Seat Change: a request is saved once, and checked',()=>{
  for(const [over,text] of [[{request:'40A'},/40A is closed/],[{request:'61F'},/already requested/],[{request:'61A',bn:'012'},/already has a request/]])assert.throws(()=>s.submit(ask({bn:'9',...over}),amy),status(409,text));
  for(const over of [{flight:'MU583'},{date:'2026-12-01'},{date:'x'},{bn:''},{bn:'000'},{from:''},{request:' '},{request:'61E'},{request:'40C'},{request:'x'.repeat(61)},{tag:'VIP'},{id:'x'}])assert.throws(()=>s.submit(ask({bn:'9',...over}),amy),status(400),JSON.stringify(over));
 });
-test('Seat Change: cancel and change free the seat and stay in the report',()=>{
+test('Seat Request: cancel and change free the seat and stay in the report',()=>{
  const s=fixture(),first=s.submit(ask(),lake);
  assert.throws(()=>s.cancel(first.id,amy),status(404));assert.throws(()=>s.submit(ask({request:'40A',replaces:first.id}),lake),status(409,/closed/));
  assert.equal(s.item(first.id,lake).status,'pending','the old request stays valid until the new one is sent');
@@ -35,7 +35,7 @@ test('Seat Change: cancel and change free the seat and stay in the report',()=>{
  assert.throws(()=>s.decide({id:second.id,action:'approve'},fc),status(409,/cancelled/));
  const rows=s.query({from:DATE,to:DATE});assert.deepEqual(rows.map(r=>r.status).sort(),['cancelled','changed']);assert.ok(rows.every(r=>r.requestedBy==='LAKE'&&r.requestedAt&&r.closedBy==='LAKE'&&r.closedAt));
 });
-test('Seat Change: approving closes the seat; nobody gets a seat twice',()=>{
+test('Seat Request: approving closes the seat; nobody gets a seat twice',()=>{
  const s=fixture(),a=s.submit(ask(),lake),b=s.submit(ask({bn:'20',request:'Window'}),amy);
  assert.equal(b.wish,'Window');assert.throws(()=>s.decide({id:b.id,action:'approve'},fc),status(400,/Enter the approved seat/));
  assert.throws(()=>s.decide({id:b.id,action:'approve',seat:'61F'},fc),status(409,/BN 012 is also waiting/));
@@ -45,14 +45,14 @@ test('Seat Change: approving closes the seat; nobody gets a seat twice',()=>{
  assert.equal(s.decide({id:b.id,action:'approve',seat:'44A'},fc).seat,'44A');
  assert.equal(s.setSeats({flight:'MU586',date:DATE,action:'reset'},fc).open.includes('61F'),false,'a given seat stays closed');
 });
-test('Seat Change: Flight Control opens and closes seats of one flight',()=>{
+test('Seat Request: Flight Control opens and closes seats of one flight',()=>{
  const s=fixture(),set=body=>new Set(s.setSeats({flight:'MU586',date:DATE,...body},fc).open);
  assert.equal(set({seats:['1A','40A'],open:true}).size,34);assert.equal(s.submit(ask({request:'40A'}),lake).to,'40A');
  assert.equal(set({seats:['61A'],open:false}).has('61A'),false);assert.equal(set({action:'close-all'}).size,0);assert.equal(set({action:'reset'}).size,32);
  assert.throws(()=>set({seats:['99A'],open:true}),status(400));assert.throws(()=>set({seats:['1A'],open:1}),status(400));
  for(const flight of ['MU9586','MU578','MU9578'])assert.equal(s.seats(flight,DATE).open.length,32);
 });
-test('Seat Change over HTTP: photos, sign-in, and a push to whoever asked',async t=>{
+test('Seat Request over HTTP: photos, sign-in, and a push to whoever asked',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'mufc-seat-'));process.env.REPORT_SQLITE_PATH=path.join(dir,'reports.db');
  const db=new Database(':memory:'),sent=[],{createPushService}=require('../has/server/approvalPush');
  const push=createPushService({db,env:{},send:async(token,payload)=>sent.push({token,payload})});
@@ -74,6 +74,6 @@ test('Seat Change over HTTP: photos, sign-in, and a push to whoever asked',async
  assert.equal((await call('/seat-control/count',control)).data.count,1);
  assert.equal((await call('/seat-control/decide',control,{id:saved.id,action:'approve',seat:'61G'})).data.seat,'61G');
  await new Promise(r=>setTimeout(r,20));await push.flush();
- assert.deepEqual(sent.map(s=>[s.token,s.payload.title,s.payload.body,s.payload.url]),[['lake','Seat Change · BN 012','Seat 61G is approved.','/app-seat.html']]);
+ assert.deepEqual(sent.map(s=>[s.token,s.payload.title,s.payload.body,s.payload.url]),[['lake','Seat Request · BN 012','Seat 61G is approved.','/app-seat.html']]);
  const report=(await call('/seat-request-report?from='+date+'&to='+date,control)).data;assert.equal(report.rows[0].closedBy,'Control');assert.ok('fc' in report.photos);
 });

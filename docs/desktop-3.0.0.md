@@ -106,7 +106,7 @@ Setup replaces the installed MUFC (same NSIS guid) and is not signed for Windows
 
 Built 2027-01-02: `MUFC-Setup-3.1.7.exe`, 202,019,637 bytes, SHA-256 `94535a78282d6b1bcbae6ec55daa9c1761f8805c7d6206a59c5621c82668dfe1`.
 
-3.1.8: the Seat Change button and window are called Seat Request, and the window stays in front of all others, eTerm included (`alwaysOnTop` in `src/seat-window.cjs`, a Core file). Everything else is 3.1.7. The app keeps the name Seat Change.
+3.1.8: the Seat Change button and window are called Seat Request, and the window stays in front of all others, eTerm included (`alwaysOnTop` in `src/seat-window.cjs`, a Core file). Everything else is 3.1.7. The app is renamed in the same way.
 
 ### Hotfixes (3.1.4)
 
