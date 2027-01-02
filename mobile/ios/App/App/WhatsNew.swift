@@ -69,6 +69,32 @@ final class WhatsNew {
     private typealias Words = (title: String, text: String)
 
     private static let releases: [String: [(picture: Item.Picture, en: Words, zh: Words)]] = [
+        "1.1.4": [
+            (.screen("WhatsNewHomeRequest"),
+             ("New on the home page: Request", "Request is next to Bag Room, for passengers who want another seat. The bottom row is now Notes, Report, Auth and Form."),
+             ("首页新按钮 Request", "Request 在 Bag Room 旁边，旅客想换座位时用。最下面一排现在是 Notes、Report、Auth 和 Form。")),
+            (.screen("WhatsNewSeatRequest"),
+             ("Request a seat", "Scan the boarding pass, then tap a green seat or type its number. PAY and Platinum are optional. Only seats of the passenger's own cabin can be requested."),
+             ("申请换座位", "先扫登机牌，再点绿色座位或输入座位号，可以选 PAY 或 Platinum。只能申请和旅客同一个舱位的座位，提交后 Flight Control 马上看到。")),
+            (.screen("WhatsNewSeatRow"),
+             ("Several seats at once", "For seats in one row, type the row and all letters, such as 31DFGH. One boarding pass is enough for the whole request."),
+             ("一次申请几个座位", "同一排的座位可以连着写，比如 31DFGH。只要扫一张登机牌，就能一起申请。")),
+            (.screen("WhatsNewSeatOffered"),
+             ("The answer, or an Offer", "You get a notification when Flight Control answers. If another seat is offered, tap Accept to take it or Decline to refuse it."),
+             ("结果和 Offer", "Flight Control 处理后，你会收到通知。如果给的是另一个座位，点 Accept 接受，点 Decline 拒绝。")),
+            (.screen("WhatsNewCaseForm"),
+             ("New form: Case", "For special events of the day. Tap Form, then Case, and write what happened. On the next page you can add a photo of the record, pictures and PDFs, or leave them out."),
+             ("新表格 Case", "记录当天的特殊事件。点 Form，再选 Case，写下经过。下一页可以拍 Record、加照片和 PDF，也可以不加。")),
+            (.screen("WhatsNewReportMore"),
+             ("Notes and Report for everyone", "Every employee can open Notes and Report now. In Report, tap More for Reissue, S-REQ and Case."),
+             ("Notes 和 Report 对所有人开放", "所有员工现在都能打开 Notes 和 Report。在 Report 里点 More，可以看到 Reissue、S-REQ 和 Case。")),
+            (.screen("WhatsNewCaseReport"),
+             ("Report: Case", "All cases of the day. Tap one to see the record and the files. Tap Comments to write to each other and send photos, as in LBS."),
+             ("Report 里的 Case", "当天的全部事件都在这里。点开可以看 Record 和附件，点 Comments 可以留言、发照片，和 LBS 一样。")),
+            (.screen("WhatsNewSeatReport"),
+             ("Report: S-REQ", "Every seat request, with who asked, who answered and when."),
+             ("Report 里的 S-REQ", "每个换座申请都在这里，能看到谁提的、谁处理的，还有时间。"))
+        ],
         "1.1.3": [
             (.screen("WhatsNewCTC"),
              ("One CTC button", "Coming Late and Call Off are now together on the Schedule page. Tap CTC, then choose the tab. Lead and above get a notification when you submit."),

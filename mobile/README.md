@@ -69,6 +69,26 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
   - 首页：点 Auth 打开新的 AUTH 页，按 Counter、Late、Gate 看提交过的 DENIED 表单，可以搜索。日期用和 Report 一样的日历选，可以选一天或一段日期。Authorization Report 的 INVOL、SEAT/PDUG 和 PSM/MSG 也在这里。批准过看 Report 的 iPhone 还可以写 Remark、下载 PDF。
   - LBS：Open 和 Close 现在有四个按钮：AHL、DPR、OHL 和 Unload。Close 里的案件按关闭时间排，最新的在最上面。
 
+#### 1.1.4
+- English:
+  - Home: new Request button next to Bag Room. The bottom row is now Notes, Report, Auth and Form.
+  - Seat Request: tap Request and scan the boarding pass. Pick a green seat or type a seat number, add PAY or Platinum if needed, and send it to Flight Control. Only seats of the passenger's own cabin can be requested. You get a notification with the answer.
+  - Seat Request: type seats of the same row together, such as 31DFGH, to ask for them in one request.
+  - Seat Request: Flight Control can offer another seat. Tap Accept or Decline.
+  - Case: a new form under Form for special events of the day. Write what happened, then add a photo of the record, pictures or PDFs if needed.
+  - Report: tap More for Case and S-REQ. Case shows every case, with comments and photos. S-REQ shows every seat request, who asked and who decided.
+  - Notes and Report are now open to all employees.
+  - Briefing: the Clear button has been removed.
+- 中文：
+  - 首页：Bag Room 旁边新增 Request。最下面一排现在是 Notes、Report、Auth 和 Form。
+  - 换座申请：在首页点 Request，扫登机牌，点绿色座位或输入座位号，需要时选 PAY 或 Platinum，再发给 Flight Control。只能申请和旅客同一个舱位的座位。有结果会收到通知。
+  - 换座申请：同一排的座位可以连着写，比如 31DFGH，一次申请。
+  - 换座申请：Flight Control 可以提供另一个座位，点 Accept 接受，点 Decline 拒绝。
+  - Case：Form 里新增的表格，记录当天的特殊事件。写下经过，需要时拍 Record，或添加照片和 PDF。
+  - Report：点 More 可以看到 Case 和 S-REQ。Case 里能看全部事件，也能留言、发照片。S-REQ 里能看每个换座申请是谁提的、谁处理的。
+  - Notes 和 Report 对所有员工开放。
+  - Briefing：去掉了 Clear 按钮。
+
 #### 1.1.3
 - English:
   - Schedule: Coming Late and Call Off are now one button, CTC, with two tabs. Lead and above get a notification when one is submitted.
@@ -227,7 +247,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 - TestFlight build 132（2026-12-21，main `31a6fc0a`，PR #2046 和 #2049）：Schedule 的修复（下面「build 122 之后」那些）、Come Late / Call Off 新表单、LBS 全部分区原生（只剩 Logout 打开网页版）。这些只通过了云端编译，没有在真机上运行过；先在真机上试 Schedule（只有 lake@mu.com）、Briefing、LBS 和 Flights 的两个新按钮，有问题先修这些。
 - TestFlight build 122（2026-12-20，main `04f4f4da`）：Schedule、Briefing、LBS 第一版原生。
 - 没做：下面「其他还不是原生的页面」。
-- 发版：`gh workflow run ios-app.yml --ref main -f version=1.1.3 -f upload=true`（构建号自动加 1）。
+- 发版：`gh workflow run ios-app.yml --ref main -f version=1.1.4 -f upload=true`（构建号自动加 1）。
 - 网站（`has/public`）的 Schedule 改动已经部署。
 
 ### build 159（2026-12-21，main `cf44b8e2`，PR #2065、#2066）
@@ -284,7 +304,7 @@ MUFC 的原生 iOS App（Capacitor 9 + SwiftUI），全程不需要 Mac：
 ### 发版（TestFlight，不需要 Mac）
 - 发版前在 `WhatsNew.swift` 的 `releases` 加上新版本号的几页（中英文和图片）；没有这个版本号的内容，app 里就不会显示。图片放 `Assets.xcassets/WhatsNew*`，只能用示例内容的截图（仓库是公开的，所有员工也会看到）。
 - 发版前先看上面的「What's New」，上传后把中英文说明发给用户。
-- GitHub → Actions →「iOS app (MUFC)」→ Run workflow，选 main（或分支），填版本号 1.1.3，勾 upload。命令行：`gh workflow run ios-app.yml --ref main -f version=1.1.3 -f upload=true`。build 号自动加一。不要改 bundle id、证书、Firebase 项目名。
+- GitHub → Actions →「iOS app (MUFC)」→ Run workflow，选 main（或分支），填版本号 1.1.4，勾 upload。命令行：`gh workflow run ios-app.yml --ref main -f version=1.1.4 -f upload=true`。build 号自动加一。不要改 bundle id、证书、Firebase 项目名。
 
 ### 部署
 - 网站：`has/public` 是源文件，`public/public/has` 是不进 git 的副本。先复制过去，再用 `diff -rq --strip-trailing-cr has/public public/public/has` 检查（只允许 `.has-generated.json` 不同）。然后 `cd public && npx -y firebase-tools@latest deploy --only hosting --project china-eastern`。改了 css/js 记得改 html 里的 `?v=` 版本号。
