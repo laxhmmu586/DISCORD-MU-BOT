@@ -51,7 +51,7 @@
   // One read at a time. A read that started before a decision or a seat click is thrown away.
   async function load() {
     if (reading || !flight) return;
-    const started = generation, asked = flight, mapped = /^MU(?:9?586)$/.test(asked.flightNo);
+    const started = generation, asked = flight, mapped = /^MU9?(?:586|578)$/.test(asked.flightNo);
     reading = true;
     try {
       const query = new URLSearchParams({ ...(mapped ? { flight: asked.flightNo, date: toISO(asked.flightDate) } : {}), known: Object.keys(photos).join(',') });
@@ -125,7 +125,7 @@
     mapShown = shown;
     for (const button of document.querySelectorAll('[data-all]')) button.disabled = !map;
     $('open-count').textContent = '';
-    if (!map) { $('map').replaceChildren(el('p', { class: 'empty' }, 'Seat change is set up for MU586 and MU9586 only.')); return; }
+    if (!map) { $('map').replaceChildren(el('p', { class: 'empty' }, 'Seat change is not set up for this flight.')); return; }
     const open = new Set(map.open), asked = new Map(map.requested.map(item => [item.seat, item]));
     $('open-count').textContent = map.open.filter(seat => !asked.has(seat)).length + ' open';
     const seat = name => {

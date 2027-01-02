@@ -91,7 +91,7 @@ async function main(){
   await page.fill('#find','203');assert.equal(await page.locator('[data-record]').count(),1);await page.fill('#find','');
   await page.fill('#from','2026-01-01');await page.fill('#to','2026-01-02');await page.locator('#sheet',{hasText:'No seat requests found'}).waitFor();
   // Another flight of the main window, then sign-out closes the window.
-  await home.evaluate(f=>window.mufcDesktop.openSeatRequests(f),{flightNo:'MU578',flightDate:DAY});await page.locator('#flight',{hasText:'MU578'}).waitFor();await page.click('#tab-control');await page.locator('#map',{hasText:'MU586 and MU9586 only'}).waitFor();
+  await home.evaluate(f=>window.mufcDesktop.openSeatRequests(f),{flightNo:'MU578',flightDate:DAY});await page.locator('#flight',{hasText:'MU578'}).waitFor();await page.click('#tab-control');await page.locator('[data-seat="74A"]').waitFor();await page.click('[data-seat="1A"]');await page.waitForTimeout(400);assert.ok((await call('fc','/seat-control?flight=MU578&date='+today)).map.open.includes('1A'));assert.ok(!(await server_()).has('1A'),'each flight has its own seats');
   const closed=page.waitForEvent('close');await home.evaluate(()=>{location.href='/login.html';}).catch(()=>{});await closed;assert.deepEqual(errors,[]);
   console.log('Seat Change window: all checks passed');
  }finally{await electron.close().catch(()=>{});server.closeAllConnections();server.close();try{require('../reportSqlite').local().db.close();}catch{}fs.rmSync(dir,{recursive:true,force:true});}

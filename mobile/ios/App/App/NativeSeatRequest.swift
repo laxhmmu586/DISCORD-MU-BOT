@@ -11,6 +11,9 @@ import UIKit
 
 /// What the boarding pass says, without the name.
 struct SeatPass: Equatable {
+    /// One seat map for all four.
+    static let flights = ["MU586", "MU9586", "MU578", "MU9578"]
+
     let flight: String
     let date: String
     let bn: String
@@ -140,7 +143,7 @@ private final class SeatRequestModel: ObservableObject {
     private var opening: String?
 
     var subtitle: String {
-        let flight = pass?.flight ?? NativeSession.flightNo.flatMap { ["MU586", "MU9586"].contains($0) ? $0 : nil } ?? "MU586"
+        let flight = pass?.flight ?? NativeSession.flightNo.flatMap { SeatPass.flights.contains($0) ? $0 : nil } ?? "MU586"
         return flight + " · Boeing 777-300ER"
     }
     var chosen: String { SeatPass.seat(text) }
@@ -178,8 +181,8 @@ private final class SeatRequestModel: ObservableObject {
             scanNote = "This barcode has no seat. Scan the passenger's boarding pass."
             return
         }
-        guard ["MU586", "MU9586"].contains(pass.flight) else {
-            scanNote = "\(pass.flight): seat change is for MU586 and MU9586 only."
+        guard SeatPass.flights.contains(pass.flight) else {
+            scanNote = "\(pass.flight): seat change is not set up for this flight."
             return
         }
         UINotificationFeedbackGenerator().notificationOccurred(.success)

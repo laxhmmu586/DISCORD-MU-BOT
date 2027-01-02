@@ -23,7 +23,7 @@ test('Seat Change: a request is saved once, and checked',()=>{
  assert.equal(s.submit(body,lake).repeated,true);assert.throws(()=>s.submit(body,amy),status(400));
  assert.deepEqual(s.seats('MU586',DATE).requested.map(r=>[r.seat,r.uid]),[['61F','lake']]);
  for(const [over,text] of [[{request:'40A'},/40A is closed/],[{request:'61F'},/already requested/],[{request:'61A',bn:'012'},/already has a request/]])assert.throws(()=>s.submit(ask({bn:'9',...over}),amy),status(409,text));
- for(const over of [{flight:'MU578'},{date:'2026-12-01'},{date:'x'},{bn:''},{bn:'000'},{from:''},{request:' '},{request:'61E'},{request:'40C'},{request:'x'.repeat(61)},{tag:'VIP'},{id:'x'}])assert.throws(()=>s.submit(ask({bn:'9',...over}),amy),status(400),JSON.stringify(over));
+ for(const over of [{flight:'MU583'},{date:'2026-12-01'},{date:'x'},{bn:''},{bn:'000'},{from:''},{request:' '},{request:'61E'},{request:'40C'},{request:'x'.repeat(61)},{tag:'VIP'},{id:'x'}])assert.throws(()=>s.submit(ask({bn:'9',...over}),amy),status(400),JSON.stringify(over));
 });
 test('Seat Change: cancel and change free the seat and stay in the report',()=>{
  const s=fixture(),first=s.submit(ask(),lake);
@@ -50,7 +50,7 @@ test('Seat Change: Flight Control opens and closes seats of one flight',()=>{
  assert.equal(set({seats:['1A','40A'],open:true}).size,34);assert.equal(s.submit(ask({request:'40A'}),lake).to,'40A');
  assert.equal(set({seats:['61A'],open:false}).has('61A'),false);assert.equal(set({action:'close-all'}).size,0);assert.equal(set({action:'reset'}).size,32);
  assert.throws(()=>set({seats:['99A'],open:true}),status(400));assert.throws(()=>set({seats:['1A'],open:1}),status(400));
- assert.equal(s.seats('MU9586',DATE).open.length,32);
+ for(const flight of ['MU9586','MU578','MU9578'])assert.equal(s.seats(flight,DATE).open.length,32);
 });
 test('Seat Change over HTTP: photos, sign-in, and a push to whoever asked',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'mufc-seat-'));process.env.REPORT_SQLITE_PATH=path.join(dir,'reports.db');

@@ -8,7 +8,7 @@ const validDate=d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&!Number.isNaN(Date.parse(d+'T1
 const today=now=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
 const addDays=(date,n)=>new Date(Date.parse(date+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
 
-// The 777-300ER of MU586, from LAKE's eTerm SE picture: F6 J52 Y258.
+// The 777-300ER of all four flights, from LAKE's eTerm SE picture: F6 J52 Y258.
 const range=(a,b)=>Array.from({length:b-a+1},(_,i)=>a+i);
 const economy=row=>[...'ABCDFGHJKL'].filter(c=>'DFG'.includes(c)||c==='H'?row!==74:'JL'.includes(c)?![31,74].includes(row):'AC'.includes(c)?row!==31:row!==31&&row<=69).join('');
 const CABINS=[
@@ -20,7 +20,7 @@ const SEATS=new Set(CABINS.flatMap(cabin=>cabin.rows.flatMap(([row,letters])=>[.
 // LAKE, 2027-01-01: everything is closed except these rows. The app draws them; other seats are typed.
 const SHOWN=[[6,'ADHL'],[7,'ADHL'],[8,'ADHL'],[31,'DFGH'],[32,'ABCJKL'],[61,'ABCDFGHJKL']];
 const DEFAULT_OPEN=new Set(SHOWN.flatMap(([row,letters])=>[...letters].map(c=>row+c)));
-const FLIGHTS=['MU586','MU9586'];
+const FLIGHTS=['MU586','MU9586','MU578','MU9578']; // one seat map for all four (LAKE)
 const TAGS=['','PAY','PLATINUM'];
 const seatOf=value=>{const m=String(value??'').toUpperCase().replace(/\s/g,'').match(/^0*(\d{1,3})([A-Z])$/);return m?m[1]+m[2]:'';};
 
@@ -36,7 +36,7 @@ function createStore(db,now=()=>new Date()){
  const nameOf=user=>String(user.name||user.email||'').trim().slice(0,160);
  function flightOf(flight,date){
   flight=String(flight||'').toUpperCase().replace(/^MU0+/,'MU');
-  if(!FLIGHTS.includes(flight))throw fail('Seat change is set up for MU586 and MU9586 only.');
+  if(!FLIGHTS.includes(flight))throw fail('Seat change is not set up for this flight.');
   if(!validDate(String(date||'')))throw fail('Invalid flight date.');
   return [flight,date];
  }
