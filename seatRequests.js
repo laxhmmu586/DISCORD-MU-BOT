@@ -57,10 +57,13 @@ function createStore(db,now=()=>new Date()){
  // The seats people were given: the newest approval of each BN.
  const given=(flight,date)=>new Map(db.prepare("SELECT bn,seat_final FROM seat_requests WHERE flight=? AND date=? AND status='approved' ORDER BY closed_at,rowid").all(flight,date).map(row=>[row.bn,row.seat_final]));
  // Red X, crew and broken are closed; then what Flight Control clicked counts, then a lock, then the default.
- function openSeats(flight,date){
+ // Without the locks these are the Sale seats (LAKE): green in Seat Control, even while eTerm keeps them locked.
+ function openSeats(flight,date,locks=true){
   const open=new Set(DEFAULT_OPEN),marked=marks(flight,date),off=new Set(unlocked(flight,date));
-  for(const seat of screen(flight,date).locked)if(!off.has(seat))open.add(seat);
-  for(const [seat,kind] of marked)if(kind===LOCK)open.add(seat);
+  if(locks){
+   for(const seat of screen(flight,date).locked)if(!off.has(seat))open.add(seat);
+   for(const [seat,kind] of marked)if(kind===LOCK)open.add(seat);
+  }
   for(const row of db.prepare('SELECT seat,open FROM seat_overrides WHERE flight=? AND date=?').all(flight,date))row.open?open.add(row.seat):open.delete(row.seat);
   for(const [seat,kind] of marked)if(kind!==LOCK)open.delete(seat);
   return open;
@@ -145,7 +148,7 @@ function createStore(db,now=()=>new Date()){
  }
  // Flight Control.
  const pending=()=>db.prepare("SELECT * FROM seat_requests WHERE status='pending' AND date>=? ORDER BY date,requested_at").all(addDays(today(now()),-1)).map(view);
- const control=(flight,date)=>({...seats(flight,date),open:[...openSeats(...flightOf(flight,date))],cabins:CABINS,marks:Object.fromEntries(marks(...flightOf(flight,date))),unlocked:unlocked(...flightOf(flight,date)),given:Object.fromEntries([...given(...flightOf(flight,date))].map(([bn,seat])=>[seat,bn]))});
+ const control=(flight,date)=>({...seats(flight,date),open:[...openSeats(...flightOf(flight,date))],sale:[...openSeats(...flightOf(flight,date),false)],cabins:CABINS,marks:Object.fromEntries(marks(...flightOf(flight,date))),unlocked:unlocked(...flightOf(flight,date)),given:Object.fromEntries([...given(...flightOf(flight,date))].map(([bn,seat])=>[seat,bn]))});
  const decide=db.transaction((body,user)=>{
   const row=byId.get(String(body?.id||'').toLowerCase());
   if(!row)throw fail('Request not found.',404);

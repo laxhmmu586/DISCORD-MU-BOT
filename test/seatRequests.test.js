@@ -19,6 +19,7 @@ test('seats that are checked in or pre-assigned in the newest eTerm seat map can
 test('a locked seat can be requested, in eTerm or with the yellow lock, until Flight Control closes it',()=>{
  const s=fixture(),set=body=>s.setSeats({flight:'MU586',date:DATE,...body},fc),open=()=>s.seats('MU586',DATE).open;
  s.terminal({flight:'MU586',date:DATE,at:DATE+' 09:00:00',taken:[],locked:['37A','37B','37C']});assert.ok(['37A','37B','37C'].every(seat=>open().includes(seat)));
+ const map=s.control('MU586',DATE);assert.ok(map.open.includes('37A')&&!map.sale.includes('37A')&&map.sale.includes('61A'),'Sale and locked are told apart');
  set({seats:['37A'],open:false});set({seats:['37B'],mark:'blocked'});set({seats:['37C'],mark:''});assert.ok(!['37A','37B','37C'].some(seat=>open().includes(seat)),'clicked closed, red X, lock taken off');
  s.terminal({flight:'MU586',date:DATE,at:DATE+' 10:00:00',taken:[],locked:['37A','37B','37C']});assert.ok(!['37A','37B','37C'].some(seat=>open().includes(seat)),'the next SE changes none of it');
  set({seats:['40A','37A'],mark:'lock'});assert.ok(open().includes('40A')&&open().includes('37A'));assert.ok(!set({seats:['40A'],mark:''}).open.includes('40A'));

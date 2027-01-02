@@ -84,7 +84,7 @@ main{flex:1;min-height:0}
 #find::placeholder{color:#8facd0;font-weight:500}
 .tools em{margin-left:auto;color:#6df0ac;font-style:normal}
 .tools button{padding:8px 16px;border:1px solid #5a86b5;border-radius:9px;background:#123a68;font-weight:600}
-.tools button+button{margin-left:-12px}
+.tools button+button{margin-left:-6px}
 .tools button:hover{background:#1a4c86}
 #stage{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#34618f transparent}
 #map{width:max-content}
@@ -103,7 +103,8 @@ td button{display:grid;place-items:center;width:42px;height:33px;padding:0;overf
 .closed{background:#0c2140;box-shadow:inset 0 0 0 1.5px #45658f;color:#6f8bb0}
 .asked{background:#fff;box-shadow:0 0 0 2px #ffc04a;color:#0d1a4a}
 .asked img{width:42px;height:42px;object-fit:cover;object-position:50% 10%}
-#marks{display:flex;align-items:center;gap:10px;padding-left:24px;border-left:1px solid #2b5685;color:#a9c6ea;font-weight:500}
+#control .tools{column-gap:16px}
+#marks{display:flex;align-items:center;gap:8px;padding-left:16px;border-left:1px solid #2b5685;color:#a9c6ea;font-weight:500}
 #marks>div{display:flex;align-items:center;gap:9px;height:42px;padding:0 13px 0 7px;border:1px dashed #6d9fd6;border-radius:10px;background:#0e2f58;color:#fff;font-weight:600;cursor:grab;touch-action:none}
 #marks>div:hover{background:#15407a}
 .mark{display:grid;place-items:center;width:42px;height:30px;border-radius:7px}
