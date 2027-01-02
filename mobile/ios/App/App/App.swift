@@ -574,7 +574,7 @@ struct AppTab: Identifiable {
     var id: String { path }
 
     static let all = [
-        AppTab(title: "Flights", icon: "airplane", path: "/flights.html", matches: ["/flights.html", "/flights", "/index.html", "/index", "/baggage.html", "/baggage", "/forms.html", "/app-refuse.html", "/app-case.html", "/app-auth.html", "/app-notes.html", "/app-bcu.html"]),
+        AppTab(title: "Flights", icon: "airplane", path: "/flights.html", matches: ["/flights.html", "/flights", "/index.html", "/index", "/baggage.html", "/baggage", "/forms.html", "/app-refuse.html", "/app-case.html", "/app-seat.html", "/app-auth.html", "/app-notes.html", "/app-bcu.html"]),
         AppTab(title: "Briefing", icon: "list.clipboard", path: "/briefing", matches: ["/briefing", "/briefing.html"]),
         AppTab(title: "Schedule", icon: "calendar.day.timeline.left", path: "/schedule.html", matches: ["/schedule.html", "/schedule"]),
         AppTab(title: "LBS", icon: "suitcase.fill", path: "/cbs.html", matches: ["/cbs.html", "/cbs", "/lbs", "/lbs.html"])
@@ -1145,7 +1145,8 @@ struct NativeFlightsView: View {
                         dashboardCard
                         HStack(spacing: gap) {
                             HomeCard("Bag Room", picture: "HomeBagRoom", scale: scale) { nav.load(path: "/app-bcu.html") }
-                            HomeCard("Auth", picture: "HomeAuth", scale: scale) { nav.load(path: "/app-auth.html") }
+                            // Only Seat Change for now.
+                            HomeCard("Request", picture: "HomeRequest", scale: scale) { nav.load(path: "/app-seat.html") }
                         }
                         .frame(height: 84 * scale)
                     }
@@ -1159,6 +1160,7 @@ struct NativeFlightsView: View {
                 HomeCard("Report", picture: "HomeReport", scale: scale) { nav.load(path: "/report.html") }
                 // 240, Baggage, CBS Form, Miss FLT and DENIED are chosen there.
                 HomeCard("Form", picture: "HomeForm", scale: scale) { nav.load(path: "/forms.html") }
+                HomeCard("Auth", picture: "HomeAuth", scale: scale) { nav.load(path: "/app-auth.html") }
             }
             .frame(height: 84 * scale)
         }
@@ -1597,7 +1599,7 @@ private struct ThinkingLabel: View {
 
 /// Pages of the site that have a native SwiftUI version in the app.
 enum NativePage: Hashable {
-    case flights, dashboard, boarding, bab, forms, notes, bcu, transit240, missFlight, refuse, specialCase, auth, cbsForm
+    case flights, dashboard, boarding, bab, forms, notes, bcu, transit240, missFlight, refuse, specialCase, seatRequest, auth, cbsForm
     case briefing, schedule, readSign, lbs, baggage, report, box, pirForm, profile
 
     init?(path: String) {
@@ -1610,6 +1612,7 @@ enum NativePage: Hashable {
         case "/forms.html": self = .forms // only in the app
         case "/app-refuse.html": self = .refuse // only in the app
         case "/app-case.html": self = .specialCase // only in the app
+        case "/app-seat.html": self = .seatRequest // only in the app
         case "/app-auth.html": self = .auth // only in the app
         case "/app-notes.html": self = .notes // only in the app
         case "/app-bcu.html": self = .bcu // only in the app
@@ -1656,6 +1659,7 @@ struct NativePageView: View {
             // From the notification of a submitted form (NativePushCenter); else the form.
             if let key = nav.nativeQuery["review"] { NativeRefuseReviewView(nav: nav, key: key) } else { NativeRefuseView(nav: nav) }
         case .specialCase: NativeCaseView(nav: nav)
+        case .seatRequest: NativeSeatRequestView(nav: nav)
         case .auth: NativeAuthPageView(nav: nav)
         case .cbsForm: NativeCBSFormView(nav: nav)
         case .pirForm: NativePIRFormView(nav: nav)

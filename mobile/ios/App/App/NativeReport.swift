@@ -615,7 +615,7 @@ private struct ReportAlert: Identifiable {
 @MainActor
 private final class ReportModel: ObservableObject {
     enum Mode: String, CaseIterable, Identifiable {
-        case sales, salesDetails, vip, inad, reissue, cases
+        case sales, salesDetails, vip, inad, reissue, seats, cases
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -624,6 +624,7 @@ private final class ReportModel: ObservableObject {
             case .vip: return "VIP Report"
             case .inad: return "INAD Report"
             case .reissue: return "Reissue Report"
+            case .seats: return "S-REQ"
             case .cases: return "Case Report"
             }
         }
@@ -635,6 +636,7 @@ private final class ReportModel: ObservableObject {
             case .vip: return Channel(title: title, symbol: "star.fill", color: 0xd9971e, shortTitle: "VIP") {}
             case .inad: return Channel(title: title, symbol: "person.fill.xmark", color: 0xd8383d, shortTitle: "INAD", drawing: AnyShape(PassportOfficerShape())) {}
             case .reissue: return Channel(title: title, symbol: "arrow.triangle.2.circlepath", color: 0x1f8fb8, shortTitle: "Reissue") {}
+            case .seats: return Channel(title: "Seat Requests", symbol: "chair.fill", color: 0x7453cf, shortTitle: "S-REQ", drawing: AnyShape(SeatGlyphShape())) {}
             case .cases: return Channel(title: title, symbol: "exclamationmark.bubble.fill", color: 0xe0702a, shortTitle: "Case") {}
             }
         }
@@ -648,6 +650,7 @@ private final class ReportModel: ObservableObject {
         case vip([ReportJSON])
         case inad([ReportJSON])
         case reissue([ReportJSON])
+        case seats([ReportJSON])
         case cases([ReportJSON])
     }
 
@@ -702,6 +705,7 @@ private final class ReportModel: ObservableObject {
         switch next {
         case .vip: setOutput(.muted("Loading VIP Report..."))
         case .inad: setOutput(.muted("Loading INAD Report..."))
+        case .seats: setOutput(.muted("Loading Seat Requests..."))
         case .cases: setOutput(.muted("Loading Case Report..."))
         case .salesDetails: setOutput(.muted("Choose a date range, then search Sales Details totals by Type."))
         default: setOutput(.muted("Choose a date, then download Sales Report."))
@@ -806,6 +810,7 @@ private final class ReportModel: ObservableObject {
         case .sales: setOutput(.muted("Checking Sales Report for \(from)..."))
         case .salesDetails: setOutput(.muted("Loading Sales Details for \(from)\(span)..."))
         case .inad: setOutput(.muted("Loading INAD Report..."))
+        case .seats: setOutput(.muted("Loading Seat Requests..."))
         case .cases: setOutput(.muted("Loading Case Report..."))
         default: setOutput(.muted("Loading VIP Report..."))
         }
@@ -834,6 +839,10 @@ private final class ReportModel: ObservableObject {
                 for flightNo in flight.isEmpty ? Self.flights : [flight] {
                     sales.append(await salesRow(flightNo: flightNo, iso: from))
                 }
+            case .seats:
+                let data = try await apiJSON("/seat-request-report?from=\(reportEncode(from))&to=\(reportEncode(to))&known=\(reportEncode(SeatPhotos.shared.known))")
+                rows = data["rows"]?.list ?? []
+                SeatPhotos.shared.add(Dictionary((data["photos"]?.pairs ?? []).map { ($0.key, $0.value.text) }, uniquingKeysWith: { a, _ in a }))
             case .cases:
                 // Not one of the reports of /reports/version, so always read again.
                 rows = try await apiJSON("/case-report?from=\(reportEncode(from))&to=\(reportEncode(to))")["rows"]?.list ?? []
@@ -865,6 +874,8 @@ private final class ReportModel: ObservableObject {
             setOutput(.vip(rows))
         case .inad:
             setOutput(.inad(rows))
+        case .seats:
+            setOutput(.seats(rows))
         case .cases:
             setOutput(.cases(rows))
         case .reissue:
@@ -1463,7 +1474,7 @@ struct NativeReportView: View {
     // MARK: The reports, in a row under the header; after the first four behind More, as in Briefing
 
     private var channels: [Channel] {
-        [ReportModel.Mode.salesDetails, .vip, .inad, .sales, .reissue, .cases].map { mode in
+        [ReportModel.Mode.salesDetails, .vip, .inad, .sales, .reissue, .seats, .cases].map { mode in
             let tile = mode.channel
             return Channel(title: tile.title, symbol: tile.symbol, color: tile.color, selected: model.mode == mode,
                            shortTitle: tile.shortTitle, drawing: tile.drawing) { model.select(mode) }
@@ -1564,6 +1575,8 @@ struct NativeReportView: View {
                 }
             case .reissue(let rows):
                 reissueOutput(rows)
+            case .seats(let rows):
+                seatsOutput(rows)
             case .cases(let rows):
                 casesOutput(rows)
             }
@@ -1738,6 +1751,80 @@ struct NativeReportView: View {
             fact("Issued", reportShow(row, "issuedAt"))
             ReportRow(label: "Remark", last: true) { remarkField(id: id, passenger: reportShow(row, "passenger")) }
         }
+    }
+
+    // MARK: S-REQ: every seat request with who asked, who decided and when
+
+    @ViewBuilder private func seatsOutput(_ rows: [ReportJSON]) -> some View {
+        if rows.isEmpty {
+            muted("No seat requests for these dates.")
+        } else {
+            let count = { (status: String) in rows.filter { reportShow($0, "status") == status }.count }
+            HStack(spacing: 7) {
+                seatCount(rows.count, "Requested", SeatStyle.ink)
+                seatCount(count("approved"), "Approved", SeatStyle.green)
+                seatCount(count("rejected"), "Rejected", SeatStyle.red)
+                seatCount(count("pending"), "Pending", SeatStyle.blue)
+            }
+            .padding(.bottom, 12)
+            LazyVStack(spacing: 12) {
+                ForEach(rows.indices, id: \.self) { seatCard(rows[$0]) }
+            }
+        }
+    }
+
+    private func seatCount(_ value: Int, _ title: String, _ color: Color) -> some View {
+        VStack(spacing: 1) {
+            Text("\(value)").font(LBSStyle.font(20, .heavy)).foregroundColor(color)
+            Text(title).font(LBSStyle.font(11, .medium)).foregroundColor(SeatStyle.muted).lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, minHeight: 52)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white).shadow(color: .css(0x3a5a9a, 0.09), radius: 5, x: 0, y: 3))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func seatCard(_ row: ReportJSON) -> some View {
+        let status = reportShow(row, "status"), color = SeatStyle.color(status), title = status.capitalized
+        let asked = reportText(row, "to") ?? reportText(row, "wish") ?? "-", given = reportText(row, "seat") ?? asked
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack(alignment: .top, spacing: 11) {
+                SeatPhoto(uid: reportText(row, "requestedUid") ?? "").frame(width: 40, height: 40).clipShape(Circle()).padding(.top, 2)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 6) {
+                        Text("BN " + reportShow(row, "bn")).font(LBSStyle.font(15, .bold)).foregroundColor(SeatStyle.ink).lineLimit(1)
+                        Spacer(minLength: 0)
+                        SeatTagBadge(value: reportText(row, "tag") ?? "", size: 11)
+                        Text(title).font(.system(size: 11, weight: .bold)).foregroundColor(color)
+                            .padding(.horizontal, 10).frame(height: 22).background(Capsule().fill(color.opacity(0.11))).fixedSize()
+                    }
+                    Text(reportShow(row, "from") + " → " + given).font(LBSStyle.font(15, .bold)).foregroundColor(.css(0x2f5db0))
+                    Text(reportShow(row, "flight") + " · " + reportDay(row)).font(LBSStyle.font(12)).foregroundColor(SeatStyle.muted)
+                }
+            }
+            Rectangle().fill(Color.css(0xdbe3f0)).frame(height: 1)
+            seatStep("Requested", SeatStyle.blue, uid: "requestedUid", name: "requestedBy", time: "requestedAt", seat: asked, row: row)
+            if status != "pending" {
+                seatStep(title, color, uid: "closedUid", name: "closedBy", time: "closedAt", seat: given, row: row)
+            }
+        }
+        .padding(13)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white).shadow(color: .css(0x3a5a9a, 0.1), radius: 7, x: 0, y: 4))
+    }
+
+    private func seatStep(_ title: String, _ color: Color, uid: String, name: String, time: String, seat: String, row: ReportJSON) -> some View {
+        HStack(spacing: 9) {
+            SeatPhoto(uid: reportText(row, uid) ?? "").frame(width: 28, height: 28).clipShape(Circle())
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(LBSStyle.font(12.5, .bold)).foregroundColor(color)
+                Text(reportShow(row, name)).font(LBSStyle.font(11.5)).foregroundColor(.css(0x4b5a80)).lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            VStack(alignment: .trailing, spacing: 1) {
+                Text(seat).font(LBSStyle.font(12.5, .bold)).foregroundColor(SeatStyle.ink).lineLimit(1)
+                Text(reportText(row, time).map(ReportDates.dayTime) ?? "-").font(LBSStyle.font(11.5)).foregroundColor(.css(0x4b5a80))
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder private func casesOutput(_ rows: [ReportJSON]) -> some View {

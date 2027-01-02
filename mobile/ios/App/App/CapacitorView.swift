@@ -410,7 +410,7 @@ final class MUFCDevicePlugin: CAPPlugin, CAPBridgedPlugin {
     (function () {
       if (!/^(www\\.)?mufcapp\\.net$/i.test(location.hostname) || window.__mufcDeviceFetch) return;
       window.__mufcDeviceFetch = true;
-      var privateApi = /^\\/(?:nextday-info\\/|record-scan|flight-day-sync|flight-email-checks|desktop-access|search|dashboard-snapshot|sy-live-stream|flight-telex|notes|security-reviews|warning-acknowledgements|stored-report|reports\\/|sales-report\\/|(?:reissue|refuse|case|sales-details|vip|psm|inad|spml|wch|miss-connection|test-baggage|bagroom)-report|pbb-api(?:\\/|$)|test-baggage(?:\\/|$)|cbs-(?!scan(?:2)?(?:\\/|$)))/i;
+      var privateApi = /^\\/(?:nextday-info\\/|record-scan|flight-day-sync|flight-email-checks|desktop-access|search|dashboard-snapshot|sy-live-stream|flight-telex|notes|security-reviews|warning-acknowledgements|stored-report|reports\\/|sales-report\\/|seat-control(?:\\/|$)|(?:reissue|refuse|case|seat-request|sales-details|vip|psm|inad|spml|wch|miss-connection|test-baggage|bagroom)-report|pbb-api(?:\\/|$)|test-baggage(?:\\/|$)|cbs-(?!scan(?:2)?(?:\\/|$)))/i;
       var original = window.fetch.bind(window);
       function toBase64(buffer) {
         var bytes = new Uint8Array(buffer), out = '', chunk = 0x8000;
