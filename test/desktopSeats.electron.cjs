@@ -11,7 +11,7 @@ function shell(){
  app.whenReady().then(async()=>{
   const desktopSession=session.fromPartition('mufc-runtime');let window;
   const trusted=event=>{if(event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame||new URL(event.senderFrame.url).origin!==origin)throw new Error('Untrusted desktop request.');};
-  ipcMain.handle('settings:get',()=>({logFolder:'C:\\log',version:'3.1.7'}));ipcMain.handle('updates:status',()=>({message:''}));
+  ipcMain.handle('settings:get',()=>({logFolder:'C:\\log',version:'3.1.7'}));ipcMain.handle('updates:status',()=>({message:''}));ipcMain.handle('hotfix:healthy',()=>{}); // the updater is not part of this check
   window=new BrowserWindow({frame:false,backgroundColor:'#061828',width:1500,height:900,webPreferences:{session:desktopSession,preload:path.join(source,'src/preload.js'),nodeIntegration:false,contextIsolation:true,sandbox:true}});
   load('updates/window.cjs').install(window,ipcMain,origin);
   load('seat-window.cjs').install({ipcMain,BrowserWindow,screen,session:desktopSession,trusted,main:window,origin,icon:undefined,preload:path.join(source,'src/seat-preload.js')});
