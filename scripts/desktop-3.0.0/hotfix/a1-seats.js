@@ -1,0 +1,41 @@
+// Flight Control: the Seat Change button, left of Settings, with the number of requests waiting. It opens the
+// requests in a window of their own, which needs the Core of 3.1.7: an older MUFC does not get the button.
+(() => {
+  const settings = document.querySelector('header #mufc-settings-button');
+  if (!settings || !window.mufcDesktop?.openSeatRequests) return;
+  const style = document.createElement('style');
+  style.textContent = `
+    #mufc-seat-button{display:inline-flex;align-items:center;gap:8px;flex:none;height:38px;padding:0 13px;margin-right:0;border:1px solid #7fb2f2;border-radius:10px;background:linear-gradient(#2b4f8d,#152a5c);color:#fff;font:600 14px/1 'Segoe UI',system-ui,sans-serif;white-space:nowrap;cursor:pointer}
+    #mufc-seat-button:hover{filter:brightness(1.15)}
+    #mufc-seat-button:focus-visible{outline:2px solid #9cc8ee;outline-offset:2px}
+    #mufc-seat-button svg{width:19px;height:19px;flex:none}
+    #mufc-seat-button b{min-width:20px;padding:3px 6px;border-radius:10px;background:#ff4d5e;font-size:12px;line-height:14px;text-align:center}
+    #mufc-seat-button b[hidden]{display:none}`;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.id = 'mufc-seat-button';
+  button.innerHTML = '<svg viewBox="0 0 26 26" aria-hidden="true"><path d="M8 4.500h5.500a2 2 0 0 1 2 1.700l1.200 8.300H9.500zM6.500 8l1.800 9.500a2 2 0 0 0 2 1.600H19M10 19v3.500M18 19v3.500" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Seat Change</span><b hidden></b>';
+  document.head.append(style);
+  settings.before(button);
+  const badge = button.querySelector('b');
+  button.addEventListener('click', () => void window.mufcDesktop.openSeatRequests({ flightNo: window.mufcFlight?.flightNo, flightDate: window.mufcFlight?.flightDate }).catch(error => console.error('Seat Change window:', error.message)));
+  let reading = false;
+  async function count() {
+    const user = window.firebase?.apps?.length && firebase.auth().currentUser;
+    if (reading || !user || sessionStorage.getItem('mufc-desktop-mode') === 'local') return;
+    reading = true;
+    try {
+      // Its own sign-in: the client's stored one runs out after 55 minutes.
+      const response = await fetch('/seat-control/count', { headers: { Authorization: 'Bearer ' + await user.getIdToken() }, cache: 'no-store', signal: AbortSignal.timeout(15000) });
+      if (!response.ok) return;
+      const waiting = Number((await response.json()).count) || 0;
+      badge.textContent = waiting > 99 ? '99+' : waiting;
+      badge.hidden = !waiting;
+      button.setAttribute('aria-label', 'Seat Change' + (waiting ? ', ' + waiting + ' waiting' : ''));
+    } catch { /* the last number stays; the next read follows */ } finally { reading = false; }
+  }
+  window.firebase?.apps?.length && firebase.auth().onAuthStateChanged(() => void count());
+  const timer = setInterval(count, 10000);
+  window.addEventListener('focus', count); // back from the Seat Change window
+  window.addEventListener('pagehide', () => clearInterval(timer));
+})();

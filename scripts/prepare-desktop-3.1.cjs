@@ -1,17 +1,18 @@
 'use strict';
-// BASE_APP(MUFC 3.0.0, 3.1.0 to 3.1.5 app dir) OUTPUT(new dir) ASAR_MODULE RCEDIT_MODULE
-// 3.1.6 = 3.0.0 + every page change of hotfix.cjs (Boarding panel included) + the new MUFC icon + the
+// BASE_APP(MUFC 3.0.0, 3.1.0 to 3.1.6 app dir) OUTPUT(new dir) ASAR_MODULE RCEDIT_MODULE
+// 3.1.7 = 3.0.0 + every page change of hotfix.cjs (Boarding panel included) + the new MUFC icon + the
 // parser fix for passengers shown under a wrong boarding number (PR 2184). The parsers are Core files,
 // so a hotfix cannot carry them. It also has the 3.1.4 hotfixes up to sequence 4: WARNING position, LBS case buttons and
 // flight tracking off without a log folder. Core edits for the log folders are in
-// desktop-3.0.0/core-folders.cjs. From 3.1.x only these files change. Writes OUTPUT/release-app, OUTPUT/electron-builder.json and
+// desktop-3.0.0/core-folders.cjs, those for the Seat Change window in desktop-3.0.0/core-seats.cjs. From 3.1.x only these files change. Writes OUTPUT/release-app, OUTPUT/electron-builder.json and
 // OUTPUT/verification.json; docs/desktop-3.0.0.md has the installer command.
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict'), crypto = require('node:crypto');
 const hotfix = require('./desktop-3.0.0/hotfix.cjs');
-const VERSION = '3.1.6', BASE = '3.0.0', PREVIOUS = ['3.1.0', '3.1.1', '3.1.2', '3.1.3', '3.1.4', '3.1.5'], CORE = require('./desktop-3.0.0/core-folders.cjs'), REPO = path.join(__dirname, '..'), ART = path.join(__dirname, 'desktop-3.0.0/assets');
+const VERSION = '3.1.7', BASE = '3.0.0', PREVIOUS = ['3.1.0', '3.1.1', '3.1.2', '3.1.3', '3.1.4', '3.1.5', '3.1.6'], CORE = require('./desktop-3.0.0/core-folders.cjs'), SEATS = require('./desktop-3.0.0/core-seats.cjs'), REPO = path.join(__dirname, '..'), ART = path.join(__dirname, 'desktop-3.0.0/assets');
 // The 3.1.4 hotfixes: files that replace or join the pages, and edits of whole pages.
-const PANEL = ['a1-boarding.css', 'a1-boarding.js', 'a1-glass-header.css', 'a1-tracking.css', 'a1-tracking.js'], HOTFIX = path.join(__dirname, 'desktop-3.0.0/hotfix');
+const PANEL = ['a1-boarding.css', 'a1-boarding.js', 'a1-glass-header.css', 'a1-tracking.css', 'a1-tracking.js', 'a1-seats.js', 'seat-requests.html', 'seat-requests.css', 'seat-requests.js'], HOTFIX = path.join(__dirname, 'desktop-3.0.0/hotfix');
 const PAGES = { 'cbs.html': require('./desktop-3.0.0/hotfix/cbs-case-types.cjs').apply, 'index.html': require('./desktop-3.0.0/hotfix/flight-tracking.cjs').apply };
+const SEAT_BUTTON = require('./desktop-3.0.0/hotfix/seat-button.cjs').apply; // on top of the 3.1.6 page
 const OLD_ICON = 'MUFC-icon-2.0.9.ico', ICON = 'MUFC-icon-3.1.0.ico';
 const COPIES = {
   'src/flight-context.js': path.join(REPO, 'flightContext.js'), 'legacy/syParser.js': path.join(REPO, 'syParser.js'),
@@ -30,15 +31,18 @@ function apply(source, work) {
   } else copies = {};
   for (const [name, from] of Object.entries(copies)) { assert(fs.existsSync(path.join(source, name)), name + ': not in ' + pkg.version); fs.copyFileSync(from, path.join(source, name)); }
   for (const name of PANEL) fs.copyFileSync(path.join(HOTFIX, name), path.join(source, 'web', name));
-  for (const [name, edit] of Object.entries(PAGES)) if (pkg.version !== '3.1.5') fs.writeFileSync(path.join(source, 'web', name), edit(read('web/' + name)));
+  for (const [name, edit] of Object.entries(PAGES)) if (!['3.1.5', '3.1.6'].includes(pkg.version)) fs.writeFileSync(path.join(source, 'web', name), edit(read('web/' + name)));
+  fs.writeFileSync(path.join(source, 'web/index.html'), SEAT_BUTTON(read('web/index.html')));
   web = [...new Set([...web, ...PANEL, ...Object.keys(PAGES)])];
-  for (const name of CORE.FILES) fs.writeFileSync(path.join(source, name), CORE.apply(name, read(name)));
+  if (pkg.version !== '3.1.6') for (const name of CORE.FILES) fs.writeFileSync(path.join(source, name), CORE.apply(name, read(name)));
+  for (const name of SEATS.FILES) fs.writeFileSync(path.join(source, name), SEATS.apply(name, read(name)));
+  for (const [name, from] of Object.entries(SEATS.NEW)) fs.copyFileSync(from, path.join(source, name));
   // Each Core version reads its own signed update feed.
   const feed = read('update-config.json'), at = '/desktop-updates/stable/';
   assert.equal(feed.split(at + pkg.version + '/').length, 2, 'Update feed not found');
   fs.writeFileSync(path.join(source, 'update-config.json'), feed.replace(at + pkg.version + '/', at + VERSION + '/'));
   fs.writeFileSync(path.join(source, 'package.json'), JSON.stringify({ ...pkg, version: VERSION }, null, 2) + '\n');
-  return [...web.map(name => 'web/' + name), ...Object.keys(copies), ...CORE.FILES, 'update-config.json', 'package.json'];
+  return [...web.map(name => 'web/' + name), ...Object.keys(copies), ...new Set([...CORE.FILES, ...SEATS.FILES, ...Object.keys(SEATS.NEW)]), 'update-config.json', 'package.json'];
 }
 const BUILDER = {
   appId: 'net.mufcapp.desktop', productName: 'MUFC', electronVersion: '44.5.1', publish: null,
