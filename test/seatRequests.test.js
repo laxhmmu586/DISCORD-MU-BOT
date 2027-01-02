@@ -4,7 +4,7 @@ const id=()=>crypto.randomUUID(),lake={uid:'lake',name:'LAKE'},amy={uid:'amy',na
 const NOW=new Date('2027-01-02T01:00:00Z'),DATE='2027-01-01';
 const fixture=()=>{const db=new Database(':memory:'),s=createStore(db,()=>NOW);
  // A request in words, as the app could send before LAKE allowed only seat numbers.
- return {...s,words:(body,user)=>{const row=s.submit(ask({request:'8L',...body}),user);db.prepare("UPDATE seat_requests SET seat_to='',wish='Window' WHERE id=?").run(row.id);return s.item(row.id,user);}};};
+ return {...s,words:(body,user)=>{const row=s.submit(ask({request:'32L',...body}),user);db.prepare("UPDATE seat_requests SET seat_to='',wish='Window' WHERE id=?").run(row.id);return s.item(row.id,user);}};};
 const ask=(over={})=>({id:id(),flight:'MU0586',date:DATE,bn:'12',from:'040C',request:'61f',...over});
 const status=(code,text)=>error=>error.status===code&&(!text||text.test(error.message));
 
@@ -59,8 +59,8 @@ test('Seat Request: cancel and change free the seat and stay in the report',()=>
  const s=fixture(),first=s.submit(ask(),lake);
  assert.throws(()=>s.cancel(first.id,amy),status(404));assert.throws(()=>s.submit(ask({request:'40A',replaces:first.id}),lake),status(409,/closed/));
  assert.equal(s.item(first.id,lake).status,'pending','the old request stays valid until the new one is sent');
- const second=s.submit(ask({request:'7D',replaces:first.id}),lake);
- assert.equal(s.item(first.id,lake).status,'changed');assert.deepEqual(s.seats('MU586',DATE).requested.map(r=>r.seat),['7D']);
+ const second=s.submit(ask({request:'61K',replaces:first.id}),lake);
+ assert.equal(s.item(first.id,lake).status,'changed');assert.deepEqual(s.seats('MU586',DATE).requested.map(r=>r.seat),['61K']);
  s.cancel(second.id,lake);assert.equal(s.cancel(second.id,lake).status,'cancelled');assert.equal(s.seats('MU586',DATE).requested.length,0);
  assert.throws(()=>s.decide({id:second.id,action:'approve'},fc),status(409,/cancelled/));
  const rows=s.query({from:DATE,to:DATE});assert.deepEqual(rows.map(r=>r.status).sort(),['cancelled','changed']);assert.ok(rows.every(r=>r.requestedBy==='LAKE'&&r.requestedAt&&r.closedBy==='LAKE'&&r.closedAt));
@@ -100,8 +100,15 @@ test('Seat Request: another seat is offered, held, and given only after a yes',(
 test('Seat Request: a cancel, change or rejection ends an open offer',()=>{
  const s=fixture(),start=()=>{const row=s.submit(ask(),lake);s.decide({id:row.id,action:'offer',seat:'62A'},fc);return row;};
  const a=start();assert.equal(s.cancel(a.id,lake).offerState,'declined');
- const b=start();s.submit(ask({request:'7D',replaces:b.id}),lake);assert.equal(s.item(b.id,lake).offerState,'declined');s.cancel(s.pending()[0].id,lake);
+ const b=start();s.submit(ask({request:'61K',replaces:b.id}),lake);assert.equal(s.item(b.id,lake).offerState,'declined');s.cancel(s.pending()[0].id,lake);
  const c=start();assert.deepEqual([s.decide({id:c.id,action:'reject'},fc).status,s.item(c.id,lake).offerState,s.stage('lake',c.id)],['rejected','withdrawn','rejected']);
+});
+test('Seat Request: only seats of the cabin that the passenger sits in',()=>{
+ const s=fixture(),no=(from,request,text)=>assert.throws(()=>s.submit(ask({bn:'9',from,request}),lake),status(400,text));
+ s.setSeats({flight:'MU586',date:DATE,seats:['1A','2A'],open:true},fc);
+ no('40C','7D',/Seat 7D is in Business Class\. Only Economy Class seats/);no('40C','1A',/First Class/);no('10A','61F',/Only Business Class/);no('10A','2A',/First Class/);no('1L','7D',/Only First Class/);
+ const a=s.submit(ask({bn:'9',from:'020A',request:'7D'}),lake);assert.equal(a.to,'7D');assert.equal(s.submit(ask({bn:'10',from:'2L',request:'1A'}),lake).to,'1A');assert.equal(s.submit(ask({bn:'11',from:'74A',request:'32A'}),lake).to,'32A');
+ assert.equal(s.decide({id:a.id,action:'offer',seat:'2A'},fc).offer,'2A','Flight Control can offer another cabin');
 });
 test('Seat Request: Flight Control opens and closes seats of one flight',()=>{
  const s=fixture(),set=body=>new Set(s.setSeats({flight:'MU586',date:DATE,...body},fc).open);
@@ -160,8 +167,8 @@ test('Seat Request over HTTP: photos, sign-in, and a push to whoever asked',asyn
  await new Promise(r=>setTimeout(r,20));await push.flush();
  assert.equal((await call('/seat-requests/'+saved.id+'/offer',user,{accept:true,offerId:offered.offerId})).data.status,'approved');
  const seen=(await call('/seat-control'+q,control)).data;assert.equal(seen.rows.length,0);assert.equal((await call('/seat-control/count',control)).data.count,0);
- const other=(await call('/seat-requests',user,ask({date,bn:'30',request:'7D'}))).data;await call('/seat-control/decide',control,{id:other.id,action:'approve'});
+ const other=(await call('/seat-requests',user,ask({date,bn:'30',request:'61K'}))).data;await call('/seat-control/decide',control,{id:other.id,action:'approve'});
  await new Promise(r=>setTimeout(r,20));await push.flush();
- assert.deepEqual(sent.map(s=>[s.token,s.payload.title,s.payload.body,s.payload.url]),[['lake','Seat Request · BN 012','Flight Control offers seat 61G.','/app-seat.html'],['lake','Seat Request · BN 030','Seat 7D is approved.','/app-seat.html']]);
+ assert.deepEqual(sent.map(s=>[s.token,s.payload.title,s.payload.body,s.payload.url]),[['lake','Seat Request · BN 012','Flight Control offers seat 61G.','/app-seat.html'],['lake','Seat Request · BN 030','Seat 61K is approved.','/app-seat.html']]);
  const report=(await call('/seat-request-report?from='+date+'&to='+date,control)).data;assert.ok(report.rows.every(row=>row.closedBy==='Control'));assert.ok('fc' in report.photos);
 });
