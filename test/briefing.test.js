@@ -6,11 +6,10 @@ async function fixture(t,options={}){
  const rows=[['agent','Agent'],['peer','Agent'],['rest','Agent'],['sup','Supervisor'],['lead','Lead'],['regional','Regional Manager'],['other','Supervisor']].map(([id,position])=>({id,name:id+' employee',nickname:id,eid:id,position,station:'LAX',account:id==='other'?'CZ':'MU'}));
  rows.push(...[['demo','DEMO HAS','MU'],['ramp','HAS OPS RAMP','MU'],['hq','HQ employee','Headquarter']].map(([id,name,account])=>({id,name,eid:id,position:'Agent',station:'LAX',account})));
  rows.push({id:'second',name:'Second account',eid:'2001',position:'Agent',station:'LAX',account:'CZ',additionalAccounts:[{station:'LAX',account:'MU'}]},{id:'third',name:'Third account',eid:'2002',position:'Agent',station:'SFO',account:'CZ',additionalAccounts:[{station:'SFO',account:'AA'},{station:'LAX',account:'MU'}]});
- rows.push(...options.people||[]);
  const employees={...createEmployeeStore(db,{seed:rows}),db},profiles={linked:user=>employees.get().employees.find(e=>e.id===user.uid)},app=express();app.use(express.json());
  db.prepare('INSERT INTO staff_schedule_days VALUES(?,0,?)').run(DATE,JSON.stringify({assignments:{agent:{code:'A'},peer:{code:'C'},rest:{code:'X'},other:{code:'D'}}}));
  const etab=createBriefingEtab({db});etab.accept({date:DATE,arrival:{flight:'MU583',reg:'B-7369',eta:'1217L',gate:'154',pax:'306/01',crew:'4/17'}},{discordMessageId:'fixture-delivery',receivedAt:DATE+'T16:00:00Z'});
- registerBriefing(app,{clearers:new Set(['sup','lead']),...options,employees,profiles,etab,now:()=>new Date(DATE+'T18:00:00Z'),authenticate:async req=>{if(!req.headers.authorization)throw Error();return {uid:req.headers.authorization,email:options.emails?.[req.headers.authorization]||''};}});
+ registerBriefing(app,{...options,employees,profiles,etab,now:()=>new Date(DATE+'T18:00:00Z'),authenticate:async req=>{if(!req.headers.authorization)throw Error();return {uid:req.headers.authorization,email:options.emails?.[req.headers.authorization]||''};}});
  const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));t.after(()=>{server.closeAllConnections();server.close();db.close();});
  const request=async(user,path='',body)=>{const response=await fetch('http://127.0.0.1:'+server.address().port+'/briefing-api'+path,{method:body?'POST':'GET',headers:{...(user?{Authorization:user}:{}),'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});return {status:response.status,data:response.headers.get('content-type')?.includes('json')?await response.json():Buffer.from(await response.arrayBuffer())};};
  return {db,request,etab,employees,profiles};
@@ -70,23 +69,11 @@ test('ETAB overrides persist and reset to automatic; STA accepts plain text',asy
  assert.equal((await request('sup','',{...key,field:'sta',previous:'0905',value:'09:05L / revised'})).status,200);
 });
 
-test('only LAKE and Tamsun can clear a briefing by default; other leads and managers are refused and nothing changes',async t=>{
- const person=(id,position)=>({id,name:id+' person',nickname:id,eid:id,position,station:'LAX',account:'MU'});
- const {request,db}=await fixture(t,{clearers:undefined,people:[person('staff-1','Business Manager'),person('staff-4','Supervisor'),person('staff-18','Lead')]}),key={date:DATE,flight:'MU583'},path='?date='+DATE;
+test('nobody can clear a briefing: the answer offers no Clear and the old request changes nothing',async t=>{
+ const {request,db}=await fixture(t),key={date:DATE,flight:'MU583'},path='?date='+DATE;
  assert.equal((await request('sup','',{...key,field:'vip',previous:'',value:'2'})).status,200);
- for(const user of ['agent','lead','sup','regional','staff-18']){const state=(await request(user,path)).data;assert.equal(state.canClear,false,user);assert.equal((await request(user,'/clear',{...key,expected:state.fields})).status,403,user);}
- assert.equal((await request('staff-18',path)).data.fields.vip,'2');assert.equal((await request('staff-18',path)).data.canEditContacts,true);
- assert.equal(db.prepare("SELECT COUNT(*) n FROM briefing_audit WHERE field='clear'").get().n,0);
- for(const user of ['staff-1','staff-4']){const state=(await request(user,path)).data;assert.equal(state.canClear,true,user);assert.equal((await request(user,'/clear',{...key,expected:state.fields})).status,200,user);}
- assert.equal((await request('sup',path)).data.fields.vip,'');
-});
-test('Clear is limited to the allowed accounts, scoped to this flight/date, audited and protected against stale data',async t=>{
- const {request,db}=await fixture(t),key={date:DATE,flight:'MU583'},initial=(await request('agent','?date='+DATE)).data;
- for(const user of ['agent'])assert.equal((await request(user,'/clear',{...key,expected:initial.fields})).status,403);
- await request('agent','',{...key,field:'firstBag',previous:'',value:'12:50'});
- assert.equal((await request('sup','/clear',{...key,expected:initial.fields})).status,409);
- const current=(await request('sup','?date='+DATE)).data,cleared=await request('sup','/clear',{...key,expected:current.fields});assert.equal(cleared.status,200);assert(Object.entries(cleared.data.fields).every(([field,value])=>(/^config[FJY]$/.test(field)||/^counterA\d+(Number|Service)$/.test(field)||require('../has/public/briefing-fields').arrival.some(key=>field===key+'Label'))?value===current.fields[field]:value===''));
- assert.equal((await request('agent','?date='+DATE+'&flight=MU577')).data.fields.aircraftType,'777-300');assert.deepEqual((await request('agent','?date='+DATE)).data.contacts.rows,CONTACTS);assert.equal(db.prepare("SELECT employee_id FROM briefing_audit WHERE field='clear'").get().employee_id,'sup');
+ for(const user of ['agent','lead','sup','regional']){const state=(await request(user,path)).data;assert(!state.canClear,user);assert.equal((await request(user,'/clear',{...key,expected:state.fields})).status,403,user);}
+ assert.equal((await request('agent',path)).data.fields.vip,'2');assert.equal(db.prepare("SELECT COUNT(*) n FROM briefing_audit WHERE field='clear'").get().n,0);
 });
 
 test('employee view edits free-text Time Record only, including when previewed by a manager',async t=>{
@@ -99,13 +86,13 @@ test('employee view edits free-text Time Record only, including when previewed b
  for(const field of ['blockTime','firstPax','lastPax','firstBag','lastBag'])assert.equal((await request('agent','',{...key,field,value:'12:30L / pending',previous:''})).status,200);
 });
 
-test('reports archive a frozen snapshot and remain downloadable after edits and Clear',async t=>{
+test('reports archive a frozen snapshot and remain downloadable after edits',async t=>{
  const {request,db}=await fixture(t),key={date:DATE,flight:'MU583'};let state=(await request('sup','?date='+DATE)).data;
  for(const [user,path] of [['agent','/reports'],['sup','/reports?view=employee']])assert.equal((await request(user,path,{...key,expected:state.fields})).status,403);
  await request('agent','',{...key,field:'blockTime',value:'12:40L',previous:''});assert.equal((await request('sup','/reports',{...key,expected:state.fields})).status,409);state=(await request('sup','?date='+DATE)).data;
  const report=await request('sup','/reports',{...key,expected:state.fields});assert.equal(report.status,200);assert.match(report.data.filename,/MU583 ARRIVAL BRIEFING SHEET/);const path='/reports/'+report.data.id+'/pdf',pdf=await request('agent',path);assert.equal(pdf.status,200);assert.equal(pdf.data.subarray(0,5).toString(),'%PDF-');
  const snapshot=JSON.parse(db.prepare('SELECT snapshot FROM briefing_reports WHERE id=?').get(report.data.id).snapshot);assert.equal(snapshot.fields.registration,'B-7369');assert.equal(snapshot.fields.blockTime,'12:40L');assert.equal(snapshot.generatedBy,'sup');
- await request('sup','/clear',{...key,expected:state.fields});assert.deepEqual((await request('agent',path)).data,pdf.data);assert.equal((await request('agent','/reports?date='+DATE)).data.reports.length,1);assert.equal((await request('other',path)).status,403);
+ await request('agent','',{...key,field:'blockTime',value:'13:00L',previous:'12:40L'});assert.deepEqual((await request('agent',path)).data,pdf.data);assert.equal((await request('agent','/reports?date='+DATE)).data.reports.length,1);assert.equal((await request('other',path)).status,403);
 });
 
 test('directory includes off-duty staff and assignment rejects unselected or ineligible names',async t=>{const {request}=await fixture(t);const roster=(await request('sup','/roster?date='+DATE)).data;assert(roster.directory.some(p=>p.id==='rest'));assert(!roster.directory.some(p=>p.id==='other'));assert(!roster.employees.some(p=>p.id==='rest'));const key={date:DATE,flight:'MU583'};assert.equal((await request('sup','',{...key,field:'arrivalLead',value:'random person',previous:''})).status,400);assert.equal((await request('sup','',{...key,field:'arrivalLead',employeeId:'rest',previous:''})).data.fields.arrivalLead,'rest employee');assert.equal((await request('sup','/assign',{...key,employeeId:'other',fromField:null,toField:'announcement',toValue:''})).status,409);});
@@ -114,7 +101,7 @@ test('Lead edits the sheet and deletes archives while employees cannot delete',a
 
 test('occupied Arrival duties replace the assignee and stale moves cannot overwrite',async t=>{const {request}=await fixture(t),key={date:DATE,flight:'MU583'};for(const [employeeId,toField] of [['agent','arrivalLead'],['peer','announcement']])assert.equal((await request('lead','/assign',{...key,employeeId,fromField:null,toField,toValue:''})).status,200);const swap={...key,fromField:'announcement',toField:'arrivalLead',fromValue:'peer employee',toValue:'agent employee'};const moved=await request('lead','/assign',swap);assert.equal(moved.data.fields.arrivalLead,'peer employee');assert.equal(moved.data.fields.announcement,'');assert.equal((await request('lead','/assign',swap)).status,409);assert.equal((await request('agent','?date='+DATE)).data.fields.announcement,'');});
 
-test('saving changed Time Record or clearing invalidates persisted stability clock',async t=>{const {request,db}=await fixture(t),key={date:DATE,flight:'MU583'};db.exec('CREATE TABLE briefing_auto_clock(date TEXT,flight TEXT,signature TEXT,since INTEGER,PRIMARY KEY(date,flight))');const seed=()=>db.prepare('INSERT INTO briefing_auto_clock VALUES(?,?,?,?)').run(DATE,'MU583','previous',1);seed();assert.equal((await request('agent','',{...key,field:'blockTime',value:'12:30',previous:''})).status,200);assert.equal(db.prepare('SELECT COUNT(*) AS n FROM briefing_auto_clock').get().n,0);seed();await request('agent','',{...key,field:'blockTime',value:'12:30',previous:'12:30'});assert.equal(db.prepare('SELECT COUNT(*) AS n FROM briefing_auto_clock').get().n,1);const expected=(await request('lead','?date='+DATE)).data.fields;await request('lead','/clear',{...key,expected});assert.equal(db.prepare('SELECT COUNT(*) AS n FROM briefing_auto_clock').get().n,0);});
+test('saving changed Time Record invalidates persisted stability clock',async t=>{const {request,db}=await fixture(t),key={date:DATE,flight:'MU583'};db.exec('CREATE TABLE briefing_auto_clock(date TEXT,flight TEXT,signature TEXT,since INTEGER,PRIMARY KEY(date,flight))');const seed=()=>db.prepare('INSERT INTO briefing_auto_clock VALUES(?,?,?,?)').run(DATE,'MU583','previous',1);seed();assert.equal((await request('agent','',{...key,field:'blockTime',value:'12:30',previous:''})).status,200);assert.equal(db.prepare('SELECT COUNT(*) AS n FROM briefing_auto_clock').get().n,0);seed();await request('agent','',{...key,field:'blockTime',value:'12:30',previous:'12:30'});assert.equal(db.prepare('SELECT COUNT(*) AS n FROM briefing_auto_clock').get().n,1);});
 
 
 test('Departure Counter/Gate edits persist separately from Arrival with role and stale checks',async t=>{
@@ -149,11 +136,11 @@ test('membership reference edits require Lead and retain shared revision protect
 });
 
 
-test('Config is manager-only and cannot be changed by Supervisor or Lead through Clear',async t=>{
+test('Config is manager-only and cannot be changed by Supervisor or Lead',async t=>{
  const {request}=await fixture(t),key={date:DATE,flight:'MU586'},path='?date='+DATE+'&flight=MU586';
  for(const user of ['agent','lead','sup']){assert.equal((await request(user,path)).data.canEditConfig,false);assert.equal((await request(user,'',{...key,field:'configF',value:'8',previous:'6'})).status,403);}
  assert.equal((await request('regional',path)).data.canEditConfig,true);assert.equal((await request('regional','',{...key,field:'configF',value:'8',previous:'6'})).status,200);
- const before=(await request('lead',path)).data.fields;assert.equal((await request('lead','/clear',{...key,expected:before})).status,200);assert.equal((await request('lead',path)).data.fields.configF,'8');
+ assert.equal((await request('lead',path)).data.fields.configF,'8');
 });
 
 
@@ -238,18 +225,15 @@ test('all seven Arrival duties replace with one person through either assignment
  }
 });
 
-test('Clear preserves default and edited counter settings, clears people, and persists across reads',async t=>{
+test('counter settings have defaults and edits persist across reads',async t=>{
  const {request}=await fixture(t),key={date:DATE,flight:'MU586'},path='?date='+DATE+'&flight=MU586';
  const initial=(await request('lead',path)).data.fields;
  for(let i=59;i<=68;i++)assert.equal(initial['counterA'+i+'Service'],i<=63?'SKY PRIORITY':i<=66?'ECONOMY':i===67?'Arrival Card Assistant':'MU');
  for(const [field,value] of [['counterA59Number','A58'],['counterA59Service','Business']])assert.equal((await request('lead','',{...key,field,value,previous:initial[field]})).status,200);
  await request('lead','/assign',{...key,employeeId:'agent',fromField:null,toField:'counterA59',toValue:''});
- const before=(await request('lead',path)).data.fields;
- assert.equal((await request('lead','/clear',{...key,expected:initial})).status,409);
- assert.equal((await request('lead','/clear',{...key,expected:before})).status,200);
  const after=(await request('agent',path)).data.fields;
- for(const field of Object.keys(initial).filter(f=>/^counterA\d+(Number|Service)$/.test(f)))assert.equal(after[field],before[field]);
- assert.equal(after.counterA59,'');assert.equal(after.bookingJ,'');
+ for(const field of Object.keys(initial).filter(f=>/^counterA\d+(Number|Service)$/.test(f)))assert.equal(after[field],{counterA59Number:'A58',counterA59Service:'Business'}[field]??initial[field]);
+ assert.equal(after.counterA59,'agent employee');
 });
 
 test('older Clear blanks regain counter defaults without overwriting custom or deliberately empty labels',async t=>{
@@ -271,12 +255,11 @@ test('demo, ramp and Headquarter accounts remain excluded with an explanatory me
 });
 
 
-test('Arrival Notes are employee-editable, scoped, revision-protected, exported and cleared',async t=>{
+test('Arrival Notes are employee-editable, scoped, revision-protected and exported',async t=>{
  const {request}=await fixture(t),key={date:DATE,flight:'MU583'},body={...key,field:'notes',value:'Arrival note <check>\nSecond line',previous:''};
  assert.equal((await request('agent','',body)).status,200);assert.equal((await request('peer','?date='+DATE)).data.fields.notes,body.value);assert.equal((await request('peer','',body)).status,409);
  assert.equal((await request('agent','',{...body,value:'x'.repeat(5001),previous:body.value})).status,400);assert.equal((await request('agent','',{...body,flight:'MU586'})).status,400);assert.equal((await request('agent','?date='+DATE+'&flight=MU577')).data.fields.notes,'');
  const fields=(await request('lead','?date='+DATE)).data.fields,report=await request('lead','/reports',{...key,expected:fields});assert.equal(report.status,200);const preview=await request('agent','/reports/'+report.data.id+'/preview');assert.match(preview.data.toString(),/<h2>Notes<\/h2>/);assert.match(preview.data.toString(),/Arrival note &lt;check&gt;/);
- assert.equal((await request('lead','/clear',{...key,expected:fields})).data.fields.notes,'');
 });
 
 test('initial direction follows the linked employee today duty, independent of requested briefing date or color',async t=>{
@@ -376,7 +359,7 @@ test('every @mu.com login reads the briefing sheet and changes nothing; other ad
  // An account without an employee record, and one linked to another team's record.
  for(const uid of ['viewer','other']){
   const {status,data}=await request(uid,query);assert.equal(status,200,uid);assert.equal(data.viewOnly,true);assert.equal(data.etab.pax,'306/01');
-  for(const right of ['canEditBriefing','canEditContacts','canClear','canEditDepartureDefaults','canEditConfig','canEditGateControl','canPreviewEmployee'])assert.equal(data[right],false,right);
+  for(const right of ['canEditBriefing','canEditContacts','canEditDepartureDefaults','canEditConfig','canEditGateControl','canPreviewEmployee'])assert.equal(data[right],false,right);
   assert.deepEqual(data.quickPermissions,{arrival:false,gate:false});
   for(const flight of ['MU583','MU586']){const sheet=await request(uid,'/employee-sheet'+query+'&flight='+flight);assert.equal(sheet.status,200,flight);assert.match(sheet.data.html,/</);}
   assert.equal((await request(uid,'/reference')).data.canEdit,false);assert.deepEqual((await request(uid,'/quick-tasks')).data.tasks,[]);

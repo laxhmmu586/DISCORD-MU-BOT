@@ -4,7 +4,7 @@ const {createEmployeeStore}=require('../has/server/employees');
 async function fixture(t){
  const db=new Database(':memory:'),rows=[['lead','Lead'],['sup','Supervisor'],['agent','Agent'],['other','Lead']].map(([id,position])=>({id,name:id+' employee',eid:id,position,station:'LAX',account:id==='other'?'CZ':'MU'}));
  const employees={...createEmployeeStore(db,{seed:rows}),db},profiles={linked:user=>{const person=employees.get().employees.find(row=>row.id===(user.uid==='override'?'agent':user.uid));return user.uid==='override'?{...person,permissionOverrides:{'briefing.edit':true}}:person;}},app=express();app.use(express.json());
- const options={clearers:new Set(['lead']),employees,profiles,authenticate:async req=>{if(!req.headers.authorization)throw Error('Sign in');return {uid:req.headers.authorization};},etab:{read:async()=>({status:'unavailable'})},now:()=>new Date('2026-11-01T20:00:00Z')};
+ const options={employees,profiles,authenticate:async req=>{if(!req.headers.authorization)throw Error('Sign in');return {uid:req.headers.authorization};},etab:{read:async()=>({status:'unavailable'})},now:()=>new Date('2026-11-01T20:00:00Z')};
  const service=registerBriefing(app,options),server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));t.after(()=>{server.closeAllConnections();server.close();db.close();});
  const request=async(user,path,body)=>{const response=await fetch('http://127.0.0.1:'+server.address().port+'/briefing-api'+path,{headers:{...(user?{Authorization:user}:{}),'Content-Type':'application/json'},...(body?{method:'POST',body:JSON.stringify(body)}:{})});return {status:response.status,data:await response.json()};};
  return {db,request,service,options};
@@ -36,7 +36,6 @@ test('default changes update existing departures immediately, preserve assignmen
  const existing=(await request('lead',path)).data;assert.equal(existing.fields.counterA59Service,'New Counter');assert.equal(existing.fields.gateLeadLabel,'New Gate Lead');assert.equal(existing.fields.gateLead,'agent employee');assert.equal(existing.fields.gateLeadTime,'1030');
  const next=(await request('agent','?date=2026-11-02&flight=MU578')).data;assert.equal(next.fields.counterA59Number,'A50');assert.equal(next.fields.counterA59Service,'New Counter');assert.equal(next.fields.gateLeadLabel,'New Gate Lead');assert.equal(next.fields.passport1Label,'Document Check');assert.equal(next.fields.gateLead,'');assert.equal(next.fields.gateLeadTime,'');
  assert.equal((await request('agent','?date=2026-11-02&flight=MU583')).data.fields.gateLeadLabel,'Gate Lead');
- assert.equal((await request('lead','/clear',{...key,expected:existing.fields})).status,200);const cleared=(await request('lead',path)).data;assert.equal(cleared.fields.gateLeadLabel,'New Gate Lead');assert.equal(cleared.fields.counterA59Service,'New Counter');assert.equal(cleared.fields.gateLead,'');
  registerBriefing(express(),options);assert.equal(service.record({date:'2026-11-03',flight:'MU586'}).fields.gateLeadLabel,'New Gate Lead');assert.equal(db.prepare('SELECT COUNT(*) AS n FROM briefing_departure_defaults').get().n,2);
 });
 
@@ -56,7 +55,7 @@ test('Arrival defaults enforce Lead+, validate labels and protect concurrent edi
  assert.equal(db.prepare("SELECT employee_id FROM briefing_audit WHERE field='arrival-defaults'").get().employee_id,'lead');
 });
 
-test('Arrival defaults update existing and future arrivals, survive Clear and restart, and preserve assignments, times and departure labels',async t=>{
+test('Arrival defaults update existing and future arrivals, survive restart, and preserve assignments, times and departure labels',async t=>{
  const {request,service,options}=await fixture(t),key={date:'2026-11-01',flight:'MU583',direction:'arrival'},path='?date='+key.date+'&flight='+key.flight;
  assert.equal((await request('lead','/assign',{...key,employeeId:'agent',fromField:null,toField:'arrivalLead',toValue:''})).status,200);
  assert.equal((await request('lead','',{...key,field:'blockTime',value:'1030',previous:''})).status,200);
@@ -67,6 +66,5 @@ test('Arrival defaults update existing and future arrivals, survive Clear and re
  assert.equal((await request('lead','?date=2026-11-01&flight=MU586')).data.fields.gateLeadLabel,'Gate Lead');
  const {reportSections,renderBriefingReport}=require('../has/server/briefingPdf'),snapshot={...existing,id:'arrival-label-test',generatedBy:'Lead',generatedAt:'2026-11-01T20:00:00Z'};
  assert.deepEqual(reportSections(snapshot).find(([title])=>title==='Team Assignment')[1],[['Arrival Coordinator','agent employee']]);assert(renderBriefingReport(snapshot).includes('Arrival Coordinator'));
- assert.equal((await request('lead','/clear',{...key,expected:existing.fields})).status,200);const cleared=(await request('lead',path)).data;assert.equal(cleared.fields.arrivalLeadLabel,'Arrival Coordinator');assert.equal(cleared.fields.arrivalLead,'');
  registerBriefing(express(),options);assert.equal(service.record({date:'2026-11-03',flight:'MU579'}).fields.arrivalLeadLabel,'Arrival Coordinator');
 });

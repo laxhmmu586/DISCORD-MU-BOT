@@ -7,7 +7,7 @@ import PDFKit
 
 /// Briefing as it looks in the app: briefing.css at phone width plus the app's own rules
 /// (AppStyle `mufc-briefing`, the same look as briefing-app.css on phone browsers):
-/// Default / Clear row (status only as a red "Not saved"), the reference row, Arrival / Departure,
+/// Default row (status only as a red "Not saved"), the reference row, Arrival / Departure,
 /// Flight / Duty / Time tabs, navy flight banner, the Team bar and its sheet from the bottom,
 /// long press + drag of people onto assignments.
 /// Same calls as briefing.js / briefing-reference.js / briefing-defaults.js / briefing-live.js
@@ -471,7 +471,6 @@ private final class BriefingModel: ObservableObject {
     /// An @mu.com account reads the sheet only: no time or note entry, Finish or Express.
     @Published var viewOnly = false
     @Published var canEditBriefing = false
-    @Published var canClear = false
     @Published var canEditContacts = false
     @Published var canEditDepartureDefaults = false
     @Published var canEditGateControl = false
@@ -490,9 +489,7 @@ private final class BriefingModel: ObservableObject {
     @Published var rosterOpen = false { didSet { if rosterOpen != oldValue { hideTabs() } } }
     @Published var search: [String: String] = [:]
     @Published var moving = false
-    @Published var clearing = false
     @Published var takingPhoto = false
-    @Published var confirmClear = false
 
     // Contacts
     @Published var contactRows: [(name: String, phone: String)] = []
@@ -532,7 +529,7 @@ private final class BriefingModel: ObservableObject {
     var onSignedOut: (() -> Void)?
     var onQuickClose: (() -> Void)?
     var onHidesTabs: ((Bool) -> Void)?
-    private func hideTabs() { onHidesTabs?(dialog != nil || confirmClear || rosterOpen) }
+    private func hideTabs() { onHidesTabs?(dialog != nil || rosterOpen) }
 
     private var refRevision: Any = 0
     private var refLoaded = false
@@ -641,7 +638,6 @@ private final class BriefingModel: ObservableObject {
     // MARK: Load
 
     func load(chooseDirection: Bool = false, discard: Bool = false) async {
-        if clearing { return }
         if !drafts.isEmpty, !discard, !(await flush()) {
             if loaded { date = recordDate; flight = recordFlight; flightDraft = recordFlight }
             return
@@ -743,7 +739,6 @@ private final class BriefingModel: ObservableObject {
     private func applyPermissions(_ result: [String: Any]) {
         viewOnly = BriefingJSON.bool(result["viewOnly"])
         canEditBriefing = BriefingJSON.bool(result["canEditBriefing"])
-        canClear = BriefingJSON.bool(result["canClear"])
         canEditContacts = BriefingJSON.bool(result["canEditContacts"])
         canEditDepartureDefaults = BriefingJSON.bool(result["canEditDepartureDefaults"])
         canEditGateControl = BriefingJSON.bool(result["canEditGateControl"])
@@ -788,7 +783,7 @@ private final class BriefingModel: ObservableObject {
             return
         }
         latestRemote = result
-        if moving || clearing { return }
+        if moving { return }
         let contactDirty = savingContacts || !contactDrafts.isEmpty
         var next = fields
         for (field, value) in (result["fields"] as? [String: Any]) ?? [:] {
@@ -920,7 +915,7 @@ private final class BriefingModel: ObservableObject {
     }
 
     func switchDirection(_ name: String) {
-        guard name != direction, !moving, !clearing else { return }
+        guard name != direction, !moving else { return }
         Task {
             if !drafts.isEmpty, !(await flush()) { return }
             direction = name
@@ -1005,32 +1000,10 @@ private final class BriefingModel: ObservableObject {
         }
     }
 
-    // MARK: Clear, photo, Finish
-
-    func clear() async {
-        guard canClear, !moving, !savingContacts, loaded else { return }
-        if !drafts.isEmpty, !(await flush()) { return }
-        let run = generation
-        clearing = true
-        status = "Clearing briefing…"
-        do {
-            let result = try await api("/clear", ["date": recordDate, "flight": recordFlight, "expected": fields])
-            if run == generation {
-                fields = result["fields"] as? [String: Any] ?? [:]
-                revision = BriefingJSON.int(result["revision"])
-                drafts = [:]
-                invalid = []
-                search = [:]
-                status = "Briefing cleared."
-            }
-        } catch {
-            if run == generation { status = "Not cleared: " + failed(error) }
-        }
-        clearing = false
-    }
+    // MARK: Photo, Finish
 
     func takePhoto() async {
-        guard loaded, !takingPhoto, !moving, !clearing else { return }
+        guard loaded, !takingPhoto, !moving else { return }
         takingPhoto = true
         defer { takingPhoto = false }
         if !drafts.isEmpty, !(await flush()) { return }
@@ -1080,7 +1053,7 @@ private final class BriefingModel: ObservableObject {
     }
 
     func finishAction(cancel: Bool) async {
-        guard loaded, !finishBusy, !moving, !clearing else { return }
+        guard loaded, !finishBusy, !moving else { return }
         if !drafts.isEmpty, !(await flush()) { return }
         let run = generation
         finishBusy = true
@@ -1301,7 +1274,7 @@ private final class BriefingModel: ObservableObject {
     }
 
     func openDefaults() async {
-        guard defaultsAllowed, !defaultsBusy, !moving, !clearing else { return }
+        guard defaultsAllowed, !defaultsBusy, !moving else { return }
         if !(await flush()) || !defaultsAllowed { return }
         defaultsGeneration += 1
         let run = defaultsGeneration
@@ -1371,7 +1344,7 @@ private final class BriefingModel: ObservableObject {
     }
 
     func saveDefaults() async {
-        guard !defaultsBusy, defaultsAllowed, !moving, !clearing, let item = defaultsItems[defaultsSection] else { return }
+        guard !defaultsBusy, defaultsAllowed, !moving, let item = defaultsItems[defaultsSection] else { return }
         let run = defaultsGeneration, section = defaultsSection
         defaultsBusy = true
         defaultsStatus = "Saving defaults…"
@@ -1702,16 +1675,10 @@ private struct BriefingMainPage: View {
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: assigning)
         }
-        .alert("Clear briefing?", isPresented: $model.confirmClear) {
-            Button("Cancel", role: .cancel) {}
-            Button("Clear", role: .destructive) { Task { await model.clear() } }
-        } message: {
-            Text("Clear all input values and assignments for \(model.recordFlight) on \(model.recordDate)? Date, flight number and contact information will stay.")
-        }
     }
 
     /// The pages of the briefing, the information windows of the direction, then
-    /// Default / Express / Clear.
+    /// Default / Express.
     private var channels: [Channel] {
         let departure = model.direction == "departure"
         // The page shows Flight where a direction does not have the chosen tab.
@@ -1739,12 +1706,6 @@ private struct BriefingMainPage: View {
         }
         if !departure && !model.viewOnly {
             pages.append(Channel(title: "Express", symbol: "bolt.fill", color: 0xe08a1e, shortTitle: "Express") { model.openDialog("express") })
-        }
-        if model.canClear {
-            pages.append(Channel(title: "Clear", symbol: "trash.fill", color: 0xd43c3c, shortTitle: "Clear") {
-                guard !model.moving, !model.savingContacts, !model.clearing else { return }
-                model.confirmClear = true
-            })
         }
         return pages
     }
@@ -1889,7 +1850,7 @@ private struct BriefingHeading: View {
     }
 }
 
-/// A red "Not saved" (Default, Express and Clear are in the menu).
+/// A red "Not saved" (Default and Express are in the menu).
 private struct BriefingSaveError: View {
     @ObservedObject var model: BriefingModel
 
