@@ -103,6 +103,12 @@ test('Seat Request: a cancel, change or rejection ends an open offer',()=>{
  const b=start();s.submit(ask({request:'61K',replaces:b.id}),lake);assert.equal(s.item(b.id,lake).offerState,'declined');s.cancel(s.pending()[0].id,lake);
  const c=start();assert.deepEqual([s.decide({id:c.id,action:'reject'},fc).status,s.item(c.id,lake).offerState,s.stage('lake',c.id)],['rejected','withdrawn','rejected']);
 });
+test('My Requests shows only the flights of today in Los Angeles',()=>{
+ const at=new Date(NOW),s=createStore(new Database(':memory:'),()=>at),day=n=>new Date(Date.parse(DATE)+n*86400000).toISOString().slice(0,10);
+ for(const n of [-1,0,1])s.submit(ask({bn:String(20+n),date:day(n),request:'61'+'ABC'[n+1]}),lake);
+ const shown=()=>s.mine(lake).map(row=>row.date);assert.deepEqual(shown(),[DATE]);assert.equal(s.mine(amy).length,0);
+ at.setTime(at.getTime()+86400000);assert.deepEqual(shown(),[day(1)]);assert.equal(s.query({from:day(-1),to:day(1)}).length,3,'the report keeps them');
+});
 test('Seat Request: only seats of the cabin that the passenger sits in',()=>{
  const s=fixture(),no=(from,request,text)=>assert.throws(()=>s.submit(ask({bn:'9',from,request}),lake),status(400,text));
  s.setSeats({flight:'MU586',date:DATE,seats:['1A','2A'],open:true},fc);

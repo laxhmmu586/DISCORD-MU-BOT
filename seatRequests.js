@@ -155,7 +155,8 @@ function createStore(db,now=()=>new Date()){
   else{const by={uid:offer.uid,name:offer.name};close(row,'approved',by,offer.seat);for(const seat of seatsIn(offer.seat))setSeat(row.flight,row.date,seat,false,by);}
   return view(byId.get(row.id));
  });
- const mine=user=>db.prepare('SELECT * FROM seat_requests WHERE uid=? AND date>=? ORDER BY requested_at DESC LIMIT 30').all(String(user.uid),addDays(today(now()),-1)).map(view);
+ // My Requests in the app: only the flights of today (LAKE). Report > S-REQ keeps every day.
+ const mine=user=>db.prepare('SELECT * FROM seat_requests WHERE uid=? AND date=? ORDER BY requested_at DESC LIMIT 30').all(String(user.uid),today(now())).map(view);
  function seats(flight,date){
   [flight,date]=flightOf(flight,date);
   const requested=waiting(flight,date).flatMap(row=>held(row).map(seat=>({seat,uid:row.uid,id:row.id})));
