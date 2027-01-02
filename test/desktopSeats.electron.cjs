@@ -1,5 +1,5 @@
-// node test/desktopSeats.electron.cjs <3.1.8 app source> <electron program> [screenshot folder]
-// The Seat Request button and window of 3.1.8 in the real Electron, with the real Core files, pages and
+// node test/desktopSeats.electron.cjs <3.1.9 app source> <electron program> [screenshot folder]
+// The Seat Request button and window of 3.1.9 in the real Electron, with the real Core files, pages and
 // seatRequests.js. Only the sign-in and the other server answers are made up. On Linux run it under xvfb-run.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict');
 const MONTHS=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'],today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles'}).format(new Date()),DAY=today.slice(8)+MONTHS[today.slice(5,7)-1]+today.slice(2,4);
@@ -61,10 +61,18 @@ async function main(){
   await page.fill('#seat','62g');await ask('lake','300','44A','8A');await page.locator('#list button',{hasText:'BN 300'}).waitFor({timeout:9000});assert.equal(await page.inputValue('#seat'),'62g');
   await page.click('#list button:has-text("BN 076")');assert.equal(await page.inputValue('#seat'),'');await shot(page,'request-in-words');
   assert.match(await text('#detail'),/Requested by Agent <b>02<\/b>/); // text, never HTML
-  await page.click('.yes');assert.match(await text('#note'),/Enter the approved seat/);
+  assert.equal(await page.isDisabled('.offer'),true);await page.click('.yes');assert.match(await text('#note'),/Enter the seat to give/);
   await page.fill('#seat','32J');await page.click('.yes');await page.locator('#note',{hasText:'BN 203 is also waiting for seat 32J'}).waitFor();await shot(page,'refused');
   await page.click('#list button:has-text("BN 128")');assert.equal(await page.inputValue('#seat'),'62g');
-  await page.click('.yes');await page.locator('#list button:has-text("BN 128")').waitFor({state:'detached'});
+  // Another seat than the one asked for is offered: withdrawn once, then accepted in the app, then ticked off.
+  assert.equal(await page.isDisabled('.yes'),true);assert.equal(await text('.offer'),'Offer 62G');await shot(page,'offer');
+  const first='#list button:has-text("BN 128")',offered=()=>call('lake','/seat-requests/mine').then(d=>d.rows.find(x=>x.bn==='128'));
+  await page.click('.offer');await page.locator('.answer.offered',{hasText:'Waiting for LAKE to answer'}).waitFor();assert.match(await text(first),/Offered[\s\S]*62G|62G[\s\S]*Offered/);assert.equal(await page.locator('.yes').count(),0);await shot(page,'offered');
+  await page.click('.offer');await page.locator('.yes').waitFor();assert.equal(await page.inputValue('#seat'),'61F');assert.equal(await page.isDisabled('.yes'),false);assert.equal(await page.isDisabled('#detail .offer'),true);
+  await page.fill('#seat','62g');await page.press('#seat','Enter');await page.locator('.answer.offered').waitFor();
+  const now=await offered();await call('lake','/seat-requests/'+now.id+'/offer',{accept:true,offerId:now.offerId});
+  await page.locator('.answer.accepted',{hasText:'LAKE accepted 62G'}).waitFor({timeout:9000});await shot(page,'accepted');
+  await page.click('.seen');await page.locator(first).waitFor({state:'detached'});
   await page.click('#list button:has-text("BN 051")');await page.click('.no');await page.locator('#list button:has-text("BN 051")').waitFor({state:'detached'});assert.equal(await text('#count'),'3');
   const report=(await call('fc','/seat-request-report?from='+today+'&to='+today)).rows,of=bn=>{const r=report.find(x=>x.bn===bn);return [r.status,r.seat,r.closedBy];};
   assert.deepEqual(of('128'),['approved','62G','Control']);assert.deepEqual(of('051'),['rejected','','Control']);
@@ -87,7 +95,7 @@ async function main(){
   // Records, also from S-REQ before FORM in the navigation of the main window.
   assert.deepEqual(await home.evaluate(()=>[...document.querySelector('.desktop-primary-nav').children].map(x=>x.textContent)),['REPORT','LBS','DA','NOTES','S-REQ','FORM']);
   await home.click('#mufc-seat-records');await page.locator('[data-record]').nth(4).waitFor();assert.equal(electron.windows().length,2);
-  const line=bn=>page.locator('[data-record]',{hasText:bn});assert.match((await line('128').innerText()).replace(/\s+/g,' '),/MU586 \/ \w+ 128 ?Platinum 40C 61F 62G Approved LAKE .* Control /);assert.match((await line('051').innerText()).replace(/\s+/g,' '),/16A 7D – Rejected/);
+  const line=bn=>page.locator('[data-record]',{hasText:bn});assert.match((await line('128').innerText()).replace(/\s+/g,' '),/MU586 \/ \w+ 128 ?Platinum 40C 61F 62G accepted Control, .* 62G Approved LAKE .* Control /);assert.match((await line('051').innerText()).replace(/\s+/g,' '),/16A 7D – – Rejected/);
   await shot(page,'records');await page.click('[data-kind="approved"]');assert.equal(await page.locator('[data-record]').count(),1);await page.click('[data-kind="all"]');
   await page.fill('#find','203');assert.equal(await page.locator('[data-record]').count(),1);await page.fill('#find','');
   await page.fill('#from','2026-01-01');await page.fill('#to','2026-01-02');await page.locator('#sheet',{hasText:'No seat requests found'}).waitFor();

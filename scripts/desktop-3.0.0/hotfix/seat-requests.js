@@ -1,4 +1,5 @@
-// The Seat Request window of MUFC 3.1.7: agents ask in the iPhone app, Flight Control decides here (Requests)
+// The Seat Request window of MUFC (since 3.1.7): agents ask in the iPhone app, Flight Control decides here (Requests),
+// also by offering another seat that the agent accepts or declines in the app (3.1.9),
 // and sets which seats can be asked for (Seat Control). Records keeps them all, like Report > S-REQ. Server: seatRequests.js, /seat-control.
 (() => {
   const $ = id => document.getElementById(id), bridge = window.mufcSeats;
@@ -34,6 +35,11 @@
     node.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + path + '</svg>' + label;
     return node;
   };
+  // pending, offered (waiting for the agent), or an answer that Flight Control has not ticked off yet.
+  const stage = row => row.status !== 'pending' ? (row.status === 'approved' ? 'accepted' : 'declined') : row.offerState === 'open' ? 'offered' : 'pending';
+  const STAGES = { pending: 'Pending', offered: 'Offered', accepted: 'Accepted', declined: 'Declined' };
+  const state = (row, big) => el('span', { class: 'state ' + stage(row) }, big ? STAGES[stage(row)].toUpperCase() : STAGES[stage(row)]);
+  const seatName = text => text.trim().toUpperCase().replace(/\s/g, '').replace(/^0+(?=\d)/, '');
   const here = row => flight && row.flight === flight.flightNo && row.date === toISO(flight.flightDate);
   const flightText = row => here(row) ? row.flight : row.flight + ' / ' + toDay(row.date);
   const problem = text => { $('problem').textContent = text || ''; $('problem').hidden = !text; };
@@ -57,7 +63,7 @@
       const query = new URLSearchParams({ ...(mapped ? { flight: asked.flightNo, date: toISO(asked.flightDate) } : {}), known: Object.keys(photos).join(',') });
       const data = await call('/seat-control?' + query);
       Object.assign(photos, data.photos);
-      if (started === generation && asked === flight) { rows = data.rows; map = data.map; problem(''); render(); }
+      if (started === generation && asked === flight) { rows = [...(data.answered || []), ...data.rows]; map = data.map; problem(''); render(); }
     } catch (error) { problem(error.message + ' The list may be out of date.'); } finally { reading = false; if (started !== generation) void load(); }
   }
 
@@ -76,45 +82,63 @@
     $('list').replaceChildren(...rows.map(row => el('button', { type: 'button', 'data-id': row.id, 'aria-current': String(row.id === selected), onclick: () => select(row.id) },
       face(row),
       el('span', {}, el('strong', {}, 'BN ' + row.bn),
-        el('span', { class: 'seats', title: row.wish || undefined }, row.from + ' ', el('s', {}, '→'), ' ' + (row.to || row.wish)),
+        el('span', { class: 'seats', title: row.wish || undefined }, row.from + ' ', el('s', {}, '→'), ' ', stage(row) === 'pending' ? row.to || row.wish : el('span', { class: 'given' }, row.offer)),
         el('small', {}, 'Req ' + clock(row.requestedAt) + (here(row) ? '' : ' · ' + flightText(row)), tag(row))),
-      el('span', { class: 'state' }, 'Pending'))));
+      state(row))));
     if (focused) $('list').querySelector(`[data-id="${CSS.escape(focused)}"]`)?.focus();
   }
   function select(id) { selected = id; listShown = ''; renderList(); renderDetail(); }
-  // Built once for a request, so that a read in the background never touches a seat someone is typing.
+  // Built once for a request and its offer, so that a read in the background never touches a seat someone is typing.
   function renderDetail() {
-    const row = rows.find(item => item.id === selected), shown = row ? row.id + Boolean(photos[row.requestedUid]) : 'empty';
+    const row = rows.find(item => item.id === selected), shown = row ? [row.id, Boolean(photos[row.requestedUid]), stage(row), row.offerId].join() : 'empty';
     if (shown === detailShown) return;
     detailShown = shown;
     if (!row) { $('detail').replaceChildren(el('p', { class: 'empty' }, el('b', {}, 'No requests waiting'), 'New requests from the app appear here by themselves.')); return; }
+    const now = stage(row), arrow = el('span'); arrow.innerHTML = ARROW;
+    const wanted = row.to || row.wish, open = now === 'pending';
+    const top = el('div', { class: 'top' }, face(row), el('div', {}, el('h2', {}, 'BN ' + row.bn, tag(row)), el('small', {}, flightText(row) + '  |  Requested by ' + row.requestedBy)), state(row, true));
+    const move = el('div', { class: 'move' }, el('div', {}, el('small', {}, 'Current seat'), el('b', {}, row.from)), arrow.firstChild, open
+      ? el('div', {}, el('small', {}, row.to ? 'Requested seat' : 'Request'), el('b', { class: row.to ? undefined : 'long' }, wanted))
+      : el('div', { class: now }, el('small', {}, now === 'accepted' ? 'Approved seat' : 'Offered seat'), el('b', {}, row.offer), el('small', { class: 'asked-for' }, 'Requested ' + wanted)));
+    const note = el('p', { class: 'note', id: 'note', role: 'alert' }), button = (kind, label, action) => el('button', { type: 'button', class: kind, onclick: () => void decide(row, action) }, label);
+    if (!open) {
+      const words = now === 'offered' ? row.offer + ' offered at ' + clock(row.offeredAt) + '. Waiting for ' + row.requestedBy + ' to answer.'
+        : row.requestedBy + ' ' + now + ' ' + row.offer + ' at ' + clock(row.answeredAt) + '.' + (now === 'accepted' ? ' Change the seat in eTerm.' : '');
+      $('detail').replaceChildren(top, move, el('p', { class: 'answer ' + now }, words), note, el('div', { class: 'act' }, ...(now === 'offered' ? [button('no', '✕  Reject', 'reject'), button('offer', 'Withdraw Offer', 'withdraw')] : [button('seen', 'Done', 'seen')])));
+      return;
+    }
     const input = el('input', { id: 'seat', maxlength: '4', autocomplete: 'off', placeholder: 'Enter the seat to give', 'aria-describedby': 'note' });
     input.value = drafts.get(row.id) ?? row.to;
-    input.addEventListener('input', () => { drafts.set(row.id, input.value); $('note').textContent = ''; });
-    input.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.isComposing) void decide(row, 'approve'); });
-    const arrow = el('span'); arrow.innerHTML = ARROW;
-    $('detail').replaceChildren(
-      el('div', { class: 'top' }, face(row), el('div', {}, el('h2', {}, 'BN ' + row.bn, tag(row)), el('small', {}, flightText(row) + '  |  Requested by ' + row.requestedBy)), el('span', { class: 'state' }, 'PENDING')),
-      el('div', { class: 'move' }, el('div', {}, el('small', {}, 'Current seat'), el('b', {}, row.from)), arrow.firstChild, el('div', {}, el('small', {}, row.to ? 'Requested seat' : 'Request'), el('b', { class: row.to ? undefined : 'long' }, row.to || row.wish))),
-      el('div', { class: 'give' }, el('label', { for: 'seat' }, 'Approved seat'), input),
-      el('p', { class: 'note', id: 'note', role: 'alert' }),
-      el('div', { class: 'act' }, el('button', { type: 'button', class: 'no', onclick: () => void decide(row, 'reject') }, '✕  Reject'), el('button', { type: 'button', class: 'yes', onclick: () => void decide(row, 'approve') }, '✓  Approve')));
+    // Approve gives the seat that was asked for; any other seat is offered first (LAKE). A request in words allows both.
+    const offer = button('offer', 'Offer', 'offer'), yes = button('yes', '✓  Approve', 'approve');
+    const fitButtons = () => {
+      const seat = seatName(input.value), other = Boolean(seat) && seat !== row.to;
+      offer.textContent = other && /^\d{1,3}[A-Z]$/.test(seat) ? 'Offer ' + seat : 'Offer';
+      offer.disabled = busy || !other; yes.disabled = busy || (Boolean(row.to) && other);
+    };
+    input.addEventListener('input', () => { drafts.set(row.id, input.value); note.textContent = ''; fitButtons(); });
+    input.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.isComposing) (yes.disabled ? offer : yes).click(); });
+    fitButtons(); $('detail').fitButtons = fitButtons;
+    $('detail').replaceChildren(top, move, el('div', { class: 'give' }, el('label', { for: 'seat' }, 'Seat to give'), input), note,
+      el('div', { class: 'act' }, button('no', '✕  Reject', 'reject'), offer, yes));
   }
   async function decide(row, action) {
     if (busy) return;
-    const seat = $('seat').value.trim().toUpperCase();
-    if (action === 'approve' && !/^0*\d{1,3}\s*[A-Z]$/.test(seat)) { $('note').textContent = 'Enter the approved seat, such as 61F.'; $('seat').focus(); return; }
+    const giving = action === 'approve' || action === 'offer', seat = giving ? seatName($('seat').value) : '';
+    if (giving && !/^\d{1,3}[A-Z]$/.test(seat)) { $('note').textContent = 'Enter the seat to give, such as 61F.'; $('seat').focus(); return; }
     busy = true; generation++;
     for (const button of document.querySelectorAll('.act button')) button.disabled = true;
     try {
-      await call('/seat-control/decide', { id: row.id, action, ...(action === 'approve' ? { seat } : {}) });
-      const at = rows.findIndex(item => item.id === row.id);
-      rows = rows.filter(item => item.id !== row.id);
-      if (selected === row.id) selected = (rows[at] || rows[at - 1])?.id || '';
+      const saved = await call('/seat-control/decide', { id: row.id, action, ...(giving ? { seat } : {}) });
+      const at = rows.findIndex(item => item.id === row.id), stays = action === 'offer' || action === 'withdraw';
+      if (action === 'offer') drafts.delete(row.id);
+      rows = stays ? rows.map(item => item.id === row.id ? saved : item) : rows.filter(item => item.id !== row.id);
+      if (!stays && selected === row.id) selected = (rows[at] || rows[at - 1])?.id || '';
       render();
     } catch (error) { if (selected === row.id && $('note')) $('note').textContent = error.message; } finally {
       busy = false; generation++;
       for (const button of document.querySelectorAll('.act button')) button.disabled = false;
+      if ($('seat')) $('detail').fitButtons();
       void load();
     }
   }
@@ -130,7 +154,7 @@
     $('open-count').textContent = map.open.filter(seat => !asked.has(seat)).length + ' open';
     const seat = name => {
       const item = asked.get(name), row = item && rows.find(entry => entry.id === item.id), bn = map.given[name];
-      const state = item ? 'Requested' + (row ? ' for BN ' + row.bn + ' by ' + row.requestedBy : '') : bn ? 'Given to BN ' + bn : open.has(name) ? 'Open' : 'Closed';
+      const state = item ? (row && stage(row) === 'offered' && row.offer === name ? 'Offered' : 'Requested') + (row ? ' for BN ' + row.bn + ' by ' + row.requestedBy : '') : bn ? 'Given to BN ' + bn : open.has(name) ? 'Open' : 'Closed';
       return el('button', { type: 'button', 'data-seat': name, class: item ? 'asked' : open.has(name) ? 'open' : 'closed', title: name + ' · ' + state, 'aria-label': name + ', ' + state,
         onclick: () => item ? (show('requests'), select(item.id)) : void change([name], !open.has(name)) }, item && photo(item.uid) || name);
     };
@@ -178,7 +202,7 @@
 
   // Records: every request of the chosen days, newest first.
   const KINDS = [['all', 'All'], ['approved', 'Approved'], ['rejected', 'Rejected'], ['pending', 'Pending'], ['cancelled', 'Cancelled']];
-  const kindOf = row => row.status === 'changed' ? 'cancelled' : row.status; // a change closes the earlier request
+  const kindOf = row => ['changed', 'declined'].includes(row.status) ? 'cancelled' : row.status; // the agent closed it: another seat, or no to an offer
   const moment = iso => new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', month: 'short', day: 'numeric' }).format(new Date(iso)) + ', ' + clock(iso);
   let records, kind = 'all', recordsShown = '', recordsRead = 0;
   async function loadRecords() {
@@ -196,15 +220,15 @@
     const shown = JSON.stringify([records, kind, $('find').value, message]);
     if (shown === recordsShown) return;
     recordsShown = shown;
-    const words = $('find').value.trim().toLowerCase(), found = records.filter(row => !words || [row.bn, 'bn ' + row.bn, row.from, row.to, row.wish, row.seat, row.requestedBy, row.closedBy].some(value => value.toLowerCase().includes(words)));
+    const words = $('find').value.trim().toLowerCase(), found = records.filter(row => !words || [row.bn, 'bn ' + row.bn, row.from, row.to, row.wish, row.seat, row.offer || '', row.requestedBy, row.offeredBy || '', row.closedBy].some(value => value.toLowerCase().includes(words)));
     const focused = document.activeElement?.dataset?.kind;
     $('kinds').replaceChildren(...KINDS.map(([key, label]) => el('button', { type: 'button', 'data-kind': key, 'aria-pressed': String(key === kind), onclick: () => { kind = key; renderRecords(); } }, label + ' ', el('b', {}, String(found.filter(row => key === 'all' || kindOf(row) === key).length)))));
     if (focused) $('kinds').querySelector(`[data-kind="${focused}"]`)?.focus();
     const lines = found.filter(row => kind === 'all' || kindOf(row) === kind);
     if (!lines.length) { $('sheet').replaceChildren(el('p', { class: 'empty' }, message || 'No seat requests found for these days.')); return; }
     const who = (uid, name, time) => el('td', {}, name ? el('span', { class: 'who' }, portrait(uid, name), el('span', { title: name }, name, el('small', {}, moment(time)))) : '–');
-    $('sheet').replaceChildren(el('table', {}, el('thead', {}, el('tr', {}, ...['Flight', 'BN', 'Current', 'Requested', 'Approved', 'Status', 'Requested by', 'Decided by'].map(name => el('th', { scope: 'col' }, name)))),
-      el('tbody', {}, ...lines.map(row => el('tr', { 'data-record': row.id }, el('td', {}, row.flight + ' / ' + toDay(row.date)), el('td', {}, el('strong', {}, row.bn), tag(row)), el('td', {}, row.from), el('td', { class: 'wish' }, row.to || row.wish), el('td', {}, el('strong', {}, row.seat || '–')),
+    $('sheet').replaceChildren(el('table', {}, el('thead', {}, el('tr', {}, ...['Flight', 'BN', 'Current', 'Requested', 'Offered', 'Approved', 'Status', 'Requested by', 'Decided by'].map(name => el('th', { scope: 'col' }, name)))),
+      el('tbody', {}, ...lines.map(row => el('tr', { 'data-record': row.id }, el('td', {}, row.flight + ' / ' + toDay(row.date)), el('td', {}, el('strong', {}, row.bn), tag(row)), el('td', {}, row.from), el('td', { class: 'wish' }, row.to || row.wish), el('td', {}, row.offer ? el('span', { class: 'offered', title: 'Offered by ' + row.offeredBy }, el('strong', {}, row.offer), ' ' + (row.offerState === 'open' ? 'waiting' : row.offerState), el('small', {}, row.offeredBy + ', ' + moment(row.offeredAt))) : '–'), el('td', {}, el('strong', {}, row.seat || '–')),
         el('td', {}, el('span', { class: 'kind ' + row.status }, row.status[0].toUpperCase() + row.status.slice(1))), who(row.requestedUid, row.requestedBy, row.requestedAt), who(row.closedUid, row.closedBy, row.closedAt || row.requestedAt))))));
   }
   for (const id of ['from', 'to']) $(id).addEventListener('change', () => void loadRecords());
