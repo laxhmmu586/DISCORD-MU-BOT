@@ -803,9 +803,7 @@ struct NativeSeatRequestView: View {
                 Text("Available")
             }
             HStack(spacing: 6) {
-                RoundedRectangle(cornerRadius: 5).fill(Self.takenFill).frame(width: 17, height: 17)
-                    .overlay(Image(systemName: "person.fill").font(.system(size: 9, weight: .semibold)).foregroundColor(.css(0xd98200)))
-                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.css(0xf2a51c)))
+                SeatPhoto(uid: model.requested.values.first ?? NativeAuth.shared.uid ?? "").frame(width: 17, height: 17).clipShape(RoundedRectangle(cornerRadius: 5))
                 Text("Requested")
             }
             HStack(spacing: 6) {
@@ -821,9 +819,6 @@ struct NativeSeatRequestView: View {
 
     /// Light green with dark green letters (LAKE).
     private static let openFill = LinearGradient(colors: [.css(0xd9f8e7), .css(0xb4ebcc)], startPoint: .top, endPoint: .bottom)
-
-    /// A requested seat shows a person, not who asked (LAKE).
-    private static let takenFill = LinearGradient(colors: [.css(0xfff8e8), .css(0xffecc4)], startPoint: .top, endPoint: .bottom)
 
     private func cabin(_ title: String, _ rows: [(Int, String)], groups: [String]) -> some View {
         let wide = groups[0].count == 1
@@ -858,17 +853,14 @@ struct NativeSeatRequestView: View {
     }
 
     private func seat(_ name: String, wide: Bool) -> some View {
-        let taken = model.requested[name] != nil, isOpen = model.open.contains(name), isChosen = model.chosen == name && isOpen && !taken
+        let holder = model.requested[name], isOpen = model.open.contains(name), isChosen = model.chosen == name && isOpen && holder == nil
         let shape = RoundedRectangle(cornerRadius: wide ? 9 : 8, style: .continuous)
         return Button { model.tap(name) } label: {
             ZStack(alignment: .bottom) {
-                if taken {
-                    Self.takenFill
-                    VStack(spacing: 1) {
-                        Image(systemName: "person.fill").font(.system(size: wide ? 14 : 13, weight: .semibold)).foregroundColor(.css(0xd98200))
-                        Text(name).font(.system(size: wide ? 13 : 11, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7).foregroundColor(.css(0x6b3d00))
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if let holder = holder {
+                    SeatPhoto(uid: holder)
+                    Text(name).font(.system(size: 9.5, weight: .bold)).foregroundColor(.white)
+                        .frame(maxWidth: .infinity).frame(height: 12).background(Color.css(0x0d1a4a, 0.85))
                 } else {
                     if isChosen { Color.css(0xcfe4ff) } else if isOpen { Self.openFill } else { Color.css(0xdde3ef) }
                     Text(name).font(.system(size: wide ? 15 : 11, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
@@ -880,13 +872,13 @@ struct NativeSeatRequestView: View {
             .frame(height: wide ? 42 : 40)
             .clipShape(shape)
             .overlay {
-                if taken { shape.strokeBorder(Color.css(0xf2a51c), lineWidth: 1.5) } else if isChosen { shape.strokeBorder(Color.css(0x1377f5), lineWidth: 2) } else if isOpen { shape.strokeBorder(Color.css(0x86d4aa), lineWidth: 1) }
+                if holder != nil { shape.strokeBorder(Color.css(0xf2a51c), lineWidth: 1.5) } else if isChosen { shape.strokeBorder(Color.css(0x1377f5), lineWidth: 2) } else if isOpen { shape.strokeBorder(Color.css(0x86d4aa), lineWidth: 1) }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(taken || !isOpen || name == model.pass?.seat)
-        .accessibilityLabel(name + (taken ? ", requested" : isOpen ? ", available" : ", closed"))
+        .disabled(holder != nil || !isOpen || name == model.pass?.seat)
+        .accessibilityLabel(name + (holder != nil ? ", requested" : isOpen ? ", available" : ", closed"))
         .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 
