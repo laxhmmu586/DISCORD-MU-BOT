@@ -1,4 +1,4 @@
-// Flight Control: the Seat Change button, left of Settings, with the number of requests waiting, and S-REQ left
+// Flight Control: the Seat Request button, left of Settings, with the number of requests waiting, and S-REQ left
 // of FORM, which stays last, for the records (LAKE). Both open a window of their own, which needs the Core of 3.1.7: an older MUFC gets neither.
 (() => {
   const settings = document.querySelector('header #mufc-settings-button');
@@ -14,11 +14,11 @@
   const button = document.createElement('button');
   button.type = 'button';
   button.id = 'mufc-seat-button';
-  button.innerHTML = '<svg viewBox="0 0 26 26" aria-hidden="true"><path d="M8 4.500h5.500a2 2 0 0 1 2 1.700l1.200 8.300H9.500zM6.500 8l1.800 9.500a2 2 0 0 0 2 1.600H19M10 19v3.500M18 19v3.500" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Seat Change</span><b hidden></b>';
+  button.innerHTML = '<svg viewBox="0 0 26 26" aria-hidden="true"><path d="M8 4.500h5.500a2 2 0 0 1 2 1.700l1.200 8.300H9.500zM6.500 8l1.800 9.500a2 2 0 0 0 2 1.600H19M10 19v3.500M18 19v3.500" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Seat Request</span><b hidden></b>';
   document.head.append(style);
   settings.before(button);
   const badge = button.querySelector('b');
-  const open = view => void window.mufcDesktop.openSeatRequests({ flightNo: window.mufcFlight?.flightNo, flightDate: window.mufcFlight?.flightDate, view }).catch(error => console.error('Seat Change window:', error.message));
+  const open = view => void window.mufcDesktop.openSeatRequests({ flightNo: window.mufcFlight?.flightNo, flightDate: window.mufcFlight?.flightDate, view }).catch(error => console.error('Seat Request window:', error.message));
   button.addEventListener('click', () => open('requests'));
   // desktop-navigation.js fills the navigation when the page is ready; S-REQ goes in after that.
   const addRecords = () => {
@@ -45,11 +45,11 @@
       const waiting = Number((await response.json()).count) || 0;
       badge.textContent = waiting > 99 ? '99+' : waiting;
       badge.hidden = !waiting;
-      button.setAttribute('aria-label', 'Seat Change' + (waiting ? ', ' + waiting + ' waiting' : ''));
+      button.setAttribute('aria-label', 'Seat Request' + (waiting ? ', ' + waiting + ' waiting' : ''));
     } catch { /* the last number stays; the next read follows */ } finally { reading = false; }
   }
   window.firebase?.apps?.length && firebase.auth().onAuthStateChanged(() => void count());
   const timer = setInterval(count, 10000);
-  window.addEventListener('focus', count); // back from the Seat Change window
+  window.addEventListener('focus', count); // back from the Seat Request window
   window.addEventListener('pagehide', () => clearInterval(timer));
 })();

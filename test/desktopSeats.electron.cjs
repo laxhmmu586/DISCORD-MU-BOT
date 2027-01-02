@@ -1,5 +1,5 @@
-// node test/desktopSeats.electron.cjs <3.1.7 app source> <electron program> [screenshot folder]
-// The Seat Change button and window of 3.1.7 in the real Electron, with the real Core files, pages and
+// node test/desktopSeats.electron.cjs <3.1.9 app source> <electron program> [screenshot folder]
+// The Seat Request button and window of 3.1.9 in the real Electron, with the real Core files, pages and
 // seatRequests.js. Only the sign-in and the other server answers are made up. On Linux run it under xvfb-run.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict');
 const MONTHS=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'],today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles'}).format(new Date()),DAY=today.slice(8)+MONTHS[today.slice(5,7)-1]+today.slice(2,4);
@@ -41,7 +41,8 @@ async function main(){
  const server=app.listen(0,'127.0.0.1');await new Promise(done=>server.once('listening',done));
  const origin='http://127.0.0.1:'+server.address().port,call=async(who,url,body)=>{const r=await fetch(origin+url,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+who,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),data=await r.json();assert.equal(r.status,200,JSON.stringify(data));return data;};
  const ask=(who,bn,from,request,tag='')=>call(who,'/seat-requests',{id:require('node:crypto').randomUUID(),flight:'MU586',date:today,bn,from,request,tag});
- await ask('lake','128','40C','61F','PLATINUM');await ask('lake','51','16A','7D');await ask('a2','76','43A','Window, near the wing if possible please');await ask('a2','203','38K','32J','PAY');
+ await ask('lake','128','40C','61F','PLATINUM');await ask('lake','51','16A','7D');const words=await ask('a2','76','43A','8L');require('../reportSqlite').local().db.prepare("UPDATE seat_requests SET seat_to='',wish='Window, near the wing if possible please' WHERE id=?").run(words.id); // a request in words from before 1.1.4
+ await ask('a2','203','38K','32J','PAY');
  const electron=await require('playwright')._electron.launch({executablePath:path.resolve(process.argv[3]),args:['--no-sandbox',__filename],env:{...process.env,SEATS_APP:source,SEATS_ORIGIN:origin}});
  try{
   const home=await electron.firstWindow(),errors=[];home.on('pageerror',e=>errors.push(e.message));
@@ -53,17 +54,25 @@ async function main(){
   await page.locator('#list button').nth(3).waitFor();assert.match(home.url(),/index\.html$/);
   await home.evaluate(f=>window.mufcDesktop.openSeatRequests(f),{flightNo:'MU586',flightDate:DAY});assert.equal(electron.windows().length,2);
   const size=()=>electron.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().find(w=>w.getTitle().includes('Seat')).getSize());
+  assert.equal(await electron.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().map(w=>w.isAlwaysOnTop()).filter(Boolean).length),1,'only the seat window stays in front');assert.equal(await button.locator('span').innerText(),'Seat Request');assert.equal(await page.locator('h1').innerText(),'Seat Request');
   const small=await size(),text=s=>page.locator(s).innerText();
-  assert.equal(await text('#flight'),'MU586 / '+DAY);assert.match(await text('#detail'),/BN 128[\s\S]*Platinum[\s\S]*Requested by LAKE[\s\S]*40C[\s\S]*61F/);assert.equal(await page.inputValue('#seat'),'61F');
-  assert.equal(await page.locator('#list img').count(),2);assert.ok(tokens.includes('fc'));await shot(page,'requests');
+  assert.equal(await text('#flight'),'MU586 / '+DAY);assert.match(await text('#detail'),/BN 128[\s\S]*Platinum[\s\S]*LAKE[\s\S]*40C[\s\S]*61F/);assert.equal(await page.inputValue('#seat'),'61F');
+  assert.equal(await page.locator('#list img').count(),0);assert.equal(await page.locator('#detail .by img').count(),1);assert.ok(tokens.includes('fc'));await shot(page,'requests');
   // What someone types stays while the list is read again, and comes back after looking at another request.
   await page.fill('#seat','62g');await ask('lake','300','44A','8A');await page.locator('#list button',{hasText:'BN 300'}).waitFor({timeout:9000});assert.equal(await page.inputValue('#seat'),'62g');
   await page.click('#list button:has-text("BN 076")');assert.equal(await page.inputValue('#seat'),'');await shot(page,'request-in-words');
-  assert.match(await text('#detail'),/Requested by Agent <b>02<\/b>/); // text, never HTML
-  await page.click('.yes');assert.match(await text('#note'),/Enter the approved seat/);
+  assert.match(await text('#detail'),/Agent <b>02<\/b>/); // text, never HTML
+  assert.equal(await page.isDisabled('.offer'),true);await page.click('.yes');assert.match(await text('#note'),/Enter the seat to give/);
   await page.fill('#seat','32J');await page.click('.yes');await page.locator('#note',{hasText:'BN 203 is also waiting for seat 32J'}).waitFor();await shot(page,'refused');
   await page.click('#list button:has-text("BN 128")');assert.equal(await page.inputValue('#seat'),'62g');
-  await page.click('.yes');await page.locator('#list button:has-text("BN 128")').waitFor({state:'detached'});
+  // Another seat than the one asked for is offered: withdrawn once, then accepted in the app.
+  assert.equal(await page.isDisabled('.yes'),true);assert.equal(await text('.offer'),'Offer 62G');await shot(page,'offer');
+  const first='#list button:has-text("BN 128")',offered=()=>call('lake','/seat-requests/mine').then(d=>d.rows.find(x=>x.bn==='128'));
+  await page.click('.offer');await page.locator('.answer',{hasText:'Waiting for LAKE to answer'}).waitFor();assert.match(await text(first),/Offered[\s\S]*62G|62G[\s\S]*Offered/);assert.equal(await page.locator('.yes').count(),0);await shot(page,'offered');
+  await page.click('.offer');await page.locator('.yes').waitFor();assert.equal(await page.inputValue('#seat'),'61F');assert.equal(await page.isDisabled('.yes'),false);assert.equal(await page.isDisabled('#detail .offer'),true);
+  await page.fill('#seat','62g');await page.press('#seat','Enter');await page.locator('.answer').waitFor();
+  const now=await offered();await call('lake','/seat-requests/'+now.id+'/offer',{accept:true,offerId:now.offerId});
+  await page.locator(first).waitFor({state:'detached',timeout:9000}); // accepted: only in Records
   await page.click('#list button:has-text("BN 051")');await page.click('.no');await page.locator('#list button:has-text("BN 051")').waitFor({state:'detached'});assert.equal(await text('#count'),'3');
   const report=(await call('fc','/seat-request-report?from='+today+'&to='+today)).rows,of=bn=>{const r=report.find(x=>x.bn===bn);return [r.status,r.seat,r.closedBy];};
   assert.deepEqual(of('128'),['approved','62G','Control']);assert.deepEqual(of('051'),['rejected','','Control']);
@@ -80,19 +89,27 @@ async function main(){
   await page.click('[data-row="62"]');open=await settled();assert.ok(open.has('62A')&&!open.has('62G'),'a given seat stays closed');
   await page.click('[data-all="close-all"]');open=await settled();assert.equal(open.size,0);assert.equal(await text('#open-count'),'0 open');
   await page.click('[data-all="reset"]');open=await settled();assert.equal(open.size,32);assert.equal(await state('1A'),'closed');
+  // Marks are dragged from the bar onto a seat or a row number, from seat to seat, and off the map.
+  const middle=async s=>{const b=await page.locator(s).boundingBox();return [b.x+b.width/2,b.y+b.height/2];},marks=async()=>(await call('fc','/seat-control?flight=MU586&date='+today)).map.marks;
+  const drag=async(from,to)=>{await page.mouse.move(...await middle(from));await page.mouse.down();const at=Array.isArray(to)?to:await middle(to);await page.mouse.move(at[0]-8,at[1]-8);await page.mouse.move(...at);await page.mouse.up();await settled();};
+  await drag('[data-mark="crew"]','[data-row="74"]');await drag('[data-mark="lock"]','[data-seat="6A"]');await drag('[data-mark="broken"]','[data-seat="38K"]');
+  assert.deepEqual(await marks(),{'74A':'crew','74C':'crew','6A':'lock','38K':'broken'});assert.equal(await text('[data-seat="74A"]'),'CREW');assert.deepEqual(await Promise.all(['74A','6A','38K'].map(state)),['crew','lock','broken']);assert.equal(await text('#open-count'),'29 open');await shot(page,'marks');
+  await page.click('[data-seat="6A"]');assert.ok(!(await settled()).has('6A'),'a click does not open a marked seat');
+  await drag('[data-mark="lock"]','[data-seat="8A"]');await drag('[data-mark="lock"]','[data-seat="62G"]');assert.equal(Object.keys(await marks()).length,4,'not on a requested or given seat');
+  await drag('[data-seat="6A"]','[data-seat="7A"]');await drag('[data-seat="38K"]',await middle('footer'));assert.deepEqual(await marks(),{'74A':'crew','74C':'crew','7A':'lock'});assert.equal(await state('6A'),'closed');
   await page.click('[data-seat="8A"]');assert.match(await text('#detail'),/BN 300/);assert.deepEqual(await size(),small);
   for(const bn of ['300','076','203']){await page.click(`#list button:has-text("BN ${bn}")`);await page.click('.no');await page.locator(`#list button:has-text("BN ${bn}")`).waitFor({state:'detached'});}
   await page.locator('#detail',{hasText:'No requests waiting'}).waitFor();await shot(page,'empty');await home.locator('#mufc-seat-button b').waitFor({state:'hidden',timeout:12000});
   // Records, also from S-REQ before FORM in the navigation of the main window.
   assert.deepEqual(await home.evaluate(()=>[...document.querySelector('.desktop-primary-nav').children].map(x=>x.textContent)),['REPORT','LBS','DA','NOTES','S-REQ','FORM']);
   await home.click('#mufc-seat-records');await page.locator('[data-record]').nth(4).waitFor();assert.equal(electron.windows().length,2);
-  const line=bn=>page.locator('[data-record]',{hasText:bn});assert.match((await line('128').innerText()).replace(/\s+/g,' '),/MU586 \/ \w+ 128 ?Platinum 40C 61F 62G Approved LAKE .* Control /);assert.match((await line('051').innerText()).replace(/\s+/g,' '),/16A 7D – Rejected/);
+  const line=bn=>page.locator('[data-record]',{hasText:bn});assert.match((await line('128').innerText()).replace(/\s+/g,' '),/MU586 \/ \w+ 128 ?Platinum 40C 61F 62G accepted Control, .* 62G Approved LAKE .* Control /);assert.match((await line('051').innerText()).replace(/\s+/g,' '),/16A 7D – – Rejected/);
   await shot(page,'records');await page.click('[data-kind="approved"]');assert.equal(await page.locator('[data-record]').count(),1);await page.click('[data-kind="all"]');
   await page.fill('#find','203');assert.equal(await page.locator('[data-record]').count(),1);await page.fill('#find','');
   await page.fill('#from','2026-01-01');await page.fill('#to','2026-01-02');await page.locator('#sheet',{hasText:'No seat requests found'}).waitFor();
   // Another flight of the main window, then sign-out closes the window.
   await home.evaluate(f=>window.mufcDesktop.openSeatRequests(f),{flightNo:'MU578',flightDate:DAY});await page.locator('#flight',{hasText:'MU578'}).waitFor();await page.click('#tab-control');await page.locator('[data-seat="74A"]').waitFor();await page.click('[data-seat="1A"]');await page.waitForTimeout(400);assert.ok((await call('fc','/seat-control?flight=MU578&date='+today)).map.open.includes('1A'));assert.ok(!(await server_()).has('1A'),'each flight has its own seats');
   const closed=page.waitForEvent('close');await home.evaluate(()=>{location.href='/login.html';}).catch(()=>{});await closed;assert.deepEqual(errors,[]);
-  console.log('Seat Change window: all checks passed');
+  console.log('Seat Request window: all checks passed');
  }finally{await electron.close().catch(()=>{});server.closeAllConnections();server.close();try{require('../reportSqlite').local().db.close();}catch{}fs.rmSync(dir,{recursive:true,force:true});}
 }

@@ -1,5 +1,5 @@
 'use strict';
-// Core edits for the Seat Change window (3.1.7), which no hotfix can carry: MUFC opens its own pages only in
+// Core edits for the Seat Request window (3.1.7, always in front since 3.1.8), which no hotfix can carry: MUFC opens its own pages only in
 // the main window, and LAKE wants the requests in a window of their own.
 const fs = require('node:fs'), path = require('node:path');
 const NEW = { 'src/seat-window.cjs': path.join(__dirname, 'core/seat-window.cjs'), 'src/seat-preload.js': path.join(__dirname, 'core/seat-preload.js') };
