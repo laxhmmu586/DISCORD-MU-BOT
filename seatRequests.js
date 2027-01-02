@@ -29,9 +29,18 @@ function createStore(db,now=()=>new Date()){
  CREATE INDEX IF NOT EXISTS seat_requests_date ON seat_requests(date,flight);
  CREATE UNIQUE INDEX IF NOT EXISTS seat_requests_waiting ON seat_requests(flight,date,seat_to) WHERE status='pending' AND seat_to<>'';
  CREATE UNIQUE INDEX IF NOT EXISTS seat_requests_bn ON seat_requests(flight,date,bn) WHERE status='pending';
- CREATE TABLE IF NOT EXISTS seat_overrides(flight TEXT NOT NULL,date TEXT NOT NULL,seat TEXT NOT NULL,open INTEGER NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(flight,date,seat));`);
+ CREATE TABLE IF NOT EXISTS seat_overrides(flight TEXT NOT NULL,date TEXT NOT NULL,seat TEXT NOT NULL,open INTEGER NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(flight,date,seat));
+ CREATE TABLE IF NOT EXISTS seat_offers(id INTEGER PRIMARY KEY,request TEXT NOT NULL,seat TEXT NOT NULL,uid TEXT NOT NULL,name TEXT NOT NULL,at TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'open',answered_at TEXT NOT NULL DEFAULT '',seen INTEGER NOT NULL DEFAULT 0);
+ CREATE INDEX IF NOT EXISTS seat_offers_request ON seat_offers(request);
+ CREATE UNIQUE INDEX IF NOT EXISTS seat_offers_open ON seat_offers(request) WHERE state='open';`);
  const byId=db.prepare('SELECT * FROM seat_requests WHERE id=?');
- const view=row=>({id:row.id,flight:row.flight,date:row.date,bn:row.bn,from:row.seat_from,to:row.seat_to,wish:row.wish,tag:row.tag,status:row.status,seat:row.seat_final,
+ // Another seat that Flight Control offered (LAKE): open, accepted, declined or withdrawn. The request itself stays
+ // pending while an offer is open, so an app or client that does not know offers still shows it as waiting.
+ const lastOffer=db.prepare('SELECT * FROM seat_offers WHERE request=? ORDER BY id DESC LIMIT 1');
+ const openOffer=row=>{const offer=row.status==='pending'&&lastOffer.get(row.id);return offer&&offer.state==='open'?offer:null;};
+ const endOffer=(row,state)=>db.prepare("UPDATE seat_offers SET state=?,answered_at=? WHERE request=? AND state='open'").run(state,now().toISOString(),row.id);
+ const offerView=row=>{const offer=lastOffer.get(row.id);return offer?{offer:offer.seat,offerId:offer.id,offerState:offer.state,offeredBy:offer.name,offeredUid:offer.uid,offeredAt:offer.at,answeredAt:offer.answered_at}:{};};
+ const view=row=>({...offerView(row),id:row.id,flight:row.flight,date:row.date,bn:row.bn,from:row.seat_from,to:row.seat_to,wish:row.wish,tag:row.tag,status:row.status,seat:row.seat_final,
   requestedBy:row.name,requestedUid:row.uid,requestedAt:row.requested_at,closedBy:row.closed_name,closedUid:row.closed_uid,closedAt:row.closed_at});
  const nameOf=user=>String(user.name||user.email||'').trim().slice(0,160);
  function flightOf(flight,date){
@@ -50,7 +59,7 @@ function createStore(db,now=()=>new Date()){
  const waiting=(flight,date)=>db.prepare("SELECT * FROM seat_requests WHERE flight=? AND date=? AND status='pending' ORDER BY requested_at").all(flight,date);
  const setSeat=(flight,date,seat,open,user)=>db.prepare('INSERT OR REPLACE INTO seat_overrides VALUES(?,?,?,?,?,?)').run(flight,date,seat,open?1:0,String(user.uid),now().toISOString());
  const close=(row,status,user,seat='')=>db.prepare('UPDATE seat_requests SET status=?,seat_final=?,closed_uid=?,closed_name=?,closed_at=? WHERE id=?').run(status,seat,String(user.uid),nameOf(user),now().toISOString(),row.id);
- const settled=row=>fail({approved:'This request is already approved.',rejected:'This request is already rejected.',cancelled:'This request was cancelled.',changed:'This request was changed to another seat.'}[row.status]||'This request is closed.',409);
+ const settled=row=>fail({approved:'This request is already approved.',rejected:'This request is already rejected.',cancelled:'This request was cancelled.',changed:'This request was changed to another seat.',declined:'The offered seat was declined.'}[row.status]||'This request is closed.',409);
 
  const submit=db.transaction((body,user)=>{
   const id=String(body?.id||'').toLowerCase();
@@ -76,9 +85,9 @@ function createStore(db,now=()=>new Date()){
    const old=byId.get(String(body.replaces).toLowerCase());
    if(!old||old.uid!==String(user.uid)||old.flight!==flight||old.date!==date||old.bn!==bn)throw fail('The earlier request was not found.',404);
    if(old.status!=='pending')throw settled(old);
-   close(old,'changed',user);
+   endOffer(old,'declined');close(old,'changed',user);
   }
-  const others=waiting(flight,date),same=others.find(row=>row.bn===bn),taken=to&&others.find(row=>row.seat_to===to);
+  const others=waiting(flight,date),same=others.find(row=>row.bn===bn),taken=to&&others.find(row=>row.seat_to===to||openOffer(row)?.seat===to);
   if(same)throw fail('BN '+bn+' already has a request waiting, sent by '+same.name+'.',409);
   if(taken)throw fail('Seat '+to+' is already requested.',409);
   if(to&&!openSeats(flight,date).has(to))throw fail('Seat '+to+' is closed and cannot be requested.',409);
@@ -91,31 +100,55 @@ function createStore(db,now=()=>new Date()){
   const row=own(id,user);
   if(row.status==='cancelled')return view(row);
   if(row.status!=='pending')throw settled(row);
-  close(row,'cancelled',user);return view(byId.get(row.id));
+  endOffer(row,'declined');close(row,'cancelled',user);return view(byId.get(row.id));
+ });
+ // The answer to an offer. Accepting needs no second approval: Flight Control approved the seat by offering it.
+ const answer=db.transaction((id,body,user)=>{
+  const row=own(id,user),offer=lastOffer.get(row.id),state=body?.accept===true?'accepted':body?.accept===false?'declined':'';
+  if(!state)throw fail('Choose Accept or Decline.');
+  if(offer&&offer.id===body.offerId&&offer.state===state)return view(row); // sent again after a lost answer
+  if(row.status!=='pending')throw settled(row);
+  if(!offer||offer.id!==body.offerId||offer.state!=='open')throw fail('This offer is no longer valid.',409);
+  endOffer(row,state);
+  if(state==='declined')close(row,'declined',user);
+  else{const by={uid:offer.uid,name:offer.name};close(row,'approved',by,offer.seat);setSeat(row.flight,row.date,offer.seat,false,by);}
+  return view(byId.get(row.id));
  });
  const mine=user=>db.prepare('SELECT * FROM seat_requests WHERE uid=? AND date>=? ORDER BY requested_at DESC LIMIT 30').all(String(user.uid),addDays(today(now()),-1)).map(view);
  function seats(flight,date){
   [flight,date]=flightOf(flight,date);
-  const requested=waiting(flight,date).filter(row=>row.seat_to);
-  return {flight,date,shown:SHOWN,open:[...openSeats(flight,date)],requested:requested.map(row=>({seat:row.seat_to,uid:row.uid,id:row.id}))};
+  const requested=waiting(flight,date).flatMap(row=>[row.seat_to,openOffer(row)?.seat].filter(Boolean).map(seat=>({seat,uid:row.uid,id:row.id})));
+  return {flight,date,shown:SHOWN,open:[...openSeats(flight,date)],requested};
  }
  // Flight Control.
  const pending=()=>db.prepare("SELECT * FROM seat_requests WHERE status='pending' AND date>=? ORDER BY date,requested_at").all(addDays(today(now()),-1)).map(view);
+ // Answers to offers that nobody at Flight Control has seen yet: the seat still has to be changed in eTerm.
+ const answered=()=>db.prepare("SELECT r.* FROM seat_requests r JOIN seat_offers o ON o.request=r.id WHERE o.state IN ('accepted','declined') AND o.seen=0 AND r.date>=? ORDER BY o.answered_at").all(addDays(today(now()),-1)).map(view);
  const control=(flight,date)=>({...seats(flight,date),cabins:CABINS,given:Object.fromEntries([...given(...flightOf(flight,date))].map(([bn,seat])=>[seat,bn]))});
  const decide=db.transaction((body,user)=>{
   const row=byId.get(String(body?.id||'').toLowerCase());
   if(!row)throw fail('Request not found.',404);
-  if(!['approve','reject'].includes(body.action))throw fail('Choose Approve or Reject.');
+  if(!['approve','reject','offer','withdraw','seen'].includes(body.action))throw fail('Choose Approve, Offer or Reject.');
+  if(body.action==='seen'){db.prepare("UPDATE seat_offers SET seen=1 WHERE request=? AND state<>'open'").run(row.id);return view(row);}
   if(row.status!=='pending')throw settled(row);
-  if(body.action==='reject'){close(row,'rejected',user);return view(byId.get(row.id));}
-  const seat=seatOf(body.seat||row.seat_to);
-  if(!seat)throw fail('Enter the approved seat.');
+  if(body.action==='withdraw'){endOffer(row,'withdrawn');return view(row);}
+  if(body.action==='reject'){endOffer(row,'withdrawn');close(row,'rejected',user);return view(byId.get(row.id));}
+  const offering=body.action==='offer',seat=seatOf(body.seat||(offering?'':row.seat_to));
+  if(!seat)throw fail(offering?'Enter the seat to offer.':'Enter the approved seat.');
+  if(openOffer(row))throw fail('Seat '+openOffer(row).seat+' is offered. Withdraw the offer first.',409);
   if(!SEATS.has(seat))throw fail('Seat '+seat+' does not exist on this aircraft.');
   if(seat===row.seat_from)throw fail('Seat '+seat+' is the current seat.');
-  const other=waiting(row.flight,row.date).find(item=>item.seat_to===seat&&item.id!==row.id);
+  const other=waiting(row.flight,row.date).find(item=>item.id!==row.id&&(item.seat_to===seat||openOffer(item)?.seat===seat));
   if(other)throw fail('BN '+other.bn+' is also waiting for seat '+seat+'. Decide that request first.',409);
   const holder=[...given(row.flight,row.date)].find(([bn,held])=>held===seat&&bn!==row.bn);
   if(holder)throw fail('Seat '+seat+' was already given to BN '+holder[0]+'.',409);
+  if(offering){
+   if(seat===row.seat_to)throw fail('Seat '+seat+' is the requested seat. Approve it.');
+   db.prepare('INSERT INTO seat_offers(request,seat,uid,name,at) VALUES(?,?,?,?,?)').run(row.id,seat,String(user.uid),nameOf(user),now().toISOString());
+   return view(row);
+  }
+  // Another seat than the one asked for needs the passenger's yes (LAKE). A request in words has no such seat.
+  if(row.seat_to&&seat!==row.seat_to)throw fail('Seat '+seat+' is not the requested seat. Offer it first.',409);
   close(row,'approved',user,seat);setSeat(row.flight,row.date,seat,false,user);
   return view(byId.get(row.id));
  });
@@ -135,8 +168,10 @@ function createStore(db,now=()=>new Date()){
   if(!validDate(from)||!validDate(to)||from>to)throw fail('Invalid date range.');
   return db.prepare('SELECT * FROM seat_requests WHERE date>=? AND date<=? ORDER BY requested_at DESC').all(from,to).map(view);
  }
- return {submit:(body,user)=>submit.immediate(body,user),cancel:(id,user)=>cancel.immediate(id,user),decide:(body,user)=>decide.immediate(body,user),setSeats:(body,user)=>setSeats.immediate(body,user),
-  mine,item:(id,user)=>view(own(id,user)),seats,pending,control,query,status:(uid,id)=>{const row=byId.get(id);return row?.uid===uid?row:null;}};
+ return {submit:(body,user)=>submit.immediate(body,user),cancel:(id,user)=>cancel.immediate(id,user),answer:(id,body,user)=>answer.immediate(id,body,user),decide:(body,user)=>decide.immediate(body,user),setSeats:(body,user)=>setSeats.immediate(body,user),
+  mine,item:(id,user)=>view(own(id,user)),seats,pending,answered,control,query,
+  // What a push may still say: the decision, or the offer that is open now.
+  stage:(uid,id)=>{const row=byId.get(id);if(row?.uid!==uid)return null;const offer=openOffer(row);return offer?'offer-'+offer.id:['approved','rejected'].includes(row.status)?row.status:null;}};
 }
 
 // Profile photos by sign-in id.
@@ -171,7 +206,7 @@ function mount(app,{auth=require('./has/server/pbbAuth'),nameOf=()=>'',photoOf=(
   for(const uid of new Set(uids))if(uid&&!known.has(uid))photos[uid]=photoOf(uid)||'';
   return {...data,photos};
  };
- const people=rows=>rows.flatMap(row=>[row.requestedUid,row.closedUid]);
+ const people=rows=>rows.flatMap(row=>[row.requestedUid,row.closedUid,row.offeredUid]);
 
  app.get('/seat-requests',handler(req=>{const data=local().seats(req.query.flight,req.query.date);return withPhotos(req,data,data.requested.map(row=>row.uid));},true));
  app.get('/seat-requests/mine',handler((_req,user)=>({rows:local().mine(user)}),true));
@@ -179,21 +214,24 @@ function mount(app,{auth=require('./has/server/pbbAuth'),nameOf=()=>'',photoOf=(
  app.post('/seat-requests',handler((req,user)=>local().submit(req.body,user),true));
  app.post('/seat-requests/:id/cancel',handler((req,user)=>local().cancel(req.params.id,user),true));
 
- push?.resolvers.set('seat_request',(uid,id)=>{const row=local().status(uid,id);return row&&['approved','rejected'].includes(row.status)?{stage:row.status}:null;});
+ app.post('/seat-requests/:id/offer',handler((req,user)=>local().answer(req.params.id,req.body,user),true));
+
+ push?.resolvers.set('seat_request',(uid,id)=>{const stage=local().stage(uid,id);return stage?{stage}:null;});
  const notify=row=>{
-  const approved=row.status==='approved';
-  push.enqueue('seat_request',row.id,row.status,row.requestedUid,{type:'seat_request',source:'seat_request',requestId:row.id,approvalStage:row.status,
-   title:'Seat Request · BN '+row.bn,body:approved?'Seat '+row.seat+' is approved.':(row.to?'Seat '+row.to:'The requested seat')+' is not available.',url:'/app-seat.html'});
+  const stage=local().stage(row.requestedUid,row.id),approved=row.status==='approved',asked=row.to?'Seat '+row.to:'The requested seat';
+  if(!stage)return; // an offer was withdrawn
+  push.enqueue('seat_request',row.id,stage,row.requestedUid,{type:'seat_request',source:'seat_request',requestId:row.id,approvalStage:stage,
+   title:'Seat Request · BN '+row.bn,body:approved?'Seat '+row.seat+' is approved.':row.status==='pending'?'Flight Control offers seat '+row.offer+'.':asked+' is not available.',url:'/app-seat.html'});
   push.flush().catch(()=>console.error('Seat request notification failed'));
  };
  app.get('/seat-control',handler(req=>{
-  const rows=local().pending(),data={rows,...(req.query.flight?{map:local().control(req.query.flight,req.query.date)}:{})};
-  return withPhotos(req,data,[...people(rows),...(data.map?.requested||[]).map(row=>row.uid)]);
+  const rows=local().pending(),answered=local().answered(),data={rows,answered,...(req.query.flight?{map:local().control(req.query.flight,req.query.date)}:{})};
+  return withPhotos(req,data,[...people(rows),...people(answered),...(data.map?.requested||[]).map(row=>row.uid)]);
  }));
- app.get('/seat-control/count',handler(()=>({count:local().pending().length})));
+ app.get('/seat-control/count',handler(()=>({count:local().pending().length+local().answered().length})));
  app.post('/seat-control/decide',handler((req,user)=>{
   const row=local().decide(req.body,user);
-  if(push)try{notify(row);}catch(error){console.error('Seat request notification:',error.message);}
+  if(push&&req.body.action!=='seen')try{notify(row);}catch(error){console.error('Seat request notification:',error.message);}
   return row;
  }));
  app.post('/seat-control/seats',handler((req,user)=>local().setSeats(req.body,user)));

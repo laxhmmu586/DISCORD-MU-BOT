@@ -1866,7 +1866,7 @@ struct NativeReportView: View {
 
     private func seatCard(_ row: ReportJSON) -> some View {
         let status = reportShow(row, "status"), color = SeatStyle.color(status), title = status.capitalized
-        let asked = reportText(row, "to") ?? reportText(row, "wish") ?? "-", given = reportText(row, "seat") ?? asked
+        let asked = reportText(row, "to") ?? reportText(row, "wish") ?? "-", given = reportText(row, "seat") ?? (status == "declined" ? reportText(row, "offer") : nil) ?? asked
         return VStack(alignment: .leading, spacing: 9) {
             HStack(alignment: .top, spacing: 11) {
                 SeatPhoto(uid: reportText(row, "requestedUid") ?? "").frame(width: 40, height: 40).clipShape(Circle()).padding(.top, 2)
@@ -1878,12 +1878,16 @@ struct NativeReportView: View {
                         Text(title).font(.system(size: 11, weight: .bold)).foregroundColor(color)
                             .padding(.horizontal, 10).frame(height: 22).background(Capsule().fill(color.opacity(0.11))).fixedSize()
                     }
-                    Text(reportShow(row, "from") + " → " + given).font(LBSStyle.font(15, .bold)).foregroundColor(.css(0x2f5db0))
+                    Text(reportShow(row, "from") + " → " + (reportText(row, "seat") ?? asked)).font(LBSStyle.font(15, .bold)).foregroundColor(.css(0x2f5db0))
                     Text(reportShow(row, "flight") + " · " + reportDay(row)).font(LBSStyle.font(12)).foregroundColor(SeatStyle.muted)
                 }
             }
             Rectangle().fill(Color.css(0xdbe3f0)).frame(height: 1)
             seatStep("Requested", SeatStyle.blue, uid: "requestedUid", name: "requestedBy", time: "requestedAt", seat: asked, row: row)
+            if let offer = reportText(row, "offer") {
+                seatStep("Offered" + (reportText(row, "offerState").map { $0 == "open" ? "" : " · " + $0 } ?? ""), SeatStyle.amber,
+                         uid: "offeredUid", name: "offeredBy", time: "offeredAt", seat: offer, row: row)
+            }
             if status != "pending" {
                 seatStep(title, color, uid: "closedUid", name: "closedBy", time: "closedAt", seat: given, row: row)
             }

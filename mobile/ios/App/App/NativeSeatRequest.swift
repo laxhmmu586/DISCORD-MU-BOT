@@ -66,7 +66,10 @@ enum SeatTag: String, CaseIterable, Identifiable {
 }
 
 struct SeatRequest: Identifiable, Equatable {
-    let id, flight, date, bn, from, to, wish, tag, status, seat: String
+    let id, flight, date, bn, from, to, wish, tag, status, seat, offer: String
+    /// Flight Control offers another seat and waits for the answer. The status is still "pending" then.
+    let offered: Bool
+    let offerId: Int
 
     init?(_ raw: [String: Any]) {
         func text(_ key: String) -> String { raw[key] as? String ?? "" }
@@ -80,11 +83,14 @@ struct SeatRequest: Identifiable, Equatable {
         tag = text("tag")
         status = text("status")
         seat = text("seat")
+        offer = text("offer")
+        offered = status == "pending" && text("offerState") == "open" && !offer.isEmpty
+        offerId = raw["offerId"] as? Int ?? 0
         if id.isEmpty || status.isEmpty { return nil }
     }
 
-    /// The seat that was given, else the one asked for, or the words of the request ("Window").
-    var target: String { !seat.isEmpty ? seat : !to.isEmpty ? to : wish }
+    /// The seat that was given or is offered, else the one asked for, or the words of the request ("Window").
+    var target: String { offered ? offer : !seat.isEmpty ? seat : !to.isEmpty ? to : wish }
 }
 
 /// Profile photos by sign-in id, for this page and S-REQ. The server sends a photo once.
@@ -287,8 +293,26 @@ private final class SeatRequestModel: ObservableObject {
         guard let id = request?.id, let response = try? await NativeAPI.request("/seat-requests/\(id)", timeout: 20), response.ok,
               let next = SeatRequest(response.object), step == .result, request?.id == id, next != request else { return }
         request = next
-        if ["approved", "rejected"].contains(next.status) {
+        if next.offered || ["approved", "rejected"].contains(next.status) {
             UINotificationFeedbackGenerator().notificationOccurred(next.status == "approved" ? .success : .warning)
+        }
+    }
+
+    /// Accept gives the seat at once; Decline closes the request and goes back to the seats for the same passenger.
+    func answer(accept: Bool) async {
+        guard let asked = request, asked.offered, !sending else { return }
+        sending = true
+        defer { sending = false }
+        do {
+            let data = try await NativeAPI.request("/seat-requests/\(asked.id)/offer", method: "POST", json: ["accept": accept, "offerId": asked.offerId], timeout: 30)
+                .check("The answer could not be sent.").object
+            guard let next = SeatRequest(data), step == .result, request?.id == asked.id else { return }
+            request = next
+            if accept { UINotificationFeedbackGenerator().notificationOccurred(.success) } else { chooseAnother() }
+        } catch {
+            fail(error)
+            // The offer may have been withdrawn a moment earlier.
+            await loadRequest()
         }
     }
 
@@ -347,6 +371,7 @@ enum SeatStyle {
     static let blue = Color.css(0x1767c4)
     static let green = Color.css(0x12894b)
     static let red = Color.css(0xd3263b)
+    static let amber = Color.css(0xa86400)
 
     static func color(_ status: String) -> Color {
         switch status {
@@ -492,6 +517,7 @@ struct NativeSeatRequestView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var typing: Bool
     @State private var cancelling = false
+    @State private var declining = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -531,6 +557,10 @@ struct NativeSeatRequestView: View {
         .confirmationDialog("Cancel this request?", isPresented: $cancelling, titleVisibility: .visible) {
             Button("Cancel Request", role: .destructive) { Task { await model.cancel() } }
             Button("Keep", role: .cancel) {}
+        }
+        .confirmationDialog("Decline seat \(model.request?.target ?? "")?", isPresented: $declining, titleVisibility: .visible) {
+            Button("Decline", role: .destructive) { Task { await model.answer(accept: false) } }
+            Button("Back", role: .cancel) {}
         }
     }
 
@@ -619,15 +649,16 @@ struct NativeSeatRequestView: View {
 
     private func requestRow(_ row: SeatRequest) -> some View {
         let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
-        let title = row.status == "pending" ? "Waiting" : row.status == "approved" ? "Approved" : "Not available"
+        let title = row.offered ? "Offer" : row.status == "pending" ? "Waiting" : row.status == "approved" ? "Approved" : "Not available"
+        let color = row.offered ? SeatStyle.amber : SeatStyle.color(row.status)
         return Button { model.show(row) } label: {
             HStack(spacing: 12) {
                 Text("BN " + row.bn).foregroundColor(SeatStyle.ink)
                 Text(row.from + " → " + row.target).foregroundColor(.css(0x2f5db0))
                 Spacer(minLength: 0)
-                Text(title).font(.system(size: 12, weight: .bold)).foregroundColor(SeatStyle.color(row.status))
+                Text(title).font(.system(size: 12, weight: .bold)).foregroundColor(color)
                     .padding(.horizontal, 11).frame(height: 24)
-                    .background(Capsule().fill(SeatStyle.color(row.status).opacity(0.11)))
+                    .background(Capsule().fill(color.opacity(0.11)))
                     .fixedSize()
                 Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundColor(.css(0x8d99b8))
             }
@@ -868,19 +899,22 @@ struct NativeSeatRequestView: View {
     }
 
     private func words(_ request: SeatRequest) -> String {
+        if request.offered { return "Flight Control offers another seat" }
         switch request.status {
         case "pending": return "Awaiting Flight Control approval"
         case "approved": return "Flight Control approved your request"
         case "rejected": return "This seat is not available"
         case "changed": return "This request was changed to another seat"
+        case "declined": return "You declined the offered seat"
         default: return "This request was cancelled"
         }
     }
 
-    /// WAITING and NOT AVAILABLE are words in the picture; an approval shows the approved seat under the check (LAKE).
+    /// WAITING and NOT AVAILABLE are words in the picture; an approval shows the approved seat under the check, an
+    /// offer the word Offer above the offered seat (LAKE).
     private func orb(_ request: SeatRequest) -> some View {
-        let status = request.status, waiting = status == "pending"
-        return Image(waiting ? "SeatWaiting" : status == "approved" ? "SeatApproved" : "SeatNotAvailable")
+        let status = request.status, offered = request.offered, waiting = status == "pending" && !offered
+        return Image(offered ? "SeatOffer" : waiting ? "SeatWaiting" : status == "approved" ? "SeatApproved" : "SeatNotAvailable")
             .resizable().scaledToFit()
             .overlay {
                 // The bright arc of LAKE's WAITING picture, one turn in 2.4 seconds.
@@ -900,17 +934,22 @@ struct NativeSeatRequestView: View {
                 }
             }
             .overlay {
-                if status == "approved" {
+                if status == "approved" || offered {
                     GeometryReader { proxy in
                         let size = min(proxy.size.width, proxy.size.height)
-                        Text(request.target).font(.system(size: size * 96 / 512, weight: .bold)).foregroundColor(.white)
-                            .lineLimit(1).minimumScaleFactor(0.5)
-                            .frame(width: size * 0.74)
-                            .position(x: proxy.size.width / 2, y: proxy.size.height / 2 + size * 61 / 512)
+                        if offered { orbText("Offer", 72, size).position(x: proxy.size.width / 2, y: proxy.size.height / 2 - size * 56 / 512) }
+                        orbText(request.target, 96, size).position(x: proxy.size.width / 2, y: proxy.size.height / 2 + size * 61 / 512)
                     }
                 }
             }
             .accessibilityHidden(true)
+    }
+
+    /// Sizes are those of LAKE's pictures, 512 wide.
+    private func orbText(_ text: String, _ points: CGFloat, _ size: CGFloat) -> some View {
+        Text(text).font(.system(size: size * points / 512, weight: .bold)).foregroundColor(.white)
+            .lineLimit(1).minimumScaleFactor(0.5)
+            .frame(width: size * 0.74)
     }
 
     private func resultCard(_ request: SeatRequest) -> some View {
@@ -924,7 +963,7 @@ struct NativeSeatRequestView: View {
                 HStack(spacing: 14) {
                     field("CURRENT SEAT", request.from, size: 32)
                     Image("SeatArrow").resizable().frame(width: 34, height: 34).padding(.top, 14).accessibilityHidden(true)
-                    field(request.status == "approved" ? "APPROVED SEAT" : "REQUESTED SEAT", request.target, size: 32)
+                    field(request.offered ? "OFFERED SEAT" : request.status == "approved" ? "APPROVED SEAT" : "REQUESTED SEAT", request.target, size: 32)
                 }
             }
             .padding(.horizontal, 20)
@@ -934,12 +973,15 @@ struct NativeSeatRequestView: View {
 
     private func buttons(_ request: SeatRequest) -> some View {
         HStack(spacing: 10) {
-            if request.status == "pending" {
+            if request.offered {
+                SeatButton(title: "Decline", main: false, ink: SeatStyle.red, enabled: !model.sending) { declining = true }
+                SeatButton(title: model.sending ? "Sending…" : "Accept", enabled: !model.sending) { Task { await model.answer(accept: true) } }
+            } else if request.status == "pending" {
                 SeatButton(title: model.sending ? "Cancelling…" : "Cancel Request", main: false, ink: SeatStyle.red, enabled: !model.sending) { cancelling = true }
                 SeatButton(title: "Change Seat", enabled: !model.sending) { model.chooseAnother() }
             } else {
                 SeatButton(title: "Done", main: false) { nav.load(path: "/flights.html") }
-                if request.status == "rejected" {
+                if ["rejected", "declined"].contains(request.status) {
                     SeatButton(title: "Choose Another") { model.chooseAnother() }
                 } else {
                     SeatButton(title: "Scan Next") { model.toScan() }

@@ -45,6 +45,36 @@ test('Seat Request: approving closes the seat; nobody gets a seat twice',()=>{
  assert.equal(s.decide({id:b.id,action:'approve',seat:'44A'},fc).seat,'44A');
  assert.equal(s.setSeats({flight:'MU586',date:DATE,action:'reset'},fc).open.includes('61F'),false,'a given seat stays closed');
 });
+test('Seat Request: another seat is offered, held, and given only after a yes',()=>{
+ const s=fixture(),a=s.submit(ask(),lake),offer=(row,seat)=>s.decide({id:row.id,action:'offer',seat},fc);
+ assert.throws(()=>s.decide({id:a.id,action:'approve',seat:'62A'},fc),status(409,/Offer it first/));
+ for(const [seat,text] of [['',/Enter the seat/],['61F',/Approve it/],['40C',/current seat/],['99A',/does not exist/]])assert.throws(()=>offer(a,seat),status(400,text));
+ const first=offer(a,'62a');assert.deepEqual([first.status,first.offer,first.offerState,first.offeredBy],['pending','62A','open','Control']);
+ assert.equal(s.stage('lake',a.id),'offer-'+first.offerId);assert.equal(s.stage('amy',a.id),null);
+ assert.deepEqual(s.seats('MU586',DATE).requested.map(r=>r.seat),['61F','62A'],'the offered seat is held');
+ s.setSeats({flight:'MU586',date:DATE,seats:['62A'],open:true},fc);assert.throws(()=>s.submit(ask({bn:'20',request:'62A'}),amy),status(409,/already requested/));
+ const b=s.submit(ask({bn:'20',request:'Window'}),amy);assert.throws(()=>offer(b,'62A'),status(409,/BN 012/));assert.throws(()=>s.decide({id:b.id,action:'approve',seat:'62A'},fc),status(409,/BN 012/));
+ for(const body of [{action:'approve'},{action:'offer',seat:'62C'}])assert.throws(()=>s.decide({id:a.id,...body},fc),status(409,/Withdraw the offer/));
+ // Withdrawn, and another one: the phone may still show the first.
+ assert.equal(s.decide({id:a.id,action:'withdraw'},fc).offerState,'withdrawn');assert.equal(s.stage('lake',a.id),null);
+ assert.throws(()=>s.answer(a.id,{accept:true,offerId:first.offerId},lake),status(409,/no longer valid/));
+ const second=offer(a,'62C'),yes={accept:true,offerId:second.offerId};
+ assert.throws(()=>s.answer(a.id,{accept:true,offerId:first.offerId},lake),status(409));assert.throws(()=>s.answer(a.id,yes,amy),status(404));assert.throws(()=>s.answer(a.id,{offerId:second.offerId},lake),status(400));
+ const done=s.answer(a.id,yes,lake);assert.deepEqual([done.status,done.seat,done.closedBy,done.offerState],['approved','62C','Control','accepted']);
+ assert.equal(s.answer(a.id,yes,lake).seat,'62C','sent twice');assert.throws(()=>s.answer(a.id,{...yes,accept:false},lake),status(409,/already approved/));
+ assert.equal(s.seats('MU586',DATE).open.includes('62C'),false);assert.equal(s.pending().length,1);
+ assert.deepEqual(s.answered().map(r=>r.bn),['012']);s.decide({id:a.id,action:'seen'},fc);assert.equal(s.answered().length,0);
+ // No: the seat is free again, and the request is closed.
+ const no=s.answer(b.id,{accept:false,offerId:offer(b,'62D').offerId},amy);assert.deepEqual([no.status,no.closedBy,no.offer],['declined','Amy','62D']);
+ assert.equal(s.answered().length,1);assert.equal(s.seats('MU586',DATE).requested.length,0);assert.equal(s.submit(ask({bn:'20',request:'61F'}),amy).status,'pending');
+});
+test('Seat Request: a cancel, change or rejection ends an open offer',()=>{
+ const s=fixture(),start=()=>{const row=s.submit(ask(),lake);s.decide({id:row.id,action:'offer',seat:'62A'},fc);return row;};
+ const a=start();assert.equal(s.cancel(a.id,lake).offerState,'declined');
+ const b=start();s.submit(ask({request:'7D',replaces:b.id}),lake);assert.equal(s.item(b.id,lake).offerState,'declined');s.cancel(s.pending()[0].id,lake);
+ const c=start();assert.deepEqual([s.decide({id:c.id,action:'reject'},fc).status,s.item(c.id,lake).offerState,s.stage('lake',c.id)],['rejected','withdrawn','rejected']);
+ assert.deepEqual(s.answered().map(r=>r.status),['cancelled','changed']);
+});
 test('Seat Request: Flight Control opens and closes seats of one flight',()=>{
  const s=fixture(),set=body=>new Set(s.setSeats({flight:'MU586',date:DATE,...body},fc).open);
  assert.equal(set({seats:['1A','40A'],open:true}).size,34);assert.equal(s.submit(ask({request:'40A'}),lake).to,'40A');
@@ -72,8 +102,13 @@ test('Seat Request over HTTP: photos, sign-in, and a push to whoever asked',asyn
  assert.equal((await call('/seat-requests/mine',user)).data.rows.length,1);
  const page=(await call('/seat-control'+q,control)).data;assert.equal(page.rows[0].requestedBy,'LAKE');assert.equal(page.map.cabins.length,3);
  assert.equal((await call('/seat-control/count',control)).data.count,1);
- assert.equal((await call('/seat-control/decide',control,{id:saved.id,action:'approve',seat:'61G'})).data.seat,'61G');
+ assert.equal((await call('/seat-control/decide',control,{id:saved.id,action:'approve',seat:'61G'})).status,409);
+ const offered=(await call('/seat-control/decide',control,{id:saved.id,action:'offer',seat:'61G'})).data;
  await new Promise(r=>setTimeout(r,20));await push.flush();
- assert.deepEqual(sent.map(s=>[s.token,s.payload.title,s.payload.body,s.payload.url]),[['lake','Seat Request · BN 012','Seat 61G is approved.','/app-seat.html']]);
- const report=(await call('/seat-request-report?from='+date+'&to='+date,control)).data;assert.equal(report.rows[0].closedBy,'Control');assert.ok('fc' in report.photos);
+ assert.equal((await call('/seat-requests/'+saved.id+'/offer',user,{accept:true,offerId:offered.offerId})).data.status,'approved');
+ const seen=(await call('/seat-control'+q,control)).data;assert.deepEqual([seen.rows.length,seen.answered[0].seat],[0,'61G']);assert.equal((await call('/seat-control/count',control)).data.count,1);
+ const other=(await call('/seat-requests',user,ask({date,bn:'30',request:'7D'}))).data;await call('/seat-control/decide',control,{id:other.id,action:'approve'});
+ await new Promise(r=>setTimeout(r,20));await push.flush();
+ assert.deepEqual(sent.map(s=>[s.token,s.payload.title,s.payload.body,s.payload.url]),[['lake','Seat Request · BN 012','Flight Control offers seat 61G.','/app-seat.html'],['lake','Seat Request · BN 030','Seat 7D is approved.','/app-seat.html']]);
+ const report=(await call('/seat-request-report?from='+date+'&to='+date,control)).data;assert.ok(report.rows.every(row=>row.closedBy==='Control'));assert.ok('fc' in report.photos);
 });
