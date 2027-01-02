@@ -47,7 +47,9 @@
   };
   // Flight Control offered another seat and waits for the agent. An answered offer leaves the list; Records has it.
   const offered = row => row.offerState === 'open';
-  const seatName = text => text.trim().toUpperCase().replace(/\s/g, '').replace(/^0+(?=\d)/, '');
+  const seatName = text => text.trim().toUpperCase().replace(/\s/g, '').replace(/^0+(?=\d)/, '').replace(/[A-Z]+$/, letters => [...new Set(letters)].sort().join(''));
+  // "31DFGH" is four seats in one request (LAKE); the letters are sorted like on the server.
+  const GROUP = /^(\d{1,3})([A-Z]{1,12})$/, inGroup = (group, name) => { const [, row, letters] = GROUP.exec(group || '') || []; return Boolean(row) && name.slice(0, -1) === row && letters.includes(name.slice(-1)); };
   const here = row => flight && row.flight === flight.flightNo && row.date === toISO(flight.flightDate);
   const flightText = row => here(row) ? row.flight : row.flight + ' / ' + toDay(row.date);
   const problem = text => { $('problem').textContent = text || ''; $('problem').hidden = !text; };
@@ -118,21 +120,21 @@
     const top = el('div', { class: 'top' }, el('div', {}, el('h2', {}, 'BN ' + row.bn, tag(row)), el('small', {}, flightText(row))),
       el('div', { class: 'by', title: 'Requested by ' + row.requestedBy }, face(row), el('b', {}, row.requestedBy)));
     const move = el('div', { class: 'move' }, el('div', { class: 'box' }, el('small', {}, 'Current seat'), el('b', {}, row.from)), arrow.firstChild, open
-      ? el('div', { class: 'box' }, el('small', {}, row.to ? 'Requested seat' : 'Request'), el('b', { class: row.to ? undefined : 'long' }, wanted))
-      : el('div', { class: 'box offered' }, el('small', {}, 'Offered seat'), el('b', {}, row.offer), el('small', { class: 'asked-for' }, 'Requested ' + wanted)));
+      ? el('div', { class: 'box' }, el('small', {}, row.to ? 'Requested seat' + (row.to.length > 3 ? 's' : '') : 'Request'), el('b', { class: !row.to ? 'long' : row.to.length > 4 ? 'group' : undefined }, wanted))
+      : el('div', { class: 'box offered' }, el('small', {}, 'Offered seat' + (row.offer.length > 3 ? 's' : '')), el('b', { class: row.offer.length > 4 ? 'group' : undefined }, row.offer), el('small', { class: 'asked-for' }, 'Requested ' + wanted)));
     const note = el('p', { class: 'note', id: 'note', role: 'alert' }), button = (kind, label, action) => el('button', { type: 'button', class: kind, onclick: () => void decide(row, action) }, label);
     if (!open) {
       $('detail').replaceChildren(top, move, el('p', { class: 'answer' }, row.offer + ' offered at ' + clock(row.offeredAt) + '. Waiting for ' + row.requestedBy + ' to answer.'), note,
         el('div', { class: 'act' }, button('no', 'Not Available', 'reject'), button('offer', 'Withdraw Offer', 'withdraw')));
       return;
     }
-    const input = el('input', { id: 'seat', maxlength: '4', autocomplete: 'off', placeholder: 'Enter the seat to give', 'aria-describedby': 'note' });
+    const input = el('input', { id: 'seat', maxlength: '15', autocomplete: 'off', placeholder: 'Enter the seat to give', 'aria-describedby': 'note' });
     input.value = drafts.get(row.id) ?? row.to;
     // Approve gives the seat that was asked for; any other seat is offered first (LAKE). A request in words allows both.
     const offer = button('offer', 'Offer', 'offer'), yes = button('yes', 'Approve', 'approve');
     const fitButtons = () => {
       const seat = seatName(input.value), other = Boolean(seat) && seat !== row.to;
-      offer.textContent = other && /^\d{1,3}[A-Z]$/.test(seat) ? 'Offer ' + seat : 'Offer';
+      offer.textContent = other && GROUP.test(seat) ? 'Offer ' + seat : 'Offer';
       offer.disabled = busy || !other; yes.disabled = busy || (Boolean(row.to) && other);
     };
     input.addEventListener('input', () => { drafts.set(row.id, input.value); note.textContent = ''; fitButtons(); });
@@ -144,7 +146,7 @@
   async function decide(row, action) {
     if (busy) return;
     const giving = action === 'approve' || action === 'offer', seat = giving ? seatName($('seat').value) : '';
-    if (giving && !/^\d{1,3}[A-Z]$/.test(seat)) { $('note').textContent = 'Enter the seat to give, such as 61F.'; $('seat').focus(); return; }
+    if (giving && !GROUP.test(seat)) { $('note').textContent = 'Enter the seat to give, such as 61F or 31DFGH.'; $('seat').focus(); return; }
     busy = true; generation++;
     for (const button of document.querySelectorAll('.act button')) button.disabled = true;
     try {
@@ -179,7 +181,7 @@
     };
     const seat = name => {
       const item = asked.get(name), row = item && rows.find(entry => entry.id === item.id), bn = map.given[name];
-      const state = item ? (row && offered(row) && row.offer === name ? 'Offered' : 'Requested') + (row ? ' for BN ' + row.bn + ' by ' + row.requestedBy : '') : bn ? 'Given to BN ' + bn : marks[name] && marks[name] !== 'lock' ? MARKS[marks[name]][0] : taken(name) ? 'Cannot be requested' : (marks[name] ? 'Locked, ' : '') + (sale.has(name) && !marks[name] ? 'Sale, can be requested' : open.has(name) ? 'can be requested' : terminal?.seats[name] === 'free' ? 'open, no request' : 'closed');
+      const state = item ? (row && offered(row) && inGroup(row.offer, name) ? 'Offered' : 'Requested') + (row ? ' for BN ' + row.bn + ' by ' + row.requestedBy : '') : bn ? 'Given to BN ' + bn : marks[name] && marks[name] !== 'lock' ? MARKS[marks[name]][0] : taken(name) ? 'Cannot be requested' : (marks[name] ? 'Locked, ' : '') + (sale.has(name) && !marks[name] ? 'Sale, can be requested' : open.has(name) ? 'can be requested' : terminal?.seats[name] === 'free' ? 'open, no request' : 'closed');
       const now = look(name), real = terminal?.seats[name], inTerminal = real && 'eTerm: ' + (TERMINAL[real]?.[0] || 'symbol ' + real), words = [state, inTerminal].filter(Boolean);
       const button = el('button', { type: 'button', 'data-seat': name, 'data-shut': !item && (marks[name] === 'lock' || !marks[name] && now === 'locked') && !open.has(name) ? '' : undefined, 'data-eterm': !item && !marks[name] && now || undefined, class: item ? 'asked' : marks[name] || (sale.has(name) && !taken(name) ? 'open' : 'closed'), title: [name, ...words].join(' · '), 'aria-label': [name, ...words].join(', '),
         onclick: () => item ? (show('requests'), select(item.id)) : marks[name] && marks[name] !== 'lock' || taken(name) || void change([name], !open.has(name)) }, item && photo(item.uid) || name);

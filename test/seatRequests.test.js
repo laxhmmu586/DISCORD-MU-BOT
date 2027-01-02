@@ -99,6 +99,17 @@ test('Seat Request: Flight Control opens and closes seats of one flight',()=>{
  assert.throws(()=>set({seats:['99A'],open:true}),status(400));assert.throws(()=>set({seats:['1A'],open:1}),status(400));
  for(const flight of ['MU9586','MU578','MU9578'])assert.equal(s.seats(flight,DATE).open.length,32);
 });
+test('one request can ask for several seats of a row (31DFGH)',()=>{
+ const s=fixture(),open=()=>s.seats('MU586',DATE).open,all=['31D','31F','31G','31H'];
+ const a=s.submit(ask({request:'31hgfd'}),lake);assert.equal(a.to,'31DFGH');assert.deepEqual(s.seats('MU586',DATE).requested.map(item=>item.seat),all);
+ assert.throws(()=>s.submit(ask({bn:'20',request:'31F'}),amy),status(409,/Seat 31F is already requested/));assert.throws(()=>s.submit(ask({bn:'20',request:'32ABD'}),amy),status(409,/Seat 32D is closed/));
+ assert.throws(()=>s.submit(ask({bn:'20',request:'31DX'}),amy),status(400,/31X does not exist/));assert.throws(()=>s.submit(ask({bn:'20',request:'31D 32A'}),amy),status(400,/Enter a seat number/));
+ const b=s.submit(ask({bn:'20',request:'32AB'}),amy);assert.throws(()=>s.decide({id:b.id,action:'offer',seat:'31GH'},fc),status(409,/also waiting for seat 31G/));
+ assert.throws(()=>s.decide({id:a.id,action:'approve',seat:'31DF'},fc),status(409,/Offer them first/));assert.equal(s.decide({id:a.id,action:'approve'},fc).seat,'31DFGH');
+ assert.ok(!all.some(seat=>open().includes(seat)));assert.deepEqual(all.map(seat=>s.control('MU586',DATE).given[seat]),Array(4).fill('012'));assert.throws(()=>s.decide({id:b.id,action:'offer',seat:'31H'},fc),status(409,/given to BN 012/));
+ s.setSeats({flight:'MU586',date:DATE,action:'reset'},fc);assert.ok(!open().includes('31G'),'given seats stay closed');
+ const offer=s.decide({id:b.id,action:'offer',seat:'61ba'},fc);assert.equal(offer.offer,'61AB');assert.equal(s.seats('MU586',DATE).requested.length,4);assert.equal(s.answer(b.id,{accept:true,offerId:offer.offerId},amy).seat,'61AB');assert.ok(!open().includes('61A')&&!open().includes('61B')&&open().includes('32A'));
+});
 test('Seat Request: crew, broken and red X seats cannot be asked for or given',()=>{
  const s=fixture(),set=body=>s.setSeats({flight:'MU586',date:DATE,...body},fc),a=s.submit(ask(),lake);
  const map=set({seats:['61A','44D'],mark:'crew'});assert.deepEqual(map.marks,{'61A':'crew','44D':'crew'});assert.equal(map.open.includes('61A'),false);

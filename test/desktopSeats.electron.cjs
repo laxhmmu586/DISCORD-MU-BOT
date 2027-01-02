@@ -63,6 +63,10 @@ async function main(){
   const small=await size(),text=s=>page.locator(s).innerText();
   assert.equal(await text('#flight'),'MU586 / '+DAY);assert.match(await text('#detail'),/BN 128[\s\S]*Platinum[\s\S]*LAKE[\s\S]*40C[\s\S]*61F/);assert.equal(await page.inputValue('#seat'),'61F');
   assert.equal(await page.locator('#list img').count(),0);assert.equal(await page.locator('#detail .by img').count(),1);assert.ok(tokens.includes('fc'));await shot(page,'requests');
+  // Four seats in one request.
+  await ask('lake','400','45A'.replace('45','44'),'31DFGH');const party='#list button:has-text("BN 400")';await page.locator(party).waitFor({timeout:9000});await page.click(party);assert.match(await text('#detail'),/Requested seats\s*31DFGH/);
+  await page.fill('#seat','31fd');assert.equal(await text('.offer'),'Offer 31DF');assert.equal(await page.isDisabled('.yes'),true);await page.fill('#seat','31DFGH');assert.equal(await page.isDisabled('.yes'),false);await shot(page,'party');
+  await page.click('.no');await page.locator(party).waitFor({state:'detached'});await page.click('#list button:has-text("BN 128")');
   // What someone types stays while the list is read again, and comes back after looking at another request.
   await page.fill('#seat','62g');await ask('lake','300','44A','8A');await page.locator('#list button',{hasText:'BN 300'}).waitFor({timeout:9000});assert.equal(await page.inputValue('#seat'),'62g');
   await page.click('#list button:has-text("BN 076")');assert.equal(await page.inputValue('#seat'),'');await shot(page,'request-in-words');
@@ -122,7 +126,7 @@ async function main(){
   await page.locator('#detail',{hasText:'No requests waiting'}).waitFor();await shot(page,'empty');await home.locator('#mufc-seat-button b').waitFor({state:'hidden',timeout:12000});
   // Records, also from S-REQ before FORM in the navigation of the main window.
   assert.deepEqual(await home.evaluate(()=>[...document.querySelector('.desktop-primary-nav').children].map(x=>x.textContent)),['REPORT','LBS','DA','NOTES','S-REQ','FORM']);
-  await home.click('#mufc-seat-records');await page.locator('[data-record]').nth(4).waitFor();assert.equal(electron.windows().length,2);
+  await home.click('#mufc-seat-records');await page.locator('[data-record]').nth(5).waitFor();assert.equal(electron.windows().length,2);
   const line=bn=>page.locator('[data-record]',{hasText:bn});assert.match((await line('128').innerText()).replace(/\s+/g,' '),/MU586 \/ \w+ 128 ?Platinum 40C 61F 62G accepted Control, .* 62G Approved LAKE .* Control /);assert.match((await line('051').innerText()).replace(/\s+/g,' '),/16A 7D – – Rejected/);
   await shot(page,'records');await page.click('[data-kind="approved"]');assert.equal(await page.locator('[data-record]').count(),1);await page.click('[data-kind="all"]');
   await page.fill('#find','203');assert.equal(await page.locator('[data-record]').count(),1);await page.fill('#find','');

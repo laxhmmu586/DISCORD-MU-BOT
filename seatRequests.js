@@ -26,6 +26,10 @@ const TAGS=['','PAY','PLATINUM'];
 // requested: agents ask for exactly the seats that eTerm keeps locked.
 const MARKS={crew:'is a crew seat',broken:'is broken',blocked:'has a red X'},LOCK='lock';
 const seatOf=value=>{const m=String(value??'').toUpperCase().replace(/\s/g,'').match(/^0*(\d{1,3})([A-Z])$/);return m?m[1]+m[2]:'';};
+// "31DFGH" is four seats of one row in one request, for a party with one boarding pass scanned (LAKE). "31hgfd" is the same.
+const groupOf=value=>{const m=String(value??'').toUpperCase().replace(/\s/g,'').match(/^0*(\d{1,3})([A-Z]{1,12})$/);return m?m[1]+[...new Set(m[2])].sort().join(''):'';};
+const seatsIn=group=>{const m=String(group||'').match(/^(\d+)([A-Z]+)$/);return m?[...m[2]].map(letter=>m[1]+letter):[];};
+const named=group=>(seatsIn(group).length>1?'Seats ':'Seat ')+group;
 
 function createStore(db,now=()=>new Date()){
  db.exec(`CREATE TABLE IF NOT EXISTS seat_requests(id TEXT PRIMARY KEY,flight TEXT NOT NULL,date TEXT NOT NULL,bn TEXT NOT NULL,seat_from TEXT NOT NULL,seat_to TEXT NOT NULL,wish TEXT NOT NULL DEFAULT '',tag TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'pending',seat_final TEXT NOT NULL DEFAULT '',uid TEXT NOT NULL,name TEXT NOT NULL,requested_at TEXT NOT NULL,closed_uid TEXT NOT NULL DEFAULT '',closed_name TEXT NOT NULL DEFAULT '',closed_at TEXT NOT NULL DEFAULT '',replaces TEXT NOT NULL DEFAULT '');
@@ -54,8 +58,10 @@ function createStore(db,now=()=>new Date()){
   if(!validDate(String(date||'')))throw fail('Invalid flight date.');
   return [flight,date];
  }
- // The seats people were given: the newest approval of each BN.
- const given=(flight,date)=>new Map(db.prepare("SELECT bn,seat_final FROM seat_requests WHERE flight=? AND date=? AND status='approved' ORDER BY closed_at,rowid").all(flight,date).map(row=>[row.bn,row.seat_final]));
+ // Seat -> the BN it was given to, from the newest approval of each BN.
+ const given=(flight,date)=>new Map([...new Map(db.prepare("SELECT bn,seat_final FROM seat_requests WHERE flight=? AND date=? AND status='approved' ORDER BY closed_at,rowid").all(flight,date).map(row=>[row.bn,row.seat_final]))].flatMap(([bn,group])=>seatsIn(group).map(seat=>[seat,bn])));
+ // The seats a waiting request holds: the requested and the offered ones.
+ const held=row=>[...new Set([...seatsIn(row.seat_to),...seatsIn(openOffer(row)?.seat)])];
  // Red X, crew and broken are closed; then what Flight Control clicked counts, then a lock, then the default.
  // Without the locks these are the Sale seats (LAKE): green in Seat Control, even while eTerm keeps them locked.
  function openSeats(flight,date,locks=true){
@@ -101,21 +107,25 @@ function createStore(db,now=()=>new Date()){
   if(!digits||digits==='0')throw fail('Invalid BN.');
   if(!from)throw fail('Invalid current seat.');
   if(!TAGS.includes(tag))throw fail('Choose PAY or Platinum.');
-  const bn=digits.padStart(3,'0'),to=seatOf(body.request);
+  const bn=digits.padStart(3,'0'),to=groupOf(body.request),wanted=seatsIn(to);
   if(!to)throw fail('Enter a seat number, such as 61F.'); // no other text (LAKE); requests from before that may have words in wish
-  if(!SEATS.has(to))throw fail('Seat '+to+' does not exist on this aircraft.');
-  if(to===from)throw fail('Seat '+to+' is the current seat.');
+  for(const seat of wanted){
+   if(!SEATS.has(seat))throw fail('Seat '+seat+' does not exist on this aircraft.');
+   if(seat===from)throw fail('Seat '+seat+' is the current seat.');
+  }
   if(body.replaces){
    const old=byId.get(String(body.replaces).toLowerCase());
    if(!old||old.uid!==String(user.uid)||old.flight!==flight||old.date!==date||old.bn!==bn)throw fail('The earlier request was not found.',404);
    if(old.status!=='pending')throw settled(old);
    endOffer(old,'declined');close(old,'changed',user);
   }
-  const others=waiting(flight,date),same=others.find(row=>row.bn===bn),holder=others.find(row=>row.seat_to===to||openOffer(row)?.seat===to);
+  const others=waiting(flight,date),same=others.find(row=>row.bn===bn),busy=new Set(others.flatMap(held)),gone=taken(flight,date),open=openSeats(flight,date);
   if(same)throw fail('BN '+bn+' already has a request waiting, sent by '+same.name+'.',409);
-  if(holder)throw fail('Seat '+to+' is already requested.',409);
-  if(taken(flight,date).has(to))throw fail('Seat '+to+' is already taken.',409);
-  if(!openSeats(flight,date).has(to))throw fail('Seat '+to+' is closed and cannot be requested.',409);
+  for(const seat of wanted){
+   if(busy.has(seat))throw fail('Seat '+seat+' is already requested.',409);
+   if(gone.has(seat))throw fail('Seat '+seat+' is already taken.',409);
+   if(!open.has(seat))throw fail('Seat '+seat+' is closed and cannot be requested.',409);
+  }
   db.prepare('INSERT INTO seat_requests(id,flight,date,bn,seat_from,seat_to,tag,uid,name,requested_at,replaces) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
    .run(id,flight,date,bn,from,to,tag,String(user.uid),nameOf(user),now().toISOString(),body.replaces?String(body.replaces).toLowerCase():'');
   return view(byId.get(id));
@@ -136,19 +146,19 @@ function createStore(db,now=()=>new Date()){
   if(!offer||offer.id!==body.offerId||offer.state!=='open')throw fail('This offer is no longer valid.',409);
   endOffer(row,state);
   if(state==='declined')close(row,'declined',user);
-  else{const by={uid:offer.uid,name:offer.name};close(row,'approved',by,offer.seat);setSeat(row.flight,row.date,offer.seat,false,by);}
+  else{const by={uid:offer.uid,name:offer.name};close(row,'approved',by,offer.seat);for(const seat of seatsIn(offer.seat))setSeat(row.flight,row.date,seat,false,by);}
   return view(byId.get(row.id));
  });
  const mine=user=>db.prepare('SELECT * FROM seat_requests WHERE uid=? AND date>=? ORDER BY requested_at DESC LIMIT 30').all(String(user.uid),addDays(today(now()),-1)).map(view);
  function seats(flight,date){
   [flight,date]=flightOf(flight,date);
-  const requested=waiting(flight,date).flatMap(row=>[row.seat_to,openOffer(row)?.seat].filter(Boolean).map(seat=>({seat,uid:row.uid,id:row.id})));
+  const requested=waiting(flight,date).flatMap(row=>held(row).map(seat=>({seat,uid:row.uid,id:row.id})));
   const gone=taken(flight,date);
   return {flight,date,shown:SHOWN,open:[...openSeats(flight,date)].filter(seat=>!gone.has(seat)),requested};
  }
  // Flight Control.
  const pending=()=>db.prepare("SELECT * FROM seat_requests WHERE status='pending' AND date>=? ORDER BY date,requested_at").all(addDays(today(now()),-1)).map(view);
- const control=(flight,date)=>({...seats(flight,date),open:[...openSeats(...flightOf(flight,date))],sale:[...openSeats(...flightOf(flight,date),false)],cabins:CABINS,marks:Object.fromEntries(marks(...flightOf(flight,date))),unlocked:unlocked(...flightOf(flight,date)),given:Object.fromEntries([...given(...flightOf(flight,date))].map(([bn,seat])=>[seat,bn]))});
+ const control=(flight,date)=>({...seats(flight,date),open:[...openSeats(...flightOf(flight,date))],sale:[...openSeats(...flightOf(flight,date),false)],cabins:CABINS,marks:Object.fromEntries(marks(...flightOf(flight,date))),unlocked:unlocked(...flightOf(flight,date)),given:Object.fromEntries(given(...flightOf(flight,date)))});
  const decide=db.transaction((body,user)=>{
   const row=byId.get(String(body?.id||'').toLowerCase());
   if(!row)throw fail('Request not found.',404);
@@ -156,39 +166,41 @@ function createStore(db,now=()=>new Date()){
   if(row.status!=='pending')throw settled(row);
   if(body.action==='withdraw'){endOffer(row,'withdrawn');return view(row);}
   if(body.action==='reject'){endOffer(row,'withdrawn');close(row,'rejected',user);return view(byId.get(row.id));}
-  const offering=body.action==='offer',seat=seatOf(body.seat||(offering?'':row.seat_to));
-  if(!seat)throw fail(offering?'Enter the seat to offer.':'Enter the approved seat.');
-  if(openOffer(row))throw fail('Seat '+openOffer(row).seat+' is offered. Withdraw the offer first.',409);
-  if(!SEATS.has(seat))throw fail('Seat '+seat+' does not exist on this aircraft.');
-  if(seat===row.seat_from)throw fail('Seat '+seat+' is the current seat.');
-  const mark=marks(row.flight,row.date).get(seat);
-  if(MARKS[mark])throw fail('Seat '+seat+' '+MARKS[mark]+'. Remove the mark in Seat Control first.',409);
-  const other=waiting(row.flight,row.date).find(item=>item.id!==row.id&&(item.seat_to===seat||openOffer(item)?.seat===seat));
-  if(other)throw fail('BN '+other.bn+' is also waiting for seat '+seat+'. Decide that request first.',409);
-  const holder=[...given(row.flight,row.date)].find(([bn,held])=>held===seat&&bn!==row.bn);
-  if(holder)throw fail('Seat '+seat+' was already given to BN '+holder[0]+'.',409);
+  const offering=body.action==='offer',group=groupOf(body.seat||(offering?'':row.seat_to));
+  if(!group)throw fail(offering?'Enter the seat to offer.':'Enter the approved seat.');
+  if(openOffer(row))throw fail(named(openOffer(row).seat)+(seatsIn(openOffer(row).seat).length>1?' are':' is')+' offered. Withdraw the offer first.',409);
+  const marked=marks(row.flight,row.date),others=waiting(row.flight,row.date).filter(item=>item.id!==row.id),gave=given(row.flight,row.date);
+  for(const seat of seatsIn(group)){
+   if(!SEATS.has(seat))throw fail('Seat '+seat+' does not exist on this aircraft.');
+   if(seat===row.seat_from)throw fail('Seat '+seat+' is the current seat.');
+   if(MARKS[marked.get(seat)])throw fail('Seat '+seat+' '+MARKS[marked.get(seat)]+'. Remove the mark in Seat Control first.',409);
+   const other=others.find(item=>held(item).includes(seat));
+   if(other)throw fail('BN '+other.bn+' is also waiting for seat '+seat+'. Decide that request first.',409);
+   if(gave.has(seat)&&gave.get(seat)!==row.bn)throw fail('Seat '+seat+' was already given to BN '+gave.get(seat)+'.',409);
+  }
   if(offering){
-   if(seat===row.seat_to)throw fail('Seat '+seat+' is the requested seat. Approve it.');
-   db.prepare('INSERT INTO seat_offers(request,seat,uid,name,at) VALUES(?,?,?,?,?)').run(row.id,seat,String(user.uid),nameOf(user),now().toISOString());
+   if(group===row.seat_to)throw fail(seatsIn(group).length>1?'Seats '+group+' are the requested seats. Approve them.':'Seat '+group+' is the requested seat. Approve it.');
+   db.prepare('INSERT INTO seat_offers(request,seat,uid,name,at) VALUES(?,?,?,?,?)').run(row.id,group,String(user.uid),nameOf(user),now().toISOString());
    return view(row);
   }
   // Another seat than the one asked for needs the passenger's yes (LAKE). A request in words has no such seat.
-  if(row.seat_to&&seat!==row.seat_to)throw fail('Seat '+seat+' is not the requested seat. Offer it first.',409);
-  close(row,'approved',user,seat);setSeat(row.flight,row.date,seat,false,user);
+  if(row.seat_to&&group!==row.seat_to)throw fail(seatsIn(group).length>1?'Seats '+group+' are not the requested seats. Offer them first.':'Seat '+group+' is not the requested seat. Offer it first.',409);
+  close(row,'approved',user,group);
+  for(const seat of seatsIn(group))setSeat(row.flight,row.date,seat,false,user);
   return view(byId.get(row.id));
  });
  const setSeats=db.transaction((body,user)=>{
   const [flight,date]=flightOf(body?.flight,body?.date);
   if(body.action==='reset'){
    db.prepare('DELETE FROM seat_overrides WHERE flight=? AND date=?').run(flight,date);
-   for(const seat of given(flight,date).values())setSeat(flight,date,seat,false,user);
+   for(const seat of given(flight,date).keys())setSeat(flight,date,seat,false,user);
   }else if(body.action==='close-all'){for(const seat of openSeats(flight,date))setSeat(flight,date,seat,false,user);}
   else{
    if(!Array.isArray(body.seats)||!body.seats.length||body.seats.some(seat=>!SEATS.has(seat)))throw fail('Invalid seats.');
    const marked=marks(flight,date);
    if(body.mark!==undefined){
     if(body.mark!==''&&body.mark!==LOCK&&!Object.hasOwn(MARKS,body.mark))throw fail('Invalid mark.');
-    const asked=new Map(seats(flight,date).requested.map(item=>[item.seat,item])),gave=new Set(given(flight,date).values());
+    const asked=new Map(seats(flight,date).requested.map(item=>[item.seat,item])),gave=given(flight,date);
     for(const seat of new Set(body.seats)){
      if(!body.mark){db.prepare('INSERT OR REPLACE INTO seat_marks VALUES(?,?,?,?,?,?)').run(flight,date,seat,'none',String(user.uid),now().toISOString());if(marked.get(seat)===LOCK&&!gave.has(seat))unset(flight,date,seat);continue;}
      if(asked.has(seat))throw fail('Seat '+seat+' is requested or offered. Decide that request first.',409);
@@ -259,10 +271,10 @@ function mount(app,{auth=require('./has/server/pbbAuth'),nameOf=()=>'',photoOf=(
 
  push?.resolvers.set('seat_request',(uid,id)=>{const stage=local().stage(uid,id);return stage?{stage}:null;});
  const notify=row=>{
-  const stage=local().stage(row.requestedUid,row.id),approved=row.status==='approved',asked=row.to?'Seat '+row.to:'The requested seat';
+  const stage=local().stage(row.requestedUid,row.id),approved=row.status==='approved',many=group=>seatsIn(group).length>1,asked=row.to?named(row.to):'The requested seat';
   if(!stage)return; // an offer was withdrawn
   push.enqueue('seat_request',row.id,stage,row.requestedUid,{type:'seat_request',source:'seat_request',requestId:row.id,approvalStage:stage,
-   title:'Seat Request · BN '+row.bn,body:approved?'Seat '+row.seat+' is approved.':row.status==='pending'?'Flight Control offers seat '+row.offer+'.':asked+' is not available.',url:'/app-seat.html'});
+   title:'Seat Request · BN '+row.bn,body:approved?named(row.seat)+(many(row.seat)?' are approved.':' is approved.'):row.status==='pending'?'Flight Control offers '+named(row.offer).toLowerCase().split(' ')[0]+' '+row.offer+'.':asked+(many(row.to)?' are not available.':' is not available.'),url:'/app-seat.html'});
   push.flush().catch(()=>console.error('Seat request notification failed'));
  };
  app.get('/seat-control',handler(req=>{

@@ -50,6 +50,7 @@ main{flex:1;min-height:0}
 .box{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0;min-height:128px;padding:10px 12px;border:1px solid #3b76ad;border-radius:12px;background:linear-gradient(#0f406e,#082c55)}
 .move small{color:#c3d8f2;font-size:17px}
 .move b{display:block;font-size:56px;line-height:64px;overflow-wrap:anywhere}
+.move b.group{font-size:clamp(24px,3.4vw,44px);overflow-wrap:normal}
 .move b.long{font-size:20px;line-height:25px;user-select:text}
 .move:has(.long) .box:last-child{flex:1.6}
 .move:has(.long) svg{width:80px}
