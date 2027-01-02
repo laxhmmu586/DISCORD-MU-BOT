@@ -169,21 +169,21 @@
     if (shown === mapShown) return;
     mapShown = shown;
     for (const button of document.querySelectorAll('[data-all]')) button.disabled = !map;
-    $('open-count').textContent = ''; renderTerminal();
-    if (!map) { $('map').replaceChildren(el('p', { class: 'empty' }, 'Seat change is not set up for this flight.')); return; }
-    const open = new Set(map.open), sale = new Set(map.sale || map.open), asked = new Map(map.requested.map(item => [item.seat, item]));
+    $('open-count').textContent = '';
+    if (!map) { $('map').replaceChildren(el('p', { class: 'empty' }, 'Seat change is not set up for this flight.')); renderTerminal(); return; }
+    const open = new Set(map.open), asked = new Map(map.requested.map(item => [item.seat, item]));
     const taken = name => ['checked', 'assigned'].includes(terminal?.seats[name]); // the app refuses it
     $('open-count').textContent = map.open.filter(seat => !asked.has(seat) && !taken(seat)).length + ' requestable';
     const marks = map.marks || {}, unlocked = new Set(map.unlocked);
-    const look = name => { // what eTerm adds to the seat: a Sale seat stays green while eTerm has it locked (LAKE)
+    const look = name => { // every seat that can be requested is a yellow lock, like the X of eTerm (LAKE)
       const now = terminal?.seats[name];
-      return now === 'locked' && (unlocked.has(name) || sale.has(name)) ? undefined : now;
+      return open.has(name) && !taken(name) ? 'locked' : now === 'locked' && unlocked.has(name) ? undefined : now;
     };
     const seat = name => {
       const item = asked.get(name), row = item && rows.find(entry => entry.id === item.id), bn = map.given[name];
-      const state = item ? (row && offered(row) && inGroup(row.offer, name) ? 'Offered' : 'Requested') + (row ? ' for BN ' + row.bn + ' by ' + row.requestedBy : '') : bn ? 'Given to BN ' + bn : marks[name] && marks[name] !== 'lock' ? MARKS[marks[name]][0] : taken(name) ? 'Cannot be requested' : (marks[name] ? 'Locked, ' : '') + (sale.has(name) && !marks[name] ? 'Sale, can be requested' : open.has(name) ? 'can be requested' : terminal?.seats[name] === 'free' ? 'open, no request' : 'closed');
+      const state = item ? (row && offered(row) && inGroup(row.offer, name) ? 'Offered' : 'Requested') + (row ? ' for BN ' + row.bn + ' by ' + row.requestedBy : '') : bn ? 'Given to BN ' + bn : marks[name] && marks[name] !== 'lock' ? MARKS[marks[name]][0] : taken(name) ? 'Cannot be requested' : (marks[name] ? 'Locked, ' : '') + (open.has(name) ? (marks[name] ? '' : 'Locked, ') + 'can be requested' : terminal?.seats[name] === 'free' ? 'open, no request' : 'closed');
       const now = look(name), real = terminal?.seats[name], inTerminal = real && 'eTerm: ' + (TERMINAL[real]?.[0] || 'symbol ' + real), words = [state, inTerminal].filter(Boolean);
-      const button = el('button', { type: 'button', 'data-seat': name, 'data-shut': !item && (marks[name] === 'lock' || !marks[name] && now === 'locked') && !open.has(name) ? '' : undefined, 'data-eterm': !item && !marks[name] && now || undefined, class: item ? 'asked' : marks[name] || (sale.has(name) && !taken(name) ? 'open' : 'closed'), title: [name, ...words].join(' · '), 'aria-label': [name, ...words].join(', '),
+      const button = el('button', { type: 'button', 'data-seat': name, 'data-shut': !item && (marks[name] === 'lock' || !marks[name] && now === 'locked') && !open.has(name) ? '' : undefined, 'data-eterm': !item && !marks[name] && now || undefined, class: item ? 'asked' : marks[name] || 'closed', title: [name, ...words].join(' · '), 'aria-label': [name, ...words].join(', '),
         onclick: () => item ? (show('requests'), select(item.id)) : marks[name] && marks[name] !== 'lock' || taken(name) || void change([name], !open.has(name)) }, item && photo(item.uid) || name);
       if (button.dataset.eterm) TERMINAL[now] ? button.innerHTML = TERMINAL[now][1] || name : (button.classList.add('symbol'), button.append(el('em', {}, now)));
       if (button.dataset.eterm === 'locked') button.addEventListener('pointerdown', event => startDrag(event, 'lock', name)); // taken off like a lock of one's own
@@ -202,6 +202,12 @@
     };
     const focused = document.activeElement?.dataset || {}, [first, business, economy] = map.cabins;
     $('map').replaceChildren(el('div', { class: 'front' }, table(first, 'L HD A'), table(business, 'L HD A')), table(economy, 'LKJ HGFD CBA'));
+    renderTerminal(); // counts the locks of the map
+    // The crew seats of this flight for every flight; off while they are the default already.
+    const crew = names => [...names].sort().join(', '), now = crew(Object.keys(marks).filter(name => marks[name] === 'crew')), saved = crew(map.crewDefault || []), button = document.querySelector('[data-all="crew-default"]');
+    button.disabled = !map.crewDefault || now === saved;
+    button.title = 'Use the crew seats of this flight on every flight: ' + (now || 'none') + '. Default now: ' + (saved || 'none');
+    button.textContent = now && now === saved ? 'Crew default ✓' : 'Set crew default';
     const again = focused.seat ? `[data-seat="${focused.seat}"]` : focused.row ? `[data-row="${focused.row}"]` : '';
     if (again) $('map').querySelector(again)?.focus();
     fit();
@@ -213,7 +219,7 @@
     const all = Object.values(terminal.seats), others = [...new Set(all.filter(value => !TERMINAL[value]))].sort();
     box.replaceChildren(el('b', {}, 'eTerm SE ' + (day === toISO(flight.flightDate) ? '' : toDay(day) + ' ') + time), ...Object.entries(TERMINAL).map(([kind, [label, picture]]) => {
       const sample = el('i', { 'data-eterm': kind }); sample.innerHTML = picture;
-      return el('span', {}, sample, label + ' ', el('strong', {}, String(Object.entries(terminal.seats).filter(([seat, value]) => value === kind && !(['free', 'locked'].includes(kind) && (map?.sale || map?.open)?.includes(seat))).length)));
+      return el('span', {}, sample, label + ' ', el('strong', {}, String(kind === 'locked' && $('map').querySelector('[data-seat]') ? $('map').querySelectorAll('.lock:not([data-shut]),[data-eterm=locked]:not([data-shut])').length : Object.entries(terminal.seats).filter(([seat, value]) => value === kind && !(kind === 'free' && map?.open.includes(seat))).length)));
     }), ...others.map(symbol => el('span', { title: 'Symbol ' + symbol + ' in eTerm' }, el('i', { class: 'symbol' }, symbol), el('strong', {}, String(all.filter(value => value === symbol).length)))));
   }
   // The whole cabin in the window: smaller down to 60 %, then it scrolls.
@@ -258,7 +264,7 @@
     endDrag();
     if (!ghost || from && seats.includes(from) && seats.length === 1) return;
     dragged = true; setTimeout(() => { dragged = false; }); // no click on what lies under the pointer
-    if (from && !seats.includes(from) && map) void setMark([from], '');
+    if (from && !seats.includes(from) && map) { void setMark([from], ''); if (kind === 'lock') void change([from], false); } // without its lock a seat cannot be requested
     if (seats.length) void setMark(seats, kind);
   });
   addEventListener('pointercancel', endDrag);
@@ -279,9 +285,9 @@
   let queue = Promise.resolve();
   // Clicks show at once and are saved one after the other.
   function change(seats, open) {
-    const target = flight, set = new Set(map.open), sale = new Set(map.sale);
-    for (const seat of seats) for (const list of [set, sale]) open ? list.add(seat) : list.delete(seat);
-    map = { ...map, open: [...set], sale: map.sale && [...sale] }; renderMap();
+    const target = flight, set = new Set(map.open);
+    for (const seat of seats) open ? set.add(seat) : set.delete(seat);
+    map = { ...map, open: [...set] }; renderMap();
     return save({ seats, open }, target);
   }
   function save(body, target) {

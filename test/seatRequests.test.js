@@ -19,11 +19,22 @@ test('seats that are checked in or pre-assigned in the newest eTerm seat map can
 test('a locked seat can be requested, in eTerm or with the yellow lock, until Flight Control closes it',()=>{
  const s=fixture(),set=body=>s.setSeats({flight:'MU586',date:DATE,...body},fc),open=()=>s.seats('MU586',DATE).open;
  s.terminal({flight:'MU586',date:DATE,at:DATE+' 09:00:00',taken:[],locked:['37A','37B','37C']});assert.ok(['37A','37B','37C'].every(seat=>open().includes(seat)));
- const map=s.control('MU586',DATE);assert.ok(map.open.includes('37A')&&!map.sale.includes('37A')&&map.sale.includes('61A'),'Sale and locked are told apart');
+ const map=s.control('MU586',DATE);assert.ok(map.open.includes('37A'));
  set({seats:['37A'],open:false});set({seats:['37B'],mark:'blocked'});set({seats:['37C'],mark:''});assert.ok(!['37A','37B','37C'].some(seat=>open().includes(seat)),'clicked closed, red X, lock taken off');
  s.terminal({flight:'MU586',date:DATE,at:DATE+' 10:00:00',taken:[],locked:['37A','37B','37C']});assert.ok(!['37A','37B','37C'].some(seat=>open().includes(seat)),'the next SE changes none of it');
  set({seats:['40A','37A'],mark:'lock'});assert.ok(open().includes('40A')&&open().includes('37A'));assert.ok(!set({seats:['40A'],mark:''}).open.includes('40A'));
  const row=s.submit(ask({request:'37A'}),lake);assert.equal(s.decide({id:row.id,action:'approve'},fc).seat,'37A');assert.ok(!open().includes('37A'));assert.ok(!set({seats:['37A'],mark:''}).open.includes('37A'),'a given seat stays closed');
+});
+test('the crew seats of one flight are saved as the default of every flight',()=>{
+ const s=fixture(),set=(body,flight='MU586')=>s.setSeats({flight,date:DATE,...body},fc),other=()=>s.control('MU9586',DATE);
+ set({seats:['32C','61J','74C'],mark:'crew'});set({seats:['74A'],mark:'broken'});assert.deepEqual(other().marks,{},'not before it is saved');
+ assert.deepEqual(set({action:'crew-default'}).crewDefault,['32C','61J','74C']);assert.deepEqual(other().marks,{'32C':'crew','61J':'crew','74C':'crew'},'crew only');
+ assert.ok(!other().open.includes('32C'));assert.throws(()=>s.submit(ask({flight:'MU9586',request:'32C'}),lake),status(409));
+ set({seats:['74C'],mark:''},'MU9586');set({seats:['61J'],mark:'lock'},'MU9586');assert.deepEqual(other().marks,{'32C':'crew','61J':'lock'},'one flight can differ');assert.ok(other().open.includes('61J'));
+ assert.deepEqual(s.control('MU586',DATE).marks,{'32C':'crew','61J':'crew','74C':'crew','74A':'broken'});
+ const row=s.submit(ask({flight:'MU578',request:'61A'}),lake);s.decide({id:row.id,action:'approve'},fc);set({seats:['61A'],mark:'crew'});set({action:'crew-default'});
+ assert.equal(s.control('MU578',DATE).marks['61A'],undefined,'a given seat stays given');assert.equal(other().marks['61A'],'crew');
+ set({seats:['32C','61J','74C','61A'],mark:''});assert.deepEqual(set({action:'crew-default'}).crewDefault,[],'no crew seat, no default');
 });
 test('Seat Request: the map is that of the SE picture, 32 seats are open by default',()=>{
  const count=i=>CABINS[i].rows.reduce((n,[,letters])=>n+letters.length,0);

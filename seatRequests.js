@@ -37,6 +37,7 @@ function createStore(db,now=()=>new Date()){
  CREATE UNIQUE INDEX IF NOT EXISTS seat_requests_waiting ON seat_requests(flight,date,seat_to) WHERE status='pending' AND seat_to<>'';
  CREATE UNIQUE INDEX IF NOT EXISTS seat_requests_bn ON seat_requests(flight,date,bn) WHERE status='pending';
  CREATE TABLE IF NOT EXISTS seat_overrides(flight TEXT NOT NULL,date TEXT NOT NULL,seat TEXT NOT NULL,open INTEGER NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(flight,date,seat));
+ CREATE TABLE IF NOT EXISTS seat_crew_default(seat TEXT PRIMARY KEY,actor TEXT NOT NULL,at TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS seat_marks(flight TEXT NOT NULL,date TEXT NOT NULL,seat TEXT NOT NULL,kind TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(flight,date,seat));
  CREATE TABLE IF NOT EXISTS seat_offers(id INTEGER PRIMARY KEY,request TEXT NOT NULL,seat TEXT NOT NULL,uid TEXT NOT NULL,name TEXT NOT NULL,at TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'open',answered_at TEXT NOT NULL DEFAULT '');
  CREATE TABLE IF NOT EXISTS seat_terminal(flight TEXT NOT NULL,date TEXT NOT NULL,at TEXT NOT NULL,taken TEXT NOT NULL,locked TEXT NOT NULL,PRIMARY KEY(flight,date));
@@ -63,18 +64,20 @@ function createStore(db,now=()=>new Date()){
  // The seats a waiting request holds: the requested and the offered ones.
  const held=row=>[...new Set([...seatsIn(row.seat_to),...seatsIn(openOffer(row)?.seat)])];
  // Red X, crew and broken are closed; then what Flight Control clicked counts, then a lock, then the default.
- // Without the locks these are the Sale seats (LAKE): green in Seat Control, even while eTerm keeps them locked.
- function openSeats(flight,date,locks=true){
+ function openSeats(flight,date){
   const open=new Set(DEFAULT_OPEN),marked=marks(flight,date),off=new Set(unlocked(flight,date));
-  if(locks){
-   for(const seat of screen(flight,date).locked)if(!off.has(seat))open.add(seat);
-   for(const [seat,kind] of marked)if(kind===LOCK)open.add(seat);
-  }
+  for(const seat of screen(flight,date).locked)if(!off.has(seat))open.add(seat);
+  for(const [seat,kind] of marked)if(kind===LOCK)open.add(seat);
   for(const row of db.prepare('SELECT seat,open FROM seat_overrides WHERE flight=? AND date=?').all(flight,date))row.open?open.add(row.seat):open.delete(row.seat);
   for(const [seat,kind] of marked)if(kind!==LOCK)open.delete(seat);
   return open;
  }
- const kinds=(flight,date)=>db.prepare('SELECT seat,kind FROM seat_marks WHERE flight=? AND date=?').all(flight,date);
+ // The crew seats of every flight (LAKE). What Flight Control did to a seat of this flight, and a seat given to a passenger, go before.
+ const crewDefault=()=>db.prepare('SELECT seat FROM seat_crew_default ORDER BY seat').all().map(row=>row.seat);
+ const kinds=(flight,date)=>{
+  const own=db.prepare('SELECT seat,kind FROM seat_marks WHERE flight=? AND date=?').all(flight,date),skip=new Set([...own.map(row=>row.seat),...given(flight,date).keys()]);
+  return [...crewDefault().filter(seat=>!skip.has(seat)).map(seat=>({seat,kind:'crew'})),...own];
+ };
  // Checked in or pre-assigned in the newest eTerm seat map (SE), which a Flight Control computer sends. The app refuses
  // these seats, whatever Seat Control says (LAKE).
  const screen=(flight,date)=>{const row=db.prepare('SELECT taken,locked FROM seat_terminal WHERE flight=? AND date=?').get(flight,date);return {taken:JSON.parse(row?.taken||'[]'),locked:JSON.parse(row?.locked||'[]')};};
@@ -158,7 +161,7 @@ function createStore(db,now=()=>new Date()){
  }
  // Flight Control.
  const pending=()=>db.prepare("SELECT * FROM seat_requests WHERE status='pending' AND date>=? ORDER BY date,requested_at").all(addDays(today(now()),-1)).map(view);
- const control=(flight,date)=>({...seats(flight,date),open:[...openSeats(...flightOf(flight,date))],sale:[...openSeats(...flightOf(flight,date),false)],cabins:CABINS,marks:Object.fromEntries(marks(...flightOf(flight,date))),unlocked:unlocked(...flightOf(flight,date)),given:Object.fromEntries(given(...flightOf(flight,date)))});
+ const control=(flight,date)=>({...seats(flight,date),open:[...openSeats(...flightOf(flight,date))],crewDefault:crewDefault(),cabins:CABINS,marks:Object.fromEntries(marks(...flightOf(flight,date))),unlocked:unlocked(...flightOf(flight,date)),given:Object.fromEntries(given(...flightOf(flight,date)))});
  const decide=db.transaction((body,user)=>{
   const row=byId.get(String(body?.id||'').toLowerCase());
   if(!row)throw fail('Request not found.',404);
@@ -194,6 +197,10 @@ function createStore(db,now=()=>new Date()){
   if(body.action==='reset'){
    db.prepare('DELETE FROM seat_overrides WHERE flight=? AND date=?').run(flight,date);
    for(const seat of given(flight,date).keys())setSeat(flight,date,seat,false,user);
+  }else if(body.action==='crew-default'){ // the crew seats of this flight become those of every flight
+   const crew=[...marks(flight,date)].filter(([,kind])=>kind==='crew').map(([seat])=>seat);
+   db.prepare('DELETE FROM seat_crew_default').run();
+   for(const seat of crew)db.prepare('INSERT INTO seat_crew_default VALUES(?,?,?)').run(seat,String(user.uid),now().toISOString());
   }else if(body.action==='close-all'){for(const seat of openSeats(flight,date))setSeat(flight,date,seat,false,user);}
   else{
    if(!Array.isArray(body.seats)||!body.seats.length||body.seats.some(seat=>!SEATS.has(seat)))throw fail('Invalid seats.');

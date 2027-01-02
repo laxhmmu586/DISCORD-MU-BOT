@@ -100,7 +100,6 @@ th button:hover{background:#1a4c86;color:#fff}
 .aisle{height:12px}
 td{padding:0}
 td button{display:grid;place-items:center;width:42px;height:33px;padding:0;overflow:hidden;border:0;border-radius:7px;font-size:12.5px;font-weight:700}
-.open{background:linear-gradient(#2fd083,#0f9a55)}
 .closed{background:#0c2140;box-shadow:inset 0 0 0 1.5px #45658f;color:#6f8bb0}
 .asked{background:#fff;box-shadow:0 0 0 2px #ffc04a;color:#0d1a4a}
 .asked img{width:42px;height:42px;object-fit:cover;object-position:50% 10%}
@@ -123,7 +122,7 @@ td button{display:grid;place-items:center;width:42px;height:33px;padding:0;overf
 #eterm span{display:flex;align-items:center;gap:7px}
 #eterm i{display:grid;place-items:center;width:27px;height:21px;border-radius:5px;font-style:normal;font-size:12.5px;font-weight:800}
 #eterm svg{width:15px;height:15px}
-#eterm i,td [data-eterm]:not(.open){background:#0c2140;box-shadow:inset 0 0 0 1.5px #45658f;color:#6f8bb0}
+#eterm i,td [data-eterm]{background:#0c2140;box-shadow:inset 0 0 0 1.5px #45658f;color:#6f8bb0}
 #control [data-eterm=assigned]{color:#8ea4c0;font-weight:800}
 #control .closed[data-eterm=free],#eterm [data-eterm=free]{box-shadow:inset 0 0 0 1.5px #1d8a58;color:#3fbf85}
 #control [data-eterm=locked]{background:#0c2140;box-shadow:inset 0 0 0 1.5px #d9a520}
