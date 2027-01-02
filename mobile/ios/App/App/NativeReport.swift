@@ -607,6 +607,11 @@ private struct ReportSalesRow: Identifiable {
     var id: String { flightNo + "|" + flightDate }
 }
 
+private struct ReportChat: Equatable {
+    let key: String
+    let title: String
+}
+
 private struct ReportAlert: Identifiable {
     let id = UUID()
     let message: String
@@ -668,6 +673,9 @@ private final class ReportModel: ObservableObject {
     /// The passengers whose card is open.
     @Published var opened: Set<String> = []
     @Published var alert: ReportAlert?
+    /// The case whose comments cover the page, and the number of comments seen there, newer than the list.
+    @Published var chatCase: ReportChat?
+    @Published var commentCounts: [String: Int] = [:]
 
     private var started = false
     private var generation = 0
@@ -733,6 +741,7 @@ private final class ReportModel: ObservableObject {
         output = next
         outputGeneration += 1
         opened = []
+        commentCounts = [:]
         remarkTimers.values.forEach { $0.cancel() }
         remarkTimers = [:]
         remarkText = [:]
@@ -1461,11 +1470,19 @@ struct NativeReportView: View {
                 if choosingDates {
                     DateRangeSheet(from: model.from, to: model.to, confirm: { model.setRange($0, $1) }, close: { showDates(false) })
                 }
+                if let chat = model.chatCase {
+                    CaseChatPage(key: chat.key, title: chat.title) { count in
+                        if let count = count { model.commentCounts[chat.key] = count }
+                        showChat(nil)
+                    }
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .transition(.move(edge: .trailing))
+                }
             }
         }
         .environment(\.colorScheme, .light)
         .onAppear { model.start(mode: nav.nativeQuery["mode"]) }
-        .onDisappear { if choosingDates { nav.setPageHidesTabs(false) } }
+        .onDisappear { if choosingDates || model.chatCase != nil { nav.setPageHidesTabs(false) } }
         .alert(item: $model.alert) { alert in
             Alert(title: Text(alert.message))
         }
@@ -1808,13 +1825,14 @@ struct NativeReportView: View {
 
     /// What happened stands in the head: two lines of it, all of it when the card is open.
     private func caseCard(_ row: ReportJSON, id: String) -> some View {
-        let isOpen = model.opened.contains(id)
+        let isOpen = model.opened.contains(id), key = reportShow(row, "key")
+        let count = model.commentCounts[key] ?? Int(row["commentCount"]?.amount ?? 0)
         return LBSTicket(open: isOpen) {
             LBSCardHead(art: "", tile: ChannelIcon(channel: ReportModel.Mode.cases.channel, size: 26), open: isOpen, toggle: { model.toggle(id) }) {
                 Text(reportShow(row, "caseText")).font(LBSStyle.font(16, .semibold)).foregroundColor(LBSStyle.ink)
                     .lineLimit(isOpen ? nil : 2).fixedSize(horizontal: false, vertical: true)
                     .multilineTextAlignment(.leading)
-                Text(reportDay(row) + " · " + reportShow(row, "submittedBy")).font(LBSStyle.font(12)).foregroundColor(LBSStyle.muted)
+                Text(reportDay(row) + " · " + reportShow(row, "submittedBy") + (count > 0 ? " · \(count) comment\(count == 1 ? "" : "s")" : "")).font(LBSStyle.font(12)).foregroundColor(LBSStyle.muted)
             }
         } rows: {
             if let text = reportText(row, "recordText") {
@@ -1842,7 +1860,25 @@ struct NativeReportView: View {
             }
             fact("By", reportShow(row, "submittedBy"))
             fact("Time", reportText(row, "submittedAt").map(ReportDates.dayTime) ?? "-", last: true)
+            Button { showChat(ReportChat(key: key, title: "Case · " + reportDay(row) + " · " + reportShow(row, "submittedBy"))) } label: {
+                HStack(spacing: 8) {
+                    Image("CaseChat").resizable().scaledToFit().frame(width: 28, height: 21)
+                    Text(count > 0 ? "Comments (\(count))" : "Comments").font(LBSStyle.font(15, .semibold))
+                }
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .background(RoundedRectangle(cornerRadius: 12).fill(LBSStyle.blue))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 4).padding(.bottom, 16)
         }
+    }
+
+    /// So do the comments of a case.
+    private func showChat(_ chat: ReportChat?) {
+        withAnimation(.easeOut(duration: 0.25)) { model.chatCase = chat }
+        nav.setPageHidesTabs(chat != nil)
     }
 
     /// The calendar covers the page, so the tab bar goes away while it is open.

@@ -24,8 +24,8 @@ function lbsApi(p) { return /^\/(?:cbs-|test-baggage(?:\/|$))/i.test(p); }
 // Who may change Notes is decided by notesBook.js.
 function employeeAppApi(p,method) {
   return /^\/notes-(?:book|broadcast)(?:\/|$)/i.test(p)
-    ||method==='GET'&&/^\/(?:reports\/version|sales-report\/(?:meta|download)|(?:vip|inad|sales-details|reissue|case)-report|case-report\/attachment\/[^/]+\/\d)\/?$/i.test(p)
-    ||method==='POST'&&/^\/reissue-report\/remark\/?$/i.test(p);
+    ||method==='GET'&&/^\/(?:reports\/version|sales-report\/(?:meta|download)|(?:vip|inad|sales-details|reissue|case)-report|case-report\/(?:attachment\/[^/]+\/\d|comments\/[^/]+|comment-photo\/[^/]+))\/?$/i.test(p)
+    ||method==='POST'&&/^\/(?:reissue-report\/remark|case-report\/comments(?:\/delete)?)\/?$/i.test(p);
 }
 function webBaggageApi(p,method,body) {
   return method==='GET'&&/^\/test-baggage\/[a-z0-9]{2}\d{6}\/?$/i.test(p)
