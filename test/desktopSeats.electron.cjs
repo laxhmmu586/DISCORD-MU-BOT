@@ -64,15 +64,14 @@ async function main(){
   assert.equal(await page.isDisabled('.offer'),true);await page.click('.yes');assert.match(await text('#note'),/Enter the seat to give/);
   await page.fill('#seat','32J');await page.click('.yes');await page.locator('#note',{hasText:'BN 203 is also waiting for seat 32J'}).waitFor();await shot(page,'refused');
   await page.click('#list button:has-text("BN 128")');assert.equal(await page.inputValue('#seat'),'62g');
-  // Another seat than the one asked for is offered: withdrawn once, then accepted in the app, then ticked off.
+  // Another seat than the one asked for is offered: withdrawn once, then accepted in the app.
   assert.equal(await page.isDisabled('.yes'),true);assert.equal(await text('.offer'),'Offer 62G');await shot(page,'offer');
   const first='#list button:has-text("BN 128")',offered=()=>call('lake','/seat-requests/mine').then(d=>d.rows.find(x=>x.bn==='128'));
-  await page.click('.offer');await page.locator('.answer.offered',{hasText:'Waiting for LAKE to answer'}).waitFor();assert.match(await text(first),/Offered[\s\S]*62G|62G[\s\S]*Offered/);assert.equal(await page.locator('.yes').count(),0);await shot(page,'offered');
+  await page.click('.offer');await page.locator('.answer',{hasText:'Waiting for LAKE to answer'}).waitFor();assert.match(await text(first),/Offered[\s\S]*62G|62G[\s\S]*Offered/);assert.equal(await page.locator('.yes').count(),0);await shot(page,'offered');
   await page.click('.offer');await page.locator('.yes').waitFor();assert.equal(await page.inputValue('#seat'),'61F');assert.equal(await page.isDisabled('.yes'),false);assert.equal(await page.isDisabled('#detail .offer'),true);
-  await page.fill('#seat','62g');await page.press('#seat','Enter');await page.locator('.answer.offered').waitFor();
+  await page.fill('#seat','62g');await page.press('#seat','Enter');await page.locator('.answer').waitFor();
   const now=await offered();await call('lake','/seat-requests/'+now.id+'/offer',{accept:true,offerId:now.offerId});
-  await page.locator('.answer.accepted',{hasText:'LAKE accepted 62G'}).waitFor({timeout:9000});await shot(page,'accepted');
-  await page.click('.seen');await page.locator(first).waitFor({state:'detached'});
+  await page.locator(first).waitFor({state:'detached',timeout:9000}); // accepted: only in Records
   await page.click('#list button:has-text("BN 051")');await page.click('.no');await page.locator('#list button:has-text("BN 051")').waitFor({state:'detached'});assert.equal(await text('#count'),'3');
   const report=(await call('fc','/seat-request-report?from='+today+'&to='+today)).rows,of=bn=>{const r=report.find(x=>x.bn===bn);return [r.status,r.seat,r.closedBy];};
   assert.deepEqual(of('128'),['approved','62G','Control']);assert.deepEqual(of('051'),['rejected','','Control']);

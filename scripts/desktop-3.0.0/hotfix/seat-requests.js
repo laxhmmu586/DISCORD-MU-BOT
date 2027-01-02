@@ -41,10 +41,8 @@
     node.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + path + '</svg>' + label;
     return node;
   };
-  // pending, offered (waiting for the agent), or an answer that Flight Control has not ticked off yet.
-  const stage = row => row.status !== 'pending' ? (row.status === 'approved' ? 'accepted' : 'declined') : row.offerState === 'open' ? 'offered' : 'pending';
-  const STAGES = { offered: 'Offered', accepted: 'Accepted', declined: 'Declined' };
-  const state = row => stage(row) === 'pending' ? '' : el('span', { class: 'state ' + stage(row) }, STAGES[stage(row)]);
+  // Flight Control offered another seat and waits for the agent. An answered offer leaves the list; Records has it.
+  const offered = row => row.offerState === 'open';
   const seatName = text => text.trim().toUpperCase().replace(/\s/g, '').replace(/^0+(?=\d)/, '');
   const here = row => flight && row.flight === flight.flightNo && row.date === toISO(flight.flightDate);
   const flightText = row => here(row) ? row.flight : row.flight + ' / ' + toDay(row.date);
@@ -69,7 +67,7 @@
       const query = new URLSearchParams({ ...(mapped ? { flight: asked.flightNo, date: toISO(asked.flightDate) } : {}), known: Object.keys(photos).join(',') });
       const data = await call('/seat-control?' + query);
       Object.assign(photos, data.photos);
-      if (started === generation && asked === flight) { rows = [...(data.answered || []), ...data.rows]; map = data.map; problem(''); render(); }
+      if (started === generation && asked === flight) { rows = data.rows; map = data.map; problem(''); render(); }
     } catch (error) { problem(error.message + ' The list may be out of date.'); } finally { reading = false; if (started !== generation) void load(); }
   }
 
@@ -87,30 +85,29 @@
     const focused = document.activeElement?.dataset?.id;
     $('list').replaceChildren(...rows.map(row => el('button', { type: 'button', 'data-id': row.id, 'aria-current': String(row.id === selected), onclick: () => select(row.id) },
       el('span', {}, el('strong', {}, 'BN ' + row.bn),
-        el('span', { class: 'seats', title: row.wish || undefined }, row.from + ' ', el('s', {}, '→'), ' ', stage(row) === 'pending' ? row.to || row.wish : el('span', { class: 'given' }, row.offer)),
+        el('span', { class: 'seats', title: row.wish || undefined }, row.from + ' ', el('s', {}, '→'), ' ', offered(row) ? el('span', { class: 'given' }, row.offer) : row.to || row.wish),
         el('small', {}, 'Submitted ' + clock(row.requestedAt) + (here(row) ? '' : ' · ' + flightText(row)))),
-      el('span', { class: 'pills' }, state(row), tag(row)))));
+      el('span', { class: 'pills' }, offered(row) ? el('span', { class: 'state offered' }, 'Offered') : '', tag(row)))));
     if (focused) $('list').querySelector(`[data-id="${CSS.escape(focused)}"]`)?.focus();
   }
   function select(id) { selected = id; listShown = ''; renderList(); renderDetail(); }
   // Built once for a request and its offer, so that a read in the background never touches a seat someone is typing.
   function renderDetail() {
-    const row = rows.find(item => item.id === selected), shown = row ? [row.id, Boolean(photos[row.requestedUid]), stage(row), row.offerId].join() : 'empty';
+    const row = rows.find(item => item.id === selected), shown = row ? [row.id, Boolean(photos[row.requestedUid]), offered(row), row.offerId].join() : 'empty';
     if (shown === detailShown) return;
     detailShown = shown;
     if (!row) { $('detail').replaceChildren(el('p', { class: 'empty' }, el('b', {}, 'No requests waiting'), 'New requests from the app appear here by themselves.')); return; }
-    const now = stage(row), arrow = el('span'); arrow.innerHTML = ARROW;
-    const wanted = row.to || row.wish, open = now === 'pending';
+    const arrow = el('span'); arrow.innerHTML = ARROW;
+    const wanted = row.to || row.wish, open = !offered(row);
     const top = el('div', { class: 'top' }, el('div', {}, el('h2', {}, 'BN ' + row.bn, tag(row)), el('small', {}, flightText(row))),
       el('div', { class: 'by', title: 'Requested by ' + row.requestedBy }, face(row), el('b', {}, row.requestedBy)));
     const move = el('div', { class: 'move' }, el('div', { class: 'box' }, el('small', {}, 'Current seat'), el('b', {}, row.from)), arrow.firstChild, open
       ? el('div', { class: 'box' }, el('small', {}, row.to ? 'Requested seat' : 'Request'), el('b', { class: row.to ? undefined : 'long' }, wanted))
-      : el('div', { class: 'box ' + now }, el('small', {}, now === 'accepted' ? 'Approved seat' : 'Offered seat'), el('b', {}, row.offer), el('small', { class: 'asked-for' }, 'Requested ' + wanted)));
+      : el('div', { class: 'box offered' }, el('small', {}, 'Offered seat'), el('b', {}, row.offer), el('small', { class: 'asked-for' }, 'Requested ' + wanted)));
     const note = el('p', { class: 'note', id: 'note', role: 'alert' }), button = (kind, label, action) => el('button', { type: 'button', class: kind, onclick: () => void decide(row, action) }, label);
     if (!open) {
-      const words = now === 'offered' ? row.offer + ' offered at ' + clock(row.offeredAt) + '. Waiting for ' + row.requestedBy + ' to answer.'
-        : row.requestedBy + ' ' + now + ' ' + row.offer + ' at ' + clock(row.answeredAt) + '.' + (now === 'accepted' ? ' Change the seat in eTerm.' : '');
-      $('detail').replaceChildren(top, move, el('p', { class: 'answer ' + now }, words), note, el('div', { class: 'act' }, ...(now === 'offered' ? [button('no', 'Not Available', 'reject'), button('offer', 'Withdraw Offer', 'withdraw')] : [button('seen', 'Done', 'seen')])));
+      $('detail').replaceChildren(top, move, el('p', { class: 'answer' }, row.offer + ' offered at ' + clock(row.offeredAt) + '. Waiting for ' + row.requestedBy + ' to answer.'), note,
+        el('div', { class: 'act' }, button('no', 'Not Available', 'reject'), button('offer', 'Withdraw Offer', 'withdraw')));
       return;
     }
     const input = el('input', { id: 'seat', maxlength: '4', autocomplete: 'off', placeholder: 'Enter the seat to give', 'aria-describedby': 'note' });
@@ -161,7 +158,7 @@
     const marks = map.marks || {};
     const seat = name => {
       const item = asked.get(name), row = item && rows.find(entry => entry.id === item.id), bn = map.given[name];
-      const state = item ? (row && stage(row) === 'offered' && row.offer === name ? 'Offered' : 'Requested') + (row ? ' for BN ' + row.bn + ' by ' + row.requestedBy : '') : bn ? 'Given to BN ' + bn : marks[name] ? MARKS[marks[name]][0] : open.has(name) ? 'Open' : 'Closed';
+      const state = item ? (row && offered(row) && row.offer === name ? 'Offered' : 'Requested') + (row ? ' for BN ' + row.bn + ' by ' + row.requestedBy : '') : bn ? 'Given to BN ' + bn : marks[name] ? MARKS[marks[name]][0] : open.has(name) ? 'Open' : 'Closed';
       const button = el('button', { type: 'button', 'data-seat': name, class: item ? 'asked' : marks[name] || (open.has(name) ? 'open' : 'closed'), title: name + ' · ' + state, 'aria-label': name + ', ' + state,
         onclick: () => item ? (show('requests'), select(item.id)) : marks[name] || void change([name], !open.has(name)) }, item && photo(item.uid) || name);
       if (!item && marks[name]) { button.innerHTML = MARKS[marks[name]][1]; button.addEventListener('pointerdown', event => startDrag(event, marks[name], name)); }

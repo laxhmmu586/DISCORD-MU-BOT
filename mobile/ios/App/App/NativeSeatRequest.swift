@@ -817,7 +817,8 @@ struct NativeSeatRequestView: View {
         .padding(.horizontal, 14)
     }
 
-    private static let openFill = LinearGradient(colors: [.css(0x35cf83), .css(0x15a75f)], startPoint: .top, endPoint: .bottom)
+    /// Light green with dark green letters (LAKE).
+    private static let openFill = LinearGradient(colors: [.css(0xd9f8e7), .css(0xb4ebcc)], startPoint: .top, endPoint: .bottom)
 
     private func cabin(_ title: String, _ rows: [(Int, String)], groups: [String]) -> some View {
         let wide = groups[0].count == 1
@@ -863,7 +864,7 @@ struct NativeSeatRequestView: View {
                 } else {
                     if isChosen { Color.css(0xcfe4ff) } else if isOpen { Self.openFill } else { Color.css(0xdde3ef) }
                     Text(name).font(.system(size: wide ? 15 : 11, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
-                        .foregroundColor(isChosen ? .css(0x0b3f9c) : isOpen ? .white : .css(0x8d98b3))
+                        .foregroundColor(isChosen ? .css(0x0b3f9c) : isOpen ? .css(0x0b6b3d) : .css(0x8d98b3))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -871,7 +872,7 @@ struct NativeSeatRequestView: View {
             .frame(height: wide ? 42 : 40)
             .clipShape(shape)
             .overlay {
-                if holder != nil { shape.strokeBorder(Color.css(0xf2a51c), lineWidth: 1.5) } else if isChosen { shape.strokeBorder(Color.css(0x1377f5), lineWidth: 2) }
+                if holder != nil { shape.strokeBorder(Color.css(0xf2a51c), lineWidth: 1.5) } else if isChosen { shape.strokeBorder(Color.css(0x1377f5), lineWidth: 2) } else if isOpen { shape.strokeBorder(Color.css(0x86d4aa), lineWidth: 1) }
             }
             .contentShape(Rectangle())
         }

@@ -63,17 +63,15 @@ test('Seat Request: another seat is offered, held, and given only after a yes',(
  const done=s.answer(a.id,yes,lake);assert.deepEqual([done.status,done.seat,done.closedBy,done.offerState],['approved','62C','Control','accepted']);
  assert.equal(s.answer(a.id,yes,lake).seat,'62C','sent twice');assert.throws(()=>s.answer(a.id,{...yes,accept:false},lake),status(409,/already approved/));
  assert.equal(s.seats('MU586',DATE).open.includes('62C'),false);assert.equal(s.pending().length,1);
- assert.deepEqual(s.answered().map(r=>r.bn),['012']);s.decide({id:a.id,action:'seen'},fc);assert.equal(s.answered().length,0);
  // No: the seat is free again, and the request is closed.
  const no=s.answer(b.id,{accept:false,offerId:offer(b,'62D').offerId},amy);assert.deepEqual([no.status,no.closedBy,no.offer],['declined','Amy','62D']);
- assert.equal(s.answered().length,1);assert.equal(s.seats('MU586',DATE).requested.length,0);assert.equal(s.submit(ask({bn:'20',request:'61F'}),amy).status,'pending');
+ assert.equal(s.seats('MU586',DATE).requested.length,0);assert.equal(s.submit(ask({bn:'20',request:'61F'}),amy).status,'pending');
 });
 test('Seat Request: a cancel, change or rejection ends an open offer',()=>{
  const s=fixture(),start=()=>{const row=s.submit(ask(),lake);s.decide({id:row.id,action:'offer',seat:'62A'},fc);return row;};
  const a=start();assert.equal(s.cancel(a.id,lake).offerState,'declined');
  const b=start();s.submit(ask({request:'7D',replaces:b.id}),lake);assert.equal(s.item(b.id,lake).offerState,'declined');s.cancel(s.pending()[0].id,lake);
  const c=start();assert.deepEqual([s.decide({id:c.id,action:'reject'},fc).status,s.item(c.id,lake).offerState,s.stage('lake',c.id)],['rejected','withdrawn','rejected']);
- assert.deepEqual(s.answered().map(r=>r.status),['cancelled','changed']);
 });
 test('Seat Request: Flight Control opens and closes seats of one flight',()=>{
  const s=fixture(),set=body=>new Set(s.setSeats({flight:'MU586',date:DATE,...body},fc).open);
@@ -120,7 +118,7 @@ test('Seat Request over HTTP: photos, sign-in, and a push to whoever asked',asyn
  const offered=(await call('/seat-control/decide',control,{id:saved.id,action:'offer',seat:'61G'})).data;
  await new Promise(r=>setTimeout(r,20));await push.flush();
  assert.equal((await call('/seat-requests/'+saved.id+'/offer',user,{accept:true,offerId:offered.offerId})).data.status,'approved');
- const seen=(await call('/seat-control'+q,control)).data;assert.deepEqual([seen.rows.length,seen.answered[0].seat],[0,'61G']);assert.equal((await call('/seat-control/count',control)).data.count,1);
+ const seen=(await call('/seat-control'+q,control)).data;assert.equal(seen.rows.length,0);assert.equal((await call('/seat-control/count',control)).data.count,0);
  const other=(await call('/seat-requests',user,ask({date,bn:'30',request:'7D'}))).data;await call('/seat-control/decide',control,{id:other.id,action:'approve'});
  await new Promise(r=>setTimeout(r,20));await push.flush();
  assert.deepEqual(sent.map(s=>[s.token,s.payload.title,s.payload.body,s.payload.url]),[['lake','Seat Request · BN 012','Flight Control offers seat 61G.','/app-seat.html'],['lake','Seat Request · BN 030','Seat 7D is approved.','/app-seat.html']]);

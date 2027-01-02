@@ -67,18 +67,10 @@ main{flex:1;min-height:0}
 .yes{border:1.5px solid #4df09a;background:linear-gradient(#12a558,#04602e)}
 .offer{border:1.5px solid #ffd666;background:linear-gradient(#e0a012,#8a5a00)}
 .act .offer:disabled,.act .yes:disabled{opacity:.38}
-.seen{border:1.5px solid #6fb6ff;background:linear-gradient(#1f74d6,#0c468f)}
 .state.offered{border-color:#ffd666;background:#7a5200;color:#ffe7a3}
-.state.accepted{border-color:#4df09a;background:#0b5a33;color:#b4ffd6}
-.state.declined{border-color:#ff6b7d;background:#6d1a29;color:#ffc2ca}
 #list button:has(.offered) .given,.move .offered b{color:#ffd666}
-#list button:has(.accepted) .given,.move .accepted b{color:#6df0ac}
-#list button:has(.declined) .given,.move .declined b{color:#ff9aa6}
 .move .asked-for{max-width:100%;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.answer{display:flex;align-items:center;min-height:60px;margin:20px 0 6px;padding:8px 18px;border:1.5px solid;border-radius:11px;font-size:18px;font-weight:600}
-.answer.offered{border-color:#ffd666;background:#4a350366;color:#ffe7a3}
-.answer.accepted{border-color:#4df09a;background:#0b5a3366;color:#b4ffd6}
-.answer.declined{border-color:#ff6b7d;background:#6d1a2966;color:#ffc2ca}
+.answer{display:flex;align-items:center;min-height:60px;margin:20px 0 6px;padding:8px 18px;border:1.5px solid #ffd666;border-radius:11px;background:#4a350366;color:#ffe7a3;font-size:18px;font-weight:600}
 .empty{margin:auto;color:#a9c6ea;font-size:18px;text-align:center}
 .empty b{display:block;margin-bottom:6px;color:#6df0ac;font-size:20px}
 

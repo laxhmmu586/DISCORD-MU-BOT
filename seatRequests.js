@@ -33,7 +33,7 @@ function createStore(db,now=()=>new Date()){
  CREATE UNIQUE INDEX IF NOT EXISTS seat_requests_bn ON seat_requests(flight,date,bn) WHERE status='pending';
  CREATE TABLE IF NOT EXISTS seat_overrides(flight TEXT NOT NULL,date TEXT NOT NULL,seat TEXT NOT NULL,open INTEGER NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(flight,date,seat));
  CREATE TABLE IF NOT EXISTS seat_marks(flight TEXT NOT NULL,date TEXT NOT NULL,seat TEXT NOT NULL,kind TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(flight,date,seat));
- CREATE TABLE IF NOT EXISTS seat_offers(id INTEGER PRIMARY KEY,request TEXT NOT NULL,seat TEXT NOT NULL,uid TEXT NOT NULL,name TEXT NOT NULL,at TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'open',answered_at TEXT NOT NULL DEFAULT '',seen INTEGER NOT NULL DEFAULT 0);
+ CREATE TABLE IF NOT EXISTS seat_offers(id INTEGER PRIMARY KEY,request TEXT NOT NULL,seat TEXT NOT NULL,uid TEXT NOT NULL,name TEXT NOT NULL,at TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'open',answered_at TEXT NOT NULL DEFAULT '');
  CREATE INDEX IF NOT EXISTS seat_offers_request ON seat_offers(request);
  CREATE UNIQUE INDEX IF NOT EXISTS seat_offers_open ON seat_offers(request) WHERE state='open';`);
  const byId=db.prepare('SELECT * FROM seat_requests WHERE id=?');
@@ -126,14 +126,11 @@ function createStore(db,now=()=>new Date()){
  }
  // Flight Control.
  const pending=()=>db.prepare("SELECT * FROM seat_requests WHERE status='pending' AND date>=? ORDER BY date,requested_at").all(addDays(today(now()),-1)).map(view);
- // Answers to offers that nobody at Flight Control has seen yet: the seat still has to be changed in eTerm.
- const answered=()=>db.prepare("SELECT r.* FROM seat_requests r JOIN seat_offers o ON o.request=r.id WHERE o.state IN ('accepted','declined') AND o.seen=0 AND r.date>=? ORDER BY o.answered_at").all(addDays(today(now()),-1)).map(view);
  const control=(flight,date)=>({...seats(flight,date),cabins:CABINS,marks:Object.fromEntries(marks(...flightOf(flight,date))),given:Object.fromEntries([...given(...flightOf(flight,date))].map(([bn,seat])=>[seat,bn]))});
  const decide=db.transaction((body,user)=>{
   const row=byId.get(String(body?.id||'').toLowerCase());
   if(!row)throw fail('Request not found.',404);
-  if(!['approve','reject','offer','withdraw','seen'].includes(body.action))throw fail('Choose Approve, Offer or Reject.');
-  if(body.action==='seen'){db.prepare("UPDATE seat_offers SET seen=1 WHERE request=? AND state<>'open'").run(row.id);return view(row);}
+  if(!['approve','reject','offer','withdraw'].includes(body.action))throw fail('Choose Approve, Offer or Reject.');
   if(row.status!=='pending')throw settled(row);
   if(body.action==='withdraw'){endOffer(row,'withdrawn');return view(row);}
   if(body.action==='reject'){endOffer(row,'withdrawn');close(row,'rejected',user);return view(byId.get(row.id));}
@@ -191,7 +188,7 @@ function createStore(db,now=()=>new Date()){
   return db.prepare('SELECT * FROM seat_requests WHERE date>=? AND date<=? ORDER BY requested_at DESC').all(from,to).map(view);
  }
  return {submit:(body,user)=>submit.immediate(body,user),cancel:(id,user)=>cancel.immediate(id,user),answer:(id,body,user)=>answer.immediate(id,body,user),decide:(body,user)=>decide.immediate(body,user),setSeats:(body,user)=>setSeats.immediate(body,user),
-  mine,item:(id,user)=>view(own(id,user)),seats,pending,answered,control,query,
+  mine,item:(id,user)=>view(own(id,user)),seats,pending,control,query,
   // What a push may still say: the decision, or the offer that is open now.
   stage:(uid,id)=>{const row=byId.get(id);if(row?.uid!==uid)return null;const offer=openOffer(row);return offer?'offer-'+offer.id:['approved','rejected'].includes(row.status)?row.status:null;}};
 }
@@ -247,13 +244,13 @@ function mount(app,{auth=require('./has/server/pbbAuth'),nameOf=()=>'',photoOf=(
   push.flush().catch(()=>console.error('Seat request notification failed'));
  };
  app.get('/seat-control',handler(req=>{
-  const rows=local().pending(),answered=local().answered(),data={rows,answered,...(req.query.flight?{map:local().control(req.query.flight,req.query.date)}:{})};
-  return withPhotos(req,data,[...people(rows),...people(answered),...(data.map?.requested||[]).map(row=>row.uid)]);
+  const rows=local().pending(),data={rows,...(req.query.flight?{map:local().control(req.query.flight,req.query.date)}:{})};
+  return withPhotos(req,data,[...people(rows),...(data.map?.requested||[]).map(row=>row.uid)]);
  }));
- app.get('/seat-control/count',handler(()=>({count:local().pending().length+local().answered().length})));
+ app.get('/seat-control/count',handler(()=>({count:local().pending().length})));
  app.post('/seat-control/decide',handler((req,user)=>{
   const row=local().decide(req.body,user);
-  if(push&&req.body.action!=='seen')try{notify(row);}catch(error){console.error('Seat request notification:',error.message);}
+  if(push)try{notify(row);}catch(error){console.error('Seat request notification:',error.message);}
   return row;
  }));
  app.post('/seat-control/seats',handler((req,user)=>local().setSeats(req.body,user)));
