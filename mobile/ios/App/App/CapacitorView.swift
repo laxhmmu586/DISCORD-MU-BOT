@@ -819,7 +819,6 @@ enum AppStyle {
         "html.mufc-briefing .briefing-actions{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(64px,1fr))!important;gap:8px!important;width:100%!important;margin:0!important}" +
         "html.mufc-briefing .briefing-actions>[hidden]{display:none!important}" +
         "html.mufc-briefing .briefing-actions>button,html.mufc-briefing .briefing-actions>#briefing-status,html.mufc-briefing .mufc-ref-row>button{display:flex!important;align-items:center!important;justify-content:center!important;gap:6px!important;height:40px!important;min-width:0!important;margin:0!important;padding:0 6px!important;border:1px solid #dfe7f2!important;border-radius:12px!important;background:#fff!important;box-shadow:0 2px 8px #1d3c6a12!important;color:#24365a!important;font:600 14px -apple-system,system-ui,sans-serif!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;writing-mode:horizontal-tb!important;transform:none!important}" +
-        "html.mufc-briefing #briefing-clear{color:#d43c3c!important}" +
         "html.mufc-briefing .briefing-actions>#briefing-status{font-size:0!important;color:transparent!important}" +
         "html.mufc-briefing .briefing-actions>#briefing-status:after{content:attr(data-short);font:700 14px -apple-system,system-ui,sans-serif;color:#24365a}" +
         "html.mufc-briefing .briefing-actions>#briefing-status[data-state=ok]:after{color:#1f8a4c}" +
