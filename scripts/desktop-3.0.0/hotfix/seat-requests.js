@@ -1,6 +1,6 @@
 // The Seat Request window of MUFC (since 3.1.7): agents ask in the iPhone app, Flight Control decides here (Requests),
 // also by offering another seat that the agent accepts or declines in the app (3.1.9),
-// and sets which seats can be asked for (Seat Control). Records keeps them all, like Report > S-REQ. Server: seatRequests.js, /seat-control.
+// and sets which seats can be asked for (Seat Control), with the newest eTerm seat map (SE) of the local logs on top. Records keeps them all, like Report > S-REQ. Server: seatRequests.js, /seat-control.
 (() => {
   const $ = id => document.getElementById(id), bridge = window.mufcSeats;
   const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -18,8 +18,12 @@
     lock: ['Locked', '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.500 11V7.500a4.500 4.500 0 0 1 9 0V11" fill="none" stroke="#ffcf33" stroke-width="2.600"/><rect x="4.500" y="10.500" width="15" height="11" rx="2.600" fill="#ffcf33"/><path d="M12 15v3" stroke="#5b4300" stroke-width="2.600" stroke-linecap="round"/></svg>'],
     broken: ['Broken', '<svg width="31" height="27" viewBox="58 20 158 148" aria-hidden="true"><g fill="none" stroke="#e3edff" stroke-linecap="round" stroke-linejoin="round"><path d="M171 38L153 108Q149 125 132 125H98L88 156" stroke-width="20"/><path d="M71 124L76 104Q78 95 88 95H134" stroke-width="14"/><path d="M68 159H161" stroke-width="13"/></g><path d="M104 142L206 27" stroke="#0c2140" stroke-width="27"/><path d="M108 137L201 36" stroke="#ff6464" stroke-width="14"/></svg>'],
   };
+  // The state of a seat in eTerm (Core: src/seat-map.js). It lies over the seat's own colour and changes nothing in it.
+  const PERSON = '<svg class="person" width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="7.500" r="4.500"/><path d="M3.500 21.500c0-5 3.800-8 8.500-8s8.500 3 8.500 8z"/></svg>';
+  const PADLOCK = '<svg class="padlock" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11V7.500a5 5 0 0 1 10 0V11" fill="none" stroke="#ffcf33" stroke-width="3.600"/><rect x="3" y="10" width="18" height="13" rx="3" fill="#ffcf33"/></svg>';
+  const TERMINAL = { occupied: ['Occupied', PERSON], assigned: ['Pre-assigned', ''], locked: ['Locked in eTerm', PADLOCK], free: ['Free', ''] };
   const photos = {}, drafts = new Map();
-  let flight, rows = [], map, view = 'requests', selected = '', busy = false, reading, generation = 0, listShown = '', detailShown = '', mapShown = '';
+  let flight, rows = [], map, terminal, terminalNote = '', view = 'requests', selected = '', busy = false, reading, generation = 0, listShown = '', detailShown = '', mapShown = '';
 
   // Text from the server only ever goes in as text, never as HTML.
   function el(tag, attributes = {}, ...children) {
@@ -69,6 +73,18 @@
       Object.assign(photos, data.photos);
       if (started === generation && asked === flight) { rows = data.rows; map = data.map; problem(''); render(); }
     } catch (error) { problem(error.message + ' The list may be out of date.'); } finally { reading = false; if (started !== generation) void load(); }
+  }
+
+  let terminalRead = false;
+  async function loadTerminal() {
+    if (terminalRead || !flight) return;
+    const asked = flight;
+    terminalRead = true;
+    try {
+      const data = await call('/desktop-seat-map?' + new URLSearchParams({ flightNo: asked.flightNo, flightDate: asked.flightDate }));
+      if (asked === flight) { terminal = data.map; terminalNote = data.map ? '' : 'No SE seat map of this flight in the log yet.'; }
+    } catch (error) { if (asked === flight) { terminal = undefined; terminalNote = error.message; } } finally { terminalRead = false; }
+    if (asked !== flight) void loadTerminal(); else if (view === 'control') renderMap();
   }
 
   function render() {
@@ -147,11 +163,11 @@
   }
 
   function renderMap() {
-    const shown = JSON.stringify([map, flight, map?.requested.map(item => Boolean(photos[item.uid]))]);
+    const shown = JSON.stringify([map, terminal, terminalNote, flight, map?.requested.map(item => Boolean(photos[item.uid]))]);
     if (shown === mapShown) return;
     mapShown = shown;
     for (const button of document.querySelectorAll('[data-all]')) button.disabled = !map;
-    $('open-count').textContent = '';
+    $('open-count').textContent = ''; renderTerminal();
     if (!map) { $('map').replaceChildren(el('p', { class: 'empty' }, 'Seat change is not set up for this flight.')); return; }
     const open = new Set(map.open), asked = new Map(map.requested.map(item => [item.seat, item]));
     $('open-count').textContent = map.open.filter(seat => !asked.has(seat)).length + ' open';
@@ -159,8 +175,10 @@
     const seat = name => {
       const item = asked.get(name), row = item && rows.find(entry => entry.id === item.id), bn = map.given[name];
       const state = item ? (row && offered(row) && row.offer === name ? 'Offered' : 'Requested') + (row ? ' for BN ' + row.bn + ' by ' + row.requestedBy : '') : bn ? 'Given to BN ' + bn : marks[name] ? MARKS[marks[name]][0] : open.has(name) ? 'Open' : 'Closed';
-      const button = el('button', { type: 'button', 'data-seat': name, class: item ? 'asked' : marks[name] || (open.has(name) ? 'open' : 'closed'), title: name + ' · ' + state, 'aria-label': name + ', ' + state,
+      const now = terminal?.seats[name], inTerminal = now && 'eTerm: ' + (TERMINAL[now]?.[0] || 'symbol ' + now), words = [state, inTerminal].filter(Boolean);
+      const button = el('button', { type: 'button', 'data-seat': name, 'data-eterm': !item && !marks[name] && now || undefined, class: item ? 'asked' : marks[name] || (open.has(name) ? 'open' : 'closed'), title: [name, ...words].join(' · '), 'aria-label': [name, ...words].join(', '),
         onclick: () => item ? (show('requests'), select(item.id)) : marks[name] || void change([name], !open.has(name)) }, item && photo(item.uid) || name);
+      if (button.dataset.eterm) button.insertAdjacentHTML('beforeend', TERMINAL[now]?.[1] || '');
       if (!item && marks[name]) { button.innerHTML = MARKS[marks[name]][1]; button.addEventListener('pointerdown', event => startDrag(event, marks[name], name)); }
       return button;
     };
@@ -179,6 +197,16 @@
     const again = focused.seat ? `[data-seat="${focused.seat}"]` : focused.row ? `[data-row="${focused.row}"]` : '';
     if (again) $('map').querySelector(again)?.focus();
     fit();
+  }
+  // What the eTerm colours mean, how many seats of each there are, and when SE was shown.
+  function renderTerminal() {
+    const box = $('eterm'), day = terminal?.at.slice(0, 10), time = terminal?.at.slice(11, 16);
+    if (!terminal) { box.replaceChildren(el('b', {}, 'eTerm'), terminalNote); return; }
+    const all = Object.values(terminal.seats);
+    box.replaceChildren(el('b', {}, 'eTerm SE ' + (day === toISO(flight.flightDate) ? '' : toDay(day) + ' ') + time), ...Object.entries(TERMINAL).map(([kind, [label, picture]]) => {
+      const sample = el('i', { 'data-eterm': kind }); sample.innerHTML = picture;
+      return el('span', {}, sample, label + ' ', el('strong', {}, String(all.filter(value => value === kind).length)));
+    }));
   }
   // The whole cabin in the window: smaller down to 60 %, then it scrolls.
   function fit() {
@@ -306,10 +334,10 @@
   for (const button of document.querySelectorAll('[data-view]')) button.addEventListener('click', () => show(button.dataset.view));
   for (const button of document.querySelectorAll('[data-all]')) button.addEventListener('click', () => void save({ action: button.dataset.all }, flight));
   addEventListener('resize', fit);
-  const choose = next => { if (!next) return; if (next.flightDate !== flight?.flightDate) $('from').value = $('to').value = toISO(next.flightDate); flight = next; map = undefined; generation++; render(); void load(); if (next.view === view) { if (view === 'records') void loadRecords(); } else show(next.view || 'requests'); };
+  const choose = next => { if (!next) return; if (next.flightDate !== flight?.flightDate) $('from').value = $('to').value = toISO(next.flightDate); flight = next; map = terminal = undefined; terminalNote = ''; generation++; render(); void load(); void loadTerminal(); if (next.view === view) { if (view === 'records') void loadRecords(); } else show(next.view || 'requests'); };
   bridge.onFlight(choose);
   void bridge.flight().then(choose).catch(error => problem(error.message));
-  const refresh = () => { void load(); if (view === 'records') void loadRecords(); };
+  const refresh = () => { void load(); void loadTerminal(); if (view === 'records') void loadRecords(); };
   setInterval(refresh, 5000);
   addEventListener('focus', refresh);
 })();

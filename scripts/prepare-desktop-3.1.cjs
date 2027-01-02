@@ -36,7 +36,7 @@ function apply(source, work) {
   if (!seated) fs.writeFileSync(path.join(source, 'web/index.html'), SEAT_BUTTON(read('web/index.html')));
   web = [...new Set([...web, ...PANEL, ...Object.keys(PAGES)])];
   if (pkg.version !== '3.1.6' && !seated) for (const name of CORE.FILES) fs.writeFileSync(path.join(source, name), CORE.apply(name, read(name)));
-  if (!seated) for (const name of SEATS.FILES) fs.writeFileSync(path.join(source, name), SEATS.apply(name, read(name)));
+  for (const name of SEATS.FILES) if (!seated || name === 'src/server.js') fs.writeFileSync(path.join(source, name), SEATS.apply(name, read(name)));
   for (const [name, from] of Object.entries(SEATS.NEW)) fs.copyFileSync(from, path.join(source, name));
   // Each Core version reads its own signed update feed.
   const feed = read('update-config.json'), at = '/desktop-updates/stable/';

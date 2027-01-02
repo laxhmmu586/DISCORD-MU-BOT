@@ -115,6 +115,22 @@ td button{display:grid;place-items:center;width:42px;height:33px;padding:0;overf
 .drop{outline:3px solid #22e2ff;outline-offset:1px}
 .drag{position:fixed;z-index:9;pointer-events:none;transform:translate(-50%,-50%) rotate(-4deg) scale(1.25);filter:drop-shadow(0 8px 12px #000a)}
 .dragging,.dragging *{cursor:grabbing!important}
+/* eTerm's state over the seat; an open seat keeps a green ring under a passenger. */
+#eterm{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:4px 22px;min-height:24px;margin-top:10px;color:#c3d8f2;font-size:14px}
+#eterm b{color:#fff}
+#eterm span{display:flex;align-items:center;gap:7px}
+#eterm strong{color:#fff}
+#eterm i{position:relative;display:grid;place-items:center;width:24px;height:20px;border-radius:5px;background:#0c2140;box-shadow:inset 0 0 0 1.5px #45658f}
+#eterm .person{width:15px;height:15px}
+td button{position:relative}
+#control [data-eterm=occupied]{background:#8ea4c0;box-shadow:none;color:#1b3252}
+td [data-eterm=occupied]{font-size:0}
+#control [data-eterm=assigned]{background:#5f4bb0;box-shadow:none;color:#e6deff}
+#control td .open[data-eterm=occupied],#control td .open[data-eterm=assigned]{box-shadow:inset 0 0 0 2.5px #2fe08c}
+.closed[data-eterm=free],#eterm [data-eterm=free]{box-shadow:inset 0 0 0 1.5px #a9d6ff;color:#fff}
+td [data-eterm=locked]{padding-right:9px}
+.padlock{position:absolute;top:2px;right:2px}
+#eterm .padlock{position:static}
 td button:hover{filter:brightness(1.25)}
 footer{flex:none;padding-top:8px;color:#a9c6ea;font-size:14px}
 

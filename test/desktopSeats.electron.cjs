@@ -2,6 +2,7 @@
 // The Seat Request button and window of 3.1.9 in the real Electron, with the real Core files, pages and
 // seatRequests.js. Only the sign-in and the other server answers are made up. On Linux run it under xvfb-run.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict');
+const sample=require('./seatMapSample');
 const MONTHS=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'],today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles'}).format(new Date()),DAY=today.slice(8)+MONTHS[today.slice(5,7)-1]+today.slice(2,4);
 if(process.versions.electron)shell();else main().catch(error=>{console.error(error);process.exit(1);});
 
@@ -30,6 +31,10 @@ async function main(){
  app.use(express.json());
  app.use((req,_res,next)=>{const token=(req.get('authorization')||'').replace('Bearer ','');if(req.path.startsWith('/seat-control'))tokens.push(token);if(people[token])req.desktopUser={uid:token,email:token+'@mu.com'};next();});
  seats.mount(app,{auth:{authenticate:async req=>({uid:req.desktopUser.uid,email:''}),isEmployee:()=>true},nameOf:user=>people[user.uid].name,photoOf:uid=>people[uid].photo});
+ // The eTerm log of this computer, read by the Core's own code.
+ const logs=path.join(dir,'log'),writeMap=(time,rows)=>fs.writeFileSync(path.join(logs,'T1.log'),sample(DAY,time,rows));fs.mkdirSync(logs);
+ const {LogStore}=require(path.join(source,'src/log-store.js')),seatMap=require(path.join(source,'src/seat-map.js')).createSeatMap(new LogStore({logFolder:logs}));
+ app.get('/desktop-seat-map',async(req,res)=>{try{res.json(await seatMap(req.query.flightNo,req.query.flightDate));}catch(error){res.status(400).json({error:error.message});}});
  app.get('/login.html',(_req,res)=>res.send('<title>Login</title>'));
  app.use((req,res,next)=>{
   if(/\/firebase\//.test(req.path)||req.path.includes('firebase/init'))return res.type('js').send('');
@@ -81,6 +86,11 @@ async function main(){
   const large=await size();assert.ok(large[0]>=small[0]&&large[1]>=small[1]);
   const state=seat=>page.locator(`[data-seat="${seat}"]`).getAttribute('class'),server_=async()=>new Set((await call('fc','/seat-control?flight=MU586&date='+today)).map.open);
   assert.equal(await state('1A'),'closed');assert.equal(await state('8A'),'asked');assert.equal(await state('61F'),'open');await shot(page,'seat-control');
+  // The eTerm seat map: nothing before the first SE, then each new one; the seats stay open or closed as they were.
+  assert.match(await text('#eterm'),/No local \.log files/);writeMap('06:06:39');await page.locator('#eterm',{hasText:'SE 06:06'}).waitFor({timeout:9000});
+  const eterm=seat=>page.locator(`[data-seat="${seat}"]`).getAttribute('data-eterm');
+  assert.deepEqual(await Promise.all(['6A','7A','31D','61F','8A','62G'].map(eterm)),['occupied','assigned','locked','occupied',null,'free']);assert.equal(await state('61F'),'open');assert.match(await page.getAttribute('[data-seat="8A"]','title'),/Requested for BN 300 by LAKE · eTerm: /);await shot(page,'eterm');
+  writeMap('07:10:00',{6:'*'});await page.locator('#eterm',{hasText:'SE 07:10'}).waitFor({timeout:9000});assert.equal(await eterm('6A'),'free');
   const box=await page.evaluate(()=>{const m=document.querySelector('#map').getBoundingClientRect(),s=document.querySelector('#stage').getBoundingClientRect();return [m.right<=s.right+1,m.bottom<=s.bottom+1];});assert.deepEqual(box,[true,true]);
   const settled=async()=>{await page.waitForTimeout(400);return server_();};
   await page.click('[data-seat="1A"]');await page.click('[data-seat="6A"]');await page.click('[data-row="33"]');let open=await settled();
