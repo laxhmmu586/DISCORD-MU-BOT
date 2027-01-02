@@ -89,7 +89,7 @@ struct SeatRequest: Identifiable, Equatable {
         if id.isEmpty || status.isEmpty { return nil }
     }
 
-    /// The seat that was given or is offered, else the one asked for, or the words of the request ("Window").
+    /// The seat that was given or is offered, else the one asked for, or the words of an old request ("Window").
     var target: String { offered ? offer : !seat.isEmpty ? seat : !to.isEmpty ? to : wish }
 }
 
@@ -120,7 +120,6 @@ final class SeatPhotos: ObservableObject {
 private final class SeatRequestModel: ObservableObject {
     enum Step: Equatable { case scan, seats, result }
 
-    static let maxText = 60
     /// The seats on the page (the server opens these by default); any other seat is typed.
     static let business: [(Int, String)] = [(6, "ADHL"), (7, "ADHL"), (8, "ADHL")]
     static let economy: [(Int, String)] = [(31, "DFGH"), (32, "ABCJKL"), (61, "ABCDFGHJKL")]
@@ -166,7 +165,7 @@ private final class SeatRequestModel: ObservableObject {
     }
     var canSend: Bool {
         if case .bad = note { return false }
-        return loaded && !sending && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return loaded && !sending && !chosen.isEmpty
     }
 
     // MARK: Scan
@@ -223,7 +222,18 @@ private final class SeatRequestModel: ObservableObject {
 
     // MARK: Seats
 
-    func type(_ value: String) { text = String(value.prefix(Self.maxText)) }
+    /// Only a seat number (LAKE): up to three digits, then one letter. Anything else typed disappears again.
+    func type(_ value: String) {
+        var seat = ""
+        for character in value.uppercased() {
+            let hasLetter = seat.last?.isLetter ?? false
+            if !hasLetter, seat.count < 3, ("0"..."9").contains(character) { seat.append(character) }
+            if !hasLetter, !seat.isEmpty, ("A"..."Z").contains(character) { seat.append(character) }
+        }
+        text = value
+        // The field takes a shortened text only as a change of its own.
+        if seat != value { Task { if text == value { text = seat } } }
+    }
 
     func tap(_ seat: String) { text = chosen == seat ? "" : seat }
 
@@ -249,7 +259,7 @@ private final class SeatRequestModel: ObservableObject {
         guard canSend, let pass = pass else { return }
         sending = true
         defer { sending = false }
-        let wanted = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let wanted = chosen
         let key = [pass.flight, pass.date, pass.bn, wanted, tag?.rawValue ?? "", replacing?.id ?? ""].joined(separator: "|")
         let id = draft?.key == key ? draft?.id ?? "" : UUID().uuidString.lowercased()
         draft = (key, id)
@@ -753,9 +763,10 @@ struct NativeSeatRequestView: View {
         case .bad: edge = .css(0xe5384c)
         }
         return HStack {
-            TextField("Enter seat or request...", text: Binding(get: { model.text }, set: { model.type($0) }))
+            TextField("Enter seat number...", text: Binding(get: { model.text }, set: { model.type($0) }))
                 .font(.system(size: 16, weight: model.text.isEmpty ? .regular : .bold))
                 .foregroundColor(SeatStyle.ink)
+                .keyboardType(.asciiCapable)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.characters)
                 .submitLabel(.done)

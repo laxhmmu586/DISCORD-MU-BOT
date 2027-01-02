@@ -77,26 +77,22 @@ function createStore(db,now=()=>new Date()){
   if(!digits||digits==='0')throw fail('Invalid BN.');
   if(!from)throw fail('Invalid current seat.');
   if(!TAGS.includes(tag))throw fail('Choose PAY or Platinum.');
-  const bn=digits.padStart(3,'0'),text=String(body.request??'').replace(/[\u0000-\u001f\u007f]+/g,' ').trim();
-  if(!text)throw fail('Enter a seat or request.');
-  if(text.length>60)throw fail('The request is too long.');
-  const to=seatOf(text);
-  if(to){
-   if(!SEATS.has(to))throw fail('Seat '+to+' does not exist on this aircraft.');
-   if(to===from)throw fail('Seat '+to+' is the current seat.');
-  }
+  const bn=digits.padStart(3,'0'),to=seatOf(body.request);
+  if(!to)throw fail('Enter a seat number, such as 61F.'); // no other text (LAKE); requests from before that may have words in wish
+  if(!SEATS.has(to))throw fail('Seat '+to+' does not exist on this aircraft.');
+  if(to===from)throw fail('Seat '+to+' is the current seat.');
   if(body.replaces){
    const old=byId.get(String(body.replaces).toLowerCase());
    if(!old||old.uid!==String(user.uid)||old.flight!==flight||old.date!==date||old.bn!==bn)throw fail('The earlier request was not found.',404);
    if(old.status!=='pending')throw settled(old);
    endOffer(old,'declined');close(old,'changed',user);
   }
-  const others=waiting(flight,date),same=others.find(row=>row.bn===bn),taken=to&&others.find(row=>row.seat_to===to||openOffer(row)?.seat===to);
+  const others=waiting(flight,date),same=others.find(row=>row.bn===bn),taken=others.find(row=>row.seat_to===to||openOffer(row)?.seat===to);
   if(same)throw fail('BN '+bn+' already has a request waiting, sent by '+same.name+'.',409);
   if(taken)throw fail('Seat '+to+' is already requested.',409);
-  if(to&&!openSeats(flight,date).has(to))throw fail('Seat '+to+' is closed and cannot be requested.',409);
-  db.prepare('INSERT INTO seat_requests(id,flight,date,bn,seat_from,seat_to,wish,tag,uid,name,requested_at,replaces) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
-   .run(id,flight,date,bn,from,to,to?'':text,tag,String(user.uid),nameOf(user),now().toISOString(),body.replaces?String(body.replaces).toLowerCase():'');
+  if(!openSeats(flight,date).has(to))throw fail('Seat '+to+' is closed and cannot be requested.',409);
+  db.prepare('INSERT INTO seat_requests(id,flight,date,bn,seat_from,seat_to,tag,uid,name,requested_at,replaces) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
+   .run(id,flight,date,bn,from,to,tag,String(user.uid),nameOf(user),now().toISOString(),body.replaces?String(body.replaces).toLowerCase():'');
   return view(byId.get(id));
  });
  const own=(id,user)=>{const row=byId.get(String(id||'').toLowerCase());if(!row||row.uid!==String(user.uid))throw fail('Request not found.',404);return row;};

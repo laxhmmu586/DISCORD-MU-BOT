@@ -2,7 +2,9 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const Database=require('better-sqlite3'),{createStore,CABINS,SEATS,DEFAULT_OPEN}=require('../seatRequests');
 const id=()=>crypto.randomUUID(),lake={uid:'lake',name:'LAKE'},amy={uid:'amy',name:'Amy'},fc={uid:'fc',name:'Control'};
 const NOW=new Date('2027-01-02T01:00:00Z'),DATE='2027-01-01';
-const fixture=()=>createStore(new Database(':memory:'),()=>NOW);
+const fixture=()=>{const db=new Database(':memory:'),s=createStore(db,()=>NOW);
+ // A request in words, as the app could send before LAKE allowed only seat numbers.
+ return {...s,words:(body,user)=>{const row=s.submit(ask({request:'8L',...body}),user);db.prepare("UPDATE seat_requests SET seat_to='',wish='Window' WHERE id=?").run(row.id);return s.item(row.id,user);}};};
 const ask=(over={})=>({id:id(),flight:'MU0586',date:DATE,bn:'12',from:'040C',request:'61f',...over});
 const status=(code,text)=>error=>error.status===code&&(!text||text.test(error.message));
 
@@ -23,7 +25,7 @@ test('Seat Request: a request is saved once, and checked',()=>{
  assert.equal(s.submit(body,lake).repeated,true);assert.throws(()=>s.submit(body,amy),status(400));
  assert.deepEqual(s.seats('MU586',DATE).requested.map(r=>[r.seat,r.uid]),[['61F','lake']]);
  for(const [over,text] of [[{request:'40A'},/40A is closed/],[{request:'61F'},/already requested/],[{request:'61A',bn:'012'},/already has a request/]])assert.throws(()=>s.submit(ask({bn:'9',...over}),amy),status(409,text));
- for(const over of [{flight:'MU583'},{date:'2026-12-01'},{date:'x'},{bn:''},{bn:'000'},{from:''},{request:' '},{request:'61E'},{request:'40C'},{request:'x'.repeat(61)},{tag:'VIP'},{id:'x'}])assert.throws(()=>s.submit(ask({bn:'9',...over}),amy),status(400),JSON.stringify(over));
+ for(const over of [{flight:'MU583'},{date:'2026-12-01'},{date:'x'},{bn:''},{bn:'000'},{from:''},{request:' '},{request:'61E'},{request:'40C'},{request:'Window'},{request:'61F please'},{request:'61'},{tag:'VIP'},{id:'x'}])assert.throws(()=>s.submit(ask({bn:'9',...over}),amy),status(400),JSON.stringify(over));
 });
 test('Seat Request: cancel and change free the seat and stay in the report',()=>{
  const s=fixture(),first=s.submit(ask(),lake);
@@ -36,7 +38,7 @@ test('Seat Request: cancel and change free the seat and stay in the report',()=>
  const rows=s.query({from:DATE,to:DATE});assert.deepEqual(rows.map(r=>r.status).sort(),['cancelled','changed']);assert.ok(rows.every(r=>r.requestedBy==='LAKE'&&r.requestedAt&&r.closedBy==='LAKE'&&r.closedAt));
 });
 test('Seat Request: approving closes the seat; nobody gets a seat twice',()=>{
- const s=fixture(),a=s.submit(ask(),lake),b=s.submit(ask({bn:'20',request:'Window'}),amy);
+ const s=fixture(),a=s.submit(ask(),lake),b=s.words({bn:'20'},amy);
  assert.equal(b.wish,'Window');assert.throws(()=>s.decide({id:b.id,action:'approve'},fc),status(400,/Enter the approved seat/));
  assert.throws(()=>s.decide({id:b.id,action:'approve',seat:'61F'},fc),status(409,/BN 012 is also waiting/));
  const done=s.decide({id:a.id,action:'approve'},fc);assert.deepEqual([done.status,done.seat,done.closedBy],['approved','61F','Control']);
@@ -53,7 +55,7 @@ test('Seat Request: another seat is offered, held, and given only after a yes',(
  assert.equal(s.stage('lake',a.id),'offer-'+first.offerId);assert.equal(s.stage('amy',a.id),null);
  assert.deepEqual(s.seats('MU586',DATE).requested.map(r=>r.seat),['61F','62A'],'the offered seat is held');
  s.setSeats({flight:'MU586',date:DATE,seats:['62A'],open:true},fc);assert.throws(()=>s.submit(ask({bn:'20',request:'62A'}),amy),status(409,/already requested/));
- const b=s.submit(ask({bn:'20',request:'Window'}),amy);assert.throws(()=>offer(b,'62A'),status(409,/BN 012/));assert.throws(()=>s.decide({id:b.id,action:'approve',seat:'62A'},fc),status(409,/BN 012/));
+ const b=s.words({bn:'20'},amy);assert.throws(()=>offer(b,'62A'),status(409,/BN 012/));assert.throws(()=>s.decide({id:b.id,action:'approve',seat:'62A'},fc),status(409,/BN 012/));
  for(const body of [{action:'approve'},{action:'offer',seat:'62C'}])assert.throws(()=>s.decide({id:a.id,...body},fc),status(409,/Withdraw the offer/));
  // Withdrawn, and another one: the phone may still show the first.
  assert.equal(s.decide({id:a.id,action:'withdraw'},fc).offerState,'withdrawn');assert.equal(s.stage('lake',a.id),null);
