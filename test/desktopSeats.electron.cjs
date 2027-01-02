@@ -26,7 +26,7 @@ async function main(){
  const express=require('express'),app=express(),{desktopHtml}=require(path.join(source,'src/desktop-html.js')),seats=require('../seatRequests'),tokens=[];
  const face=color=>'data:image/png;base64,'+(color==='lake'?'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==':'');
  const people={lake:{name:'LAKE',photo:face('lake')},a2:{name:'Agent <b>02</b>',photo:''},fc:{name:'Control',photo:''}};
- const FIREBASE=`(()=>{const user={uid:'fc',email:'t@mu.com',providerData:[],getIdToken:async()=>'fc'},auth={currentUser:user,onAuthStateChanged:f=>{setTimeout(()=>f(user));return()=>{};},onIdTokenChanged:()=>()=>{}};Object.defineProperty(window,'firebase',{value:{apps:[{}],auth:()=>auth,initializeApp(){}},writable:false});sessionStorage.setItem('mufc-selected-flight',JSON.stringify({flightNo:'MU586',flightDate:'${DAY}'}));})();`;
+ const FIREBASE=`(()=>{const user={uid:'fc',email:'t@mu.com',providerData:[],getIdToken:async()=>'fc'},auth={currentUser:user,onAuthStateChanged:f=>{setTimeout(()=>f(user));return()=>{};},onIdTokenChanged:()=>()=>{}};Object.defineProperty(window,'firebase',{value:{apps:[{}],auth:()=>auth,initializeApp(){}},writable:false});sessionStorage.setItem('mufc-desktop-mode','online');sessionStorage.setItem('mufc-selected-flight',JSON.stringify({flightNo:'MU586',flightDate:'${DAY}'}));})();`;
  app.use(express.json());
  app.use((req,_res,next)=>{const token=(req.get('authorization')||'').replace('Bearer ','');if(req.path.startsWith('/seat-control'))tokens.push(token);if(people[token])req.desktopUser={uid:token,email:token+'@mu.com'};next();});
  seats.mount(app,{auth:{authenticate:async req=>({uid:req.desktopUser.uid,email:''}),isEmployee:()=>true},nameOf:user=>people[user.uid].name,photoOf:uid=>people[uid].photo});
@@ -83,8 +83,8 @@ async function main(){
   await page.click('[data-seat="8A"]');assert.match(await text('#detail'),/BN 300/);assert.deepEqual(await size(),small);
   for(const bn of ['300','076','203']){await page.click(`#list button:has-text("BN ${bn}")`);await page.click('.no');await page.locator(`#list button:has-text("BN ${bn}")`).waitFor({state:'detached'});}
   await page.locator('#detail',{hasText:'No requests waiting'}).waitFor();await shot(page,'empty');await home.locator('#mufc-seat-button b').waitFor({state:'hidden',timeout:12000});
-  // Records, also from S-REQ behind FORM in the navigation of the main window.
-  assert.equal(await home.evaluate(()=>document.querySelector('.desktop-primary-nav').lastElementChild.id),'mufc-seat-records');
+  // Records, also from S-REQ before FORM in the navigation of the main window.
+  assert.deepEqual(await home.evaluate(()=>[...document.querySelector('.desktop-primary-nav').children].map(x=>x.textContent)),['REPORT','LBS','DA','NOTES','S-REQ','FORM']);
   await home.click('#mufc-seat-records');await page.locator('[data-record]').nth(4).waitFor();assert.equal(electron.windows().length,2);
   const line=bn=>page.locator('[data-record]',{hasText:bn});assert.match((await line('128').innerText()).replace(/\s+/g,' '),/MU586 \/ \w+ 128 ?Platinum 40C 61F 62G Approved LAKE .* Control /);assert.match((await line('051').innerText()).replace(/\s+/g,' '),/16A 7D – Rejected/);
   await shot(page,'records');await page.click('[data-kind="approved"]');assert.equal(await page.locator('[data-record]').count(),1);await page.click('[data-kind="all"]');

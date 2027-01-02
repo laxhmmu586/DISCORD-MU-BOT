@@ -1,5 +1,5 @@
-// Flight Control: the Seat Change button, left of Settings, with the number of requests waiting, and S-REQ right
-// of FORM for the records (LAKE). Both open a window of their own, which needs the Core of 3.1.7: an older MUFC gets neither.
+// Flight Control: the Seat Change button, left of Settings, with the number of requests waiting, and S-REQ left
+// of FORM, which stays last, for the records (LAKE). Both open a window of their own, which needs the Core of 3.1.7: an older MUFC gets neither.
 (() => {
   const settings = document.querySelector('header #mufc-settings-button');
   if (!settings || !window.mufcDesktop?.openSeatRequests) return;
@@ -20,7 +20,7 @@
   const badge = button.querySelector('b');
   const open = view => void window.mufcDesktop.openSeatRequests({ flightNo: window.mufcFlight?.flightNo, flightDate: window.mufcFlight?.flightDate, view }).catch(error => console.error('Seat Change window:', error.message));
   button.addEventListener('click', () => open('requests'));
-  // desktop-navigation.js fills the navigation when the page is ready; S-REQ goes to its end, after that.
+  // desktop-navigation.js fills the navigation when the page is ready; S-REQ goes in after that.
   const addRecords = () => {
     const nav = document.querySelector('body > header .desktop-primary-nav');
     if (!nav) return;
@@ -30,7 +30,7 @@
     records.textContent = 'S-REQ';
     records.title = 'Seat change records';
     records.addEventListener('click', () => open('records'));
-    nav.append(records);
+    nav.insertBefore(records, nav.querySelector('[data-open-flight-forms]'));
   };
   if (document.readyState === 'complete') addRecords(); else document.addEventListener('DOMContentLoaded', addRecords, { once: true });
   let reading = false;
