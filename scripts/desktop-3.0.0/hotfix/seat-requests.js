@@ -1,6 +1,6 @@
 // The Seat Request window of MUFC (since 3.1.7): agents ask in the iPhone app, Flight Control decides here (Requests),
 // also by offering another seat that the agent accepts or declines in the app (3.1.9),
-// and sets which seats can be asked for (Seat Control). Records keeps them all, like Report > S-REQ. Server: seatRequests.js, /seat-control.
+// and sets which seats can be asked for (Seat Control), with the newest eTerm seat map (SE) of the local logs on top. Records keeps them all, like Report > S-REQ. Server: seatRequests.js, /seat-control.
 (() => {
   const $ = id => document.getElementById(id), bridge = window.mufcSeats;
   const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -17,9 +17,13 @@
     crew: ['Crew seat', 'CREW'],
     lock: ['Locked', '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.500 11V7.500a4.500 4.500 0 0 1 9 0V11" fill="none" stroke="#ffcf33" stroke-width="2.600"/><rect x="4.500" y="10.500" width="15" height="11" rx="2.600" fill="#ffcf33"/><path d="M12 15v3" stroke="#5b4300" stroke-width="2.600" stroke-linecap="round"/></svg>'],
     broken: ['Broken', '<svg width="31" height="27" viewBox="58 20 158 148" aria-hidden="true"><g fill="none" stroke="#e3edff" stroke-linecap="round" stroke-linejoin="round"><path d="M171 38L153 108Q149 125 132 125H98L88 156" stroke-width="20"/><path d="M71 124L76 104Q78 95 88 95H134" stroke-width="14"/><path d="M68 159H161" stroke-width="13"/></g><path d="M104 142L206 27" stroke="#0c2140" stroke-width="27"/><path d="M108 137L201 36" stroke="#ff6464" stroke-width="14"/></svg>'],
+    blocked: ['No request', '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" stroke="#ff4d5e" stroke-width="4.600" stroke-linecap="round"/></svg>'],
   };
+  // The state of a seat in eTerm (Core: src/seat-map.js). Only a seat that can be requested is bright (LAKE).
+  const PERSON = '<svg class="person" width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="7.500" r="4.500"/><path d="M3.500 21.500c0-5 3.800-8 8.500-8s8.500 3 8.500 8z"/></svg>';
+  const TERMINAL = { checked: ['Already checked in', PERSON], assigned: ['Pre-assigned', 'V'], locked: ['Locked', MARKS.lock[1]], free: ['Open', ''] };
   const photos = {}, drafts = new Map();
-  let flight, rows = [], map, view = 'requests', selected = '', busy = false, reading, generation = 0, listShown = '', detailShown = '', mapShown = '';
+  let flight, rows = [], map, terminal, terminalNote = '', view = 'requests', selected = '', busy = false, reading, generation = 0, listShown = '', detailShown = '', mapShown = '';
 
   // Text from the server only ever goes in as text, never as HTML.
   function el(tag, attributes = {}, ...children) {
@@ -69,6 +73,18 @@
       Object.assign(photos, data.photos);
       if (started === generation && asked === flight) { rows = data.rows; map = data.map; problem(''); render(); }
     } catch (error) { problem(error.message + ' The list may be out of date.'); } finally { reading = false; if (started !== generation) void load(); }
+  }
+
+  let terminalRead = false;
+  async function loadTerminal() {
+    if (terminalRead || !flight) return;
+    const asked = flight;
+    terminalRead = true;
+    try {
+      const data = await call('/desktop-seat-map?' + new URLSearchParams({ flightNo: asked.flightNo, flightDate: asked.flightDate }));
+      if (asked === flight) { terminal = data.map; terminalNote = data.map ? '' : 'No SE seat map of this flight in the log yet.'; }
+    } catch (error) { if (asked === flight) { terminal = undefined; terminalNote = error.message; } } finally { terminalRead = false; }
+    if (asked !== flight) void loadTerminal(); else if (view === 'control') renderMap();
   }
 
   function render() {
@@ -147,27 +163,35 @@
   }
 
   function renderMap() {
-    const shown = JSON.stringify([map, flight, map?.requested.map(item => Boolean(photos[item.uid]))]);
+    const shown = JSON.stringify([map, terminal, terminalNote, flight, map?.requested.map(item => Boolean(photos[item.uid]))]);
     if (shown === mapShown) return;
     mapShown = shown;
     for (const button of document.querySelectorAll('[data-all]')) button.disabled = !map;
-    $('open-count').textContent = '';
+    $('open-count').textContent = ''; renderTerminal();
     if (!map) { $('map').replaceChildren(el('p', { class: 'empty' }, 'Seat change is not set up for this flight.')); return; }
-    const open = new Set(map.open), asked = new Map(map.requested.map(item => [item.seat, item]));
-    $('open-count').textContent = map.open.filter(seat => !asked.has(seat)).length + ' open';
-    const marks = map.marks || {};
+    const open = new Set(map.open), sale = new Set(map.sale || map.open), asked = new Map(map.requested.map(item => [item.seat, item]));
+    const taken = name => ['checked', 'assigned'].includes(terminal?.seats[name]); // the app refuses it
+    $('open-count').textContent = map.open.filter(seat => !asked.has(seat) && !taken(seat)).length + ' requestable';
+    const marks = map.marks || {}, unlocked = new Set(map.unlocked);
+    const look = name => { // what eTerm adds to the seat: a Sale seat stays green while eTerm has it locked (LAKE)
+      const now = terminal?.seats[name];
+      return now === 'locked' && (unlocked.has(name) || sale.has(name)) ? undefined : now;
+    };
     const seat = name => {
       const item = asked.get(name), row = item && rows.find(entry => entry.id === item.id), bn = map.given[name];
-      const state = item ? (row && offered(row) && row.offer === name ? 'Offered' : 'Requested') + (row ? ' for BN ' + row.bn + ' by ' + row.requestedBy : '') : bn ? 'Given to BN ' + bn : marks[name] ? MARKS[marks[name]][0] : open.has(name) ? 'Open' : 'Closed';
-      const button = el('button', { type: 'button', 'data-seat': name, class: item ? 'asked' : marks[name] || (open.has(name) ? 'open' : 'closed'), title: name + ' · ' + state, 'aria-label': name + ', ' + state,
-        onclick: () => item ? (show('requests'), select(item.id)) : marks[name] || void change([name], !open.has(name)) }, item && photo(item.uid) || name);
+      const state = item ? (row && offered(row) && row.offer === name ? 'Offered' : 'Requested') + (row ? ' for BN ' + row.bn + ' by ' + row.requestedBy : '') : bn ? 'Given to BN ' + bn : marks[name] && marks[name] !== 'lock' ? MARKS[marks[name]][0] : taken(name) ? 'Cannot be requested' : (marks[name] ? 'Locked, ' : '') + (sale.has(name) && !marks[name] ? 'Sale, can be requested' : open.has(name) ? 'can be requested' : terminal?.seats[name] === 'free' ? 'open, no request' : 'closed');
+      const now = look(name), real = terminal?.seats[name], inTerminal = real && 'eTerm: ' + (TERMINAL[real]?.[0] || 'symbol ' + real), words = [state, inTerminal].filter(Boolean);
+      const button = el('button', { type: 'button', 'data-seat': name, 'data-shut': !item && (marks[name] === 'lock' || !marks[name] && now === 'locked') && !open.has(name) ? '' : undefined, 'data-eterm': !item && !marks[name] && now || undefined, class: item ? 'asked' : marks[name] || (sale.has(name) && !taken(name) ? 'open' : 'closed'), title: [name, ...words].join(' · '), 'aria-label': [name, ...words].join(', '),
+        onclick: () => item ? (show('requests'), select(item.id)) : marks[name] && marks[name] !== 'lock' || taken(name) || void change([name], !open.has(name)) }, item && photo(item.uid) || name);
+      if (button.dataset.eterm) TERMINAL[now] ? button.innerHTML = TERMINAL[now][1] || name : (button.classList.add('symbol'), button.append(el('em', {}, now)));
+      if (button.dataset.eterm === 'locked') button.addEventListener('pointerdown', event => startDrag(event, 'lock', name)); // taken off like a lock of one's own
       if (!item && marks[name]) { button.innerHTML = MARKS[marks[name]][1]; button.addEventListener('pointerdown', event => startDrag(event, marks[name], name)); }
       return button;
     };
     const rowButton = ([number, letters]) => {
       // Requested seats wait for a decision, given and marked seats stay closed: a row click leaves them alone.
-      const seats = [...letters].map(letter => number + letter).filter(name => !asked.has(name) && !map.given[name] && !marks[name]);
-      return el('button', { type: 'button', 'data-row': number, title: 'Open or close row ' + number, onclick: () => !dragged && seats.length && void change(seats, seats.some(name => !open.has(name))) }, String(number));
+      const seats = [...letters].map(letter => number + letter).filter(name => !asked.has(name) && !map.given[name] && (!marks[name] || marks[name] === 'lock') && !taken(name));
+      return el('button', { type: 'button', 'data-row': number, title: 'Requests on or off for row ' + number, onclick: () => !dragged && seats.length && void change(seats, seats.some(name => !open.has(name))) }, String(number));
     };
     const table = (cabin, lines) => {
       const walled = cabin.rows.flatMap((row, index) => index && row[0] - cabin.rows[index - 1][0] > 10 ? [null, row] : [row]);
@@ -179,6 +203,16 @@
     const again = focused.seat ? `[data-seat="${focused.seat}"]` : focused.row ? `[data-row="${focused.row}"]` : '';
     if (again) $('map').querySelector(again)?.focus();
     fit();
+  }
+  // What the eTerm colours mean, how many seats of each there are, and when SE was shown.
+  function renderTerminal() {
+    const box = $('eterm'), day = terminal?.at.slice(0, 10), time = terminal?.at.slice(11, 16);
+    if (!terminal) { box.replaceChildren(el('b', {}, 'eTerm'), terminalNote); return; }
+    const all = Object.values(terminal.seats), others = [...new Set(all.filter(value => !TERMINAL[value]))].sort();
+    box.replaceChildren(el('b', {}, 'eTerm SE ' + (day === toISO(flight.flightDate) ? '' : toDay(day) + ' ') + time), ...Object.entries(TERMINAL).map(([kind, [label, picture]]) => {
+      const sample = el('i', { 'data-eterm': kind }); sample.innerHTML = picture;
+      return el('span', {}, sample, label + ' ', el('strong', {}, String(Object.entries(terminal.seats).filter(([seat, value]) => value === kind && !(['free', 'locked'].includes(kind) && (map?.sale || map?.open)?.includes(seat))).length)));
+    }), ...others.map(symbol => el('span', { title: 'Symbol ' + symbol + ' in eTerm' }, el('i', { class: 'symbol' }, symbol), el('strong', {}, String(all.filter(value => value === symbol).length)))));
   }
   // The whole cabin in the window: smaller down to 60 %, then it scrolls.
   function fit() {
@@ -222,30 +256,30 @@
     endDrag();
     if (!ghost || from && seats.includes(from) && seats.length === 1) return;
     dragged = true; setTimeout(() => { dragged = false; }); // no click on what lies under the pointer
-    if (from && !seats.includes(from) && map?.marks?.[from]) void setMark([from], '');
+    if (from && !seats.includes(from) && map) void setMark([from], '');
     if (seats.length) void setMark(seats, kind);
   });
   addEventListener('pointercancel', endDrag);
   addEventListener('blur', endDrag);
   addEventListener('keydown', event => { if (event.key === 'Escape') endDrag(); });
-  $('marks').append('Drag to a seat', ...Object.entries(MARKS).map(([kind, [label, picture]]) => {
+  $('marks').append('Drag', ...Object.entries(MARKS).map(([kind, [label, picture]]) => {
     const sample = el('b', { class: 'mark ' + kind }); sample.innerHTML = picture;
     const chip = el('div', { 'data-mark': kind, title: 'Drag onto a seat or a row number' }, sample, label);
     chip.addEventListener('pointerdown', event => startDrag(event, kind));
     return chip;
   }));
   function setMark(seats, kind) {
-    const marks = { ...map.marks };
-    for (const seat of seats) if (kind) marks[seat] = kind; else delete marks[seat];
-    map = { ...map, marks, open: map.open.filter(seat => !seats.includes(seat)) }; renderMap();
+    const marks = { ...map.marks }, unlocked = new Set(map.unlocked);
+    for (const seat of seats) if (kind) { marks[seat] = kind; unlocked.delete(seat); } else { delete marks[seat]; unlocked.add(seat); }
+    map = { ...map, marks, unlocked: [...unlocked], open: kind === 'lock' ? [...new Set([...map.open, ...seats])] : kind ? map.open.filter(seat => !seats.includes(seat)) : map.open }; renderMap();
     return save({ seats, mark: kind }, flight);
   }
   let queue = Promise.resolve();
   // Clicks show at once and are saved one after the other.
   function change(seats, open) {
-    const target = flight, set = new Set(map.open);
-    for (const seat of seats) open ? set.add(seat) : set.delete(seat);
-    map = { ...map, open: [...set] }; renderMap();
+    const target = flight, set = new Set(map.open), sale = new Set(map.sale);
+    for (const seat of seats) for (const list of [set, sale]) open ? list.add(seat) : list.delete(seat);
+    map = { ...map, open: [...set], sale: map.sale && [...sale] }; renderMap();
     return save({ seats, open }, target);
   }
   function save(body, target) {
@@ -306,10 +340,10 @@
   for (const button of document.querySelectorAll('[data-view]')) button.addEventListener('click', () => show(button.dataset.view));
   for (const button of document.querySelectorAll('[data-all]')) button.addEventListener('click', () => void save({ action: button.dataset.all }, flight));
   addEventListener('resize', fit);
-  const choose = next => { if (!next) return; if (next.flightDate !== flight?.flightDate) $('from').value = $('to').value = toISO(next.flightDate); flight = next; map = undefined; generation++; render(); void load(); if (next.view === view) { if (view === 'records') void loadRecords(); } else show(next.view || 'requests'); };
+  const choose = next => { if (!next) return; if (next.flightDate !== flight?.flightDate) $('from').value = $('to').value = toISO(next.flightDate); flight = next; map = terminal = undefined; terminalNote = ''; generation++; render(); void load(); void loadTerminal(); if (next.view === view) { if (view === 'records') void loadRecords(); } else show(next.view || 'requests'); };
   bridge.onFlight(choose);
   void bridge.flight().then(choose).catch(error => problem(error.message));
-  const refresh = () => { void load(); if (view === 'records') void loadRecords(); };
+  const refresh = () => { void load(); void loadTerminal(); if (view === 'records') void loadRecords(); };
   setInterval(refresh, 5000);
   addEventListener('focus', refresh);
 })();

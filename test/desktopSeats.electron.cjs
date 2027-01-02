@@ -2,6 +2,7 @@
 // The Seat Request button and window of 3.1.9 in the real Electron, with the real Core files, pages and
 // seatRequests.js. Only the sign-in and the other server answers are made up. On Linux run it under xvfb-run.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict');
+const sample=require('./seatMapSample');
 const MONTHS=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'],today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles'}).format(new Date()),DAY=today.slice(8)+MONTHS[today.slice(5,7)-1]+today.slice(2,4);
 if(process.versions.electron)shell();else main().catch(error=>{console.error(error);process.exit(1);});
 
@@ -30,6 +31,10 @@ async function main(){
  app.use(express.json());
  app.use((req,_res,next)=>{const token=(req.get('authorization')||'').replace('Bearer ','');if(req.path.startsWith('/seat-control'))tokens.push(token);if(people[token])req.desktopUser={uid:token,email:token+'@mu.com'};next();});
  seats.mount(app,{auth:{authenticate:async req=>({uid:req.desktopUser.uid,email:''}),isEmployee:()=>true},nameOf:user=>people[user.uid].name,photoOf:uid=>people[uid].photo});
+ // The eTerm log of this computer, read by the Core's own code.
+ const logs=path.join(dir,'log'),writeMap=(time,rows)=>fs.writeFileSync(path.join(logs,'T1.log'),sample(DAY,time,rows));fs.mkdirSync(logs);
+ const {LogStore}=require(path.join(source,'src/log-store.js')),seatMap=require(path.join(source,'src/seat-map.js')).createSeatMap(new LogStore({logFolder:logs}));
+ app.get('/desktop-seat-map',async(req,res)=>{try{res.json(await seatMap(req.query.flightNo,req.query.flightDate));}catch(error){res.status(400).json({error:error.message});}});
  app.get('/login.html',(_req,res)=>res.send('<title>Login</title>'));
  app.use((req,res,next)=>{
   if(/\/firebase\//.test(req.path)||req.path.includes('firebase/init'))return res.type('js').send('');
@@ -77,26 +82,41 @@ async function main(){
   const report=(await call('fc','/seat-request-report?from='+today+'&to='+today)).rows,of=bn=>{const r=report.find(x=>x.bn===bn);return [r.status,r.seat,r.closedBy];};
   assert.deepEqual(of('128'),['approved','62G','Control']);assert.deepEqual(of('051'),['rejected','','Control']);
   // Seat Control.
-  await page.click('#tab-control');await page.locator('[data-seat="74A"]').waitFor();assert.equal(await page.locator('[data-seat]').count(),316);assert.equal(await text('#open-count'),'30 open');
+  await page.click('#tab-control');await page.locator('[data-seat="74A"]').waitFor();assert.equal(await page.locator('[data-seat]').count(),316);assert.equal(await text('#open-count'),'30 requestable');
   const large=await size();assert.ok(large[0]>=small[0]&&large[1]>=small[1]);
   const state=seat=>page.locator(`[data-seat="${seat}"]`).getAttribute('class'),server_=async()=>new Set((await call('fc','/seat-control?flight=MU586&date='+today)).map.open);
   assert.equal(await state('1A'),'closed');assert.equal(await state('8A'),'asked');assert.equal(await state('61F'),'open');await shot(page,'seat-control');
+  // The eTerm seat map: nothing before the first SE, then each new one; the seats stay open or closed as they were.
+  assert.match(await text('#eterm'),/No local \.log files/);writeMap('06:06:39');await page.locator('#eterm',{hasText:'SE 06:06'}).waitFor({timeout:9000});
+  const eterm=seat=>page.locator(`[data-seat="${seat}"]`).getAttribute('data-eterm');
+  assert.deepEqual(await Promise.all(['6A','7A','2A','31D','61F','8A','62G'].map(eterm)),['checked','assigned','locked',null,'checked',null,'free']);assert.equal(await state('61F'),'closed');assert.match(await page.getAttribute('[data-seat="8A"]','title'),/Requested for BN 300 by LAKE · eTerm: /);await shot(page,'eterm');
+  writeMap('07:10:00',{6:'*'});await page.locator('#eterm',{hasText:'SE 07:10'}).waitFor({timeout:9000});assert.equal(await eterm('6A'),'free');
+  // The main window sends the taken seats to the server, and the app no longer offers them; the settings stay.
+  const inApp=async()=>new Set((await call('lake','/seat-requests?flight=MU586&date='+today)).open);
+  for(let i=0;i<40&&!(await inApp()).has('6A');i++)await page.waitForTimeout(500);
+  let app_=await inApp();assert.deepEqual(['61F','7A','6A','2A'].map(seat=>app_.has(seat)),[false,false,true,true]);assert.ok((await server_()).has('61F'));
+  await page.click('[data-seat="61F"]');assert.ok((await server_()).has('61F'),'a taken seat is not clicked open or closed');
+  writeMap('07:20:00',Object.fromEntries(seats.CABINS.flatMap(cabin=>cabin.rows).map(([row])=>[row,'*'])));await page.locator('#eterm',{hasText:'SE 07:20'}).waitFor({timeout:9000});for(let i=0;i<40&&!(await inApp()).has('61F');i++)await page.waitForTimeout(500);
   const box=await page.evaluate(()=>{const m=document.querySelector('#map').getBoundingClientRect(),s=document.querySelector('#stage').getBoundingClientRect();return [m.right<=s.right+1,m.bottom<=s.bottom+1];});assert.deepEqual(box,[true,true]);
   const settled=async()=>{await page.waitForTimeout(400);return server_();};
   await page.click('[data-seat="1A"]');await page.click('[data-seat="6A"]');await page.click('[data-row="33"]');let open=await settled();
   assert.ok(open.has('1A')&&!open.has('6A')&&open.has('33A')&&open.has('33L'));assert.equal(await state('33D'),'open');
   await page.click('[data-row="33"]');open=await settled();assert.ok(!open.has('33A'));
   await page.click('[data-row="62"]');open=await settled();assert.ok(open.has('62A')&&!open.has('62G'),'a given seat stays closed');
-  await page.click('[data-all="close-all"]');open=await settled();assert.equal(open.size,0);assert.equal(await text('#open-count'),'0 open');
+  await page.click('[data-all="close-all"]');open=await settled();assert.equal(open.size,0);assert.equal(await text('#open-count'),'0 requestable');
   await page.click('[data-all="reset"]');open=await settled();assert.equal(open.size,32);assert.equal(await state('1A'),'closed');
   // Marks are dragged from the bar onto a seat or a row number, from seat to seat, and off the map.
   const middle=async s=>{const b=await page.locator(s).boundingBox();return [b.x+b.width/2,b.y+b.height/2];},marks=async()=>(await call('fc','/seat-control?flight=MU586&date='+today)).map.marks;
   const drag=async(from,to)=>{await page.mouse.move(...await middle(from));await page.mouse.down();const at=Array.isArray(to)?to:await middle(to);await page.mouse.move(at[0]-8,at[1]-8);await page.mouse.move(...at);await page.mouse.up();await settled();};
   await drag('[data-mark="crew"]','[data-row="74"]');await drag('[data-mark="lock"]','[data-seat="6A"]');await drag('[data-mark="broken"]','[data-seat="38K"]');
-  assert.deepEqual(await marks(),{'74A':'crew','74C':'crew','6A':'lock','38K':'broken'});assert.equal(await text('[data-seat="74A"]'),'CREW');assert.deepEqual(await Promise.all(['74A','6A','38K'].map(state)),['crew','lock','broken']);assert.equal(await text('#open-count'),'29 open');await shot(page,'marks');
-  await page.click('[data-seat="6A"]');assert.ok(!(await settled()).has('6A'),'a click does not open a marked seat');
+  assert.deepEqual(await marks(),{'74A':'crew','74C':'crew','6A':'lock','38K':'broken'});assert.equal(await text('[data-seat="74A"]'),'CREW');assert.deepEqual(await Promise.all(['74A','6A','38K'].map(state)),['crew','lock','broken']);assert.equal(await text('#open-count'),'30 requestable','a locked seat stays open in the app');await shot(page,'marks');
+  await page.click('[data-seat="6A"]');assert.ok(!(await settled()).has('6A'),'a click closes a locked seat');await page.click('[data-seat="38K"]');assert.ok(!(await settled()).has('38K'),'a click does not open a broken seat');
+  // A mark lies over eTerm: no later SE changes it, only the person who takes it off (LAKE).
+  writeMap('08:20:00',{6:'.',38:'.'});await page.locator('#eterm',{hasText:'SE 08:20'}).waitFor({timeout:9000});assert.deepEqual(await Promise.all(['6A','38K'].map(state)),['lock','broken']);assert.deepEqual(await Promise.all(['6A','38K','6D'].map(eterm)),[null,null,'checked']);
   await drag('[data-mark="lock"]','[data-seat="8A"]');await drag('[data-mark="lock"]','[data-seat="62G"]');assert.equal(Object.keys(await marks()).length,4,'not on a requested or given seat');
-  await drag('[data-seat="6A"]','[data-seat="7A"]');await drag('[data-seat="38K"]',await middle('footer'));assert.deepEqual(await marks(),{'74A':'crew','74C':'crew','7A':'lock'});assert.equal(await state('6A'),'closed');
+  await drag('[data-seat="6A"]','[data-seat="7A"]');await drag('[data-seat="38K"]',await middle('footer'));assert.deepEqual(await marks(),{'74A':'crew','74C':'crew','7A':'lock'});assert.equal(await state('6A'),'closed');assert.equal(await eterm('6A'),'checked','without the mark eTerm shows again');
+  // A lock of eTerm is taken off like one's own, and a later SE does not bring it back (LAKE).
+  assert.equal(await eterm('2A'),'locked');await drag('[data-seat="2A"]',await middle('footer'));assert.equal(await eterm('2A'),null);writeMap('08:40:00');await page.locator('#eterm',{hasText:'SE 08:40'}).waitFor({timeout:9000});assert.equal(await eterm('2A'),null);assert.equal(await state('2A'),'closed');
   await page.click('[data-seat="8A"]');assert.match(await text('#detail'),/BN 300/);assert.deepEqual(await size(),small);
   for(const bn of ['300','076','203']){await page.click(`#list button:has-text("BN ${bn}")`);await page.click('.no');await page.locator(`#list button:has-text("BN ${bn}")`).waitFor({state:'detached'});}
   await page.locator('#detail',{hasText:'No requests waiting'}).waitFor();await shot(page,'empty');await home.locator('#mufc-seat-button b').waitFor({state:'hidden',timeout:12000});

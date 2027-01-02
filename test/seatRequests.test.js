@@ -8,6 +8,23 @@ const fixture=()=>{const db=new Database(':memory:'),s=createStore(db,()=>NOW);
 const ask=(over={})=>({id:id(),flight:'MU0586',date:DATE,bn:'12',from:'040C',request:'61f',...over});
 const status=(code,text)=>error=>error.status===code&&(!text||text.test(error.message));
 
+test('seats that are checked in or pre-assigned in the newest eTerm seat map cannot be requested',()=>{
+ const s=fixture(),send=(time,taken,flight='MU586',locked=[])=>s.terminal({flight,date:DATE,at:DATE+' '+time,taken,locked}),open=()=>s.seats('MU586',DATE).open;
+ send('09:00:00',['61F','62A']);assert.ok(!open().includes('61F')&&open().includes('61G'));assert.ok(s.control('MU586',DATE).open.includes('61F'),'the setting stays');
+ assert.throws(()=>s.submit(ask({request:'61F'}),lake),status(409,/Seat 61F is already taken/));
+ send('08:00:00',[]);assert.ok(!open().includes('61F'),'an older map changes nothing');send('09:30:00',['61G'],'MU578');assert.ok(open().includes('61G'),'each flight has its own');
+ send('10:00:00',['61G']);assert.ok(open().includes('61F')&&!open().includes('61G'));assert.equal(s.submit(ask({request:'61F'}),lake).to,'61F');
+ assert.throws(()=>s.terminal({flight:'MU586',date:DATE,at:DATE+' 11:00:00',taken:['99Z'],locked:[]}),status(400,/Invalid seat map/));assert.throws(()=>send('later',[]),status(400,/Invalid seat map/));
+});
+test('a locked seat can be requested, in eTerm or with the yellow lock, until Flight Control closes it',()=>{
+ const s=fixture(),set=body=>s.setSeats({flight:'MU586',date:DATE,...body},fc),open=()=>s.seats('MU586',DATE).open;
+ s.terminal({flight:'MU586',date:DATE,at:DATE+' 09:00:00',taken:[],locked:['37A','37B','37C']});assert.ok(['37A','37B','37C'].every(seat=>open().includes(seat)));
+ const map=s.control('MU586',DATE);assert.ok(map.open.includes('37A')&&!map.sale.includes('37A')&&map.sale.includes('61A'),'Sale and locked are told apart');
+ set({seats:['37A'],open:false});set({seats:['37B'],mark:'blocked'});set({seats:['37C'],mark:''});assert.ok(!['37A','37B','37C'].some(seat=>open().includes(seat)),'clicked closed, red X, lock taken off');
+ s.terminal({flight:'MU586',date:DATE,at:DATE+' 10:00:00',taken:[],locked:['37A','37B','37C']});assert.ok(!['37A','37B','37C'].some(seat=>open().includes(seat)),'the next SE changes none of it');
+ set({seats:['40A','37A'],mark:'lock'});assert.ok(open().includes('40A')&&open().includes('37A'));assert.ok(!set({seats:['40A'],mark:''}).open.includes('40A'));
+ const row=s.submit(ask({request:'37A'}),lake);assert.equal(s.decide({id:row.id,action:'approve'},fc).seat,'37A');assert.ok(!open().includes('37A'));assert.ok(!set({seats:['37A'],mark:''}).open.includes('37A'),'a given seat stays closed');
+});
 test('Seat Request: the map is that of the SE picture, 32 seats are open by default',()=>{
  const count=i=>CABINS[i].rows.reduce((n,[,letters])=>n+letters.length,0);
  assert.deepEqual([count(0),count(1),count(2)],[6,52,258]);assert.equal(SEATS.size,316);assert.equal(DEFAULT_OPEN.size,32);
@@ -82,16 +99,16 @@ test('Seat Request: Flight Control opens and closes seats of one flight',()=>{
  assert.throws(()=>set({seats:['99A'],open:true}),status(400));assert.throws(()=>set({seats:['1A'],open:1}),status(400));
  for(const flight of ['MU9586','MU578','MU9578'])assert.equal(s.seats(flight,DATE).open.length,32);
 });
-test('Seat Request: crew, locked and broken seats cannot be asked for or given',()=>{
+test('Seat Request: crew, broken and red X seats cannot be asked for or given',()=>{
  const s=fixture(),set=body=>s.setSeats({flight:'MU586',date:DATE,...body},fc),a=s.submit(ask(),lake);
  const map=set({seats:['61A','44D'],mark:'crew'});assert.deepEqual(map.marks,{'61A':'crew','44D':'crew'});assert.equal(map.open.includes('61A'),false);
- assert.deepEqual(set({seats:['44D'],mark:'broken'}).marks,{'61A':'crew','44D':'broken'},'one mark for a seat');set({seats:['62A'],mark:'lock'});
+ assert.deepEqual(set({seats:['44D'],mark:'broken'}).marks,{'61A':'crew','44D':'broken'},'one mark for a seat');set({seats:['62A'],mark:'blocked'});
  assert.throws(()=>s.submit(ask({bn:'9',request:'61A'}),amy),status(409,/closed/));
- for(const [seat,text] of [['62A',/is locked/],['44D',/is broken/],['61A',/is a crew seat/]])assert.throws(()=>s.decide({id:a.id,action:'offer',seat},fc),status(409,text));
+ for(const [seat,text] of [['62A',/has a red X/],['44D',/is broken/],['61A',/is a crew seat/]])assert.throws(()=>s.decide({id:a.id,action:'offer',seat},fc),status(409,text));
  assert.throws(()=>set({seats:['62A'],open:true}),status(409,/Remove the mark/));assert.throws(()=>set({seats:['61F'],mark:'lock'}),status(409,/requested/));
  assert.throws(()=>set({seats:['61B'],mark:'x'}),status(400));assert.throws(()=>set({seats:['99A'],mark:'crew'}),status(400));
  const again=set({action:'reset'});assert.equal(again.marks['61A'],'crew');assert.equal(again.open.length,31,'reset keeps the marks');
- const free=set({seats:['61A','61B'],mark:''});assert.deepEqual([free.marks['61A'],free.open.includes('61A'),free.open.includes('61B')],[undefined,false,true],'closed after the mark is gone');
+ const free=set({seats:['61A','61B'],mark:''});assert.deepEqual([free.marks['61A'],free.open.includes('61A'),free.open.includes('61B')],[undefined,true,true],'without the mark the seat is as it was before');assert.deepEqual(free.unlocked,['61A','61B'],'an eTerm lock does not come back');assert.deepEqual(set({seats:['61B'],mark:'lock'}).unlocked,['61A']);set({seats:['61B'],mark:''});set({seats:['61B'],open:true});
  s.decide({id:a.id,action:'offer',seat:'63A'},fc);assert.throws(()=>set({seats:['63A'],mark:'lock'}),status(409));
  s.decide({id:a.id,action:'withdraw'},fc);s.decide({id:a.id,action:'approve'},fc);assert.throws(()=>set({seats:['61F'],mark:'crew'}),status(409,/already given/));
  assert.deepEqual(s.control('MU578',DATE).marks,{},'each flight has its own');

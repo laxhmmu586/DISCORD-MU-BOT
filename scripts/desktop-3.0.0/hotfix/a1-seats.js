@@ -48,8 +48,25 @@
       button.setAttribute('aria-label', 'Seat Request' + (waiting ? ', ' + waiting + ' waiting' : ''));
     } catch { /* the last number stays; the next read follows */ } finally { reading = false; }
   }
+  // The newest eTerm seat map (SE) of this computer's logs goes to the server: the app refuses seats that are checked in
+  // or pre-assigned and allows the locked ones (LAKE). Here and not in the Seat Request window, which is not always open.
+  let sent = '', sending = false;
+  async function sendTaken() {
+    const user = window.firebase?.apps?.length && firebase.auth().currentUser, { flightNo, flightDate } = window.mufcFlight || {};
+    if (sending || !user || !/^MU9?(?:586|578)$/.test(flightNo) || !/^\d{2}[A-Z]{3}\d{2}$/.test(flightDate) || sessionStorage.getItem('mufc-desktop-mode') === 'local') return;
+    sending = true;
+    try {
+      const headers = { Authorization: 'Bearer ' + await user.getIdToken(), 'Content-Type': 'application/json' }, signal = AbortSignal.timeout(15000);
+      const response = await fetch('/desktop-seat-map?' + new URLSearchParams({ flightNo, flightDate }), { headers, cache: 'no-store', signal }), map = response.ok && (await response.json()).map;
+      if (!map) return;
+      const of = (...kinds) => Object.keys(map.seats).filter(seat => kinds.includes(map.seats[seat]));
+      const month = 'JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC'.indexOf(flightDate.slice(2, 5)) / 3 + 1;
+      const body = JSON.stringify({ flight: flightNo, date: `20${flightDate.slice(5)}-${String(month).padStart(2, '0')}-${flightDate.slice(0, 2)}`, at: map.at, taken: of('checked', 'assigned'), locked: of('locked') });
+      if (body !== sent && (await fetch('/seat-control/terminal', { method: 'POST', headers, body, signal })).ok) sent = body;
+    } catch { /* tried again with the next read */ } finally { sending = false; }
+  }
   window.firebase?.apps?.length && firebase.auth().onAuthStateChanged(() => void count());
-  const timer = setInterval(count, 10000);
+  const timer = setInterval(() => { void count(); void sendTaken(); }, 10000);
   window.addEventListener('focus', count); // back from the Seat Request window
   window.addEventListener('pagehide', () => clearInterval(timer));
 })();
