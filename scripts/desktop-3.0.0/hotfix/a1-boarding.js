@@ -90,6 +90,12 @@
     render();
   }
 
+  // The client's own server keeps a sign-in for 55 minutes, but it is renewed only after about 60: in between
+  // it refused every save. So each save brings the current sign-in itself.
+  async function signIn() {
+    const user = window.firebase?.apps?.length ? firebase.auth().currentUser : null;
+    return user ? { Authorization: 'Bearer ' + await user.getIdToken() } : {};
+  }
   async function mark(row) {
     const from = flight, start = rows.indexOf(row) - rows.indexOf(row) % PER_ROW;
     const line = rows.slice(start, start + PER_ROW), at = line.indexOf(row);
@@ -106,7 +112,8 @@
     for (const { entered, items } of changes) {
       const rowNumbers = items.map((item) => item.rowNumber);
       try {
-        const response = await fetch(`${api}/cbs-scan/records/entered?${from}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rowNumbers, entered }) });
+        const headers = { 'Content-Type': 'application/json', ...await signIn() };
+        const response = await fetch(`${api}/cbs-scan/records/entered?${from}`, { method: 'POST', headers, body: JSON.stringify({ rowNumbers, entered }) });
         if (!response.ok) throw new Error('Not saved');
         if (from === flight) for (const item of rows) if (rowNumbers.includes(item.rowNumber)) item.entered = entered;
       } catch {
