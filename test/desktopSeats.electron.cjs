@@ -83,6 +83,13 @@ async function main(){
   await page.click('[data-seat="8A"]');assert.match(await text('#detail'),/BN 300/);assert.deepEqual(await size(),small);
   for(const bn of ['300','076','203']){await page.click(`#list button:has-text("BN ${bn}")`);await page.click('.no');await page.locator(`#list button:has-text("BN ${bn}")`).waitFor({state:'detached'});}
   await page.locator('#detail',{hasText:'No requests waiting'}).waitFor();await shot(page,'empty');await home.locator('#mufc-seat-button b').waitFor({state:'hidden',timeout:12000});
+  // Records, also from S-REQ behind FORM in the navigation of the main window.
+  assert.equal(await home.evaluate(()=>document.querySelector('.desktop-primary-nav').lastElementChild.id),'mufc-seat-records');
+  await home.click('#mufc-seat-records');await page.locator('[data-record]').nth(4).waitFor();assert.equal(electron.windows().length,2);
+  const line=bn=>page.locator('[data-record]',{hasText:bn});assert.match((await line('128').innerText()).replace(/\s+/g,' '),/MU586 \/ \w+ 128 ?Platinum 40C 61F 62G Approved LAKE .* Control /);assert.match((await line('051').innerText()).replace(/\s+/g,' '),/16A 7D – Rejected/);
+  await shot(page,'records');await page.click('[data-kind="approved"]');assert.equal(await page.locator('[data-record]').count(),1);await page.click('[data-kind="all"]');
+  await page.fill('#find','203');assert.equal(await page.locator('[data-record]').count(),1);await page.fill('#find','');
+  await page.fill('#from','2026-01-01');await page.fill('#to','2026-01-02');await page.locator('#sheet',{hasText:'No seat requests found'}).waitFor();
   // Another flight of the main window, then sign-out closes the window.
   await home.evaluate(f=>window.mufcDesktop.openSeatRequests(f),{flightNo:'MU578',flightDate:DAY});await page.locator('#flight',{hasText:'MU578'}).waitFor();await page.click('#tab-control');await page.locator('#map',{hasText:'MU586 and MU9586 only'}).waitFor();
   const closed=page.waitForEvent('close');await home.evaluate(()=>{location.href='/login.html';}).catch(()=>{});await closed;assert.deepEqual(errors,[]);

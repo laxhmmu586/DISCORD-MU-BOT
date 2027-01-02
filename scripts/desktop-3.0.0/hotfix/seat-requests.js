@@ -1,5 +1,5 @@
 // The Seat Change window of MUFC 3.1.7: agents ask in the iPhone app, Flight Control decides here (Requests)
-// and sets which seats can be asked for (Seat Control). Server: seatRequests.js, /seat-control.
+// and sets which seats can be asked for (Seat Control). Records keeps them all, like Report > S-REQ. Server: seatRequests.js, /seat-control.
 (() => {
   const $ = id => document.getElementById(id), bridge = window.mufcSeats;
   const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -26,7 +26,8 @@
     return node;
   }
   const photo = uid => /^data:image\/(?:png|jpeg|webp|gif);base64,/.test(photos[uid] || '') ? el('img', { src: photos[uid], alt: '' }) : undefined;
-  const face = row => el('span', { class: 'face', 'aria-hidden': 'true' }, photo(row.requestedUid) || (row.requestedBy.trim()[0] || '?').toUpperCase());
+  const portrait = (uid, name) => el('span', { class: 'face', 'aria-hidden': 'true' }, photo(uid) || (name.trim()[0] || '?').toUpperCase());
+  const face = row => portrait(row.requestedUid, row.requestedBy);
   const tag = row => {
     if (!TAGS[row.tag]) return '';
     const node = el('span', { class: 'tag ' + row.tag }), [label, path] = TAGS[row.tag];
@@ -175,20 +176,57 @@
     return queue;
   }
 
+  // Records: every request of the chosen days, newest first.
+  const KINDS = [['all', 'All'], ['approved', 'Approved'], ['rejected', 'Rejected'], ['pending', 'Pending'], ['cancelled', 'Cancelled']];
+  const kindOf = row => row.status === 'changed' ? 'cancelled' : row.status; // a change closes the earlier request
+  const moment = iso => new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', month: 'short', day: 'numeric' }).format(new Date(iso)) + ', ' + clock(iso);
+  let records, kind = 'all', recordsShown = '', recordsRead = 0;
+  async function loadRecords() {
+    const from = $('from').value, to = $('to').value, mine = ++recordsRead;
+    if (!from || !to) return;
+    if (from > to) { records = []; recordsShown = ''; renderRecords('The first day is after the last day.'); return; }
+    try {
+      const data = await call('/seat-request-report?' + new URLSearchParams({ from, to, known: Object.keys(photos).join(',') }));
+      Object.assign(photos, data.photos);
+      if (mine === recordsRead) { records = data.rows; problem(''); renderRecords(); }
+    } catch (error) { if (mine === recordsRead) problem(error.message + ' The records may be out of date.'); }
+  }
+  function renderRecords(message) {
+    if (!records) return;
+    const shown = JSON.stringify([records, kind, $('find').value, message]);
+    if (shown === recordsShown) return;
+    recordsShown = shown;
+    const words = $('find').value.trim().toLowerCase(), found = records.filter(row => !words || [row.bn, 'bn ' + row.bn, row.from, row.to, row.wish, row.seat, row.requestedBy, row.closedBy].some(value => value.toLowerCase().includes(words)));
+    const focused = document.activeElement?.dataset?.kind;
+    $('kinds').replaceChildren(...KINDS.map(([key, label]) => el('button', { type: 'button', 'data-kind': key, 'aria-pressed': String(key === kind), onclick: () => { kind = key; renderRecords(); } }, label + ' ', el('b', {}, String(found.filter(row => key === 'all' || kindOf(row) === key).length)))));
+    if (focused) $('kinds').querySelector(`[data-kind="${focused}"]`)?.focus();
+    const lines = found.filter(row => kind === 'all' || kindOf(row) === kind);
+    if (!lines.length) { $('sheet').replaceChildren(el('p', { class: 'empty' }, message || 'No seat requests found for these days.')); return; }
+    const who = (uid, name, time) => el('td', {}, name ? el('span', { class: 'who' }, portrait(uid, name), el('span', { title: name }, name, el('small', {}, moment(time)))) : '–');
+    $('sheet').replaceChildren(el('table', {}, el('thead', {}, el('tr', {}, ...['Flight', 'BN', 'Current', 'Requested', 'Approved', 'Status', 'Requested by', 'Decided by'].map(name => el('th', { scope: 'col' }, name)))),
+      el('tbody', {}, ...lines.map(row => el('tr', { 'data-record': row.id }, el('td', {}, row.flight + ' / ' + toDay(row.date)), el('td', {}, el('strong', {}, row.bn), tag(row)), el('td', {}, row.from), el('td', { class: 'wish' }, row.to || row.wish), el('td', {}, el('strong', {}, row.seat || '–')),
+        el('td', {}, el('span', { class: 'kind ' + row.status }, row.status[0].toUpperCase() + row.status.slice(1))), who(row.requestedUid, row.requestedBy, row.requestedAt), who(row.closedUid, row.closedBy, row.closedAt || row.requestedAt))))));
+  }
+  for (const id of ['from', 'to']) $(id).addEventListener('change', () => void loadRecords());
+  $('find').addEventListener('input', () => renderRecords());
+
   function show(next) {
     if (next === view) return;
     view = next;
     for (const button of document.querySelectorAll('[data-view]')) button.setAttribute('aria-selected', String(button.dataset.view === next));
     $('requests').hidden = next !== 'requests'; $('control').hidden = next !== 'control';
     if (next === 'control') { renderMap(); fit(); }
+    $('records').hidden = next !== 'records';
+    if (next === 'records') void loadRecords();
     void bridge.view(next).catch(() => {});
   }
   for (const button of document.querySelectorAll('[data-view]')) button.addEventListener('click', () => show(button.dataset.view));
   for (const button of document.querySelectorAll('[data-all]')) button.addEventListener('click', () => void save({ action: button.dataset.all }, flight));
   addEventListener('resize', fit);
-  const choose = next => { if (!next) return; flight = next; map = undefined; generation++; render(); void load(); };
+  const choose = next => { if (!next) return; if (next.flightDate !== flight?.flightDate) $('from').value = $('to').value = toISO(next.flightDate); flight = next; map = undefined; generation++; render(); void load(); if (next.view === view) { if (view === 'records') void loadRecords(); } else show(next.view || 'requests'); };
   bridge.onFlight(choose);
   void bridge.flight().then(choose).catch(error => problem(error.message));
-  setInterval(load, 5000);
-  addEventListener('focus', load);
+  const refresh = () => { void load(); if (view === 'records') void loadRecords(); };
+  setInterval(refresh, 5000);
+  addEventListener('focus', refresh);
 })();

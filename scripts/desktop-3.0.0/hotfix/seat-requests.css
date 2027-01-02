@@ -60,10 +60,14 @@ main{flex:1;min-height:0}
 .empty{margin:auto;color:#a9c6ea;font-size:18px;text-align:center}
 .empty b{display:block;margin-bottom:6px;color:#6df0ac;font-size:20px}
 
-#control{display:flex;flex-direction:column;padding:14px 24px 12px}
+#control,#records{display:flex;flex-direction:column;padding:14px 24px 12px}
 .tools{flex:none;display:flex;align-items:center;gap:24px;font-weight:600}
 .tools span{display:flex;align-items:center;gap:8px}
 .tools i{width:22px;height:22px;border-radius:6px}
+.tools label{display:flex;align-items:center;gap:8px;color:#c3d8f2}
+.tools input{height:38px;padding:0 12px;border:1px solid #5a86b5;border-radius:9px;background:#08305c;color:#fff;font:600 15px 'Segoe UI',system-ui,sans-serif;color-scheme:dark;user-select:text}
+#find{width:190px}
+#find::placeholder{color:#8facd0;font-weight:500}
 .tools em{margin-left:auto;color:#6df0ac;font-style:normal}
 .tools button{padding:8px 16px;border:1px solid #5a86b5;border-radius:9px;background:#123a68;font-weight:600}
 .tools button+button{margin-left:-12px}
@@ -87,3 +91,25 @@ td button{display:grid;place-items:center;width:42px;height:33px;padding:0;overf
 .asked img{width:42px;height:42px;object-fit:cover;object-position:50% 10%}
 td button:hover{filter:brightness(1.25)}
 footer{flex:none;padding-top:8px;color:#a9c6ea;font-size:14px}
+
+#kinds{display:flex;gap:8px;margin-left:auto}
+#records #kinds button{margin:0;padding:8px 13px;white-space:nowrap}
+#records #kinds button[aria-pressed=true]{border-color:#22e2ff;background:#1767c4}
+#kinds b{margin-left:3px}
+#sheet{flex:1;min-height:0;margin-top:14px;overflow:auto;border:1px solid #2b5685;border-radius:12px;scrollbar-width:thin;scrollbar-color:#34618f transparent}
+#sheet table{width:100%;border-spacing:0}
+#sheet th{position:sticky;top:0;z-index:1;width:auto;padding:11px 14px;background:#0a2a52;text-align:left;white-space:nowrap}
+#sheet td{padding:9px 14px;border-top:1px solid #1d4470;white-space:nowrap;user-select:text}
+#sheet td.wish{min-width:110px;max-width:190px;white-space:normal;overflow-wrap:anywhere}
+#sheet td strong{font-size:17px}
+#sheet .tag{margin-left:8px}
+#sheet .who{display:flex;align-items:center;gap:10px}
+#sheet .who .face{width:36px;height:36px;font-size:15px}
+#sheet .who small{display:block;color:#9fb9da;font-size:13px}
+#sheet .who span:last-child{max-width:170px;overflow:hidden;text-overflow:ellipsis}
+#sheet .empty{padding:80px 0}
+.kind{padding:3px 11px;border-radius:20px;font-size:13px;font-weight:700}
+.kind.approved{background:#12a55833;box-shadow:inset 0 0 0 1px #4df09a88;color:#6df0ac}
+.kind.rejected{background:#b42c4044;box-shadow:inset 0 0 0 1px #ff6b7d99;color:#ff9aa6}
+.kind.pending{background:#1767c455;box-shadow:inset 0 0 0 1px #58b0f5aa;color:#a9dcff}
+.kind.cancelled,.kind.changed{background:#24476f88;box-shadow:inset 0 0 0 1px #5a86b5;color:#b9cbe6}

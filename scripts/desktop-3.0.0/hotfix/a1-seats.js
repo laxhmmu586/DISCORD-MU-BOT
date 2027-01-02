@@ -1,5 +1,5 @@
-// Flight Control: the Seat Change button, left of Settings, with the number of requests waiting. It opens the
-// requests in a window of their own, which needs the Core of 3.1.7: an older MUFC does not get the button.
+// Flight Control: the Seat Change button, left of Settings, with the number of requests waiting, and S-REQ right
+// of FORM for the records (LAKE). Both open a window of their own, which needs the Core of 3.1.7: an older MUFC gets neither.
 (() => {
   const settings = document.querySelector('header #mufc-settings-button');
   if (!settings || !window.mufcDesktop?.openSeatRequests) return;
@@ -18,7 +18,21 @@
   document.head.append(style);
   settings.before(button);
   const badge = button.querySelector('b');
-  button.addEventListener('click', () => void window.mufcDesktop.openSeatRequests({ flightNo: window.mufcFlight?.flightNo, flightDate: window.mufcFlight?.flightDate }).catch(error => console.error('Seat Change window:', error.message)));
+  const open = view => void window.mufcDesktop.openSeatRequests({ flightNo: window.mufcFlight?.flightNo, flightDate: window.mufcFlight?.flightDate, view }).catch(error => console.error('Seat Change window:', error.message));
+  button.addEventListener('click', () => open('requests'));
+  // desktop-navigation.js fills the navigation when the page is ready; S-REQ goes to its end, after that.
+  const addRecords = () => {
+    const nav = document.querySelector('body > header .desktop-primary-nav');
+    if (!nav) return;
+    const records = document.createElement('button');
+    records.type = 'button';
+    records.id = 'mufc-seat-records';
+    records.textContent = 'S-REQ';
+    records.title = 'Seat change records';
+    records.addEventListener('click', () => open('records'));
+    nav.append(records);
+  };
+  if (document.readyState === 'complete') addRecords(); else document.addEventListener('DOMContentLoaded', addRecords, { once: true });
   let reading = false;
   async function count() {
     const user = window.firebase?.apps?.length && firebase.auth().currentUser;

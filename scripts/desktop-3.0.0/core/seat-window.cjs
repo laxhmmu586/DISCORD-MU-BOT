@@ -1,8 +1,8 @@
 'use strict';
 // The Seat Change window: its own window beside the main one (LAKE), one at a time, closed with the main
 // window and on sign-out. It loads only /seat-requests.html and can ask the Core for three things: a sign-in
-// token of the main window, the size for its two views, and the flight.
-const SIZES = { requests: [1000, 700], control: [1480, 965] };
+// token of the main window, the size for its three views, and the flight.
+const SIZES = { requests: [1000, 700], control: [1480, 965], records: [1280, 800] };
 const FLIGHT = /^[A-Z0-9]{2}\d{1,4}$/, DATE = /^\d{2}[A-Z]{3}\d{2}$/;
 function install({ ipcMain, BrowserWindow, screen, session, trusted, main, origin, icon, preload }) {
   let child, view, flight;
@@ -19,17 +19,18 @@ function install({ ipcMain, BrowserWindow, screen, session, trusted, main, origi
   ipcMain.handle('seats:open', async (event, request) => {
     trusted(event);
     if (!FLIGHT.test(request?.flightNo) || !DATE.test(request?.flightDate)) throw Error('Select a flight first.');
-    flight = { flightNo: request.flightNo, flightDate: request.flightDate };
+    const wanted = Object.hasOwn(SIZES, request.view) ? request.view : 'requests';
+    flight = { flightNo: request.flightNo, flightDate: request.flightDate, view: wanted };
     if (child && !child.isDestroyed()) {
       child.webContents.send('seats:flight', flight);
       if (child.isMinimized()) child.restore();
       child.focus();
       return;
     }
-    view = 'requests';
+    view = wanted;
     const [x, y] = main.getPosition();
     child = new BrowserWindow({
-      ...fit(SIZES.requests, [x + 60, y + 60]), minWidth: 860, minHeight: 620, title: 'MUFC · Seat Change Requests', icon, show: false, backgroundColor: '#041733',
+      ...fit(SIZES[view], [x + 60, y + 60]), minWidth: 860, minHeight: 620, title: 'MUFC · Seat Change Requests', icon, show: false, backgroundColor: '#041733',
       titleBarStyle: 'hidden', titleBarOverlay: { color: '#04122a', symbolColor: '#b9cbe6', height: 32 },
       webPreferences: { spellcheck: false, session, preload, nodeIntegration: false, contextIsolation: true, sandbox: true },
     });
