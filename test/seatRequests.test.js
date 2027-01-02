@@ -91,7 +91,7 @@ test('Seat Request: crew, locked and broken seats cannot be asked for or given',
  assert.throws(()=>set({seats:['62A'],open:true}),status(409,/Remove the mark/));assert.throws(()=>set({seats:['61F'],mark:'lock'}),status(409,/requested/));
  assert.throws(()=>set({seats:['61B'],mark:'x'}),status(400));assert.throws(()=>set({seats:['99A'],mark:'crew'}),status(400));
  const again=set({action:'reset'});assert.equal(again.marks['61A'],'crew');assert.equal(again.open.length,31,'reset keeps the marks');
- const free=set({seats:['61A','61B'],mark:''});assert.deepEqual([free.marks['61A'],free.open.includes('61A'),free.open.includes('61B')],[undefined,false,true],'closed after the mark is gone');
+ const free=set({seats:['61A','61B'],mark:''});assert.deepEqual([free.marks['61A'],free.open.includes('61A'),free.open.includes('61B')],[undefined,false,true],'closed after the mark is gone');assert.deepEqual(free.unlocked,['61A','61B'],'an eTerm lock does not come back');assert.deepEqual(set({seats:['61B'],mark:'lock'}).unlocked,['61A']);set({seats:['61B'],mark:''});set({seats:['61B'],open:true});
  s.decide({id:a.id,action:'offer',seat:'63A'},fc);assert.throws(()=>set({seats:['63A'],mark:'lock'}),status(409));
  s.decide({id:a.id,action:'withdraw'},fc);s.decide({id:a.id,action:'approve'},fc);assert.throws(()=>set({seats:['61F'],mark:'crew'}),status(409,/already given/));
  assert.deepEqual(s.control('MU578',DATE).marks,{},'each flight has its own');
