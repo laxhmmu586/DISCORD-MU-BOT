@@ -17,6 +17,8 @@ const CABINS=[
  {name:'Economy Class',rows:[...range(31,44),...range(61,74)].map(row=>[row,economy(row)])},
 ];
 const SEATS=new Set(CABINS.flatMap(cabin=>cabin.rows.flatMap(([row,letters])=>[...letters].map(c=>row+c))));
+// A passenger asks only for seats of the own cabin (LAKE). Flight Control can still offer a seat of another one.
+const cabinOf=seat=>CABINS.find(cabin=>cabin.rows.some(([row])=>row===parseInt(seat,10)))?.name;
 // LAKE, 2027-01-01: everything is closed except these rows. The app draws them; other seats are typed.
 const SHOWN=[[6,'ADHL'],[7,'ADHL'],[8,'ADHL'],[31,'DFGH'],[32,'ABCJKL'],[61,'ABCDFGHJKL']];
 const DEFAULT_OPEN=new Set(SHOWN.flatMap(([row,letters])=>[...letters].map(c=>row+c)));
@@ -114,6 +116,7 @@ function createStore(db,now=()=>new Date()){
   if(!to)throw fail('Enter a seat number, such as 61F.'); // no other text (LAKE); requests from before that may have words in wish
   for(const seat of wanted){
    if(!SEATS.has(seat))throw fail('Seat '+seat+' does not exist on this aircraft.');
+   if(cabinOf(from)&&cabinOf(seat)!==cabinOf(from))throw fail('Seat '+seat+' is in '+cabinOf(seat)+'. Only '+cabinOf(from)+' seats can be requested.');
    if(seat===from)throw fail('Seat '+seat+' is the current seat.');
   }
   if(body.replaces){
@@ -152,7 +155,8 @@ function createStore(db,now=()=>new Date()){
   else{const by={uid:offer.uid,name:offer.name};close(row,'approved',by,offer.seat);for(const seat of seatsIn(offer.seat))setSeat(row.flight,row.date,seat,false,by);}
   return view(byId.get(row.id));
  });
- const mine=user=>db.prepare('SELECT * FROM seat_requests WHERE uid=? AND date>=? ORDER BY requested_at DESC LIMIT 30').all(String(user.uid),addDays(today(now()),-1)).map(view);
+ // My Requests in the app: only the flights of today (LAKE). Report > S-REQ keeps every day.
+ const mine=user=>db.prepare('SELECT * FROM seat_requests WHERE uid=? AND date=? ORDER BY requested_at DESC LIMIT 30').all(String(user.uid),today(now())).map(view);
  function seats(flight,date){
   [flight,date]=flightOf(flight,date);
   const requested=waiting(flight,date).flatMap(row=>held(row).map(seat=>({seat,uid:row.uid,id:row.id})));

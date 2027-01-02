@@ -73,6 +73,20 @@ struct SeatPass: Equatable {
     }
 }
 
+/// A passenger asks only for seats of the own cabin (LAKE): rows 1-2, 6-20, and 31-44 with 61-74.
+enum SeatCabin: String {
+    case first = "First Class", business = "Business Class", economy = "Economy Class"
+
+    init?(seat: String) {
+        switch Int(seat.prefix { $0.isNumber }) ?? 0 {
+        case 1...2: self = .first
+        case 6...20: self = .business
+        case 31...44, 61...74: self = .economy
+        default: return nil
+        }
+    }
+}
+
 enum SeatTag: String, CaseIterable, Identifiable {
     case pay = "PAY", platinum = "PLATINUM"
     var id: String { rawValue }
@@ -134,10 +148,11 @@ final class SeatPhotos: ObservableObject {
 private final class SeatRequestModel: ObservableObject {
     enum Step: Equatable { case scan, seats, result }
 
-    /// The seats on the page (the server opens these by default); any other seat is typed.
+    /// The seats on the page (the server opens these by default, First Class not); any other seat is typed.
+    static let first: [(Int, String)] = [(1, "AL"), (2, "ADHL")]
     static let business: [(Int, String)] = [(6, "ADHL"), (7, "ADHL"), (8, "ADHL")]
     static let economy: [(Int, String)] = [(31, "DFGH"), (32, "ABCJKL"), (61, "ABCDFGHJKL")]
-    private static let shown = Set((business + economy).flatMap { row, letters in letters.map { "\(row)\($0)" } })
+    private static let shown = Set((first + business + economy).flatMap { row, letters in letters.map { "\(row)\($0)" } })
 
     @Published private(set) var step = Step.scan
     @Published private(set) var pass: SeatPass?
@@ -174,12 +189,20 @@ private final class SeatRequestModel: ObservableObject {
         let seats = SeatPass.seats(chosen)
         guard loaded, !seats.isEmpty else { return .none }
         for seat in seats {
+            if let own = pass.flatMap({ SeatCabin(seat: $0.seat) }), let cabin = SeatCabin(seat: seat), cabin != own {
+                return .bad("Seat \(seat) is in \(cabin.rawValue). Only \(own.rawValue) seats can be requested")
+            }
             if seat == pass?.seat { return .bad("Seat \(seat) is the current seat") }
             if requested[seat] != nil { return .bad("Seat \(seat) is already requested") }
             if !open.contains(seat) { return .bad("Seat \(seat) is closed and cannot be requested") }
         }
         if seats.count > 1 { return .ok("\(seats.count) seats can be requested: \(seats.joined(separator: ", "))") }
         return Self.shown.contains(seats[0]) ? .none : .ok("Seat \(seats[0]) can be requested")
+    }
+    /// Whether the page shows this cabin: the passenger's own. A current seat that is not on the map hides none.
+    func shows(_ cabin: SeatCabin) -> Bool {
+        guard let own = pass.flatMap({ SeatCabin(seat: $0.seat) }) else { return true }
+        return own == cabin
     }
     var canSend: Bool {
         if case .bad = note { return false }
@@ -711,8 +734,9 @@ struct NativeSeatRequestView: View {
                     SeatCard { textBox.padding(.horizontal, 12).padding(.vertical, 10) }
                     noteLine
                     legend
-                    SeatCard { cabin("Business Class", SeatRequestModel.business, groups: ["A", "DH", "L"]) }
-                    SeatCard { cabin("Economy Class", SeatRequestModel.economy, groups: ["ABC", "DFGH", "JKL"]) }
+                    if model.shows(.first) { SeatCard { cabin(.first, SeatRequestModel.first, groups: ["A", "DH", "L"]) } }
+                    if model.shows(.business) { SeatCard { cabin(.business, SeatRequestModel.business, groups: ["A", "DH", "L"]) } }
+                    if model.shows(.economy) { SeatCard { cabin(.economy, SeatRequestModel.economy, groups: ["ABC", "DFGH", "JKL"]) } }
                 }
                 .padding(.horizontal, 10)
                 .padding(.bottom, 16)
@@ -849,10 +873,10 @@ struct NativeSeatRequestView: View {
     /// Light green with dark green letters (LAKE).
     private static let openFill = LinearGradient(colors: [.css(0xd9f8e7), .css(0xb4ebcc)], startPoint: .top, endPoint: .bottom)
 
-    private func cabin(_ title: String, _ rows: [(Int, String)], groups: [String]) -> some View {
+    private func cabin(_ kind: SeatCabin, _ rows: [(Int, String)], groups: [String]) -> some View {
         let wide = groups[0].count == 1
         return VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.system(size: 19, weight: .heavy)).foregroundColor(SeatStyle.ink).padding(.leading, 8)
+            Text(kind.rawValue).font(.system(size: 19, weight: .heavy)).foregroundColor(SeatStyle.ink).padding(.leading, 8)
                 .accessibilityAddTraits(.isHeader)
             ForEach(rows, id: \.0) { row, letters in
                 HStack(spacing: wide ? 4 : 2.5) {

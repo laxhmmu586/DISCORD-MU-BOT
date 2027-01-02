@@ -46,7 +46,7 @@ async function main(){
  const server=app.listen(0,'127.0.0.1');await new Promise(done=>server.once('listening',done));
  const origin='http://127.0.0.1:'+server.address().port,call=async(who,url,body)=>{const r=await fetch(origin+url,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+who,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),data=await r.json();assert.equal(r.status,200,JSON.stringify(data));return data;};
  const ask=(who,bn,from,request,tag='')=>call(who,'/seat-requests',{id:require('node:crypto').randomUUID(),flight:'MU586',date:today,bn,from,request,tag});
- await ask('lake','128','40C','61F','PLATINUM');await ask('lake','51','16A','7D');const words=await ask('a2','76','43A','8L');require('../reportSqlite').local().db.prepare("UPDATE seat_requests SET seat_to='',wish='Window, near the wing if possible please' WHERE id=?").run(words.id); // a request in words from before 1.1.4
+ await ask('lake','128','40C','61F','PLATINUM');await ask('lake','51','16A','7D');const words=await ask('a2','76','10A','8L');require('../reportSqlite').local().db.prepare("UPDATE seat_requests SET seat_to='',wish='Window, near the wing if possible please' WHERE id=?").run(words.id); // a request in words from before 1.1.4
  await ask('a2','203','38K','32J','PAY');
  const electron=await require('playwright')._electron.launch({executablePath:path.resolve(process.argv[3]),args:['--no-sandbox',__filename],env:{...process.env,SEATS_APP:source,SEATS_ORIGIN:origin}});
  try{
@@ -68,7 +68,7 @@ async function main(){
   await page.fill('#seat','31fd');assert.equal(await text('.offer'),'Offer 31DF');assert.equal(await page.isDisabled('.yes'),true);await page.fill('#seat','31DFGH');assert.equal(await page.isDisabled('.yes'),false);await shot(page,'party');
   await page.click('.no');await page.locator(party).waitFor({state:'detached'});await page.click('#list button:has-text("BN 128")');
   // What someone types stays while the list is read again, and comes back after looking at another request.
-  await page.fill('#seat','62g');await ask('lake','300','44A','8A');await page.locator('#list button',{hasText:'BN 300'}).waitFor({timeout:9000});assert.equal(await page.inputValue('#seat'),'62g');
+  await page.fill('#seat','62g');await ask('lake','300','9A','8A');await page.locator('#list button',{hasText:'BN 300'}).waitFor({timeout:9000});assert.equal(await page.inputValue('#seat'),'62g');
   await page.click('#list button:has-text("BN 076")');assert.equal(await page.inputValue('#seat'),'');await shot(page,'request-in-words');
   assert.match(await text('#detail'),/Agent <b>02<\/b>/); // text, never HTML
   assert.equal(await page.isDisabled('.offer'),true);await page.click('.yes');assert.match(await text('#note'),/Enter the seat to give/);
