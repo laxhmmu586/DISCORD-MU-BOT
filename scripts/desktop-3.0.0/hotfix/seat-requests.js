@@ -174,9 +174,12 @@
     const open = new Set(map.open), asked = new Map(map.requested.map(item => [item.seat, item]));
     const taken = name => ['checked', 'assigned'].includes(terminal?.seats[name]); // the app refuses it
     $('open-count').textContent = map.open.filter(seat => !asked.has(seat) && !taken(seat)).length + ' requestable';
-    const marks = map.marks || {}, unlocked = new Set(map.unlocked);
+    // A seat given to a passenger is a person, like one that is checked in (LAKE), unless it was opened again.
+    const gone = name => map.given[name] && !open.has(name);
+    const marks = Object.fromEntries(Object.entries(map.marks || {}).filter(([name]) => !gone(name))), unlocked = new Set(map.unlocked);
     const look = name => { // every seat that can be requested is a yellow lock, like the X of eTerm (LAKE)
       const now = terminal?.seats[name];
+      if (gone(name)) return 'checked';
       return open.has(name) && !taken(name) ? 'locked' : now === 'locked' && unlocked.has(name) ? undefined : now;
     };
     const seat = name => {

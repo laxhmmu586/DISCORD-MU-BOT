@@ -93,8 +93,8 @@ async function main(){
   // The eTerm seat map: nothing before the first SE, then each new one; the seats stay open or closed as they were.
   assert.match(await text('#eterm'),/No local \.log files/);writeMap('06:06:39');await page.locator('#eterm',{hasText:'SE 06:06'}).waitFor({timeout:9000});
   const eterm=seat=>page.locator(`[data-seat="${seat}"]`).getAttribute('data-eterm');
-  assert.deepEqual(await Promise.all(['6A','7A','2A','31D','61F','8A','62G'].map(eterm)),['checked','assigned','locked','locked','checked',null,'free']);assert.equal(await state('61F'),'closed');assert.match(await page.getAttribute('[data-seat="8A"]','title'),/Requested for BN 300 by LAKE · eTerm: /);await shot(page,'eterm');
-  writeMap('07:10:00',{6:'*'});await page.locator('#eterm',{hasText:'SE 07:10'}).waitFor({timeout:9000});assert.equal(await eterm('6A'),'locked');
+  assert.deepEqual(await Promise.all(['6A','7A','2A','31D','61F','8A','62G'].map(eterm)),['checked','assigned','locked','locked','checked',null,'checked']);assert.equal(await state('61F'),'closed');assert.match(await page.getAttribute('[data-seat="8A"]','title'),/Requested for BN 300 by LAKE · eTerm: /);await shot(page,'eterm');
+  writeMap('07:10:00',{6:'*'});await page.locator('#eterm',{hasText:'SE 07:10'}).waitFor({timeout:9000});assert.equal(await eterm('6A'),'locked');assert.equal(await eterm('62G'),'checked','a seat given to a passenger is a person');assert.match(await page.getAttribute('[data-seat="62G"]','title'),/Given to BN 128/);
   // The main window sends the taken seats to the server, and the app no longer offers them; the settings stay.
   const inApp=async()=>new Set((await call('lake','/seat-requests?flight=MU586&date='+today)).open);
   for(let i=0;i<40&&!(await inApp()).has('6A');i++)await page.waitForTimeout(500);
