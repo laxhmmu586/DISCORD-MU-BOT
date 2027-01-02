@@ -1008,6 +1008,8 @@ app.use('/feedback-api', express.json({limit:'24kb'}));
 app.use(['/contact-form-submissions', '/transit-240'], express.json({limit:'130mb'}));
 // Refuse photos: six of 20 MB are about 160 MB of JSON. Nginx needs client_max_body_size 170m on both.
 app.use(['/refuse-submissions', '/refuse-report/photos'], express.json({limit:'170mb',verify:desktopProtection.captureBody}));
+// Case attachments: six of 10 MB are about 80 MB of JSON. Nginx needs client_max_body_size 90m.
+app.use('/case-submissions', express.json({limit:'90mb'}));
 const largeAttachments = require('./largeAttachments').createLargeAttachments();
 largeAttachments.mount(app);
 
@@ -4787,6 +4789,9 @@ require('./reissueReports').mount(app);
 const deniedPush = require('./has/server/approvalPush').getPushService(pbbService.employees.db);
 require('./refuseReports').mount(app,{push:deniedPush,nameOf:user=>pbbService.profiles.linked(user)?.name,
   reviewers:require('./deniedReviewers').createReviewers({push:deniedPush})});
+require('./caseReports').mount(app,{nameOf:user=>pbbService.profiles.linked(user)?.name,
+  peopleOf:emails=>require('./cbsAvatars').lookupPeople(pbbService.employees,emails)});
+require('./seatRequests').mount(app,{push:deniedPush,nameOf:user=>pbbService.profiles.linked(user)?.name,photoOf:require('./seatRequests').photosFrom(pbbService.employees.db)});
 app.get('/reports/version', (req,res)=>{try{const db=require('./reportSqlite').local();db.ready();res.set('Cache-Control','no-store');res.json({revision:db.revision(),modules:Object.fromEntries(require('./reportSqlite').types.map(type=>[type,db.revision(type)]))});}catch(err){res.status(503).json({error:err.message});}});
 
 app.get('/vip-report', async (req, res) => {

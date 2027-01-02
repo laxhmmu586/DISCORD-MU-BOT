@@ -1,0 +1,98 @@
+// node test/desktopSeats.electron.cjs <3.1.7 app source> <electron program> [screenshot folder]
+// The Seat Change button and window of 3.1.7 in the real Electron, with the real Core files, pages and
+// seatRequests.js. Only the sign-in and the other server answers are made up. On Linux run it under xvfb-run.
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict');
+const MONTHS=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'],today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles'}).format(new Date()),DAY=today.slice(8)+MONTHS[today.slice(5,7)-1]+today.slice(2,4);
+if(process.versions.electron)shell();else main().catch(error=>{console.error(error);process.exit(1);});
+
+// The part of main.js around the window, with the same calls.
+function shell(){
+ const {app,BrowserWindow,ipcMain,session,screen}=require('electron'),source=process.env.SEATS_APP,origin=process.env.SEATS_ORIGIN,load=name=>require(path.join(source,'src',name));
+ app.whenReady().then(async()=>{
+  const desktopSession=session.fromPartition('mufc-runtime');let window;
+  const trusted=event=>{if(event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame||new URL(event.senderFrame.url).origin!==origin)throw new Error('Untrusted desktop request.');};
+  ipcMain.handle('settings:get',()=>({logFolder:'C:\\log',version:'3.1.7'}));ipcMain.handle('updates:status',()=>({message:''}));ipcMain.handle('hotfix:healthy',()=>{}); // the updater is not part of this check
+  window=new BrowserWindow({frame:false,backgroundColor:'#061828',width:1500,height:900,webPreferences:{session:desktopSession,preload:path.join(source,'src/preload.js'),nodeIntegration:false,contextIsolation:true,sandbox:true}});
+  load('updates/window.cjs').install(window,ipcMain,origin);
+  load('seat-window.cjs').install({ipcMain,BrowserWindow,screen,session:desktopSession,trusted,main:window,origin,icon:undefined,preload:path.join(source,'src/seat-preload.js')});
+  await window.loadURL(origin+'/index.html');
+ });
+ app.on('window-all-closed',()=>app.quit());
+}
+
+async function main(){
+ const source=path.resolve(process.argv[2]),shots=process.argv[4],web=path.join(source,'web'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'mufc-seats-'));
+ process.env.REPORT_SQLITE_PATH=path.join(dir,'reports.db');
+ const express=require('express'),app=express(),{desktopHtml}=require(path.join(source,'src/desktop-html.js')),seats=require('../seatRequests'),tokens=[];
+ const face=color=>'data:image/png;base64,'+(color==='lake'?'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==':'');
+ const people={lake:{name:'LAKE',photo:face('lake')},a2:{name:'Agent <b>02</b>',photo:''},fc:{name:'Control',photo:''}};
+ const FIREBASE=`(()=>{const user={uid:'fc',email:'t@mu.com',providerData:[],getIdToken:async()=>'fc'},auth={currentUser:user,onAuthStateChanged:f=>{setTimeout(()=>f(user));return()=>{};},onIdTokenChanged:()=>()=>{}};Object.defineProperty(window,'firebase',{value:{apps:[{}],auth:()=>auth,initializeApp(){}},writable:false});sessionStorage.setItem('mufc-desktop-mode','online');sessionStorage.setItem('mufc-selected-flight',JSON.stringify({flightNo:'MU586',flightDate:'${DAY}'}));})();`;
+ app.use(express.json());
+ app.use((req,_res,next)=>{const token=(req.get('authorization')||'').replace('Bearer ','');if(req.path.startsWith('/seat-control'))tokens.push(token);if(people[token])req.desktopUser={uid:token,email:token+'@mu.com'};next();});
+ seats.mount(app,{auth:{authenticate:async req=>({uid:req.desktopUser.uid,email:''}),isEmployee:()=>true},nameOf:user=>people[user.uid].name,photoOf:uid=>people[uid].photo});
+ app.get('/login.html',(_req,res)=>res.send('<title>Login</title>'));
+ app.use((req,res,next)=>{
+  if(/\/firebase\//.test(req.path)||req.path.includes('firebase/init'))return res.type('js').send('');
+  if(req.path.endsWith('.html'))return res.type('html').send(desktopHtml(fs.readFileSync(path.join(web,req.path),'utf8')).replace(/<head\b[^>]*>/i,head=>head+(req.path==='/index.html'?'<script>'+FIREBASE+'</script>':'')));
+  if(req.path.endsWith('-stream'))return res.type('text/event-stream').send(': ok\n\n');
+  next();
+ });
+ app.use(express.static(web));app.use((_req,res)=>res.json({rows:[],records:[]}));
+ const server=app.listen(0,'127.0.0.1');await new Promise(done=>server.once('listening',done));
+ const origin='http://127.0.0.1:'+server.address().port,call=async(who,url,body)=>{const r=await fetch(origin+url,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+who,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),data=await r.json();assert.equal(r.status,200,JSON.stringify(data));return data;};
+ const ask=(who,bn,from,request,tag='')=>call(who,'/seat-requests',{id:require('node:crypto').randomUUID(),flight:'MU586',date:today,bn,from,request,tag});
+ await ask('lake','128','40C','61F','PLATINUM');await ask('lake','51','16A','7D');await ask('a2','76','43A','Window, near the wing if possible please');await ask('a2','203','38K','32J','PAY');
+ const electron=await require('playwright')._electron.launch({executablePath:path.resolve(process.argv[3]),args:['--no-sandbox',__filename],env:{...process.env,SEATS_APP:source,SEATS_ORIGIN:origin}});
+ try{
+  const home=await electron.firstWindow(),errors=[];home.on('pageerror',e=>errors.push(e.message));
+  const shot=(page,name)=>shots&&page.screenshot({path:path.join(shots,name+'.png')});
+  const button=home.locator('#mufc-seat-button');await button.locator('b',{hasText:'4'}).waitFor();
+  assert.equal(await home.evaluate(()=>document.querySelector('#mufc-seat-button').nextElementSibling.id),'mufc-settings-button');await shot(home,'button');
+  // A window of its own, one at a time; the main window stays where it is.
+  const [page]=await Promise.all([electron.waitForEvent('window'),button.click()]);page.on('pageerror',e=>errors.push(e.message));
+  await page.locator('#list button').nth(3).waitFor();assert.match(home.url(),/index\.html$/);
+  await home.evaluate(f=>window.mufcDesktop.openSeatRequests(f),{flightNo:'MU586',flightDate:DAY});assert.equal(electron.windows().length,2);
+  const size=()=>electron.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().find(w=>w.getTitle().includes('Seat')).getSize());
+  const small=await size(),text=s=>page.locator(s).innerText();
+  assert.equal(await text('#flight'),'MU586 / '+DAY);assert.match(await text('#detail'),/BN 128[\s\S]*Platinum[\s\S]*Requested by LAKE[\s\S]*40C[\s\S]*61F/);assert.equal(await page.inputValue('#seat'),'61F');
+  assert.equal(await page.locator('#list img').count(),2);assert.ok(tokens.includes('fc'));await shot(page,'requests');
+  // What someone types stays while the list is read again, and comes back after looking at another request.
+  await page.fill('#seat','62g');await ask('lake','300','44A','8A');await page.locator('#list button',{hasText:'BN 300'}).waitFor({timeout:9000});assert.equal(await page.inputValue('#seat'),'62g');
+  await page.click('#list button:has-text("BN 076")');assert.equal(await page.inputValue('#seat'),'');await shot(page,'request-in-words');
+  assert.match(await text('#detail'),/Requested by Agent <b>02<\/b>/); // text, never HTML
+  await page.click('.yes');assert.match(await text('#note'),/Enter the approved seat/);
+  await page.fill('#seat','32J');await page.click('.yes');await page.locator('#note',{hasText:'BN 203 is also waiting for seat 32J'}).waitFor();await shot(page,'refused');
+  await page.click('#list button:has-text("BN 128")');assert.equal(await page.inputValue('#seat'),'62g');
+  await page.click('.yes');await page.locator('#list button:has-text("BN 128")').waitFor({state:'detached'});
+  await page.click('#list button:has-text("BN 051")');await page.click('.no');await page.locator('#list button:has-text("BN 051")').waitFor({state:'detached'});assert.equal(await text('#count'),'3');
+  const report=(await call('fc','/seat-request-report?from='+today+'&to='+today)).rows,of=bn=>{const r=report.find(x=>x.bn===bn);return [r.status,r.seat,r.closedBy];};
+  assert.deepEqual(of('128'),['approved','62G','Control']);assert.deepEqual(of('051'),['rejected','','Control']);
+  // Seat Control.
+  await page.click('#tab-control');await page.locator('[data-seat="74A"]').waitFor();assert.equal(await page.locator('[data-seat]').count(),316);assert.equal(await text('#open-count'),'30 open');
+  const large=await size();assert.ok(large[0]>=small[0]&&large[1]>=small[1]);
+  const state=seat=>page.locator(`[data-seat="${seat}"]`).getAttribute('class'),server_=async()=>new Set((await call('fc','/seat-control?flight=MU586&date='+today)).map.open);
+  assert.equal(await state('1A'),'closed');assert.equal(await state('8A'),'asked');assert.equal(await state('61F'),'open');await shot(page,'seat-control');
+  const box=await page.evaluate(()=>{const m=document.querySelector('#map').getBoundingClientRect(),s=document.querySelector('#stage').getBoundingClientRect();return [m.right<=s.right+1,m.bottom<=s.bottom+1];});assert.deepEqual(box,[true,true]);
+  const settled=async()=>{await page.waitForTimeout(400);return server_();};
+  await page.click('[data-seat="1A"]');await page.click('[data-seat="6A"]');await page.click('[data-row="33"]');let open=await settled();
+  assert.ok(open.has('1A')&&!open.has('6A')&&open.has('33A')&&open.has('33L'));assert.equal(await state('33D'),'open');
+  await page.click('[data-row="33"]');open=await settled();assert.ok(!open.has('33A'));
+  await page.click('[data-row="62"]');open=await settled();assert.ok(open.has('62A')&&!open.has('62G'),'a given seat stays closed');
+  await page.click('[data-all="close-all"]');open=await settled();assert.equal(open.size,0);assert.equal(await text('#open-count'),'0 open');
+  await page.click('[data-all="reset"]');open=await settled();assert.equal(open.size,32);assert.equal(await state('1A'),'closed');
+  await page.click('[data-seat="8A"]');assert.match(await text('#detail'),/BN 300/);assert.deepEqual(await size(),small);
+  for(const bn of ['300','076','203']){await page.click(`#list button:has-text("BN ${bn}")`);await page.click('.no');await page.locator(`#list button:has-text("BN ${bn}")`).waitFor({state:'detached'});}
+  await page.locator('#detail',{hasText:'No requests waiting'}).waitFor();await shot(page,'empty');await home.locator('#mufc-seat-button b').waitFor({state:'hidden',timeout:12000});
+  // Records, also from S-REQ before FORM in the navigation of the main window.
+  assert.deepEqual(await home.evaluate(()=>[...document.querySelector('.desktop-primary-nav').children].map(x=>x.textContent)),['REPORT','LBS','DA','NOTES','S-REQ','FORM']);
+  await home.click('#mufc-seat-records');await page.locator('[data-record]').nth(4).waitFor();assert.equal(electron.windows().length,2);
+  const line=bn=>page.locator('[data-record]',{hasText:bn});assert.match((await line('128').innerText()).replace(/\s+/g,' '),/MU586 \/ \w+ 128 ?Platinum 40C 61F 62G Approved LAKE .* Control /);assert.match((await line('051').innerText()).replace(/\s+/g,' '),/16A 7D – Rejected/);
+  await shot(page,'records');await page.click('[data-kind="approved"]');assert.equal(await page.locator('[data-record]').count(),1);await page.click('[data-kind="all"]');
+  await page.fill('#find','203');assert.equal(await page.locator('[data-record]').count(),1);await page.fill('#find','');
+  await page.fill('#from','2026-01-01');await page.fill('#to','2026-01-02');await page.locator('#sheet',{hasText:'No seat requests found'}).waitFor();
+  // Another flight of the main window, then sign-out closes the window.
+  await home.evaluate(f=>window.mufcDesktop.openSeatRequests(f),{flightNo:'MU578',flightDate:DAY});await page.locator('#flight',{hasText:'MU578'}).waitFor();await page.click('#tab-control');await page.locator('[data-seat="74A"]').waitFor();await page.click('[data-seat="1A"]');await page.waitForTimeout(400);assert.ok((await call('fc','/seat-control?flight=MU578&date='+today)).map.open.includes('1A'));assert.ok(!(await server_()).has('1A'),'each flight has its own seats');
+  const closed=page.waitForEvent('close');await home.evaluate(()=>{location.href='/login.html';}).catch(()=>{});await closed;assert.deepEqual(errors,[]);
+  console.log('Seat Change window: all checks passed');
+ }finally{await electron.close().catch(()=>{});server.closeAllConnections();server.close();try{require('../reportSqlite').local().db.close();}catch{}fs.rmSync(dir,{recursive:true,force:true});}
+}

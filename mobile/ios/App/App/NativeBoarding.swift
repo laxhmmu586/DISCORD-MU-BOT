@@ -943,7 +943,8 @@ private final class BoardingLive {
 // boarding pass held close enough to fill the frame is still in focus (the wide camera of
 // recent iPhones cannot focus closer than about 15–20 cm), as Apple's AVCamBarcode does.
 
-private final class BoardingCamera: NSObject, AVCaptureMetadataOutputObjectsDelegate, AVCaptureVideoDataOutputSampleBufferDelegate {
+/// Request (NativeSeatRequest.swift) uses it too.
+final class BoardingCamera: NSObject, AVCaptureMetadataOutputObjectsDelegate, AVCaptureVideoDataOutputSampleBufferDelegate {
     let session = AVCaptureSession()
     var onCode: (@MainActor (String) -> Void)?
     private let queue = DispatchQueue(label: "net.mufcapp.boarding.camera")
@@ -1077,12 +1078,12 @@ private final class BoardingCamera: NSObject, AVCaptureMetadataOutputObjectsDele
     }
 }
 
-private final class BoardingPreviewUIView: UIView {
+final class BoardingPreviewUIView: UIView {
     override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
     var previewLayer: AVCaptureVideoPreviewLayer? { layer as? AVCaptureVideoPreviewLayer }
 }
 
-private struct BoardingCameraPreview: UIViewRepresentable {
+struct BoardingCameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
 
     func makeUIView(context: Context) -> BoardingPreviewUIView {

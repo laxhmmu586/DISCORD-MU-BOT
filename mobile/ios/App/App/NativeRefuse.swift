@@ -494,6 +494,36 @@ enum ScreenText {
     }
 }
 
+/// The text as on the screen, to be corrected: a long line does not wrap, it is reached by moving sideways.
+/// Also used by the Case form.
+struct ScreenTextEditor: View {
+    @Binding var text: String
+    let label: String
+
+    var body: some View {
+        let font = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        let lines = text.components(separatedBy: "\n")
+        let letter = ("0" as NSString).size(withAttributes: [.font: font]).width
+        let columns = max(44, (lines.map(\.count).max() ?? 0) + 2)
+        ScrollView(.horizontal) {
+            TextEditor(text: $text)
+                .font(Font(font))
+                .foregroundColor(.css(0x4be36b))
+                .tint(.css(0x4be36b))
+                .scrollContentBackground(.hidden)
+                .scrollDisabled(true)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+                .keyboardType(.asciiCapable)
+                .accessibilityLabel("\(label) text")
+                .frame(width: CGFloat(columns) * letter + 24, height: CGFloat(lines.count + 1) * (font.lineHeight + 1) + 20)
+                .padding(4)
+        }
+        .background(Color.css(0x10151c))
+        .clipShape(RoundedRectangle(cornerRadius: 13))
+    }
+}
+
 // MARK: - Model
 
 private enum RefuseField: String, CaseIterable, Hashable {
@@ -991,37 +1021,13 @@ struct NativeRefuseView: View {
                 wideButton(model.text(of: step).isEmpty ? "Take photo" : "Add another photo", "camera.fill") { showCamera = true }
             }
             if !model.text(of: step).isEmpty {
-                screen(Binding(get: { model.texts[step, default: ""] }, set: { model.texts[step] = String($0.prefix(RefuseModel.maxText)) }), label)
+                ScreenTextEditor(text: Binding(get: { model.texts[step, default: ""] }, set: { model.texts[step] = String($0.prefix(RefuseModel.maxText)) }), label: label)
                 if model.lacksTicketNumber(step) {
                     Text("There is no 13-digit ticket number in this text.").font(.system(size: 13, weight: .semibold)).foregroundColor(.css(0xa15c00))
                 }
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-    }
-
-    /// The text as on the screen: a long line does not wrap, it is reached by moving sideways.
-    private func screen(_ text: Binding<String>, _ label: String) -> some View {
-        let font = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
-        let lines = text.wrappedValue.components(separatedBy: "\n")
-        let letter = ("0" as NSString).size(withAttributes: [.font: font]).width
-        let columns = max(44, (lines.map(\.count).max() ?? 0) + 2)
-        return ScrollView(.horizontal) {
-            TextEditor(text: text)
-                .font(Font(font))
-                .foregroundColor(.css(0x4be36b))
-                .tint(.css(0x4be36b))
-                .scrollContentBackground(.hidden)
-                .scrollDisabled(true)
-                .textInputAutocapitalization(.characters)
-                .autocorrectionDisabled()
-                .keyboardType(.asciiCapable)
-                .accessibilityLabel("\(label) text")
-                .frame(width: CGFloat(columns) * letter + 24, height: CGFloat(lines.count + 1) * (font.lineHeight + 1) + 20)
-                .padding(4)
-        }
-        .background(Color.css(0x10151c))
-        .clipShape(RoundedRectangle(cornerRadius: 13))
     }
 
     /// Other photos, below the reason.

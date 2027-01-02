@@ -607,6 +607,11 @@ private struct ReportSalesRow: Identifiable {
     var id: String { flightNo + "|" + flightDate }
 }
 
+private struct ReportChat: Equatable {
+    let key: String
+    let title: String
+}
+
 private struct ReportAlert: Identifiable {
     let id = UUID()
     let message: String
@@ -615,7 +620,7 @@ private struct ReportAlert: Identifiable {
 @MainActor
 private final class ReportModel: ObservableObject {
     enum Mode: String, CaseIterable, Identifiable {
-        case sales, salesDetails, vip, inad, reissue
+        case sales, salesDetails, vip, inad, reissue, seats, cases
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -624,6 +629,8 @@ private final class ReportModel: ObservableObject {
             case .vip: return "VIP Report"
             case .inad: return "INAD Report"
             case .reissue: return "Reissue Report"
+            case .seats: return "S-REQ"
+            case .cases: return "Case Report"
             }
         }
         /// Its coloured tile (LAKE wants these, not blue pictures); the row adds what a tap does.
@@ -634,6 +641,8 @@ private final class ReportModel: ObservableObject {
             case .vip: return Channel(title: title, symbol: "star.fill", color: 0xd9971e, shortTitle: "VIP") {}
             case .inad: return Channel(title: title, symbol: "person.fill.xmark", color: 0xd8383d, shortTitle: "INAD", drawing: AnyShape(PassportOfficerShape())) {}
             case .reissue: return Channel(title: title, symbol: "arrow.triangle.2.circlepath", color: 0x1f8fb8, shortTitle: "Reissue") {}
+            case .seats: return Channel(title: "Seat Requests", symbol: "chair.fill", color: 0x7453cf, shortTitle: "S-REQ", drawing: AnyShape(SeatGlyphShape())) {}
+            case .cases: return Channel(title: title, symbol: "folder.fill", color: 0xc2497a, shortTitle: "Case", drawing: AnyShape(CaseFolderShape())) {}
             }
         }
     }
@@ -646,6 +655,8 @@ private final class ReportModel: ObservableObject {
         case vip([ReportJSON])
         case inad([ReportJSON])
         case reissue([ReportJSON])
+        case seats([ReportJSON])
+        case cases([ReportJSON])
     }
 
     static let flights = reportFlights
@@ -665,6 +676,12 @@ private final class ReportModel: ObservableObject {
     /// The passengers whose card is open.
     @Published var opened: Set<String> = []
     @Published var alert: ReportAlert?
+    /// The case whose comments cover the page, and the number of comments seen there, newer than the list.
+    @Published var chatCase: ReportChat?
+    @Published var commentCounts: [String: Int] = [:]
+    /// Who wrote the cases on screen.
+    @Published private(set) var caseNames: [String: String] = [:]
+    @Published private(set) var caseFaces: [String: UIImage] = [:]
 
     private var started = false
     private var generation = 0
@@ -699,6 +716,8 @@ private final class ReportModel: ObservableObject {
         switch next {
         case .vip: setOutput(.muted("Loading VIP Report..."))
         case .inad: setOutput(.muted("Loading INAD Report..."))
+        case .seats: setOutput(.muted("Loading Seat Requests..."))
+        case .cases: setOutput(.muted("Loading Case Report..."))
         case .salesDetails: setOutput(.muted("Choose a date range, then search Sales Details totals by Type."))
         default: setOutput(.muted("Choose a date, then download Sales Report."))
         }
@@ -706,6 +725,8 @@ private final class ReportModel: ObservableObject {
     }
 
     var runTitle: String { mode == .sales ? "Download" : "Search" }
+    /// A case has no flight.
+    var showsFlight: Bool { mode != .cases }
     var showsKeyword: Bool { mode == .vip || mode == .inad }
 
     func toggle(_ id: String) {
@@ -727,6 +748,7 @@ private final class ReportModel: ObservableObject {
         output = next
         outputGeneration += 1
         opened = []
+        commentCounts = [:]
         remarkTimers.values.forEach { $0.cancel() }
         remarkTimers = [:]
         remarkText = [:]
@@ -800,6 +822,8 @@ private final class ReportModel: ObservableObject {
         case .sales: setOutput(.muted("Checking Sales Report for \(from)..."))
         case .salesDetails: setOutput(.muted("Loading Sales Details for \(from)\(span)..."))
         case .inad: setOutput(.muted("Loading INAD Report..."))
+        case .seats: setOutput(.muted("Loading Seat Requests..."))
+        case .cases: setOutput(.muted("Loading Case Report..."))
         default: setOutput(.muted("Loading VIP Report..."))
         }
         let keyword = self.keyword
@@ -827,6 +851,19 @@ private final class ReportModel: ObservableObject {
                 for flightNo in flight.isEmpty ? Self.flights : [flight] {
                     sales.append(await salesRow(flightNo: flightNo, iso: from))
                 }
+            case .seats:
+                let data = try await apiJSON("/seat-request-report?from=\(reportEncode(from))&to=\(reportEncode(to))&known=\(reportEncode(SeatPhotos.shared.known))")
+                rows = data["rows"]?.list ?? []
+                SeatPhotos.shared.add(Dictionary((data["photos"]?.pairs ?? []).map { ($0.key, $0.value.text) }, uniquingKeysWith: { a, _ in a }))
+            case .cases:
+                // Not one of the reports of /reports/version, so always read again.
+                let data = try await apiJSON("/case-report?from=\(reportEncode(from))&to=\(reportEncode(to))")
+                rows = data["rows"]?.list ?? []
+                for person in data["people"]?.list ?? [] {
+                    guard let who = reportText(person, "who") else { continue }
+                    caseNames[who] = reportText(person, "name")
+                    if let image = reportText(person, "avatar").flatMap(CaseFace.image) { caseFaces[who] = image }
+                }
             case .reissue:
                 break
             }
@@ -838,7 +875,7 @@ private final class ReportModel: ObservableObject {
             failed = true
         }
         guard run == generation else { return }
-        rows = rows.filter { matchesFlight($0) }
+        if type != .cases { rows = rows.filter { matchesFlight($0) } }
         sales = sales.filter { matchesFlight($0.flightNo) }
         warning = errors.isEmpty ? nil : errors.joined(separator: " | ")
         if failed && rows.isEmpty {
@@ -855,6 +892,10 @@ private final class ReportModel: ObservableObject {
             setOutput(.vip(rows))
         case .inad:
             setOutput(.inad(rows))
+        case .seats:
+            setOutput(.seats(rows))
+        case .cases:
+            setOutput(.cases(rows))
         case .reissue:
             break
         }
@@ -1200,6 +1241,61 @@ struct ReportPhoto: View {
     }
 }
 
+/// A PDF of a case: its name, the whole file after a tap.
+private struct ReportFile: View {
+    let path: String
+    let name: String
+    @State private var data: Data?
+    @State private var loading = false
+    @State private var failed = false
+    @State private var isOpen = false
+
+    var body: some View {
+        Button { Task { await open() } } label: {
+            VStack(spacing: 6) {
+                if loading { ProgressView().frame(height: 26) } else {
+                    Image(systemName: failed ? "exclamationmark.triangle" : "doc.text.fill").font(.system(size: 24)).frame(height: 26)
+                }
+                Text(failed ? "Try again" : name).font(.system(size: 11, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+            }
+            .foregroundColor(.css(0x526e93))
+            .padding(.horizontal, 6)
+            .frame(width: 84, height: 84)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.css(0xeaf2fd)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .fullScreenCover(isPresented: $isOpen) {
+            VStack(spacing: 0) {
+                HStack {
+                    Text(name).font(.system(size: 15, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    Button { isOpen = false } label: {
+                        Image(systemName: "xmark").font(.system(size: 17, weight: .bold)).frame(width: 52, height: 52)
+                    }
+                    .accessibilityLabel("Close")
+                }
+                .foregroundColor(.css(0x092352))
+                .padding(.leading, 16)
+                if let data = data { BriefingPDFView(data: data) }
+            }
+            .background(Color.white.ignoresSafeArea())
+        }
+    }
+
+    private func open() async {
+        guard !loading else { return }
+        if data == nil {
+            loading = true
+            data = (try? await NativeAPI.request(path)).flatMap { $0.ok ? $0.body : nil }
+            loading = false
+        }
+        failed = data == nil
+        isOpen = !failed
+    }
+}
+
 /// Opened from the notification of a DENIED form: everything that was submitted. The station manager
 /// can add a comment and tap Acknowledge, which shows in AUTH. Nobody else is asked.
 struct NativeRefuseReviewView: View {
@@ -1383,7 +1479,7 @@ struct NativeReportView: View {
                 LinearGradient(colors: [Color.css(0xeef4ff), Color.css(0xe3ecfb)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
                 VStack(spacing: 0) {
                     header
-                    ChannelRow(channels: channels, theme: .light)
+                    ChannelRow(channels: channels, theme: .light, first: 4)
                     ScrollView(showsIndicators: false) {
                         card(width: proxy.size.width - 24)
                             .padding(.horizontal, 12)
@@ -1394,11 +1490,19 @@ struct NativeReportView: View {
                 if choosingDates {
                     DateRangeSheet(from: model.from, to: model.to, confirm: { model.setRange($0, $1) }, close: { showDates(false) })
                 }
+                if let chat = model.chatCase {
+                    CaseChatPage(key: chat.key, title: chat.title) { count in
+                        if let count = count { model.commentCounts[chat.key] = count }
+                        showChat(nil)
+                    }
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .transition(.move(edge: .trailing))
+                }
             }
         }
         .environment(\.colorScheme, .light)
         .onAppear { model.start(mode: nav.nativeQuery["mode"]) }
-        .onDisappear { if choosingDates { nav.setPageHidesTabs(false) } }
+        .onDisappear { if choosingDates || model.chatCase != nil { nav.setPageHidesTabs(false) } }
         .alert(item: $model.alert) { alert in
             Alert(title: Text(alert.message))
         }
@@ -1432,8 +1536,9 @@ struct NativeReportView: View {
                     .lineLimit(1).minimumScaleFactor(0.6)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                flightMenu
+                if model.showsFlight { flightMenu }
             }
+            .frame(minHeight: 44)
             .padding(.bottom, 14)
             form.padding(.bottom, 16)
             output(width: width - 28)
@@ -1447,10 +1552,10 @@ struct NativeReportView: View {
         .padding(.top, 12)
     }
 
-    // MARK: The reports, in a row under the header
+    // MARK: The reports, in a row under the header; after the first four behind More, as in Briefing
 
     private var channels: [Channel] {
-        [ReportModel.Mode.salesDetails, .vip, .inad, .sales, .reissue].map { mode in
+        [ReportModel.Mode.salesDetails, .vip, .inad, .sales, .reissue, .seats, .cases].map { mode in
             let tile = mode.channel
             return Channel(title: tile.title, symbol: tile.symbol, color: tile.color, selected: model.mode == mode,
                            shortTitle: tile.shortTitle, drawing: tile.drawing) { model.select(mode) }
@@ -1551,6 +1656,10 @@ struct NativeReportView: View {
                 }
             case .reissue(let rows):
                 reissueOutput(rows)
+            case .seats(let rows):
+                seatsOutput(rows)
+            case .cases(let rows):
+                casesOutput(rows)
             }
         }
     }
@@ -1723,6 +1832,181 @@ struct NativeReportView: View {
             fact("Issued", reportShow(row, "issuedAt"))
             ReportRow(label: "Remark", last: true) { remarkField(id: id, passenger: reportShow(row, "passenger")) }
         }
+    }
+
+    // MARK: S-REQ: every seat request with who asked, who decided and when
+
+    @ViewBuilder private func seatsOutput(_ rows: [ReportJSON]) -> some View {
+        if rows.isEmpty {
+            muted("No seat requests for these dates.")
+        } else {
+            let count = { (status: String) in rows.filter { reportShow($0, "status") == status }.count }
+            HStack(spacing: 7) {
+                seatCount(rows.count, "Requested", SeatStyle.ink)
+                seatCount(count("approved"), "Approved", SeatStyle.green)
+                seatCount(count("rejected"), "Rejected", SeatStyle.red)
+                seatCount(count("pending"), "Pending", SeatStyle.blue)
+            }
+            .padding(.bottom, 12)
+            LazyVStack(spacing: 12) {
+                ForEach(rows.indices, id: \.self) { seatCard(rows[$0]) }
+            }
+        }
+    }
+
+    private func seatCount(_ value: Int, _ title: String, _ color: Color) -> some View {
+        VStack(spacing: 1) {
+            Text("\(value)").font(LBSStyle.font(20, .heavy)).foregroundColor(color)
+            Text(title).font(LBSStyle.font(11, .medium)).foregroundColor(SeatStyle.muted).lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, minHeight: 52)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white).shadow(color: .css(0x3a5a9a, 0.09), radius: 5, x: 0, y: 3))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func seatCard(_ row: ReportJSON) -> some View {
+        let status = reportShow(row, "status"), color = SeatStyle.color(status), title = status.capitalized
+        let asked = reportText(row, "to") ?? reportText(row, "wish") ?? "-", given = reportText(row, "seat") ?? asked
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack(alignment: .top, spacing: 11) {
+                SeatPhoto(uid: reportText(row, "requestedUid") ?? "").frame(width: 40, height: 40).clipShape(Circle()).padding(.top, 2)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 6) {
+                        Text("BN " + reportShow(row, "bn")).font(LBSStyle.font(15, .bold)).foregroundColor(SeatStyle.ink).lineLimit(1)
+                        Spacer(minLength: 0)
+                        SeatTagBadge(value: reportText(row, "tag") ?? "", size: 11)
+                        Text(title).font(.system(size: 11, weight: .bold)).foregroundColor(color)
+                            .padding(.horizontal, 10).frame(height: 22).background(Capsule().fill(color.opacity(0.11))).fixedSize()
+                    }
+                    Text(reportShow(row, "from") + " → " + given).font(LBSStyle.font(15, .bold)).foregroundColor(.css(0x2f5db0))
+                    Text(reportShow(row, "flight") + " · " + reportDay(row)).font(LBSStyle.font(12)).foregroundColor(SeatStyle.muted)
+                }
+            }
+            Rectangle().fill(Color.css(0xdbe3f0)).frame(height: 1)
+            seatStep("Requested", SeatStyle.blue, uid: "requestedUid", name: "requestedBy", time: "requestedAt", seat: asked, row: row)
+            if status != "pending" {
+                seatStep(title, color, uid: "closedUid", name: "closedBy", time: "closedAt", seat: given, row: row)
+            }
+        }
+        .padding(13)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white).shadow(color: .css(0x3a5a9a, 0.1), radius: 7, x: 0, y: 4))
+    }
+
+    private func seatStep(_ title: String, _ color: Color, uid: String, name: String, time: String, seat: String, row: ReportJSON) -> some View {
+        HStack(spacing: 9) {
+            SeatPhoto(uid: reportText(row, uid) ?? "").frame(width: 28, height: 28).clipShape(Circle())
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(LBSStyle.font(12.5, .bold)).foregroundColor(color)
+                Text(reportShow(row, name)).font(LBSStyle.font(11.5)).foregroundColor(.css(0x4b5a80)).lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            VStack(alignment: .trailing, spacing: 1) {
+                Text(seat).font(LBSStyle.font(12.5, .bold)).foregroundColor(SeatStyle.ink).lineLimit(1)
+                Text(reportText(row, time).map(ReportDates.dayTime) ?? "-").font(LBSStyle.font(11.5)).foregroundColor(.css(0x4b5a80))
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func casesOutput(_ rows: [ReportJSON]) -> some View {
+        if rows.isEmpty {
+            muted("No cases for these dates.")
+        } else {
+            Text("\(rows.count) case\(rows.count == 1 ? "" : "s")").font(LBSStyle.font(14, .semibold)).foregroundColor(LBSStyle.muted)
+                .padding(.bottom, 12)
+            LazyVStack(spacing: 14) {
+                ForEach(rows.indices, id: \.self) { caseCard(rows[$0], id: "case|" + reportShow(rows[$0], "key")) }
+            }
+        }
+    }
+
+    /// Who wrote it, what happened, and what there is more of. A tap shows the whole case.
+    private func caseCard(_ row: ReportJSON, id: String) -> some View {
+        let isOpen = model.opened.contains(id), key = reportShow(row, "key"), who = reportText(row, "who") ?? ""
+        let name = model.caseNames[who] ?? reportShow(row, "submittedBy")
+        let time = reportText(row, "submittedAt").map(ReportDates.dayTime) ?? reportDay(row)
+        let files = row["attachments"]?.list ?? [], record = reportText(row, "recordText")
+        let count = model.commentCounts[key] ?? Int(row["commentCount"]?.amount ?? 0)
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        return VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 10) {
+                    CaseFace(image: model.caseFaces[who], name: name).frame(width: 38, height: 38).clipShape(Circle())
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(name).font(LBSStyle.font(15, .bold)).foregroundColor(LBSStyle.ink).lineLimit(1)
+                        Text(time).font(LBSStyle.font(12, .medium)).foregroundColor(LBSStyle.muted)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down").font(.system(size: 14, weight: .semibold)).foregroundColor(.css(0x8a9bb8))
+                        .rotationEffect(.degrees(isOpen ? 180 : 0))
+                }
+                Text(reportShow(row, "caseText")).font(LBSStyle.font(16)).foregroundColor(LBSStyle.ink).lineSpacing(3)
+                    .lineLimit(isOpen ? nil : 3).multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if !isOpen, record != nil || !files.isEmpty || count > 0 {
+                    HStack(spacing: 16) {
+                        if record != nil { caseMark("doc.text", "Record") }
+                        if !files.isEmpty { caseMark("paperclip", "\(files.count)").accessibilityLabel("\(files.count) attachments") }
+                        if count > 0 { caseMark("bubble.left", "\(count)").accessibilityLabel("\(count) comments") }
+                    }
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { toggle(id) }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
+            if isOpen {
+                if let record = record { ReportScreenText(label: "Record", text: record, tint: LBSStyle.muted) }
+                if !files.isEmpty {
+                    Text("Attachments (\(files.count))").font(.system(size: 13, weight: .semibold)).foregroundColor(LBSStyle.muted)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(files.indices, id: \.self) { index in
+                                let path = "/case-report/attachment/\(key)/\(index)"
+                                if reportText(files[index], "type") == "application/pdf" {
+                                    ReportFile(path: path, name: reportShow(files[index], "name"))
+                                } else {
+                                    ReportPhoto(path: path)
+                                }
+                            }
+                        }
+                    }
+                }
+                Button { showChat(ReportChat(key: key, title: "Case · \(time) · \(name)")) } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "bubble.left").font(.system(size: 15, weight: .semibold))
+                        Text(count > 0 ? "Comments (\(count))" : "Write a comment").font(LBSStyle.font(15, .semibold))
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
+                    }
+                    .foregroundColor(LBSStyle.blue)
+                    .padding(.horizontal, 14)
+                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Color.css(0xedf3fc)))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(16)
+        .background(shape.fill(Color.white).shadow(color: Color.css(0x3a5a9a, 0.09), radius: 9, x: 0, y: 6))
+        .overlay(shape.strokeBorder(Color.css(0xe3eaf5)))
+    }
+
+    private func caseMark(_ symbol: String, _ text: String) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: symbol).font(.system(size: 13, weight: .medium))
+            Text(text).font(LBSStyle.font(13, .medium))
+        }
+        .foregroundColor(LBSStyle.muted)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// So do the comments of a case.
+    private func showChat(_ chat: ReportChat?) {
+        withAnimation(.easeOut(duration: 0.25)) { model.chatCase = chat }
+        nav.setPageHidesTabs(chat != nil)
     }
 
     /// The calendar covers the page, so the tab bar goes away while it is open.

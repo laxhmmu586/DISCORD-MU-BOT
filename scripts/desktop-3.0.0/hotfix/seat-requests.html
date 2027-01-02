@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en" data-mufc-desktop-bootstrap>
+<head>
+<meta charset="utf-8">
+<title>MUFC · Seat Change Requests</title>
+<link rel="stylesheet" href="/seat-requests.css">
+<script defer src="/seat-requests.js"></script>
+</head>
+<body>
+<div class="bar">MUFC · Seat Change Requests</div>
+<header>
+  <h1>Seat Change</h1><em id="flight"></em>
+  <nav role="tablist" aria-label="Seat Change">
+    <button type="button" role="tab" id="tab-requests" aria-controls="requests" data-view="requests" aria-selected="true">Requests <b id="count" hidden></b></button>
+    <button type="button" role="tab" id="tab-control" aria-controls="control" data-view="control" aria-selected="false">Seat Control</button>
+    <button type="button" role="tab" id="tab-records" aria-controls="records" data-view="records" aria-selected="false">Records</button>
+  </nav>
+</header>
+<p id="problem" role="alert" hidden></p>
+<main id="requests" role="tabpanel" aria-labelledby="tab-requests">
+  <div id="list"></div>
+  <section id="detail" aria-live="off"></section>
+</main>
+<main id="control" role="tabpanel" aria-labelledby="tab-control" hidden>
+  <div class="tools"><span><i class="open"></i>Open</span><span><i class="closed"></i>Closed</span><span><i class="asked"></i>Requested</span><em id="open-count"></em><button type="button" data-all="reset">Reset to default</button><button type="button" data-all="close-all">Close all</button></div>
+  <div id="stage"><div id="map"></div></div>
+  <footer>Click a seat to open or close it. Click a row number for the whole row. A closed seat cannot be requested, even when typed by hand.</footer>
+</main>
+<main id="records" role="tabpanel" aria-labelledby="tab-records" hidden>
+  <div class="tools"><label>From <input type="date" id="from"></label><label>To <input type="date" id="to"></label><input type="search" id="find" placeholder="BN, seat or name" aria-label="Find a BN, seat or name"><div id="kinds" role="group" aria-label="Status"></div></div>
+  <div id="sheet"></div>
+</main>
+</body>
+</html>

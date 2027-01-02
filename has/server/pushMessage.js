@@ -1,7 +1,7 @@
 function messageForDevice(token,payload,platform){
  // Existing Home Screen installations may still run the original worker, which
  // accepts only these two envelope types. Keep the real event type separately.
- const data=['schedule_notification','schedule_announcement','hr_reminder','position_reminder','denied_review','attendance_notice'].includes(payload.type)
+ const data=['schedule_notification','schedule_announcement','hr_reminder','position_reminder','denied_review','attendance_notice','seat_request'].includes(payload.type)
   ? {...payload,eventType:payload.type,type:'approval_required'}
   : {...payload};
  const message={token,data,webpush:{headers:{TTL:'86400',Urgency:'high'}}};

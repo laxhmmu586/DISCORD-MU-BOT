@@ -63,7 +63,8 @@ function createNotificationCenter({db,employees,profiles,push,now=()=>new Date()
  const remove=db.transaction((user,id,body)=>{const r=read(id);requireScope(user,r.scope);if(r.revision!==body.revision)fail('Reminder changed. Reload before deleting.',409);db.prepare('DELETE FROM hr_notification_reminders WHERE id=?').run(id);audit(user,'delete',{id});return {deleted:true};});
  // The positions say who gets approvals; a Shift Change request goes to the chosen colleague whatever their position.
  function policyAllows(uid,payload){
-  if(payload.source==='denied')return true;
+  // DENIED goes to the station manager, a seat answer to whoever asked: no position decides that.
+  if(['denied','seat_request'].includes(payload.source))return true;
   const employee=profiles.linked({uid,email:'',provider:db.prepare('SELECT provider FROM employee_accounts WHERE uid=?').get(uid)?.provider});if(!employee)return false;
   const key=payload.notificationKey||(payload.source==='schedule_announcement'?'schedule_announcement':payload.source==='schedule'?'schedule_approval':payload.source==='read_sign'?'read_sign':payload.source==='hr_reminder'?'reminder':'has_approval');
   const scope=payload.station&&payload.account?{type:'account',station:payload.station,account:payload.account}:payload.station?{type:'station',station:payload.station}:{type:'account',...groups.scope(employee)};

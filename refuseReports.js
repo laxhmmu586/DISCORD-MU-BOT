@@ -208,4 +208,4 @@ function mount(app,{auth=require('./has/server/pbbAuth'),nameOf=()=>'',push,revi
  app.post('/refuse-report/photos',handler((req,res)=>res.json(local().addPhotos(req.body?.key,req.body?.photos))));
  app.get('/refuse-report/photo/:key/:index',handler((req,res)=>sendPhoto(res,local().photo(req.params.key,req.params.index))));
 }
-module.exports={createStore,mount,normalize,hideCards};
+module.exports={createStore,mount,normalize,hideCards,screenText};

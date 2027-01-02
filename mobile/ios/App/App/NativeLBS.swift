@@ -4458,7 +4458,7 @@ private struct LBSCaseBar: View {
     /// that key and calls no onSubmit, so the new line is what tells that it was pressed.
     private func typed(_ text: String) {
         let old = composer.text
-        guard let sent = Self.withoutReturn(old, text) else {
+        guard let sent = LBSReturnKey.removed(from: text, after: old) else {
             edit { $0.text = String(text.prefix(480)) }
             return
         }
@@ -4467,18 +4467,6 @@ private struct LBSCaseBar: View {
             edit { $0.text = String(sent.prefix(480)) }
             if let place = open.target { model.addComment(kind: place.kind, id: place.id) }
         }
-    }
-
-    /// The text without the new line that the key added, or nil when something else changed. The key can
-    /// correct the last word at the same time; pasted lines are no key.
-    private static func withoutReturn(_ old: String, _ new: String) -> String? {
-        let a = Array(old), b = Array(new)
-        var start = 0, end = 0
-        while start < min(a.count, b.count), a[start] == b[start] { start += 1 }
-        while end < min(a.count, b.count) - start, a[a.count - 1 - end] == b[b.count - 1 - end] { end += 1 }
-        let added = b[start..<(b.count - end)]
-        guard added.last == "\n", !added.dropLast().contains(where: { $0.isWhitespace }) else { return nil }
-        return String(b[..<(b.count - end - 1)] + b[(b.count - end)...])
     }
 
     private func edit(_ change: (inout LBSComposer) -> Void) {
@@ -5012,8 +5000,23 @@ private struct LBSActivityEntry: View {
     }
 }
 
+/// Tells the send key of the keyboard in a chat. Also used by the comments of a case in Report.
+enum LBSReturnKey {
+    /// The text without the new line that the key added, or nil when something else changed. The key can
+    /// correct the last word at the same time; pasted lines are no key.
+    static func removed(from new: String, after old: String) -> String? {
+        let a = Array(old), b = Array(new)
+        var start = 0, end = 0
+        while start < min(a.count, b.count), a[start] == b[start] { start += 1 }
+        while end < min(a.count, b.count) - start, a[a.count - 1 - end] == b[b.count - 1 - end] { end += 1 }
+        let added = b[start..<(b.count - end)]
+        guard added.last == "\n", !added.dropLast().contains(where: { $0.isWhitespace }) else { return nil }
+        return String(b[..<(b.count - end - 1)] + b[(b.count - end)...])
+    }
+}
+
 /// A chat bubble with its point at the side of the writer.
-private struct LBSBubble: Shape {
+struct LBSBubble: Shape {
     let mine: Bool
 
     func path(in rect: CGRect) -> Path {
@@ -5057,7 +5060,7 @@ private struct LBSPhotoCase: Equatable {
     var ofChat: LBSPhotoCase { LBSPhotoCase(key: key + "#chat", kind: kind, row: row, rows: rows, chat: true) }
 }
 
-private enum LBSPhotoFile {
+enum LBSPhotoFile {
     /// The server takes requests of up to 1 MB, and base64 adds a third.
     private static let most = 680_000
 

@@ -266,6 +266,10 @@ final class NativePushCenter: NSObject, ObservableObject {
         if url == "/app-refuse.html", type == "denied_review", request.range(of: "^[a-f0-9-]{36}$", options: .regularExpression) != nil {
             return url + "?review=" + request
         }
+        // Flight Control's answer to a seat request.
+        if url == "/app-seat.html", type == "seat_request", request.range(of: "^[a-f0-9-]{36}$", options: .regularExpression) != nil {
+            return url + "?request=" + request
+        }
         guard ["/schedule", "/read-sign", "/briefing"].contains(url) else { return "/flights.html" }
         if url == "/schedule", data["source"] as? String == "schedule",
            ["approval_required", "schedule_notification"].contains(type),

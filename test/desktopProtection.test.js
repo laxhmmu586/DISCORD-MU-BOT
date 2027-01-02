@@ -103,7 +103,7 @@ test('MUFC iPhone app self-enrolls with an employee login for LBS, Notes and Rep
  assert.equal((await enroll(phone,'Bearer employee','MUFC iPhone app')).status,200,'employee enrolls the iPhone app');
  assert.equal(JSON.parse(fs.readFileSync(file,'utf8'))[phone.id].scope,'lbs');
  for(const p of ['/cbs-cases','/cbs-revision','/cbs-unresolved-baggage/3','/test-baggage'])assert.equal((await call(phone,p,'Bearer employee')).status,200,p);
- const open=['/notes-book?view=app','/notes-book/image/a','/notes-broadcast?view=app','/reports/version','/vip-report?from=a','/inad-report','/sales-details-report','/reissue-report','/sales-report/meta?flightNo=MU586','/sales-report/download?flightNo=MU586'];
+ const open=['/notes-book?view=app','/notes-book/image/a','/notes-broadcast?view=app','/reports/version','/vip-report?from=a','/inad-report','/sales-details-report','/reissue-report','/case-report','/seat-request-report','/sales-report/meta?flightNo=MU586','/sales-report/download?flightNo=MU586'];
  for(const p of open){
   assert.equal((await call(phone,p,'Bearer employee')).status,200,p);
   assert.equal((await call(phone,p,'Bearer stranger')).status,403,p+' for a sign-in without an employee record');
