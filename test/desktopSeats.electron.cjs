@@ -89,8 +89,14 @@ async function main(){
   // The eTerm seat map: nothing before the first SE, then each new one; the seats stay open or closed as they were.
   assert.match(await text('#eterm'),/No local \.log files/);writeMap('06:06:39');await page.locator('#eterm',{hasText:'SE 06:06'}).waitFor({timeout:9000});
   const eterm=seat=>page.locator(`[data-seat="${seat}"]`).getAttribute('data-eterm');
-  assert.deepEqual(await Promise.all(['6A','7A','31D','61F','8A','62G'].map(eterm)),['checked','assigned','locked','checked',null,'free']);assert.equal(await state('61F'),'open');assert.match(await page.getAttribute('[data-seat="8A"]','title'),/Requested for BN 300 by LAKE · eTerm: /);await shot(page,'eterm');
+  assert.deepEqual(await Promise.all(['6A','7A','31D','61F','8A','62G'].map(eterm)),['checked','assigned','locked','checked',null,'free']);assert.equal(await state('61F'),'closed');assert.match(await page.getAttribute('[data-seat="8A"]','title'),/Requested for BN 300 by LAKE · eTerm: /);await shot(page,'eterm');
   writeMap('07:10:00',{6:'*'});await page.locator('#eterm',{hasText:'SE 07:10'}).waitFor({timeout:9000});assert.equal(await eterm('6A'),'free');
+  // The main window sends the taken seats to the server, and the app no longer offers them; the settings stay.
+  const inApp=async()=>new Set((await call('lake','/seat-requests?flight=MU586&date='+today)).open);
+  for(let i=0;i<40&&!(await inApp()).has('6A');i++)await page.waitForTimeout(500);
+  let app_=await inApp();assert.deepEqual(['61F','7A','6A','31D'].map(seat=>app_.has(seat)),[false,false,true,true]);assert.ok((await server_()).has('61F'));
+  await page.click('[data-seat="61F"]');assert.ok((await server_()).has('61F'),'a taken seat is not clicked open or closed');
+  writeMap('07:20:00',Object.fromEntries(seats.CABINS.flatMap(cabin=>cabin.rows).map(([row])=>[row,'*'])));await page.locator('#eterm',{hasText:'SE 07:20'}).waitFor({timeout:9000});for(let i=0;i<40&&!(await inApp()).has('61F');i++)await page.waitForTimeout(500);
   const box=await page.evaluate(()=>{const m=document.querySelector('#map').getBoundingClientRect(),s=document.querySelector('#stage').getBoundingClientRect();return [m.right<=s.right+1,m.bottom<=s.bottom+1];});assert.deepEqual(box,[true,true]);
   const settled=async()=>{await page.waitForTimeout(400);return server_();};
   await page.click('[data-seat="1A"]');await page.click('[data-seat="6A"]');await page.click('[data-row="33"]');let open=await settled();
@@ -103,8 +109,8 @@ async function main(){
   const middle=async s=>{const b=await page.locator(s).boundingBox();return [b.x+b.width/2,b.y+b.height/2];},marks=async()=>(await call('fc','/seat-control?flight=MU586&date='+today)).map.marks;
   const drag=async(from,to)=>{await page.mouse.move(...await middle(from));await page.mouse.down();const at=Array.isArray(to)?to:await middle(to);await page.mouse.move(at[0]-8,at[1]-8);await page.mouse.move(...at);await page.mouse.up();await settled();};
   await drag('[data-mark="crew"]','[data-row="74"]');await drag('[data-mark="lock"]','[data-seat="6A"]');await drag('[data-mark="broken"]','[data-seat="38K"]');
-  assert.deepEqual(await marks(),{'74A':'crew','74C':'crew','6A':'lock','38K':'broken'});assert.equal(await text('[data-seat="74A"]'),'CREW');assert.deepEqual(await Promise.all(['74A','6A','38K'].map(state)),['crew','lock','broken']);assert.equal(await text('#open-count'),'29 open');await shot(page,'marks');
-  await page.click('[data-seat="6A"]');assert.ok(!(await settled()).has('6A'),'a click does not open a marked seat');
+  assert.deepEqual(await marks(),{'74A':'crew','74C':'crew','6A':'lock','38K':'broken'});assert.equal(await text('[data-seat="74A"]'),'CREW');assert.deepEqual(await Promise.all(['74A','6A','38K'].map(state)),['crew','lock','broken']);assert.equal(await text('#open-count'),'30 open','a locked seat stays open in the app');await shot(page,'marks');
+  await page.click('[data-seat="6A"]');assert.ok(!(await settled()).has('6A'),'a click closes a locked seat');await page.click('[data-seat="38K"]');assert.ok(!(await settled()).has('38K'),'a click does not open a broken seat');
   // A mark lies over eTerm: no later SE changes it, only the person who takes it off (LAKE).
   writeMap('08:20:00',{6:'.',38:'.'});await page.locator('#eterm',{hasText:'SE 08:20'}).waitFor({timeout:9000});assert.deepEqual(await Promise.all(['6A','38K'].map(state)),['lock','broken']);assert.deepEqual(await Promise.all(['6A','38K','6D'].map(eterm)),[null,null,'checked']);
   await drag('[data-mark="lock"]','[data-seat="8A"]');await drag('[data-mark="lock"]','[data-seat="62G"]');assert.equal(Object.keys(await marks()).length,4,'not on a requested or given seat');

@@ -22,8 +22,9 @@ const SHOWN=[[6,'ADHL'],[7,'ADHL'],[8,'ADHL'],[31,'DFGH'],[32,'ABCJKL'],[61,'ABC
 const DEFAULT_OPEN=new Set(SHOWN.flatMap(([row,letters])=>[...letters].map(c=>row+c)));
 const FLIGHTS=['MU586','MU9586','MU578','MU9578']; // one seat map for all four (LAKE)
 const TAGS=['','PAY','PLATINUM'];
-// Dragged onto a seat in Seat Control (LAKE). A marked seat is closed, for the app and for Flight Control.
-const MARKS={crew:'is a crew seat',lock:'is locked',broken:'is broken'};
+// Dragged onto a seat in Seat Control (LAKE). These are closed, for the app and for Flight Control. A locked seat can be
+// requested: agents ask for exactly the seats that eTerm keeps locked.
+const MARKS={crew:'is a crew seat',broken:'is broken',blocked:'has a red X'},LOCK='lock';
 const seatOf=value=>{const m=String(value??'').toUpperCase().replace(/\s/g,'').match(/^0*(\d{1,3})([A-Z])$/);return m?m[1]+m[2]:'';};
 
 function createStore(db,now=()=>new Date()){
@@ -34,6 +35,7 @@ function createStore(db,now=()=>new Date()){
  CREATE TABLE IF NOT EXISTS seat_overrides(flight TEXT NOT NULL,date TEXT NOT NULL,seat TEXT NOT NULL,open INTEGER NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(flight,date,seat));
  CREATE TABLE IF NOT EXISTS seat_marks(flight TEXT NOT NULL,date TEXT NOT NULL,seat TEXT NOT NULL,kind TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(flight,date,seat));
  CREATE TABLE IF NOT EXISTS seat_offers(id INTEGER PRIMARY KEY,request TEXT NOT NULL,seat TEXT NOT NULL,uid TEXT NOT NULL,name TEXT NOT NULL,at TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'open',answered_at TEXT NOT NULL DEFAULT '');
+ CREATE TABLE IF NOT EXISTS seat_terminal(flight TEXT NOT NULL,date TEXT NOT NULL,at TEXT NOT NULL,taken TEXT NOT NULL,locked TEXT NOT NULL,PRIMARY KEY(flight,date));
  CREATE INDEX IF NOT EXISTS seat_offers_request ON seat_offers(request);
  CREATE UNIQUE INDEX IF NOT EXISTS seat_offers_open ON seat_offers(request) WHERE state='open';`);
  const byId=db.prepare('SELECT * FROM seat_requests WHERE id=?');
@@ -54,17 +56,33 @@ function createStore(db,now=()=>new Date()){
  }
  // The seats people were given: the newest approval of each BN.
  const given=(flight,date)=>new Map(db.prepare("SELECT bn,seat_final FROM seat_requests WHERE flight=? AND date=? AND status='approved' ORDER BY closed_at,rowid").all(flight,date).map(row=>[row.bn,row.seat_final]));
+ // Red X, crew and broken are closed; then what Flight Control clicked counts, then a lock, then the default.
  function openSeats(flight,date){
-  const open=new Set(DEFAULT_OPEN);
+  const open=new Set(DEFAULT_OPEN),marked=marks(flight,date),off=new Set(unlocked(flight,date));
+  for(const seat of screen(flight,date).locked)if(!off.has(seat))open.add(seat);
+  for(const [seat,kind] of marked)if(kind===LOCK)open.add(seat);
   for(const row of db.prepare('SELECT seat,open FROM seat_overrides WHERE flight=? AND date=?').all(flight,date))row.open?open.add(row.seat):open.delete(row.seat);
+  for(const [seat,kind] of marked)if(kind!==LOCK)open.delete(seat);
   return open;
  }
  const kinds=(flight,date)=>db.prepare('SELECT seat,kind FROM seat_marks WHERE flight=? AND date=?').all(flight,date);
+ // Checked in or pre-assigned in the newest eTerm seat map (SE), which a Flight Control computer sends. The app refuses
+ // these seats, whatever Seat Control says (LAKE).
+ const screen=(flight,date)=>{const row=db.prepare('SELECT taken,locked FROM seat_terminal WHERE flight=? AND date=?').get(flight,date);return {taken:JSON.parse(row?.taken||'[]'),locked:JSON.parse(row?.locked||'[]')};};
+ const taken=(flight,date)=>new Set(screen(flight,date).taken);
+ const terminal=body=>{
+  const [flight,date]=flightOf(body?.flight,body?.date);
+  if(!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(body.at)||![body.taken,body.locked].every(list=>Array.isArray(list)&&list.every(seat=>SEATS.has(seat))))throw fail('Invalid seat map.');
+  // Computers can have different logs: an older map never takes the place of a newer one.
+  db.prepare('INSERT INTO seat_terminal VALUES(?,?,?,?,?) ON CONFLICT(flight,date) DO UPDATE SET at=excluded.at,taken=excluded.taken,locked=excluded.locked WHERE excluded.at>=seat_terminal.at').run(flight,date,body.at,JSON.stringify([...new Set(body.taken)]),JSON.stringify([...new Set(body.locked)]));
+  return {ok:true};
+ };
  const marks=(flight,date)=>new Map(kinds(flight,date).filter(row=>row.kind!=='none').map(row=>[row.seat,row.kind]));
  // Seats whose lock Flight Control took away. A later eTerm seat map must not bring it back (LAKE).
  const unlocked=(flight,date)=>kinds(flight,date).filter(row=>row.kind==='none').map(row=>row.seat);
  const waiting=(flight,date)=>db.prepare("SELECT * FROM seat_requests WHERE flight=? AND date=? AND status='pending' ORDER BY requested_at").all(flight,date);
  const setSeat=(flight,date,seat,open,user)=>db.prepare('INSERT OR REPLACE INTO seat_overrides VALUES(?,?,?,?,?,?)').run(flight,date,seat,open?1:0,String(user.uid),now().toISOString());
+ const unset=(flight,date,seat)=>db.prepare('DELETE FROM seat_overrides WHERE flight=? AND date=? AND seat=?').run(flight,date,seat);
  const close=(row,status,user,seat='')=>db.prepare('UPDATE seat_requests SET status=?,seat_final=?,closed_uid=?,closed_name=?,closed_at=? WHERE id=?').run(status,seat,String(user.uid),nameOf(user),now().toISOString(),row.id);
  const settled=row=>fail({approved:'This request is already approved.',rejected:'This request is already rejected.',cancelled:'This request was cancelled.',changed:'This request was changed to another seat.',declined:'The offered seat was declined.'}[row.status]||'This request is closed.',409);
 
@@ -90,9 +108,10 @@ function createStore(db,now=()=>new Date()){
    if(old.status!=='pending')throw settled(old);
    endOffer(old,'declined');close(old,'changed',user);
   }
-  const others=waiting(flight,date),same=others.find(row=>row.bn===bn),taken=others.find(row=>row.seat_to===to||openOffer(row)?.seat===to);
+  const others=waiting(flight,date),same=others.find(row=>row.bn===bn),holder=others.find(row=>row.seat_to===to||openOffer(row)?.seat===to);
   if(same)throw fail('BN '+bn+' already has a request waiting, sent by '+same.name+'.',409);
-  if(taken)throw fail('Seat '+to+' is already requested.',409);
+  if(holder)throw fail('Seat '+to+' is already requested.',409);
+  if(taken(flight,date).has(to))throw fail('Seat '+to+' is already taken.',409);
   if(!openSeats(flight,date).has(to))throw fail('Seat '+to+' is closed and cannot be requested.',409);
   db.prepare('INSERT INTO seat_requests(id,flight,date,bn,seat_from,seat_to,tag,uid,name,requested_at,replaces) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
    .run(id,flight,date,bn,from,to,tag,String(user.uid),nameOf(user),now().toISOString(),body.replaces?String(body.replaces).toLowerCase():'');
@@ -121,11 +140,12 @@ function createStore(db,now=()=>new Date()){
  function seats(flight,date){
   [flight,date]=flightOf(flight,date);
   const requested=waiting(flight,date).flatMap(row=>[row.seat_to,openOffer(row)?.seat].filter(Boolean).map(seat=>({seat,uid:row.uid,id:row.id})));
-  return {flight,date,shown:SHOWN,open:[...openSeats(flight,date)],requested};
+  const gone=taken(flight,date);
+  return {flight,date,shown:SHOWN,open:[...openSeats(flight,date)].filter(seat=>!gone.has(seat)),requested};
  }
  // Flight Control.
  const pending=()=>db.prepare("SELECT * FROM seat_requests WHERE status='pending' AND date>=? ORDER BY date,requested_at").all(addDays(today(now()),-1)).map(view);
- const control=(flight,date)=>({...seats(flight,date),cabins:CABINS,marks:Object.fromEntries(marks(...flightOf(flight,date))),unlocked:unlocked(...flightOf(flight,date)),given:Object.fromEntries([...given(...flightOf(flight,date))].map(([bn,seat])=>[seat,bn]))});
+ const control=(flight,date)=>({...seats(flight,date),open:[...openSeats(...flightOf(flight,date))],cabins:CABINS,marks:Object.fromEntries(marks(...flightOf(flight,date))),unlocked:unlocked(...flightOf(flight,date)),given:Object.fromEntries([...given(...flightOf(flight,date))].map(([bn,seat])=>[seat,bn]))});
  const decide=db.transaction((body,user)=>{
   const row=byId.get(String(body?.id||'').toLowerCase());
   if(!row)throw fail('Request not found.',404);
@@ -139,7 +159,7 @@ function createStore(db,now=()=>new Date()){
   if(!SEATS.has(seat))throw fail('Seat '+seat+' does not exist on this aircraft.');
   if(seat===row.seat_from)throw fail('Seat '+seat+' is the current seat.');
   const mark=marks(row.flight,row.date).get(seat);
-  if(mark)throw fail('Seat '+seat+' '+MARKS[mark]+'. Remove the mark in Seat Control first.',409);
+  if(MARKS[mark])throw fail('Seat '+seat+' '+MARKS[mark]+'. Remove the mark in Seat Control first.',409);
   const other=waiting(row.flight,row.date).find(item=>item.id!==row.id&&(item.seat_to===seat||openOffer(item)?.seat===seat));
   if(other)throw fail('BN '+other.bn+' is also waiting for seat '+seat+'. Decide that request first.',409);
   const holder=[...given(row.flight,row.date)].find(([bn,held])=>held===seat&&bn!==row.bn);
@@ -158,25 +178,25 @@ function createStore(db,now=()=>new Date()){
   const [flight,date]=flightOf(body?.flight,body?.date);
   if(body.action==='reset'){
    db.prepare('DELETE FROM seat_overrides WHERE flight=? AND date=?').run(flight,date);
-   for(const seat of [...given(flight,date).values(),...marks(flight,date).keys()])if(DEFAULT_OPEN.has(seat))setSeat(flight,date,seat,false,user);
+   for(const seat of given(flight,date).values())setSeat(flight,date,seat,false,user);
   }else if(body.action==='close-all'){for(const seat of openSeats(flight,date))setSeat(flight,date,seat,false,user);}
   else{
    if(!Array.isArray(body.seats)||!body.seats.length||body.seats.some(seat=>!SEATS.has(seat)))throw fail('Invalid seats.');
    const marked=marks(flight,date);
    if(body.mark!==undefined){
-    if(body.mark!==''&&!Object.hasOwn(MARKS,body.mark))throw fail('Invalid mark.');
-    const asked=new Map(seats(flight,date).requested.map(item=>[item.seat,item])),taken=new Set(given(flight,date).values());
+    if(body.mark!==''&&body.mark!==LOCK&&!Object.hasOwn(MARKS,body.mark))throw fail('Invalid mark.');
+    const asked=new Map(seats(flight,date).requested.map(item=>[item.seat,item])),gave=new Set(given(flight,date).values());
     for(const seat of new Set(body.seats)){
-     if(!body.mark){db.prepare('INSERT OR REPLACE INTO seat_marks VALUES(?,?,?,?,?,?)').run(flight,date,seat,'none',String(user.uid),now().toISOString());continue;}
+     if(!body.mark){db.prepare('INSERT OR REPLACE INTO seat_marks VALUES(?,?,?,?,?,?)').run(flight,date,seat,'none',String(user.uid),now().toISOString());if(marked.get(seat)===LOCK&&!gave.has(seat))unset(flight,date,seat);continue;}
      if(asked.has(seat))throw fail('Seat '+seat+' is requested or offered. Decide that request first.',409);
-     if(taken.has(seat))throw fail('Seat '+seat+' was already given to a passenger.',409);
+     if(gave.has(seat))throw fail('Seat '+seat+' was already given to a passenger.',409);
      db.prepare('INSERT OR REPLACE INTO seat_marks VALUES(?,?,?,?,?,?)').run(flight,date,seat,body.mark,String(user.uid),now().toISOString());
-     setSeat(flight,date,seat,false,user); // closed, also once the mark is removed
+     if(body.mark===LOCK)unset(flight,date,seat); // a click from before does not keep it closed
     }
     return control(flight,date);
    }
    if(typeof body.open!=='boolean')throw fail('Invalid seats.');
-   const held=body.open&&body.seats.find(seat=>marked.has(seat));
+   const held=body.open&&body.seats.find(seat=>MARKS[marked.get(seat)]);
    if(held)throw fail('Seat '+held+' '+MARKS[marked.get(held)]+'. Remove the mark first.',409);
    for(const seat of new Set(body.seats))setSeat(flight,date,seat,body.open,user);
   }
@@ -187,7 +207,7 @@ function createStore(db,now=()=>new Date()){
   return db.prepare('SELECT * FROM seat_requests WHERE date>=? AND date<=? ORDER BY requested_at DESC').all(from,to).map(view);
  }
  return {submit:(body,user)=>submit.immediate(body,user),cancel:(id,user)=>cancel.immediate(id,user),answer:(id,body,user)=>answer.immediate(id,body,user),decide:(body,user)=>decide.immediate(body,user),setSeats:(body,user)=>setSeats.immediate(body,user),
-  mine,item:(id,user)=>view(own(id,user)),seats,pending,control,query,
+  terminal,mine,item:(id,user)=>view(own(id,user)),seats,pending,control,query,
   // What a push may still say: the decision, or the offer that is open now.
   stage:(uid,id)=>{const row=byId.get(id);if(row?.uid!==uid)return null;const offer=openOffer(row);return offer?'offer-'+offer.id:['approved','rejected'].includes(row.status)?row.status:null;}};
 }
@@ -252,6 +272,7 @@ function mount(app,{auth=require('./has/server/pbbAuth'),nameOf=()=>'',photoOf=(
   if(push)try{notify(row);}catch(error){console.error('Seat request notification:',error.message);}
   return row;
  }));
+ app.post('/seat-control/terminal',handler(req=>local().terminal(req.body)));
  app.post('/seat-control/seats',handler((req,user)=>local().setSeats(req.body,user)));
  app.get('/seat-request-report',handler(req=>{const rows=local().query({from:String(req.query.from||''),to:String(req.query.to||'')});return withPhotos(req,{rows},people(rows));}));
 }
