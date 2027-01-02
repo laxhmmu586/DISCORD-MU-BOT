@@ -1158,9 +1158,9 @@ struct NativeFlightsView: View {
                 // Broadcast is in Notes.
                 HomeCard("Notes", picture: "HomeNotes", scale: scale) { nav.load(path: "/app-notes.html") }
                 HomeCard("Report", picture: "HomeReport", scale: scale) { nav.load(path: "/report.html") }
+                HomeCard("Auth", picture: "HomeAuth", scale: scale) { nav.load(path: "/app-auth.html") }
                 // 240, Baggage, CBS Form, Miss FLT and DENIED are chosen there.
                 HomeCard("Form", picture: "HomeForm", scale: scale) { nav.load(path: "/forms.html") }
-                HomeCard("Auth", picture: "HomeAuth", scale: scale) { nav.load(path: "/app-auth.html") }
             }
             .frame(height: 84 * scale)
         }
