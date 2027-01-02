@@ -63,6 +63,10 @@ async function main(){
   const small=await size(),text=s=>page.locator(s).innerText();
   assert.equal(await text('#flight'),'MU586 / '+DAY);assert.match(await text('#detail'),/BN 128[\s\S]*Platinum[\s\S]*LAKE[\s\S]*40C[\s\S]*61F/);assert.equal(await page.inputValue('#seat'),'61F');
   assert.equal(await page.locator('#list img').count(),0);assert.equal(await page.locator('#detail .by img').count(),1);assert.ok(tokens.includes('fc'));await shot(page,'requests');
+  // Four seats in one request.
+  await ask('lake','400','45A'.replace('45','44'),'31DFGH');const party='#list button:has-text("BN 400")';await page.locator(party).waitFor({timeout:9000});await page.click(party);assert.match(await text('#detail'),/Requested seats\s*31DFGH/);
+  await page.fill('#seat','31fd');assert.equal(await text('.offer'),'Offer 31DF');assert.equal(await page.isDisabled('.yes'),true);await page.fill('#seat','31DFGH');assert.equal(await page.isDisabled('.yes'),false);await shot(page,'party');
+  await page.click('.no');await page.locator(party).waitFor({state:'detached'});await page.click('#list button:has-text("BN 128")');
   // What someone types stays while the list is read again, and comes back after looking at another request.
   await page.fill('#seat','62g');await ask('lake','300','44A','8A');await page.locator('#list button',{hasText:'BN 300'}).waitFor({timeout:9000});assert.equal(await page.inputValue('#seat'),'62g');
   await page.click('#list button:has-text("BN 076")');assert.equal(await page.inputValue('#seat'),'');await shot(page,'request-in-words');
@@ -85,12 +89,12 @@ async function main(){
   await page.click('#tab-control');await page.locator('[data-seat="74A"]').waitFor();assert.equal(await page.locator('[data-seat]').count(),316);assert.equal(await text('#open-count'),'30 requestable');
   const large=await size();assert.ok(large[0]>=small[0]&&large[1]>=small[1]);
   const state=seat=>page.locator(`[data-seat="${seat}"]`).getAttribute('class'),server_=async()=>new Set((await call('fc','/seat-control?flight=MU586&date='+today)).map.open);
-  assert.equal(await state('1A'),'closed');assert.equal(await state('8A'),'asked');assert.equal(await state('61F'),'open');await shot(page,'seat-control');
+  assert.equal(await state('1A'),'closed');assert.equal(await state('8A'),'asked');assert.equal(await page.getAttribute('[data-seat="61F"]','data-eterm'),'locked','a seat that can be requested is a yellow lock');assert.equal(await page.locator('#control .open').count(),0);await shot(page,'seat-control');
   // The eTerm seat map: nothing before the first SE, then each new one; the seats stay open or closed as they were.
   assert.match(await text('#eterm'),/No local \.log files/);writeMap('06:06:39');await page.locator('#eterm',{hasText:'SE 06:06'}).waitFor({timeout:9000});
   const eterm=seat=>page.locator(`[data-seat="${seat}"]`).getAttribute('data-eterm');
-  assert.deepEqual(await Promise.all(['6A','7A','2A','31D','61F','8A','62G'].map(eterm)),['checked','assigned','locked',null,'checked',null,'free']);assert.equal(await state('61F'),'closed');assert.match(await page.getAttribute('[data-seat="8A"]','title'),/Requested for BN 300 by LAKE · eTerm: /);await shot(page,'eterm');
-  writeMap('07:10:00',{6:'*'});await page.locator('#eterm',{hasText:'SE 07:10'}).waitFor({timeout:9000});assert.equal(await eterm('6A'),'free');
+  assert.deepEqual(await Promise.all(['6A','7A','2A','31D','61F','8A','62G'].map(eterm)),['checked','assigned','locked','locked','checked',null,'free']);assert.equal(await state('61F'),'closed');assert.match(await page.getAttribute('[data-seat="8A"]','title'),/Requested for BN 300 by LAKE · eTerm: /);await shot(page,'eterm');
+  writeMap('07:10:00',{6:'*'});await page.locator('#eterm',{hasText:'SE 07:10'}).waitFor({timeout:9000});assert.equal(await eterm('6A'),'locked');
   // The main window sends the taken seats to the server, and the app no longer offers them; the settings stay.
   const inApp=async()=>new Set((await call('lake','/seat-requests?flight=MU586&date='+today)).open);
   for(let i=0;i<40&&!(await inApp()).has('6A');i++)await page.waitForTimeout(500);
@@ -100,7 +104,7 @@ async function main(){
   const box=await page.evaluate(()=>{const m=document.querySelector('#map').getBoundingClientRect(),s=document.querySelector('#stage').getBoundingClientRect();return [m.right<=s.right+1,m.bottom<=s.bottom+1];});assert.deepEqual(box,[true,true]);
   const settled=async()=>{await page.waitForTimeout(400);return server_();};
   await page.click('[data-seat="1A"]');await page.click('[data-seat="6A"]');await page.click('[data-row="33"]');let open=await settled();
-  assert.ok(open.has('1A')&&!open.has('6A')&&open.has('33A')&&open.has('33L'));assert.equal(await state('33D'),'open');
+  assert.ok(open.has('1A')&&!open.has('6A')&&open.has('33A')&&open.has('33L'));assert.equal(await eterm('33D'),'locked');
   await page.click('[data-row="33"]');open=await settled();assert.ok(!open.has('33A'));
   await page.click('[data-row="62"]');open=await settled();assert.ok(open.has('62A')&&!open.has('62G'),'a given seat stays closed');
   await page.click('[data-all="close-all"]');open=await settled();assert.equal(open.size,0);assert.equal(await text('#open-count'),'0 requestable');
@@ -110,6 +114,9 @@ async function main(){
   const drag=async(from,to)=>{await page.mouse.move(...await middle(from));await page.mouse.down();const at=Array.isArray(to)?to:await middle(to);await page.mouse.move(at[0]-8,at[1]-8);await page.mouse.move(...at);await page.mouse.up();await settled();};
   await drag('[data-mark="crew"]','[data-row="74"]');await drag('[data-mark="lock"]','[data-seat="6A"]');await drag('[data-mark="broken"]','[data-seat="38K"]');
   assert.deepEqual(await marks(),{'74A':'crew','74C':'crew','6A':'lock','38K':'broken'});assert.equal(await text('[data-seat="74A"]'),'CREW');assert.deepEqual(await Promise.all(['74A','6A','38K'].map(state)),['crew','lock','broken']);assert.equal(await text('#open-count'),'30 requestable','a locked seat stays open in the app');await shot(page,'marks');
+  // The crew seats become the default of every flight.
+  assert.equal(await text('[data-all="crew-default"]'),'Set crew default');await page.click('[data-all="crew-default"]');await page.locator('[data-all="crew-default"]:disabled',{hasText:'Crew default ✓'}).waitFor();await shot(page,'crew-default');
+  assert.deepEqual((await call('fc','/seat-control?flight=MU9586&date='+today)).map.marks,{'74A':'crew','74C':'crew'});
   await page.click('[data-seat="6A"]');assert.ok(!(await settled()).has('6A'),'a click closes a locked seat');await page.click('[data-seat="38K"]');assert.ok(!(await settled()).has('38K'),'a click does not open a broken seat');
   // A mark lies over eTerm: no later SE changes it, only the person who takes it off (LAKE).
   writeMap('08:20:00',{6:'.',38:'.'});await page.locator('#eterm',{hasText:'SE 08:20'}).waitFor({timeout:9000});assert.deepEqual(await Promise.all(['6A','38K'].map(state)),['lock','broken']);assert.deepEqual(await Promise.all(['6A','38K','6D'].map(eterm)),[null,null,'checked']);
@@ -117,12 +124,13 @@ async function main(){
   await drag('[data-seat="6A"]','[data-seat="7A"]');await drag('[data-seat="38K"]',await middle('footer'));assert.deepEqual(await marks(),{'74A':'crew','74C':'crew','7A':'lock'});assert.equal(await state('6A'),'closed');assert.equal(await eterm('6A'),'checked','without the mark eTerm shows again');
   // A lock of eTerm is taken off like one's own, and a later SE does not bring it back (LAKE).
   assert.equal(await eterm('2A'),'locked');await drag('[data-seat="2A"]',await middle('footer'));assert.equal(await eterm('2A'),null);writeMap('08:40:00');await page.locator('#eterm',{hasText:'SE 08:40'}).waitFor({timeout:9000});assert.equal(await eterm('2A'),null);assert.equal(await state('2A'),'closed');
+  await drag('[data-seat="32B"]',await middle('footer'));assert.ok(!(await server_()).has('32B'),'a default seat without its lock cannot be requested');assert.notEqual(await eterm('32B'),'locked');
   await page.click('[data-seat="8A"]');assert.match(await text('#detail'),/BN 300/);assert.deepEqual(await size(),small);
   for(const bn of ['300','076','203']){await page.click(`#list button:has-text("BN ${bn}")`);await page.click('.no');await page.locator(`#list button:has-text("BN ${bn}")`).waitFor({state:'detached'});}
   await page.locator('#detail',{hasText:'No requests waiting'}).waitFor();await shot(page,'empty');await home.locator('#mufc-seat-button b').waitFor({state:'hidden',timeout:12000});
   // Records, also from S-REQ before FORM in the navigation of the main window.
   assert.deepEqual(await home.evaluate(()=>[...document.querySelector('.desktop-primary-nav').children].map(x=>x.textContent)),['REPORT','LBS','DA','NOTES','S-REQ','FORM']);
-  await home.click('#mufc-seat-records');await page.locator('[data-record]').nth(4).waitFor();assert.equal(electron.windows().length,2);
+  await home.click('#mufc-seat-records');await page.locator('[data-record]').nth(5).waitFor();assert.equal(electron.windows().length,2);
   const line=bn=>page.locator('[data-record]',{hasText:bn});assert.match((await line('128').innerText()).replace(/\s+/g,' '),/MU586 \/ \w+ 128 ?Platinum 40C 61F 62G accepted Control, .* 62G Approved LAKE .* Control /);assert.match((await line('051').innerText()).replace(/\s+/g,' '),/16A 7D – – Rejected/);
   await shot(page,'records');await page.click('[data-kind="approved"]');assert.equal(await page.locator('[data-record]').count(),1);await page.click('[data-kind="all"]');
   await page.fill('#find','203');assert.equal(await page.locator('[data-record]').count(),1);await page.fill('#find','');

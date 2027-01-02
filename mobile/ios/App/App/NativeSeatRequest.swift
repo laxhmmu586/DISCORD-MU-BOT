@@ -57,6 +57,20 @@ struct SeatPass: Equatable {
         guard value.range(of: "^0*[1-9][0-9]{0,2}[A-Z]$", options: .regularExpression) != nil else { return "" }
         return String(value.drop { $0 == "0" })
     }
+
+    /// "31hgfd" → "31DFGH": seats of one row for a party, in one request (LAKE). Empty when the text is not that.
+    static func group(_ text: String) -> String {
+        let value = text.uppercased().filter { !$0.isWhitespace }
+        guard value.range(of: "^0*[1-9][0-9]{0,2}[A-Z]{1,12}$", options: .regularExpression) != nil else { return "" }
+        let row = value.drop { $0 == "0" }.prefix { $0.isNumber }
+        return String(row) + String(Set(value.filter { $0.isLetter }).sorted())
+    }
+
+    /// "31DFGH" → 31D, 31F, 31G, 31H.
+    static func seats(_ group: String) -> [String] {
+        let row = group.prefix { $0.isNumber }
+        return group.dropFirst(row.count).map { "\(row)\($0)" }
+    }
 }
 
 enum SeatTag: String, CaseIterable, Identifiable {
@@ -151,17 +165,21 @@ private final class SeatRequestModel: ObservableObject {
         let flight = pass?.flight ?? NativeSession.flightNo.flatMap { SeatPass.flights.contains($0) ? $0 : nil } ?? "MU586"
         return flight + " · Boeing 777-300ER"
     }
-    var chosen: String { SeatPass.seat(text) }
+    /// One seat, or several of one row ("31DFGH").
+    var chosen: String { SeatPass.group(text) }
 
     enum Note: Equatable { case none, ok(String), bad(String) }
     /// What the typed seat is. A chosen green seat of the page needs no words.
     var note: Note {
-        let seat = chosen
-        guard loaded, !seat.isEmpty else { return .none }
-        if seat == pass?.seat { return .bad("Seat \(seat) is the current seat") }
-        if requested[seat] != nil { return .bad("Seat \(seat) is already requested") }
-        if !open.contains(seat) { return .bad("Seat \(seat) is closed and cannot be requested") }
-        return Self.shown.contains(seat) ? .none : .ok("Seat \(seat) can be requested")
+        let seats = SeatPass.seats(chosen)
+        guard loaded, !seats.isEmpty else { return .none }
+        for seat in seats {
+            if seat == pass?.seat { return .bad("Seat \(seat) is the current seat") }
+            if requested[seat] != nil { return .bad("Seat \(seat) is already requested") }
+            if !open.contains(seat) { return .bad("Seat \(seat) is closed and cannot be requested") }
+        }
+        if seats.count > 1 { return .ok("\(seats.count) seats can be requested: \(seats.joined(separator: ", "))") }
+        return Self.shown.contains(seats[0]) ? .none : .ok("Seat \(seats[0]) can be requested")
     }
     var canSend: Bool {
         if case .bad = note { return false }
@@ -222,13 +240,13 @@ private final class SeatRequestModel: ObservableObject {
 
     // MARK: Seats
 
-    /// Only a seat number (LAKE): up to three digits, then one letter. Anything else typed disappears again.
+    /// Only a seat number (LAKE): up to three digits, then its letter, or several for a party (31DFGH). Anything else typed disappears again.
     func type(_ value: String) {
         var seat = ""
         for character in value.uppercased() {
             let hasLetter = seat.last?.isLetter ?? false
             if !hasLetter, seat.count < 3, ("0"..."9").contains(character) { seat.append(character) }
-            if !hasLetter, !seat.isEmpty, ("A"..."Z").contains(character) { seat.append(character) }
+            if !seat.isEmpty, seat.count < 15, ("A"..."Z").contains(character), !seat.contains(character) { seat.append(character) }
         }
         text = value
         // The field takes a shortened text only as a change of its own.
@@ -568,7 +586,7 @@ struct NativeSeatRequestView: View {
             Button("Cancel Request", role: .destructive) { Task { await model.cancel() } }
             Button("Keep", role: .cancel) {}
         }
-        .confirmationDialog("Decline seat \(model.request?.target ?? "")?", isPresented: $declining, titleVisibility: .visible) {
+        .confirmationDialog("Decline \(model.request?.target ?? "")?", isPresented: $declining, titleVisibility: .visible) {
             Button("Decline", role: .destructive) { Task { await model.answer(accept: false) } }
             Button("Back", role: .cancel) {}
         }
@@ -864,7 +882,8 @@ struct NativeSeatRequestView: View {
     }
 
     private func seat(_ name: String, wide: Bool) -> some View {
-        let holder = model.requested[name], isOpen = model.open.contains(name), isChosen = model.chosen == name && isOpen && holder == nil
+        let chosen = SeatPass.seats(model.chosen)
+        let holder = model.requested[name], isOpen = model.open.contains(name), isChosen = chosen.contains(name) && isOpen && holder == nil
         let shape = RoundedRectangle(cornerRadius: wide ? 9 : 8, style: .continuous)
         return Button { model.tap(name) } label: {
             ZStack(alignment: .bottom) {
@@ -911,11 +930,11 @@ struct NativeSeatRequestView: View {
     }
 
     private func words(_ request: SeatRequest) -> String {
-        if request.offered { return "Flight Control offers another seat" }
+        if request.offered { return SeatPass.seats(request.target).count > 1 ? "Flight Control offers other seats" : "Flight Control offers another seat" }
         switch request.status {
         case "pending": return "Awaiting Flight Control approval"
         case "approved": return "Flight Control approved your request"
-        case "rejected": return "This seat is not available"
+        case "rejected": return SeatPass.seats(request.target).count > 1 ? "These seats are not available" : "This seat is not available"
         case "changed": return "This request was changed to another seat"
         case "declined": return "You declined the offered seat"
         default: return "This request was cancelled"
@@ -975,7 +994,7 @@ struct NativeSeatRequestView: View {
                 HStack(spacing: 14) {
                     field("CURRENT SEAT", request.from, size: 32)
                     Image("SeatArrow").resizable().frame(width: 34, height: 34).padding(.top, 14).accessibilityHidden(true)
-                    field(request.offered ? "OFFERED SEAT" : request.status == "approved" ? "APPROVED SEAT" : "REQUESTED SEAT", request.target, size: 32)
+                    field((request.offered ? "OFFERED SEAT" : request.status == "approved" ? "APPROVED SEAT" : "REQUESTED SEAT") + (SeatPass.seats(request.target).count > 1 ? "S" : ""), request.target, size: 32)
                 }
             }
             .padding(.horizontal, 20)
