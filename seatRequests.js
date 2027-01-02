@@ -59,7 +59,10 @@ function createStore(db,now=()=>new Date()){
   for(const row of db.prepare('SELECT seat,open FROM seat_overrides WHERE flight=? AND date=?').all(flight,date))row.open?open.add(row.seat):open.delete(row.seat);
   return open;
  }
- const marks=(flight,date)=>new Map(db.prepare('SELECT seat,kind FROM seat_marks WHERE flight=? AND date=?').all(flight,date).map(row=>[row.seat,row.kind]));
+ const kinds=(flight,date)=>db.prepare('SELECT seat,kind FROM seat_marks WHERE flight=? AND date=?').all(flight,date);
+ const marks=(flight,date)=>new Map(kinds(flight,date).filter(row=>row.kind!=='none').map(row=>[row.seat,row.kind]));
+ // Seats whose lock Flight Control took away. A later eTerm seat map must not bring it back (LAKE).
+ const unlocked=(flight,date)=>kinds(flight,date).filter(row=>row.kind==='none').map(row=>row.seat);
  const waiting=(flight,date)=>db.prepare("SELECT * FROM seat_requests WHERE flight=? AND date=? AND status='pending' ORDER BY requested_at").all(flight,date);
  const setSeat=(flight,date,seat,open,user)=>db.prepare('INSERT OR REPLACE INTO seat_overrides VALUES(?,?,?,?,?,?)').run(flight,date,seat,open?1:0,String(user.uid),now().toISOString());
  const close=(row,status,user,seat='')=>db.prepare('UPDATE seat_requests SET status=?,seat_final=?,closed_uid=?,closed_name=?,closed_at=? WHERE id=?').run(status,seat,String(user.uid),nameOf(user),now().toISOString(),row.id);
@@ -122,7 +125,7 @@ function createStore(db,now=()=>new Date()){
  }
  // Flight Control.
  const pending=()=>db.prepare("SELECT * FROM seat_requests WHERE status='pending' AND date>=? ORDER BY date,requested_at").all(addDays(today(now()),-1)).map(view);
- const control=(flight,date)=>({...seats(flight,date),cabins:CABINS,marks:Object.fromEntries(marks(...flightOf(flight,date))),given:Object.fromEntries([...given(...flightOf(flight,date))].map(([bn,seat])=>[seat,bn]))});
+ const control=(flight,date)=>({...seats(flight,date),cabins:CABINS,marks:Object.fromEntries(marks(...flightOf(flight,date))),unlocked:unlocked(...flightOf(flight,date)),given:Object.fromEntries([...given(...flightOf(flight,date))].map(([bn,seat])=>[seat,bn]))});
  const decide=db.transaction((body,user)=>{
   const row=byId.get(String(body?.id||'').toLowerCase());
   if(!row)throw fail('Request not found.',404);
@@ -164,7 +167,7 @@ function createStore(db,now=()=>new Date()){
     if(body.mark!==''&&!Object.hasOwn(MARKS,body.mark))throw fail('Invalid mark.');
     const asked=new Map(seats(flight,date).requested.map(item=>[item.seat,item])),taken=new Set(given(flight,date).values());
     for(const seat of new Set(body.seats)){
-     if(!body.mark){if(marked.has(seat))db.prepare('DELETE FROM seat_marks WHERE flight=? AND date=? AND seat=?').run(flight,date,seat);continue;}
+     if(!body.mark){db.prepare('INSERT OR REPLACE INTO seat_marks VALUES(?,?,?,?,?,?)').run(flight,date,seat,'none',String(user.uid),now().toISOString());continue;}
      if(asked.has(seat))throw fail('Seat '+seat+' is requested or offered. Decide that request first.',409);
      if(taken.has(seat))throw fail('Seat '+seat+' was already given to a passenger.',409);
      db.prepare('INSERT OR REPLACE INTO seat_marks VALUES(?,?,?,?,?,?)').run(flight,date,seat,body.mark,String(user.uid),now().toISOString());

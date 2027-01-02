@@ -6,8 +6,8 @@
 // SEE, SED and SEF show one cabin, with only its letter in that line and its seat letters in the same column.
 const { FILE_BOUNDARY } = require('./flight-context');
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-// LAKE's meaning of the symbols. The others that the logs have (R, +, P, D, N) are passed on as they are.
-const STATES = { '*': 'free', C: 'free', $: 'free', X: 'locked', V: 'assigned', K: 'assigned', W: 'assigned', '.': 'occupied', '!': 'occupied' };
+// LAKE's meaning of the symbols; "!" is a seat that was chosen before check-in: in the logs it is there days before. The others that the logs have (R, +, P, D, N) are passed on as they are.
+const STATES = { '*': 'free', C: 'free', $: 'free', X: 'locked', V: 'assigned', K: 'assigned', W: 'assigned', '!': 'assigned', '.': 'checked' };
 const SIZES = { F: 6, J: 52, Y: 258 }, LAYOUT = 'F6J52Y258', UNKNOWN = /[^R+PDN]/;
 const CABINS = /^ *[FJY] [\dFJY ]*$/, DIGITS = /^ *\d[\d ]*$/;
 

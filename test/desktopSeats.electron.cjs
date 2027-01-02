@@ -89,7 +89,7 @@ async function main(){
   // The eTerm seat map: nothing before the first SE, then each new one; the seats stay open or closed as they were.
   assert.match(await text('#eterm'),/No local \.log files/);writeMap('06:06:39');await page.locator('#eterm',{hasText:'SE 06:06'}).waitFor({timeout:9000});
   const eterm=seat=>page.locator(`[data-seat="${seat}"]`).getAttribute('data-eterm');
-  assert.deepEqual(await Promise.all(['6A','7A','31D','61F','8A','62G'].map(eterm)),['occupied','assigned','locked','occupied',null,'free']);assert.equal(await state('61F'),'open');assert.match(await page.getAttribute('[data-seat="8A"]','title'),/Requested for BN 300 by LAKE · eTerm: /);await shot(page,'eterm');
+  assert.deepEqual(await Promise.all(['6A','7A','31D','61F','8A','62G'].map(eterm)),['checked','assigned','locked','checked',null,'free']);assert.equal(await state('61F'),'open');assert.match(await page.getAttribute('[data-seat="8A"]','title'),/Requested for BN 300 by LAKE · eTerm: /);await shot(page,'eterm');
   writeMap('07:10:00',{6:'*'});await page.locator('#eterm',{hasText:'SE 07:10'}).waitFor({timeout:9000});assert.equal(await eterm('6A'),'free');
   const box=await page.evaluate(()=>{const m=document.querySelector('#map').getBoundingClientRect(),s=document.querySelector('#stage').getBoundingClientRect();return [m.right<=s.right+1,m.bottom<=s.bottom+1];});assert.deepEqual(box,[true,true]);
   const settled=async()=>{await page.waitForTimeout(400);return server_();};
@@ -106,9 +106,11 @@ async function main(){
   assert.deepEqual(await marks(),{'74A':'crew','74C':'crew','6A':'lock','38K':'broken'});assert.equal(await text('[data-seat="74A"]'),'CREW');assert.deepEqual(await Promise.all(['74A','6A','38K'].map(state)),['crew','lock','broken']);assert.equal(await text('#open-count'),'29 open');await shot(page,'marks');
   await page.click('[data-seat="6A"]');assert.ok(!(await settled()).has('6A'),'a click does not open a marked seat');
   // A mark lies over eTerm: no later SE changes it, only the person who takes it off (LAKE).
-  writeMap('08:20:00',{6:'.',38:'.'});await page.locator('#eterm',{hasText:'SE 08:20'}).waitFor({timeout:9000});assert.deepEqual(await Promise.all(['6A','38K'].map(state)),['lock','broken']);assert.deepEqual(await Promise.all(['6A','38K','6D'].map(eterm)),[null,null,'occupied']);
+  writeMap('08:20:00',{6:'.',38:'.'});await page.locator('#eterm',{hasText:'SE 08:20'}).waitFor({timeout:9000});assert.deepEqual(await Promise.all(['6A','38K'].map(state)),['lock','broken']);assert.deepEqual(await Promise.all(['6A','38K','6D'].map(eterm)),[null,null,'checked']);
   await drag('[data-mark="lock"]','[data-seat="8A"]');await drag('[data-mark="lock"]','[data-seat="62G"]');assert.equal(Object.keys(await marks()).length,4,'not on a requested or given seat');
-  await drag('[data-seat="6A"]','[data-seat="7A"]');await drag('[data-seat="38K"]',await middle('footer'));assert.deepEqual(await marks(),{'74A':'crew','74C':'crew','7A':'lock'});assert.equal(await state('6A'),'closed');assert.equal(await eterm('6A'),'occupied','without the mark eTerm shows again');
+  await drag('[data-seat="6A"]','[data-seat="7A"]');await drag('[data-seat="38K"]',await middle('footer'));assert.deepEqual(await marks(),{'74A':'crew','74C':'crew','7A':'lock'});assert.equal(await state('6A'),'closed');assert.equal(await eterm('6A'),'checked','without the mark eTerm shows again');
+  // A lock of eTerm is taken off like one's own, and a later SE does not bring it back (LAKE).
+  assert.equal(await eterm('31D'),'locked');await drag('[data-seat="31D"]',await middle('footer'));assert.equal(await eterm('31D'),null);writeMap('08:40:00');await page.locator('#eterm',{hasText:'SE 08:40'}).waitFor({timeout:9000});assert.equal(await eterm('31D'),null);assert.equal(await state('31D'),'open');
   await page.click('[data-seat="8A"]');assert.match(await text('#detail'),/BN 300/);assert.deepEqual(await size(),small);
   for(const bn of ['300','076','203']){await page.click(`#list button:has-text("BN ${bn}")`);await page.click('.no');await page.locator(`#list button:has-text("BN ${bn}")`).waitFor({state:'detached'});}
   await page.locator('#detail',{hasText:'No requests waiting'}).waitFor();await shot(page,'empty');await home.locator('#mufc-seat-button b').waitFor({state:'hidden',timeout:12000});
