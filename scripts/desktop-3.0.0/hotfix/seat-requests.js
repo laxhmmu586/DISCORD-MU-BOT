@@ -12,6 +12,12 @@
     PLATINUM: ['Platinum', '<path d="M7 4h10l4.500 6L12 20.500 2.500 10zM2.500 10h19M12 20.500L8.500 10 12 4l3.500 6z"/>'],
   };
   const ARROW = '<svg width="168" height="58" viewBox="-95 0 290 100" aria-hidden="true"><defs><radialGradient id="ball" cx="32%" cy="22%" r="85%"><stop stop-color="#d7efff"/><stop offset=".21" stop-color="#80c7f9"/><stop offset=".52" stop-color="#3f95ea"/><stop offset="1" stop-color="#1557b4"/></radialGradient><linearGradient id="in"><stop stop-color="#59c8ff" stop-opacity="0"/><stop offset="1" stop-color="#59c8ff"/></linearGradient><linearGradient id="out"><stop stop-color="#59c8ff"/><stop offset="1" stop-color="#59c8ff" stop-opacity="0"/></linearGradient><linearGradient id="shine" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs><rect x="-95" y="47.500" width="92" height="5" rx="2.500" fill="url(#in)"/><rect x="103" y="47.500" width="92" height="5" rx="2.500" fill="url(#out)"/><circle cx="50" cy="50" r="46" fill="url(#ball)" stroke="#a9e2ff" stroke-width="4"/><path d="M12 44a38 38 0 0 1 76 0c-22-9-54-9-76 0z" fill="url(#shine)"/><path d="M28 50h42M53 32l18 18-18 18" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  // Dragged onto the seats in Seat Control. The broken seat is LAKE's icon; the dark line is the gap beside the red one.
+  const MARKS = {
+    crew: ['Crew seat', 'CREW'],
+    lock: ['Locked', '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.500 11V7.500a4.500 4.500 0 0 1 9 0V11" fill="none" stroke="#ffcf33" stroke-width="2.600"/><rect x="4.500" y="10.500" width="15" height="11" rx="2.600" fill="#ffcf33"/><path d="M12 15v3" stroke="#5b4300" stroke-width="2.600" stroke-linecap="round"/></svg>'],
+    broken: ['Broken', '<svg width="31" height="27" viewBox="58 20 158 148" aria-hidden="true"><g fill="none" stroke="#e3edff" stroke-linecap="round" stroke-linejoin="round"><path d="M171 38L153 108Q149 125 132 125H98L88 156" stroke-width="20"/><path d="M71 124L76 104Q78 95 88 95H134" stroke-width="14"/><path d="M68 159H161" stroke-width="13"/></g><path d="M104 142L206 27" stroke="#0c2140" stroke-width="27"/><path d="M108 137L201 36" stroke="#ff6464" stroke-width="14"/></svg>'],
+  };
   const photos = {}, drafts = new Map();
   let flight, rows = [], map, view = 'requests', selected = '', busy = false, reading, generation = 0, listShown = '', detailShown = '', mapShown = '';
 
@@ -152,16 +158,19 @@
     if (!map) { $('map').replaceChildren(el('p', { class: 'empty' }, 'Seat change is not set up for this flight.')); return; }
     const open = new Set(map.open), asked = new Map(map.requested.map(item => [item.seat, item]));
     $('open-count').textContent = map.open.filter(seat => !asked.has(seat)).length + ' open';
+    const marks = map.marks || {};
     const seat = name => {
       const item = asked.get(name), row = item && rows.find(entry => entry.id === item.id), bn = map.given[name];
-      const state = item ? (row && stage(row) === 'offered' && row.offer === name ? 'Offered' : 'Requested') + (row ? ' for BN ' + row.bn + ' by ' + row.requestedBy : '') : bn ? 'Given to BN ' + bn : open.has(name) ? 'Open' : 'Closed';
-      return el('button', { type: 'button', 'data-seat': name, class: item ? 'asked' : open.has(name) ? 'open' : 'closed', title: name + ' · ' + state, 'aria-label': name + ', ' + state,
-        onclick: () => item ? (show('requests'), select(item.id)) : void change([name], !open.has(name)) }, item && photo(item.uid) || name);
+      const state = item ? (row && stage(row) === 'offered' && row.offer === name ? 'Offered' : 'Requested') + (row ? ' for BN ' + row.bn + ' by ' + row.requestedBy : '') : bn ? 'Given to BN ' + bn : marks[name] ? MARKS[marks[name]][0] : open.has(name) ? 'Open' : 'Closed';
+      const button = el('button', { type: 'button', 'data-seat': name, class: item ? 'asked' : marks[name] || (open.has(name) ? 'open' : 'closed'), title: name + ' · ' + state, 'aria-label': name + ', ' + state,
+        onclick: () => item ? (show('requests'), select(item.id)) : marks[name] || void change([name], !open.has(name)) }, item && photo(item.uid) || name);
+      if (!item && marks[name]) { button.innerHTML = MARKS[marks[name]][1]; button.addEventListener('pointerdown', event => startDrag(event, marks[name], name)); }
+      return button;
     };
     const rowButton = ([number, letters]) => {
-      // Requested seats wait for a decision and given seats stay closed: a row click leaves both alone.
-      const seats = [...letters].map(letter => number + letter).filter(name => !asked.has(name) && !map.given[name]);
-      return el('button', { type: 'button', 'data-row': number, title: 'Open or close row ' + number, onclick: () => seats.length && void change(seats, seats.some(name => !open.has(name))) }, String(number));
+      // Requested seats wait for a decision, given and marked seats stay closed: a row click leaves them alone.
+      const seats = [...letters].map(letter => number + letter).filter(name => !asked.has(name) && !map.given[name] && !marks[name]);
+      return el('button', { type: 'button', 'data-row': number, title: 'Open or close row ' + number, onclick: () => !dragged && seats.length && void change(seats, seats.some(name => !open.has(name))) }, String(number));
     };
     const table = (cabin, lines) => {
       const walled = cabin.rows.flatMap((row, index) => index && row[0] - cabin.rows[index - 1][0] > 10 ? [null, row] : [row]);
@@ -180,6 +189,59 @@
     if (view !== 'control' || !plan.firstChild) return;
     plan.style.zoom = 1;
     plan.style.zoom = Math.max(.6, Math.min(1.5, (stage.clientWidth - 2) / plan.offsetWidth, (stage.clientHeight - 2) / plan.offsetHeight));
+  }
+  // A mark follows the pointer from the bar, or from the seat it is on, and lands on a seat or a row number.
+  let drag, dragged = false;
+  function startDrag(event, kind, from) {
+    if (event.button || drag) return;
+    event.preventDefault();
+    drag = { kind, from, x: event.clientX, y: event.clientY };
+  }
+  const dropAt = event => {
+    const button = document.elementFromPoint(event.clientX, event.clientY)?.closest?.('#map [data-seat],#map [data-row]');
+    if (!button || !map) return [];
+    const names = button.dataset.seat ? [button.dataset.seat] : map.cabins.flatMap(cabin => cabin.rows).filter(([number]) => String(number) === button.dataset.row).flatMap(([number, letters]) => [...letters].map(letter => number + letter));
+    return names.filter(name => !map.given[name] && !map.requested.some(item => item.seat === name));
+  };
+  function endDrag() {
+    drag?.ghost?.remove(); drag = undefined;
+    document.body.classList.remove('dragging');
+    for (const node of document.querySelectorAll('.drop')) node.classList.remove('drop');
+  }
+  addEventListener('pointermove', event => {
+    if (!drag) return;
+    if (!drag.ghost) {
+      if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 5) return;
+      drag.ghost = el('b', { class: 'mark drag ' + drag.kind }); drag.ghost.innerHTML = MARKS[drag.kind][1];
+      document.body.append(drag.ghost); document.body.classList.add('dragging');
+    }
+    drag.ghost.style.left = event.clientX + 'px'; drag.ghost.style.top = event.clientY + 'px';
+    for (const node of document.querySelectorAll('.drop')) node.classList.remove('drop');
+    for (const name of dropAt(event)) $('map').querySelector(`[data-seat="${name}"]`).classList.add('drop');
+  });
+  addEventListener('pointerup', event => {
+    if (!drag) return;
+    const { kind, from, ghost } = drag, seats = ghost ? dropAt(event) : [];
+    endDrag();
+    if (!ghost || from && seats.includes(from) && seats.length === 1) return;
+    dragged = true; setTimeout(() => { dragged = false; }); // no click on what lies under the pointer
+    if (from && !seats.includes(from) && map?.marks?.[from]) void setMark([from], '');
+    if (seats.length) void setMark(seats, kind);
+  });
+  addEventListener('pointercancel', endDrag);
+  addEventListener('blur', endDrag);
+  addEventListener('keydown', event => { if (event.key === 'Escape') endDrag(); });
+  $('marks').append('Drag to a seat', ...Object.entries(MARKS).map(([kind, [label, picture]]) => {
+    const sample = el('b', { class: 'mark ' + kind }); sample.innerHTML = picture;
+    const chip = el('div', { 'data-mark': kind, title: 'Drag onto a seat or a row number' }, sample, label);
+    chip.addEventListener('pointerdown', event => startDrag(event, kind));
+    return chip;
+  }));
+  function setMark(seats, kind) {
+    const marks = { ...map.marks };
+    for (const seat of seats) if (kind) marks[seat] = kind; else delete marks[seat];
+    map = { ...map, marks, open: map.open.filter(seat => !seats.includes(seat)) }; renderMap();
+    return save({ seats, mark: kind }, flight);
   }
   let queue = Promise.resolve();
   // Clicks show at once and are saved one after the other.

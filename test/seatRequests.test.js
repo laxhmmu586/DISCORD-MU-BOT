@@ -82,6 +82,20 @@ test('Seat Request: Flight Control opens and closes seats of one flight',()=>{
  assert.throws(()=>set({seats:['99A'],open:true}),status(400));assert.throws(()=>set({seats:['1A'],open:1}),status(400));
  for(const flight of ['MU9586','MU578','MU9578'])assert.equal(s.seats(flight,DATE).open.length,32);
 });
+test('Seat Request: crew, locked and broken seats cannot be asked for or given',()=>{
+ const s=fixture(),set=body=>s.setSeats({flight:'MU586',date:DATE,...body},fc),a=s.submit(ask(),lake);
+ const map=set({seats:['61A','44D'],mark:'crew'});assert.deepEqual(map.marks,{'61A':'crew','44D':'crew'});assert.equal(map.open.includes('61A'),false);
+ assert.deepEqual(set({seats:['44D'],mark:'broken'}).marks,{'61A':'crew','44D':'broken'},'one mark for a seat');set({seats:['62A'],mark:'lock'});
+ assert.throws(()=>s.submit(ask({bn:'9',request:'61A'}),amy),status(409,/closed/));
+ for(const [seat,text] of [['62A',/is locked/],['44D',/is broken/],['61A',/is a crew seat/]])assert.throws(()=>s.decide({id:a.id,action:'offer',seat},fc),status(409,text));
+ assert.throws(()=>set({seats:['62A'],open:true}),status(409,/Remove the mark/));assert.throws(()=>set({seats:['61F'],mark:'lock'}),status(409,/requested/));
+ assert.throws(()=>set({seats:['61B'],mark:'x'}),status(400));assert.throws(()=>set({seats:['99A'],mark:'crew'}),status(400));
+ const again=set({action:'reset'});assert.equal(again.marks['61A'],'crew');assert.equal(again.open.length,31,'reset keeps the marks');
+ const free=set({seats:['61A','61B'],mark:''});assert.deepEqual([free.marks['61A'],free.open.includes('61A'),free.open.includes('61B')],[undefined,false,true],'closed after the mark is gone');
+ s.decide({id:a.id,action:'offer',seat:'63A'},fc);assert.throws(()=>set({seats:['63A'],mark:'lock'}),status(409));
+ s.decide({id:a.id,action:'withdraw'},fc);s.decide({id:a.id,action:'approve'},fc);assert.throws(()=>set({seats:['61F'],mark:'crew'}),status(409,/already given/));
+ assert.deepEqual(s.control('MU578',DATE).marks,{},'each flight has its own');
+});
 test('Seat Request over HTTP: photos, sign-in, and a push to whoever asked',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'mufc-seat-'));process.env.REPORT_SQLITE_PATH=path.join(dir,'reports.db');
  const db=new Database(':memory:'),sent=[],{createPushService}=require('../has/server/approvalPush');
