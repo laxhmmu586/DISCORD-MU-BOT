@@ -129,6 +129,9 @@ td [data-eterm=occupied]{font-size:0}
 #control td .open[data-eterm=occupied],#control td .open[data-eterm=assigned]{box-shadow:inset 0 0 0 2.5px #2fe08c}
 .closed[data-eterm=free],#eterm [data-eterm=free]{box-shadow:inset 0 0 0 1.5px #a9d6ff;color:#fff}
 td [data-eterm=locked]{padding-right:9px}
+.closed.symbol,#eterm .symbol{background:#0d5560;box-shadow:none;color:#c9f6ff;font-style:normal;font-weight:700}
+td .symbol em{position:absolute;top:0;right:3px;font-size:10px;font-style:normal;line-height:13px;color:#ffe08a}
+td .symbol{padding-right:8px}
 .padlock{position:absolute;top:2px;right:2px}
 #eterm .padlock{position:static}
 td button:hover{filter:brightness(1.25)}

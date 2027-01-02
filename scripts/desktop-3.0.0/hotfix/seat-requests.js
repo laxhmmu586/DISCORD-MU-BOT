@@ -178,7 +178,7 @@
       const now = terminal?.seats[name], inTerminal = now && 'eTerm: ' + (TERMINAL[now]?.[0] || 'symbol ' + now), words = [state, inTerminal].filter(Boolean);
       const button = el('button', { type: 'button', 'data-seat': name, 'data-eterm': !item && !marks[name] && now || undefined, class: item ? 'asked' : marks[name] || (open.has(name) ? 'open' : 'closed'), title: [name, ...words].join(' · '), 'aria-label': [name, ...words].join(', '),
         onclick: () => item ? (show('requests'), select(item.id)) : marks[name] || void change([name], !open.has(name)) }, item && photo(item.uid) || name);
-      if (button.dataset.eterm) button.insertAdjacentHTML('beforeend', TERMINAL[now]?.[1] || '');
+      if (button.dataset.eterm) TERMINAL[now] ? button.insertAdjacentHTML('beforeend', TERMINAL[now][1]) : (button.classList.add('symbol'), button.append(el('em', {}, now)));
       if (!item && marks[name]) { button.innerHTML = MARKS[marks[name]][1]; button.addEventListener('pointerdown', event => startDrag(event, marks[name], name)); }
       return button;
     };
@@ -202,11 +202,11 @@
   function renderTerminal() {
     const box = $('eterm'), day = terminal?.at.slice(0, 10), time = terminal?.at.slice(11, 16);
     if (!terminal) { box.replaceChildren(el('b', {}, 'eTerm'), terminalNote); return; }
-    const all = Object.values(terminal.seats);
+    const all = Object.values(terminal.seats), others = [...new Set(all.filter(value => !TERMINAL[value]))].sort();
     box.replaceChildren(el('b', {}, 'eTerm SE ' + (day === toISO(flight.flightDate) ? '' : toDay(day) + ' ') + time), ...Object.entries(TERMINAL).map(([kind, [label, picture]]) => {
       const sample = el('i', { 'data-eterm': kind }); sample.innerHTML = picture;
       return el('span', {}, sample, label + ' ', el('strong', {}, String(all.filter(value => value === kind).length)));
-    }));
+    }), ...others.map(symbol => el('span', { title: 'Symbol ' + symbol + ' in eTerm' }, el('i', { class: 'symbol' }, symbol), el('strong', {}, String(all.filter(value => value === symbol).length)))));
   }
   // The whole cabin in the window: smaller down to 60 %, then it scrolls.
   function fit() {
