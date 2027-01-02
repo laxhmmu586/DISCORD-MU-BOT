@@ -108,7 +108,7 @@ Built 2027-01-02: `MUFC-Setup-3.1.7.exe`, 202,019,637 bytes, SHA-256 `94535a7828
 
 3.1.8: the Seat Change button and window are called Seat Request, and the window stays in front of all others, eTerm included (`alwaysOnTop` in `src/seat-window.cjs`, a Core file). Everything else is 3.1.7. The app is renamed in the same way. Built 2027-01-02: `MUFC-Setup-3.1.8.exe`, 202,019,342 bytes, SHA-256 `3d4f04d238033b5ea7281d364bd0751a8d2cd68f80cc85e253b5f722119d8423`.
 
-3.1.9: Offer. Flight Control offers another seat than the one asked for, the agent accepts or declines in the app, and the answer stays in the list until someone clicks Done. Approve gives only the requested seat; a request in words can be approved with any seat. Only `seat-requests.css` and `.js` differ from 3.1.8. Needs the server with `/seat-requests/:id/offer` first.
+3.1.9: Offer. Flight Control offers another seat than the one asked for, the agent accepts or declines in the app, and the answer stays in the list until someone clicks Done. Approve gives only the requested seat; a request in words can be approved with any seat. Only `seat-requests.css` and `.js` differ from 3.1.8. Needs the server with `/seat-requests/:id/offer` first. Built 2027-01-02: `MUFC-Setup-3.1.9.exe`, 202,020,316 bytes, SHA-256 `fe9e9a182701655433a56a51105ec0e8714458c6c912e74897008a87f821ad14`.
 
 ### Hotfixes (3.1.4)
 
