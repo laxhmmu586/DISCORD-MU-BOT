@@ -11,7 +11,7 @@
     PAY: ['PAY', '<rect x="2.500" y="5" width="19" height="14" rx="3"/><path d="M2.500 10h19M6.500 15h4"/>'],
     PLATINUM: ['Platinum', '<path d="M7 4h10l4.500 6L12 20.500 2.500 10zM2.500 10h19M12 20.500L8.500 10 12 4l3.500 6z"/>'],
   };
-  const ARROW = '<svg width="168" height="58" viewBox="-95 0 290 100" aria-hidden="true"><defs><radialGradient id="ball" cx="32%" cy="22%" r="85%"><stop stop-color="#d7efff"/><stop offset=".21" stop-color="#80c7f9"/><stop offset=".52" stop-color="#3f95ea"/><stop offset="1" stop-color="#1557b4"/></radialGradient><linearGradient id="in"><stop stop-color="#59c8ff" stop-opacity="0"/><stop offset="1" stop-color="#59c8ff"/></linearGradient><linearGradient id="out"><stop stop-color="#59c8ff"/><stop offset="1" stop-color="#59c8ff" stop-opacity="0"/></linearGradient><linearGradient id="shine" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs><rect x="-95" y="47.500" width="92" height="5" rx="2.500" fill="url(#in)"/><rect x="103" y="47.500" width="92" height="5" rx="2.500" fill="url(#out)"/><circle cx="50" cy="50" r="46" fill="url(#ball)" stroke="#a9e2ff" stroke-width="4"/><path d="M12 44a38 38 0 0 1 76 0c-22-9-54-9-76 0z" fill="url(#shine)"/><path d="M28 50h42M53 32l18 18-18 18" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const ARROW = '<svg width="124" height="40" viewBox="0 0 124 40" fill="none" stroke="#62e6ff" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M44 20h34M64 6l14 14-14 14" stroke-width="5"/><path d="M4 20h26M94 20h26" stroke-width="1.500" opacity=".55"/></svg>';
   // Dragged onto the seats in Seat Control. The broken seat is LAKE's icon; the dark line is the gap beside the red one.
   const MARKS = {
     crew: ['Crew seat', 'CREW'],
@@ -43,8 +43,8 @@
   };
   // pending, offered (waiting for the agent), or an answer that Flight Control has not ticked off yet.
   const stage = row => row.status !== 'pending' ? (row.status === 'approved' ? 'accepted' : 'declined') : row.offerState === 'open' ? 'offered' : 'pending';
-  const STAGES = { pending: 'Pending', offered: 'Offered', accepted: 'Accepted', declined: 'Declined' };
-  const state = (row, big) => el('span', { class: 'state ' + stage(row) }, big ? STAGES[stage(row)].toUpperCase() : STAGES[stage(row)]);
+  const STAGES = { offered: 'Offered', accepted: 'Accepted', declined: 'Declined' };
+  const state = row => stage(row) === 'pending' ? '' : el('span', { class: 'state ' + stage(row) }, STAGES[stage(row)]);
   const seatName = text => text.trim().toUpperCase().replace(/\s/g, '').replace(/^0+(?=\d)/, '');
   const here = row => flight && row.flight === flight.flightNo && row.date === toISO(flight.flightDate);
   const flightText = row => here(row) ? row.flight : row.flight + ' / ' + toDay(row.date);
@@ -81,16 +81,15 @@
     renderList(); renderDetail(); if (view === 'control') renderMap();
   }
   function renderList() {
-    const shown = JSON.stringify([rows, selected, flight, rows.map(row => Boolean(photos[row.requestedUid]))]);
+    const shown = JSON.stringify([rows, selected, flight]);
     if (shown === listShown) return;
     listShown = shown;
     const focused = document.activeElement?.dataset?.id;
     $('list').replaceChildren(...rows.map(row => el('button', { type: 'button', 'data-id': row.id, 'aria-current': String(row.id === selected), onclick: () => select(row.id) },
-      face(row),
       el('span', {}, el('strong', {}, 'BN ' + row.bn),
         el('span', { class: 'seats', title: row.wish || undefined }, row.from + ' ', el('s', {}, '→'), ' ', stage(row) === 'pending' ? row.to || row.wish : el('span', { class: 'given' }, row.offer)),
-        el('small', {}, 'Req ' + clock(row.requestedAt) + (here(row) ? '' : ' · ' + flightText(row)), tag(row))),
-      state(row))));
+        el('small', {}, 'Submitted ' + clock(row.requestedAt) + (here(row) ? '' : ' · ' + flightText(row)))),
+      el('span', { class: 'pills' }, state(row), tag(row)))));
     if (focused) $('list').querySelector(`[data-id="${CSS.escape(focused)}"]`)?.focus();
   }
   function select(id) { selected = id; listShown = ''; renderList(); renderDetail(); }
@@ -102,21 +101,22 @@
     if (!row) { $('detail').replaceChildren(el('p', { class: 'empty' }, el('b', {}, 'No requests waiting'), 'New requests from the app appear here by themselves.')); return; }
     const now = stage(row), arrow = el('span'); arrow.innerHTML = ARROW;
     const wanted = row.to || row.wish, open = now === 'pending';
-    const top = el('div', { class: 'top' }, face(row), el('div', {}, el('h2', {}, 'BN ' + row.bn, tag(row)), el('small', {}, flightText(row) + '  |  Requested by ' + row.requestedBy)), state(row, true));
-    const move = el('div', { class: 'move' }, el('div', {}, el('small', {}, 'Current seat'), el('b', {}, row.from)), arrow.firstChild, open
-      ? el('div', {}, el('small', {}, row.to ? 'Requested seat' : 'Request'), el('b', { class: row.to ? undefined : 'long' }, wanted))
-      : el('div', { class: now }, el('small', {}, now === 'accepted' ? 'Approved seat' : 'Offered seat'), el('b', {}, row.offer), el('small', { class: 'asked-for' }, 'Requested ' + wanted)));
+    const top = el('div', { class: 'top' }, el('div', {}, el('h2', {}, 'BN ' + row.bn, tag(row)), el('small', {}, flightText(row))),
+      el('div', { class: 'by', title: 'Requested by ' + row.requestedBy }, face(row), el('b', {}, row.requestedBy)));
+    const move = el('div', { class: 'move' }, el('div', { class: 'box' }, el('small', {}, 'Current seat'), el('b', {}, row.from)), arrow.firstChild, open
+      ? el('div', { class: 'box' }, el('small', {}, row.to ? 'Requested seat' : 'Request'), el('b', { class: row.to ? undefined : 'long' }, wanted))
+      : el('div', { class: 'box ' + now }, el('small', {}, now === 'accepted' ? 'Approved seat' : 'Offered seat'), el('b', {}, row.offer), el('small', { class: 'asked-for' }, 'Requested ' + wanted)));
     const note = el('p', { class: 'note', id: 'note', role: 'alert' }), button = (kind, label, action) => el('button', { type: 'button', class: kind, onclick: () => void decide(row, action) }, label);
     if (!open) {
       const words = now === 'offered' ? row.offer + ' offered at ' + clock(row.offeredAt) + '. Waiting for ' + row.requestedBy + ' to answer.'
         : row.requestedBy + ' ' + now + ' ' + row.offer + ' at ' + clock(row.answeredAt) + '.' + (now === 'accepted' ? ' Change the seat in eTerm.' : '');
-      $('detail').replaceChildren(top, move, el('p', { class: 'answer ' + now }, words), note, el('div', { class: 'act' }, ...(now === 'offered' ? [button('no', '✕  Reject', 'reject'), button('offer', 'Withdraw Offer', 'withdraw')] : [button('seen', 'Done', 'seen')])));
+      $('detail').replaceChildren(top, move, el('p', { class: 'answer ' + now }, words), note, el('div', { class: 'act' }, ...(now === 'offered' ? [button('no', 'Not Available', 'reject'), button('offer', 'Withdraw Offer', 'withdraw')] : [button('seen', 'Done', 'seen')])));
       return;
     }
     const input = el('input', { id: 'seat', maxlength: '4', autocomplete: 'off', placeholder: 'Enter the seat to give', 'aria-describedby': 'note' });
     input.value = drafts.get(row.id) ?? row.to;
     // Approve gives the seat that was asked for; any other seat is offered first (LAKE). A request in words allows both.
-    const offer = button('offer', 'Offer', 'offer'), yes = button('yes', '✓  Approve', 'approve');
+    const offer = button('offer', 'Offer', 'offer'), yes = button('yes', 'Approve', 'approve');
     const fitButtons = () => {
       const seat = seatName(input.value), other = Boolean(seat) && seat !== row.to;
       offer.textContent = other && /^\d{1,3}[A-Z]$/.test(seat) ? 'Offer ' + seat : 'Offer';
@@ -125,8 +125,8 @@
     input.addEventListener('input', () => { drafts.set(row.id, input.value); note.textContent = ''; fitButtons(); });
     input.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.isComposing) (yes.disabled ? offer : yes).click(); });
     fitButtons(); $('detail').fitButtons = fitButtons;
-    $('detail').replaceChildren(top, move, el('div', { class: 'give' }, el('label', { for: 'seat' }, 'Seat to give'), input), note,
-      el('div', { class: 'act' }, button('no', '✕  Reject', 'reject'), offer, yes));
+    $('detail').replaceChildren(top, move, el('div', { class: 'give' }, el('label', { for: 'seat' }, 'Approved seat'), input), note,
+      el('div', { class: 'act' }, button('no', 'Not Available', 'reject'), offer, yes));
   }
   async function decide(row, action) {
     if (busy) return;

@@ -55,12 +55,12 @@ async function main(){
   const size=()=>electron.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().find(w=>w.getTitle().includes('Seat')).getSize());
   assert.equal(await electron.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().map(w=>w.isAlwaysOnTop()).filter(Boolean).length),1,'only the seat window stays in front');assert.equal(await button.locator('span').innerText(),'Seat Request');assert.equal(await page.locator('h1').innerText(),'Seat Request');
   const small=await size(),text=s=>page.locator(s).innerText();
-  assert.equal(await text('#flight'),'MU586 / '+DAY);assert.match(await text('#detail'),/BN 128[\s\S]*Platinum[\s\S]*Requested by LAKE[\s\S]*40C[\s\S]*61F/);assert.equal(await page.inputValue('#seat'),'61F');
-  assert.equal(await page.locator('#list img').count(),2);assert.ok(tokens.includes('fc'));await shot(page,'requests');
+  assert.equal(await text('#flight'),'MU586 / '+DAY);assert.match(await text('#detail'),/BN 128[\s\S]*Platinum[\s\S]*LAKE[\s\S]*40C[\s\S]*61F/);assert.equal(await page.inputValue('#seat'),'61F');
+  assert.equal(await page.locator('#list img').count(),0);assert.equal(await page.locator('#detail .by img').count(),1);assert.ok(tokens.includes('fc'));await shot(page,'requests');
   // What someone types stays while the list is read again, and comes back after looking at another request.
   await page.fill('#seat','62g');await ask('lake','300','44A','8A');await page.locator('#list button',{hasText:'BN 300'}).waitFor({timeout:9000});assert.equal(await page.inputValue('#seat'),'62g');
   await page.click('#list button:has-text("BN 076")');assert.equal(await page.inputValue('#seat'),'');await shot(page,'request-in-words');
-  assert.match(await text('#detail'),/Requested by Agent <b>02<\/b>/); // text, never HTML
+  assert.match(await text('#detail'),/Agent <b>02<\/b>/); // text, never HTML
   assert.equal(await page.isDisabled('.offer'),true);await page.click('.yes');assert.match(await text('#note'),/Enter the seat to give/);
   await page.fill('#seat','32J');await page.click('.yes');await page.locator('#note',{hasText:'BN 203 is also waiting for seat 32J'}).waitFor();await shot(page,'refused');
   await page.click('#list button:has-text("BN 128")');assert.equal(await page.inputValue('#seat'),'62g');
