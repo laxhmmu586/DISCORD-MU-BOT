@@ -1223,6 +1223,61 @@ struct ReportPhoto: View {
     }
 }
 
+/// A PDF of a case: its name, the whole file after a tap.
+private struct ReportFile: View {
+    let path: String
+    let name: String
+    @State private var data: Data?
+    @State private var loading = false
+    @State private var failed = false
+    @State private var isOpen = false
+
+    var body: some View {
+        Button { Task { await open() } } label: {
+            VStack(spacing: 6) {
+                if loading { ProgressView().frame(height: 26) } else {
+                    Image(systemName: failed ? "exclamationmark.triangle" : "doc.text.fill").font(.system(size: 24)).frame(height: 26)
+                }
+                Text(failed ? "Try again" : name).font(.system(size: 11, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+            }
+            .foregroundColor(.css(0x526e93))
+            .padding(.horizontal, 6)
+            .frame(width: 84, height: 84)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.css(0xeaf2fd)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .fullScreenCover(isPresented: $isOpen) {
+            VStack(spacing: 0) {
+                HStack {
+                    Text(name).font(.system(size: 15, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    Button { isOpen = false } label: {
+                        Image(systemName: "xmark").font(.system(size: 17, weight: .bold)).frame(width: 52, height: 52)
+                    }
+                    .accessibilityLabel("Close")
+                }
+                .foregroundColor(.css(0x092352))
+                .padding(.leading, 16)
+                if let data = data { BriefingPDFView(data: data) }
+            }
+            .background(Color.white.ignoresSafeArea())
+        }
+    }
+
+    private func open() async {
+        guard !loading else { return }
+        if data == nil {
+            loading = true
+            data = (try? await NativeAPI.request(path)).flatMap { $0.ok ? $0.body : nil }
+            loading = false
+        }
+        failed = data == nil
+        isOpen = !failed
+    }
+}
+
 /// Opened from the notification of a DENIED form: everything that was submitted. The station manager
 /// can add a comment and tap Acknowledge, which shows in AUTH. Nobody else is asked.
 struct NativeRefuseReviewView: View {
@@ -1851,6 +1906,26 @@ struct NativeReportView: View {
         } rows: {
             if let text = reportText(row, "recordText") {
                 ReportScreenText(label: "Record", text: text, tint: .css(0x526e93)).padding(.vertical, 10)
+            }
+            let files = row["attachments"]?.list ?? []
+            if !files.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Attachments (\(files.count))").font(.system(size: 13, weight: .semibold)).foregroundColor(.css(0x526e93))
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(files.indices, id: \.self) { index in
+                                let path = "/case-report/attachment/" + reportShow(row, "key") + "/\(index)"
+                                if reportText(files[index], "type") == "application/pdf" {
+                                    ReportFile(path: path, name: reportShow(files[index], "name"))
+                                } else {
+                                    ReportPhoto(path: path)
+                                }
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 12)
             }
             fact("By", reportShow(row, "submittedBy"))
             fact("Time", reportText(row, "submittedAt").map(ReportDates.dayTime) ?? "-", last: true)

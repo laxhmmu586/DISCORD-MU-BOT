@@ -1,18 +1,31 @@
 import SwiftUI
 import UIKit
+import PhotosUI
+import UniformTypeIdentifiers
 
 // Case form (Form > Case, only in the app): something special that happened today. First what happened,
-// then, if it helps, the text of the record from a photo of the screen. The cases are in Report, under More.
+// then, if it helps, the text of the record from a photo of the screen, and attachments (photos, PDF). The cases are in Report, under More.
+
+private struct CaseFile: Identifiable {
+    let id = UUID()
+    let name: String
+    let data: Data
+    /// Nil for a PDF.
+    let image: UIImage?
+}
 
 @MainActor
 private final class CaseModel: ObservableObject {
     static let maxText = 8000
+    static let maxFiles = 6
+    static let maxBytes = 10 * 1024 * 1024
 
     enum Step: Int, CaseIterable { case content, record }
 
     @Published var step = Step.content
     @Published var content = ""
     @Published var record = ""
+    @Published var files: [CaseFile] = []
     @Published var reading = false
     @Published var error: String?
     @Published var sending = false
@@ -48,17 +61,51 @@ private final class CaseModel: ObservableObject {
         error = nil
     }
 
+    private func add(_ image: UIImage, name: String) {
+        guard files.count < Self.maxFiles else { return error = "Up to \(Self.maxFiles) attachments." }
+        guard let data = RefuseImage.jpeg(image), let small = UIImage(data: data) else { return }
+        files.append(CaseFile(name: name, data: data, image: small))
+    }
+
+    func add(_ items: [PhotosPickerItem]) async {
+        error = nil
+        let images = await RefuseImage.load(items)
+        for image in images { add(image, name: "Photo") }
+        if images.count < items.count { error = "A photo could not be opened." }
+    }
+
+    func add(_ urls: [URL]) {
+        error = nil
+        for url in urls {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let name = url.lastPathComponent
+            guard let data = try? Data(contentsOf: url) else { error = "\(name) could not be opened."; continue }
+            if data.starts(with: Data("%PDF-".utf8)) {
+                if data.count > Self.maxBytes { error = "\(name) is over 10 MB."; continue }
+                guard files.count < Self.maxFiles else { error = "Up to \(Self.maxFiles) attachments."; return }
+                files.append(CaseFile(name: name, data: data, image: nil))
+            } else if let image = UIImage(data: data) {
+                add(image, name: name)
+            } else {
+                error = "\(name) is not a photo or a PDF."
+            }
+        }
+    }
+
     func submit() async {
         guard !sending, !reading else { return }
         error = nil
         sending = true
         defer { sending = false }
-        let body: [String: Any] = ["id": id, "caseText": ScreenText.hideCards(content), "recordText": ScreenText.hideCards(record)]
+        let body: [String: Any] = ["id": id, "caseText": ScreenText.hideCards(content), "recordText": ScreenText.hideCards(record),
+                                   "attachments": files.map { ["name": $0.name, "contentBase64": $0.data.base64EncodedString()] }]
         do {
             try await NativeAPI.request("/case-submissions", method: "POST", json: body).check("The case could not be saved.")
             id = UUID().uuidString.lowercased()
             content = ""
             record = ""
+            files = []
             step = .content
             saved = true
         } catch NativeAPI.Failure.signedOut {
@@ -74,6 +121,8 @@ struct NativeCaseView: View {
     @StateObject private var model = CaseModel()
     @FocusState private var writing: Bool
     @State private var showCamera = false
+    @State private var showFiles = false
+    @State private var picked: [PhotosPickerItem] = []
 
     private let ink = Color.css(0x092352)
     private let muted = Color.css(0x49658c)
@@ -88,6 +137,7 @@ struct NativeCaseView: View {
                     case .record: recordPage
                     }
                 }
+                if model.step == .record { section { attachments } }
                 if let error = model.error {
                     Text(error).font(.system(size: 14, weight: .semibold)).foregroundColor(.css(0xb42318))
                         .fixedSize(horizontal: false, vertical: true)
@@ -107,6 +157,14 @@ struct NativeCaseView: View {
         .environment(\.colorScheme, .light)
         .fullScreenCover(isPresented: $showCamera) {
             MissFlightCameraPicker(onImage: { image in Task { await model.read(image) } }, onDone: { showCamera = false }).ignoresSafeArea()
+        }
+        .fileImporter(isPresented: $showFiles, allowedContentTypes: [.image, .pdf], allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result { model.add(urls) }
+        }
+        .onChange(of: picked) { items in
+            guard !items.isEmpty else { return }
+            picked = []
+            Task { await model.add(items) }
         }
         .alert("Saved", isPresented: $model.saved) {
             Button("OK", role: .cancel) {}
@@ -193,6 +251,58 @@ struct NativeCaseView: View {
             ScreenTextEditor(text: Binding(get: { model.record }, set: { model.record = String($0.prefix(CaseModel.maxText)) }), label: "Record")
                 .disabled(model.sending)
         }
+    }
+
+    /// Kept as they are, unlike the photo of the record: from the photo library or from Files.
+    @ViewBuilder private var attachments: some View {
+        let left = CaseModel.maxFiles - model.files.count
+        Text("Attachments (\(model.files.count)/\(CaseModel.maxFiles))").font(.system(size: 13, weight: .semibold)).foregroundColor(muted)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                ForEach(model.files) { file in
+                    fileTile(file)
+                        .overlay(alignment: .topTrailing) {
+                            Button { model.files.removeAll { $0.id == file.id } } label: {
+                                Image(systemName: "xmark.circle.fill").font(.system(size: 22))
+                                    .symbolRenderingMode(.palette).foregroundStyle(Color.white, Color.css(0xc52238))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Remove \(file.name)")
+                        }
+                }
+                if left > 0 {
+                    PhotosPicker(selection: $picked, maxSelectionCount: left, matching: .images, preferredItemEncoding: .compatible) {
+                        addTile("photo.on.rectangle", "Photos")
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("Choose photos")
+                    Button { showFiles = true } label: { addTile("paperclip", "Files") }
+                        .buttonStyle(.plain).accessibilityLabel("Choose files")
+                }
+            }
+        }
+        .disabled(model.sending)
+    }
+
+    @ViewBuilder private func fileTile(_ file: CaseFile) -> some View {
+        if let image = file.image {
+            Image(uiImage: image).resizable().scaledToFill()
+                .frame(width: 76, height: 76)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+        } else {
+            addTile("doc.text.fill", file.name)
+        }
+    }
+
+    private func addTile(_ symbol: String, _ title: String) -> some View {
+        VStack(spacing: 5) {
+            Image(systemName: symbol).font(.system(size: 22))
+            Text(title).font(.system(size: 11, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+        }
+        .foregroundColor(muted)
+        .padding(.horizontal, 6)
+        .frame(width: 76, height: 76)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.css(0xeaf2fd)))
+        .contentShape(Rectangle())
     }
 
     private func section<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
