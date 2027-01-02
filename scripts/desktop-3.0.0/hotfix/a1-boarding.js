@@ -186,3 +186,21 @@
   window.addEventListener('pageshow', (event) => { if (event.persisted) connect(); });
   follow();
 })();
+
+// The client's own server drops its stored sign-in after 55 minutes, but Firebase renews it only after about 60.
+// For those minutes the email checks, the flight sync and every other call without its own sign-in were refused.
+// So renew once it is 45 minutes old: desktop-session.js then hands the new one to the server.
+(() => {
+  const RENEW_AFTER = 45 * 60000, RETRY_AFTER = 3 * 60000;
+  let tried = 0;
+  setInterval(async () => {
+    const user = window.firebase?.apps?.length ? firebase.auth().currentUser : null;
+    if (!window.mufcDesktop || !user || !navigator.onLine || Date.now() - tried < RETRY_AFTER) return;
+    try {
+      const { issuedAtTime } = await user.getIdTokenResult();
+      if (Date.now() - Date.parse(issuedAtTime) < RENEW_AFTER) return;
+      tried = Date.now();
+      await user.getIdToken(true);
+    } catch { /* again in three minutes */ }
+  }, 60000);
+})();
