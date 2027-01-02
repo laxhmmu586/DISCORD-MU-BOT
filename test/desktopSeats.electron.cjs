@@ -1,5 +1,5 @@
-// node test/desktopSeats.electron.cjs <3.1.7 app source> <electron program> [screenshot folder]
-// The Seat Change button and window of 3.1.7 in the real Electron, with the real Core files, pages and
+// node test/desktopSeats.electron.cjs <3.1.8 app source> <electron program> [screenshot folder]
+// The Seat Request button and window of 3.1.8 in the real Electron, with the real Core files, pages and
 // seatRequests.js. Only the sign-in and the other server answers are made up. On Linux run it under xvfb-run.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict');
 const MONTHS=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'],today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles'}).format(new Date()),DAY=today.slice(8)+MONTHS[today.slice(5,7)-1]+today.slice(2,4);
@@ -53,6 +53,7 @@ async function main(){
   await page.locator('#list button').nth(3).waitFor();assert.match(home.url(),/index\.html$/);
   await home.evaluate(f=>window.mufcDesktop.openSeatRequests(f),{flightNo:'MU586',flightDate:DAY});assert.equal(electron.windows().length,2);
   const size=()=>electron.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().find(w=>w.getTitle().includes('Seat')).getSize());
+  assert.equal(await electron.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().map(w=>w.isAlwaysOnTop()).filter(Boolean).length),1,'only the seat window stays in front');assert.equal(await button.locator('span').innerText(),'Seat Request');assert.equal(await page.locator('h1').innerText(),'Seat Request');
   const small=await size(),text=s=>page.locator(s).innerText();
   assert.equal(await text('#flight'),'MU586 / '+DAY);assert.match(await text('#detail'),/BN 128[\s\S]*Platinum[\s\S]*Requested by LAKE[\s\S]*40C[\s\S]*61F/);assert.equal(await page.inputValue('#seat'),'61F');
   assert.equal(await page.locator('#list img').count(),2);assert.ok(tokens.includes('fc'));await shot(page,'requests');
@@ -93,6 +94,6 @@ async function main(){
   // Another flight of the main window, then sign-out closes the window.
   await home.evaluate(f=>window.mufcDesktop.openSeatRequests(f),{flightNo:'MU578',flightDate:DAY});await page.locator('#flight',{hasText:'MU578'}).waitFor();await page.click('#tab-control');await page.locator('[data-seat="74A"]').waitFor();await page.click('[data-seat="1A"]');await page.waitForTimeout(400);assert.ok((await call('fc','/seat-control?flight=MU578&date='+today)).map.open.includes('1A'));assert.ok(!(await server_()).has('1A'),'each flight has its own seats');
   const closed=page.waitForEvent('close');await home.evaluate(()=>{location.href='/login.html';}).catch(()=>{});await closed;assert.deepEqual(errors,[]);
-  console.log('Seat Change window: all checks passed');
+  console.log('Seat Request window: all checks passed');
  }finally{await electron.close().catch(()=>{});server.closeAllConnections();server.close();try{require('../reportSqlite').local().db.close();}catch{}fs.rmSync(dir,{recursive:true,force:true});}
 }

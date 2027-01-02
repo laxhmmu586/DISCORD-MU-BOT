@@ -1,4 +1,4 @@
-// The Seat Change window of MUFC 3.1.7: agents ask in the iPhone app, Flight Control decides here (Requests)
+// The Seat Request window of MUFC 3.1.7: agents ask in the iPhone app, Flight Control decides here (Requests)
 // and sets which seats can be asked for (Seat Control). Records keeps them all, like Report > S-REQ. Server: seatRequests.js, /seat-control.
 (() => {
   const $ = id => document.getElementById(id), bridge = window.mufcSeats;

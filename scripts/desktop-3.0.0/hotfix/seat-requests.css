@@ -1,4 +1,4 @@
-/* The Seat Change window (seat-requests.html). Colours and sizes are those of LAKE's approved samples. */
+/* The Seat Request window (seat-requests.html). Colours and sizes are those of LAKE's approved samples. */
 *{box-sizing:border-box;margin:0}
 html,body{height:100%}
 body{display:flex;flex-direction:column;overflow:hidden;background:linear-gradient(160deg,#08254c,#041733 55%,#06234a);color:#fff;font:15px/1.35 'Segoe UI',system-ui,sans-serif;user-select:none}
