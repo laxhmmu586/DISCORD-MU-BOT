@@ -105,8 +105,10 @@ async function main(){
   await drag('[data-mark="crew"]','[data-row="74"]');await drag('[data-mark="lock"]','[data-seat="6A"]');await drag('[data-mark="broken"]','[data-seat="38K"]');
   assert.deepEqual(await marks(),{'74A':'crew','74C':'crew','6A':'lock','38K':'broken'});assert.equal(await text('[data-seat="74A"]'),'CREW');assert.deepEqual(await Promise.all(['74A','6A','38K'].map(state)),['crew','lock','broken']);assert.equal(await text('#open-count'),'29 open');await shot(page,'marks');
   await page.click('[data-seat="6A"]');assert.ok(!(await settled()).has('6A'),'a click does not open a marked seat');
+  // A mark lies over eTerm: no later SE changes it, only the person who takes it off (LAKE).
+  writeMap('08:20:00',{6:'.',38:'.'});await page.locator('#eterm',{hasText:'SE 08:20'}).waitFor({timeout:9000});assert.deepEqual(await Promise.all(['6A','38K'].map(state)),['lock','broken']);assert.deepEqual(await Promise.all(['6A','38K','6D'].map(eterm)),[null,null,'occupied']);
   await drag('[data-mark="lock"]','[data-seat="8A"]');await drag('[data-mark="lock"]','[data-seat="62G"]');assert.equal(Object.keys(await marks()).length,4,'not on a requested or given seat');
-  await drag('[data-seat="6A"]','[data-seat="7A"]');await drag('[data-seat="38K"]',await middle('footer'));assert.deepEqual(await marks(),{'74A':'crew','74C':'crew','7A':'lock'});assert.equal(await state('6A'),'closed');
+  await drag('[data-seat="6A"]','[data-seat="7A"]');await drag('[data-seat="38K"]',await middle('footer'));assert.deepEqual(await marks(),{'74A':'crew','74C':'crew','7A':'lock'});assert.equal(await state('6A'),'closed');assert.equal(await eterm('6A'),'occupied','without the mark eTerm shows again');
   await page.click('[data-seat="8A"]');assert.match(await text('#detail'),/BN 300/);assert.deepEqual(await size(),small);
   for(const bn of ['300','076','203']){await page.click(`#list button:has-text("BN ${bn}")`);await page.click('.no');await page.locator(`#list button:has-text("BN ${bn}")`).waitFor({state:'detached'});}
   await page.locator('#detail',{hasText:'No requests waiting'}).waitFor();await shot(page,'empty');await home.locator('#mufc-seat-button b').waitFor({state:'hidden',timeout:12000});
