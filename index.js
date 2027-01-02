@@ -1008,6 +1008,8 @@ app.use('/feedback-api', express.json({limit:'24kb'}));
 app.use(['/contact-form-submissions', '/transit-240'], express.json({limit:'130mb'}));
 // Refuse photos: six of 20 MB are about 160 MB of JSON. Nginx needs client_max_body_size 170m on both.
 app.use(['/refuse-submissions', '/refuse-report/photos'], express.json({limit:'170mb',verify:desktopProtection.captureBody}));
+// Case attachments: six of 10 MB are about 80 MB of JSON. Nginx needs client_max_body_size 90m.
+app.use('/case-submissions', express.json({limit:'90mb'}));
 const largeAttachments = require('./largeAttachments').createLargeAttachments();
 largeAttachments.mount(app);
 

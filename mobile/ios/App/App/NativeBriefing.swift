@@ -3642,8 +3642,8 @@ private struct BriefingExpressDialog: View {
     }
 }
 
-/// A PDF answer from the server, shown with PDFKit.
-private struct BriefingPDFView: UIViewRepresentable {
+/// A PDF answer from the server, shown with PDFKit. Also used by Report, for the files of a case.
+struct BriefingPDFView: UIViewRepresentable {
     let data: Data
 
     func makeUIView(context: Context) -> PDFView {
