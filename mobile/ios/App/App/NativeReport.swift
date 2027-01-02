@@ -615,7 +615,7 @@ private struct ReportAlert: Identifiable {
 @MainActor
 private final class ReportModel: ObservableObject {
     enum Mode: String, CaseIterable, Identifiable {
-        case sales, salesDetails, vip, inad, reissue
+        case sales, salesDetails, vip, inad, reissue, cases
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -624,6 +624,7 @@ private final class ReportModel: ObservableObject {
             case .vip: return "VIP Report"
             case .inad: return "INAD Report"
             case .reissue: return "Reissue Report"
+            case .cases: return "Case Report"
             }
         }
         /// Its coloured tile (LAKE wants these, not blue pictures); the row adds what a tap does.
@@ -634,6 +635,7 @@ private final class ReportModel: ObservableObject {
             case .vip: return Channel(title: title, symbol: "star.fill", color: 0xd9971e, shortTitle: "VIP") {}
             case .inad: return Channel(title: title, symbol: "person.fill.xmark", color: 0xd8383d, shortTitle: "INAD", drawing: AnyShape(PassportOfficerShape())) {}
             case .reissue: return Channel(title: title, symbol: "arrow.triangle.2.circlepath", color: 0x1f8fb8, shortTitle: "Reissue") {}
+            case .cases: return Channel(title: title, symbol: "exclamationmark.bubble.fill", color: 0xe0702a, shortTitle: "Case") {}
             }
         }
     }
@@ -646,6 +648,7 @@ private final class ReportModel: ObservableObject {
         case vip([ReportJSON])
         case inad([ReportJSON])
         case reissue([ReportJSON])
+        case cases([ReportJSON])
     }
 
     static let flights = reportFlights
@@ -699,6 +702,7 @@ private final class ReportModel: ObservableObject {
         switch next {
         case .vip: setOutput(.muted("Loading VIP Report..."))
         case .inad: setOutput(.muted("Loading INAD Report..."))
+        case .cases: setOutput(.muted("Loading Case Report..."))
         case .salesDetails: setOutput(.muted("Choose a date range, then search Sales Details totals by Type."))
         default: setOutput(.muted("Choose a date, then download Sales Report."))
         }
@@ -706,6 +710,8 @@ private final class ReportModel: ObservableObject {
     }
 
     var runTitle: String { mode == .sales ? "Download" : "Search" }
+    /// A case has no flight.
+    var showsFlight: Bool { mode != .cases }
     var showsKeyword: Bool { mode == .vip || mode == .inad }
 
     func toggle(_ id: String) {
@@ -800,6 +806,7 @@ private final class ReportModel: ObservableObject {
         case .sales: setOutput(.muted("Checking Sales Report for \(from)..."))
         case .salesDetails: setOutput(.muted("Loading Sales Details for \(from)\(span)..."))
         case .inad: setOutput(.muted("Loading INAD Report..."))
+        case .cases: setOutput(.muted("Loading Case Report..."))
         default: setOutput(.muted("Loading VIP Report..."))
         }
         let keyword = self.keyword
@@ -827,6 +834,9 @@ private final class ReportModel: ObservableObject {
                 for flightNo in flight.isEmpty ? Self.flights : [flight] {
                     sales.append(await salesRow(flightNo: flightNo, iso: from))
                 }
+            case .cases:
+                // Not one of the reports of /reports/version, so always read again.
+                rows = try await apiJSON("/case-report?from=\(reportEncode(from))&to=\(reportEncode(to))")["rows"]?.list ?? []
             case .reissue:
                 break
             }
@@ -838,7 +848,7 @@ private final class ReportModel: ObservableObject {
             failed = true
         }
         guard run == generation else { return }
-        rows = rows.filter { matchesFlight($0) }
+        if type != .cases { rows = rows.filter { matchesFlight($0) } }
         sales = sales.filter { matchesFlight($0.flightNo) }
         warning = errors.isEmpty ? nil : errors.joined(separator: " | ")
         if failed && rows.isEmpty {
@@ -855,6 +865,8 @@ private final class ReportModel: ObservableObject {
             setOutput(.vip(rows))
         case .inad:
             setOutput(.inad(rows))
+        case .cases:
+            setOutput(.cases(rows))
         case .reissue:
             break
         }
@@ -1383,7 +1395,7 @@ struct NativeReportView: View {
                 LinearGradient(colors: [Color.css(0xeef4ff), Color.css(0xe3ecfb)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
                 VStack(spacing: 0) {
                     header
-                    ChannelRow(channels: channels, theme: .light)
+                    ChannelRow(channels: channels, theme: .light, first: 4)
                     ScrollView(showsIndicators: false) {
                         card(width: proxy.size.width - 24)
                             .padding(.horizontal, 12)
@@ -1432,8 +1444,9 @@ struct NativeReportView: View {
                     .lineLimit(1).minimumScaleFactor(0.6)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                flightMenu
+                if model.showsFlight { flightMenu }
             }
+            .frame(minHeight: 44)
             .padding(.bottom, 14)
             form.padding(.bottom, 16)
             output(width: width - 28)
@@ -1447,10 +1460,10 @@ struct NativeReportView: View {
         .padding(.top, 12)
     }
 
-    // MARK: The reports, in a row under the header
+    // MARK: The reports, in a row under the header; after the first four behind More, as in Briefing
 
     private var channels: [Channel] {
-        [ReportModel.Mode.salesDetails, .vip, .inad, .sales, .reissue].map { mode in
+        [ReportModel.Mode.salesDetails, .vip, .inad, .sales, .reissue, .cases].map { mode in
             let tile = mode.channel
             return Channel(title: tile.title, symbol: tile.symbol, color: tile.color, selected: model.mode == mode,
                            shortTitle: tile.shortTitle, drawing: tile.drawing) { model.select(mode) }
@@ -1551,6 +1564,8 @@ struct NativeReportView: View {
                 }
             case .reissue(let rows):
                 reissueOutput(rows)
+            case .cases(let rows):
+                casesOutput(rows)
             }
         }
     }
@@ -1722,6 +1737,36 @@ struct NativeReportView: View {
             fact("New", reportTicket(row["newTicket"]))
             fact("Issued", reportShow(row, "issuedAt"))
             ReportRow(label: "Remark", last: true) { remarkField(id: id, passenger: reportShow(row, "passenger")) }
+        }
+    }
+
+    @ViewBuilder private func casesOutput(_ rows: [ReportJSON]) -> some View {
+        if rows.isEmpty {
+            muted("No cases for these dates.")
+        } else {
+            groupHead(.cases, "Case (\(rows.count))")
+            LazyVStack(spacing: 14) {
+                ForEach(rows.indices, id: \.self) { caseCard(rows[$0], id: "case|" + reportShow(rows[$0], "key")) }
+            }
+        }
+    }
+
+    /// What happened stands in the head: two lines of it, all of it when the card is open.
+    private func caseCard(_ row: ReportJSON, id: String) -> some View {
+        let isOpen = model.opened.contains(id)
+        return LBSTicket(open: isOpen) {
+            LBSCardHead(art: "", tile: ChannelIcon(channel: ReportModel.Mode.cases.channel, size: 26), open: isOpen, toggle: { model.toggle(id) }) {
+                Text(reportShow(row, "caseText")).font(LBSStyle.font(16, .semibold)).foregroundColor(LBSStyle.ink)
+                    .lineLimit(isOpen ? nil : 2).fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.leading)
+                Text(reportDay(row) + " · " + reportShow(row, "submittedBy")).font(LBSStyle.font(12)).foregroundColor(LBSStyle.muted)
+            }
+        } rows: {
+            if let text = reportText(row, "recordText") {
+                ReportScreenText(label: "Record", text: text, tint: .css(0x526e93)).padding(.vertical, 10)
+            }
+            fact("By", reportShow(row, "submittedBy"))
+            fact("Time", reportText(row, "submittedAt").map(ReportDates.dayTime) ?? "-", last: true)
         }
     }
 

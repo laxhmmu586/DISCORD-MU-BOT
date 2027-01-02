@@ -9,13 +9,13 @@ const ALLOWED_WRITES=[/^\/desktop-device-enroll\/?$/,/^\/notification-api\/devic
 const DEMO_FORMS=[
  [/^\/transit-240\/?$/,200,at=>({ok:true,submittedAt:at,discord:{demo:true}})],
  [/^\/contact-form-submissions\/?$/,201,()=>({created:true,discord:{demo:true}})],
- [/^\/refuse-submissions\/?$/,201,()=>({saved:true,demo:true})],
+ [/^\/(?:refuse|case)-submissions\/?$/,201,()=>({saved:true,demo:true})],
  [/^\/cbs-cases\/?$/,201,at=>({created:true,record:{rowNumber:2,submittedAt:at},emailResults:[],emailError:'',discord:{demo:true},discordError:'',deliveryPending:false,demo:true})],
 ];
 // What Flight Control and Report read. The review account may read these without an approved
 // iPhone, which a reviewer cannot get. All of it is JSON or an event stream, so it is masked;
 // downloads and other searches still need an approved device.
-const DEVICE_FREE=/^\/(?:dashboard-snapshot|flight-sy|sy-live-stream|warning-acknowledgements|flight-telex|cbs-missing-bags|reports\/version|sales-report\/meta|(?:reissue|refuse|sales-details|vip|psm|inad)-report)\/?$/;
+const DEVICE_FREE=/^\/(?:dashboard-snapshot|flight-sy|sy-live-stream|warning-acknowledgements|flight-telex|cbs-missing-bags|reports\/version|sales-report\/meta|(?:reissue|refuse|case|sales-details|vip|psm|inad)-report)\/?$/;
 function deviceFree(req,email){
  if(!req.reviewAccount||req.method!=='GET'||!REVIEW_EMAILS.has(String(email||'').trim().toLowerCase()))return false;
  return DEVICE_FREE.test(req.path)||/^\/search\/?$/.test(req.path)&&/^SY(?:\s|\/|$)/i.test(String(req.query?.q||''));
@@ -36,7 +36,7 @@ const EMAIL=/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 
 function words(key){return String(key).replace(/([a-z0-9])([A-Z])/g,'$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);}
 // Free text and numbers that belong to one passenger, though the key does not say so.
-const PERSONAL_KEYS=/^(?:psmLines|checkinDetails|ffNumber|recordText|ticketText)$/;
+const PERSONAL_KEYS=/^(?:psmLines|checkinDetails|ffNumber|recordText|ticketText|caseText)$/;
 function sensitive(key,set){if(set===ALL_WORDS&&PERSONAL_KEYS.test(key))return true;const w=words(key);if(!w.some(x=>set.has(x)))return false;const last=w[w.length-1];if((last==='number'||last==='no')&&w.some(x=>NUMBERED.has(x)))return true;return !SAFE_WORDS.has(last)||w.length===1;}
 function maskText(value){
  if(typeof value!=='string'||!value.trim())return value;
