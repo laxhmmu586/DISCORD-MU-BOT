@@ -162,6 +162,26 @@ struct PassportOfficerShape: Shape {
     }
 }
 
+/// Case: a folder with an exclamation mark. Drawn on a 24 x 24 tile, filled even-odd.
+struct CaseFolderShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let s = min(rect.width, rect.height) / 24
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.midX + (x - 12) * s, y: rect.midY + (y - 12) * s) }
+        var path = Path()
+        path.move(to: p(4.7, 12))
+        path.addArc(tangent1End: p(4.7, 6.2), tangent2End: p(10, 6.2), radius: 1.6 * s)
+        path.addLine(to: p(10, 6.2))
+        path.addLine(to: p(11.7, 8.1))
+        path.addArc(tangent1End: p(19.3, 8.1), tangent2End: p(19.3, 18.3), radius: 1.6 * s)
+        path.addArc(tangent1End: p(19.3, 18.3), tangent2End: p(4.7, 18.3), radius: 1.6 * s)
+        path.addArc(tangent1End: p(4.7, 18.3), tangent2End: p(4.7, 12), radius: 1.6 * s)
+        path.closeSubpath()
+        path.addRect(CGRect(origin: p(11.1, 10), size: CGSize(width: 1.8 * s, height: 3.7 * s)))
+        path.addEllipse(in: CGRect(origin: p(10.95, 14.7), size: CGSize(width: 2.1 * s, height: 2.1 * s)))
+        return path
+    }
+}
+
 /// The menu as one row under the header; the page has the whole width. No back arrow: MUFC in the
 /// header and the tab bar open Flights.
 struct ChannelRow: View {

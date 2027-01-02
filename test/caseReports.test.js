@@ -15,7 +15,7 @@ test('Case: the App Store review account cannot read the texts',()=>{
 test('Case: the day is that of Los Angeles',()=>{
  const Database=require('better-sqlite3'),{createStore}=require('../caseReports'),db=new Database(':memory:');
  const store=createStore(db,os.tmpdir(),()=>new Date('2027-01-02T05:00:00Z'));store.put({id,caseText:'x'},{uid:'a',email:'a@example.com'});
- assert.equal(store.query({from:'2027-01-01',to:'2027-01-01'}).length,1);assert.equal(store.query({from:'2027-01-02',to:'2027-01-02'}).length,0);db.close();
+ assert.equal(store.query({from:'2027-01-01',to:'2027-01-01'}).rows.length,1);assert.equal(store.query({from:'2027-01-02',to:'2027-01-02'}).rows.length,0);db.close();
 });
 test('Cases are saved once, with or without a record, and listed',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'mufc-case-'));process.env.REPORT_SQLITE_PATH=path.join(dir,'reports.db');delete process.env.CASE_FILES_DIR;
@@ -34,7 +34,8 @@ test('Cases are saved once, with or without a record, and listed',async t=>{
  for(const bad of [{id:'x'},{caseText:' \n'},{caseText:undefined},{caseText:'A'.repeat(8001)},{recordText:'A'.repeat(8001)},{attachments:'x'},{attachments:[{contentBase64:Buffer.from('<svg>').toString('base64')}]},{attachments:Array(7).fill({contentBase64:jpeg})}])assert.equal(await send({...form,...bad}),400,JSON.stringify(bad).slice(0,60));
  assert.equal(await send(form),201);assert.equal(await send(form),201,'sent again');
  assert.equal(await send({id:id.replace('0f','1f'),caseText:'Second',recordText:'  1. TESTING/SAMPLE\nFOP:CC/CA/4111111111111111/1230',attachments:[{contentBase64:jpeg},{name:'../medical report.pdf',contentBase64:pdf}]},'other'),201);
- const all='?from=2020-01-01&to=2099-01-01',{rows}=await (await list(all)).json();
+ const all='?from=2020-01-01&to=2099-01-01',{rows,people}=await (await list(all)).json();
+ assert.deepEqual(people.sort((a,b)=>a.who.localeCompare(b.who)),[{who:'other',name:'Nick',avatar:'data:image/png;base64,AA'},{who:'staff',name:'LAKE'}]);assert.equal(rows[0].email,undefined);
  assert.equal(rows.length,2);
  const first=rows.find(row=>row.key===id),second=rows.find(row=>row.key!==id);
  assert.equal(first.caseText,'旅客在登机口晕倒\n\nParamedics came at 10:40. Card 4111XXXXXXXX1111');assert.equal(first.recordText,'');assert.equal(first.submittedBy,'LAKE');

@@ -96,9 +96,7 @@ private final class CaseChatModel: ObservableObject {
             for person in answer.people {
                 names[person.who] = person.name
                 askedAvatars.insert(person.who)
-                if let text = person.avatar, let comma = text.firstIndex(of: ","), let data = Data(base64Encoded: String(text[text.index(after: comma)...])) {
-                    avatars[person.who] = UIImage(data: data)
-                }
+                if let image = person.avatar.flatMap(CaseFace.image) { avatars[person.who] = image }
             }
             guard before == changes else { return }
             comments = answer.comments
@@ -182,6 +180,33 @@ private final class CaseChatModel: ObservableObject {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+}
+
+/// Who wrote a case or a comment: the profile photo, or the first letter. The caller gives the size and shape.
+struct CaseFace: View {
+    let image: UIImage?
+    let name: String
+
+    var body: some View {
+        if let image = image {
+            Image(uiImage: image).resizable().scaledToFill().accessibilityHidden(true)
+        } else {
+            Color.css(0x6f82b8)
+                .overlay {
+                    if let letter = name.first {
+                        Text(String(letter).uppercased()).font(LBSStyle.font(17, .heavy)).foregroundColor(.white)
+                    } else {
+                        Image(systemName: "person.fill").font(.system(size: 17)).foregroundColor(.white)
+                    }
+                }
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// The server sends photos as data:image/…;base64,….
+    static func image(_ text: String) -> UIImage? {
+        text.firstIndex(of: ",").flatMap { Data(base64Encoded: String(text[text.index(after: $0)...])) }.flatMap { UIImage(data: $0) }
     }
 }
 
@@ -345,22 +370,9 @@ struct CaseChatPage: View {
     }
 
     private func face(_ item: CaseMessage) -> some View {
-        Group {
-            if let photo = model.avatars[item.who] {
-                Image(uiImage: photo).resizable().scaledToFill()
-            } else {
-                Color.css(0x6f82b8).overlay {
-                    if name(item).isEmpty {
-                        Image(systemName: "person.fill").font(.system(size: 17)).foregroundColor(.white)
-                    } else {
-                        Text(String(name(item).prefix(1)).uppercased()).font(LBSStyle.font(17, .heavy)).foregroundColor(.white)
-                    }
-                }
-            }
-        }
-        .frame(width: 40, height: 40)
-        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-        .accessibilityHidden(true)
+        CaseFace(image: model.avatars[item.who], name: name(item))
+            .frame(width: 40, height: 40)
+            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
 
     @ViewBuilder private func content(_ item: CaseMessage) -> some View {
